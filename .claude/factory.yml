@@ -1,0 +1,21 @@
+# The software factory's own adapter (D-004). The engine reads it from origin/main.
+items_dir: docs/work-items
+base: origin/main
+test_globs: ["*_test.go"]
+order: [milestone, priority, id]
+skip_plan_kinds: [bug, chore]
+decisions: docs/decisions
+read_first: [CLAUDE.md, docs/process.md, docs/architecture.md, docs/gotchas.md]
+forge: github
+merge: owner
+commands:
+  gate: make check
+  fast: make lint test
+  test: go test -count=1 {packages}
+  lint: make lint
+  skills: make skills
+  next_id: make next-id P={prefix}
+  roadmap: make roadmap
+session:
+  allowed_tools: ["Bash(make:*)", "Bash(go:*)", "Bash(git:*)", "Bash(gofmt:*)"]  # gh needs --allow-cmd gh (runner safe list)
+  max_budget_usd: 10

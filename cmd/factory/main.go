@@ -1,5 +1,5 @@
-// Command factory is the software factory's engine. This first cut only
-// reads: it says where work items stand and which one is next (D-001).
+// Command factory is the software factory's engine: it derives where work
+// items stand, briefs sessions, and runs them one step at a time (D-001, D-003).
 //
 //	factory [--repo DIR] [--config FILE] [--offline] [--fetch] [--json] status [--all]
 //	factory ... state <ID>
