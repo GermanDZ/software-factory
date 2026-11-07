@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -352,6 +353,8 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	return &s, err
 }
 
+var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
+
 // checkSession refuses session settings that would let the repository
 // itself widen what its sessions may do. The adapter is a file any merged
 // branch can change, so it may pick a supervised mode and name scoped
@@ -375,6 +378,9 @@ func checkSession(s adapter.Session) error {
 // item's branch when one claims it, else detached at the base for the
 // session to branch in.
 func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
+	if !idRe.MatchString(id) {
+		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
+	}
 	dir := e.Adapter.Session.Worktrees
 	if dir == "" {
 		dir = filepath.Join("..", filepath.Base(absPath(r.Root))+"-worktrees")

@@ -96,3 +96,12 @@ func TestTheAdapterCannotWidenPermissions(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestAWorktreeIsOnlyMadeForAnItemID(t *testing.T) {
+	r := &Runner{Root: t.TempDir()}
+	a := &adapter.Adapter{}
+	a.Defaults()
+	if _, err := r.worktree(&state.Engine{Adapter: a}, "../../etc"); err == nil {
+		t.Error("a path was accepted as an id")
+	}
+}
