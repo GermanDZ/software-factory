@@ -87,6 +87,8 @@ func TestTheAdapterCannotWidenPermissions(t *testing.T) {
 	for _, s := range []adapter.Session{
 		{PermissionMode: "bypassPermissions"},
 		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash"}},
+		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*) Bash"}},
+		{PermissionMode: "auto", AllowedTools: []string{"Read,Bash"}},
 	} {
 		if checkSession(s) == nil {
 			t.Errorf("%+v was accepted", s)

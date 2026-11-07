@@ -317,8 +317,8 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if a.Session.MaxBudgetUSD > 0 {
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(a.Session.MaxBudgetUSD, 'f', 2, 64))
 	}
-	if len(a.Session.AllowedTools) > 0 {
-		args = append(args, "--allowedTools", strings.Join(a.Session.AllowedTools, " "))
+	for _, t := range a.Session.AllowedTools {
+		args = append(args, "--allowedTools", t) // one rule per argument
 	}
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
@@ -353,6 +353,9 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	return &s, err
 }
 
+// toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
+var toolRe = regexp.MustCompile(`^Bash\([A-Za-z0-9._/-]+(:\*)?\)$`)
+
 var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
 
 // checkSession refuses session settings that would let the repository
@@ -366,7 +369,12 @@ func checkSession(s adapter.Session) error {
 		return fmt.Errorf("session.permission_mode %q is not allowed from the adapter (use auto, acceptEdits, default, dontAsk or plan)", s.PermissionMode)
 	}
 	for _, t := range s.AllowedTools {
-		t = strings.TrimSpace(t)
+		if strings.ContainsAny(t, " \t\n,") {
+			return fmt.Errorf("session.allowed_tools %q holds more than one rule; give one per entry, with no spaces or commas", t)
+		}
+		if !toolRe.MatchString(t) {
+			return fmt.Errorf("session.allowed_tools %q is not a scoped Bash rule like Bash(make:*)", t)
+		}
 		if t == "Bash" || t == "*" || t == "Bash(*)" || t == "Bash(:*)" {
 			return fmt.Errorf("session.allowed_tools %q allows every command; name the commands, e.g. Bash(make:*)", t)
 		}
