@@ -51,6 +51,9 @@ func TestStepsMatchTheGraph(t *testing.T) {
 	}
 	var skills []string
 	for _, s := range all {
+		if s.Scope == "project" {
+			continue
+		}
 		skills = append(skills, s.Skill)
 		for _, n := range append(slices.Clone(s.From), s.To...) {
 			if !slices.Contains(state.Names(), state.Name(n)) {

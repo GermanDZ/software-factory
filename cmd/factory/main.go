@@ -5,6 +5,10 @@
 //	factory ... state <ID>
 //	factory ... next
 //	factory ... brief <ID> [--step plan|build|ship]
+//	factory ... step <ID> [--step S]     run one step as a claude -p session
+//	factory ... run [--max N] [--budget USD]
+//	factory ... inception <stakeholder-brief.md>
+//	factory ... log
 package main
 
 import (
@@ -13,11 +17,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
@@ -40,9 +46,28 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S]")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log")
 	}
-	a, err := adapter.Resolve(*repo, *config)
+	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr}
+	if rest[0] == "inception" {
+		if len(rest) != 2 {
+			return fmt.Errorf("usage: factory inception <stakeholder-brief.md>")
+		}
+		return r.Inception(rest[1])
+	}
+	if rest[0] == "log" {
+		p, err := r.LogPath()
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		os.Stdout.Write(b)
+		return nil
+	}
+	a, err := loadAdapter(*repo, *config)
 	if err != nil {
 		return err
 	}
@@ -62,7 +87,41 @@ func run(args []string) error {
 		return err
 	}
 
+	r.Engine = func() (*state.Engine, error) {
+		a, err := loadAdapter(*repo, *config)
+		if err != nil {
+			return nil, err
+		}
+		return state.New(*repo, a, lookup)
+	}
+
 	switch rest[0] {
+	case "step":
+		sf := flag.NewFlagSet("step", flag.ContinueOnError)
+		step := sf.String("step", "", "the step to run (default: the item's next)")
+		if len(rest) < 2 {
+			return fmt.Errorf("usage: factory step <ID> [--step S]")
+		}
+		if err := sf.Parse(rest[2:]); err != nil {
+			return err
+		}
+		res, err := r.Step(rest[1], *step)
+		if err != nil {
+			return err
+		}
+		return report([]runner.Result{*res})
+	case "run":
+		rf := flag.NewFlagSet("run", flag.ContinueOnError)
+		max := rf.Int("max", 20, "the most steps to run")
+		budget := rf.Float64("budget", 0, "stop once this many USD are spent (0: no limit)")
+		if err := rf.Parse(rest[1:]); err != nil {
+			return err
+		}
+		res, err := r.Run(*max, *budget)
+		if rerr := report(res); err == nil {
+			err = rerr
+		}
+		return err
 	case "state":
 		if len(rest) != 2 {
 			return fmt.Errorf("usage: factory state <ID>")
@@ -130,6 +189,55 @@ func run(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
+}
+
+// loadAdapter: the --config file, else the adapter as the base holds it
+// (so an item that changes it takes effect when it merges), else the file in
+// the checkout.
+func loadAdapter(repo, config string) (*adapter.Adapter, error) {
+	if config != "" {
+		return adapter.Load(config)
+	}
+	cmd := exec.Command("git", "show", "origin/main:"+adapter.DefaultPath)
+	cmd.Dir = repo
+	if b, err := cmd.Output(); err == nil {
+		return adapter.Parse(b, "origin/main:"+adapter.DefaultPath)
+	}
+	return adapter.Resolve(repo, "")
+}
+
+// pluginDir is the factory checkout the binary was built in (bin/factory),
+// so each session loads the same skills and agents.
+func pluginDir() string {
+	if d := os.Getenv("FACTORY_PLUGIN_DIR"); d != "" {
+		return d
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	exe, _ = filepath.EvalSymlinks(exe)
+	root := filepath.Dir(filepath.Dir(exe))
+	if _, err := os.Stat(filepath.Join(root, ".claude-plugin", "plugin.json")); err == nil {
+		return root
+	}
+	return ""
+}
+
+func report(list []runner.Result) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tSTEP\tFROM\tTO\tRESULT\tATTEMPTS\tCOST")
+	total := 0.0
+	for _, r := range list {
+		out := "stuck"
+		if r.Advanced {
+			out = "advanced"
+		}
+		total += r.CostUSD
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t$%.2f\n", r.Item, r.Step, r.From, r.To, out, r.Attempts, r.CostUSD)
+	}
+	fmt.Fprintf(w, "\t\t\t\t\ttotal\t$%.2f\n", total)
+	return w.Flush()
 }
 
 func print(asJSON bool, list []state.State) error {

@@ -30,7 +30,7 @@ Ship $0's branch, from its worktree.
    - where the gate ran: the command and the sha it ran at;
    - Not checked: the checks that didn't run, as plain bullets, or "None";
    - one "Gotchas" line if something here would trip the next session.
-6. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. If Claude Code's permission check refuses the merge, don't retry
+6. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 
 ## What good looks like

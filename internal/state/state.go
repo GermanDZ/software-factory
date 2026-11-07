@@ -95,11 +95,13 @@ type PRLookup func(branch string) (*PR, error)
 
 // Engine derives states for one repository.
 type Engine struct {
-	Root     string
-	Adapter  *adapter.Adapter
-	Items    map[string]items.Item
-	LookupPR PRLookup
-	branches []string
+	Root    string
+	Adapter *adapter.Adapter
+	Items   map[string]items.Item
+	// BaseItems are the items as the base holds them, before any branch.
+	BaseItems map[string]items.Item
+	LookupPR  PRLookup
+	branches  []string
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -129,7 +131,11 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 			brs = append(brs, strings.TrimPrefix(ref, "refs/remotes/"))
 		}
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, LookupPR: lookup, branches: brs}
+	base := make(map[string]items.Item, len(its))
+	for k, v := range its {
+		base[k] = v
+	}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, LookupPR: lookup, branches: brs}
 	if err := e.overlayBranches(); err != nil {
 		return nil, err
 	}
@@ -267,7 +273,12 @@ func (e *Engine) Of(id string) (s State, err error) {
 
 	// The ship step sets status: done on the branch before the PR merges,
 	// so done counts only once no open PR carries it.
+	// With no forge there is no pull request to wait for: the ship step
+	// fast-forwards the base, so done counts once the base says so.
+	noForge := e.Adapter.Forge == "none"
 	switch {
+	case it.Status == "done" && noForge && e.BaseItems[id].Status != "done":
+		s.Notes = append(s.Notes, "done on its branch, not yet in "+e.Adapter.Base)
 	case it.Status == "done" && !open:
 		s.State = Done
 		return s, nil

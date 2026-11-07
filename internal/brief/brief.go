@@ -63,7 +63,9 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			}
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
-		Merge: mergeRule(a.Merge),
+		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(a.Base, "origin/")),
+		Forge:      a.Forge,
+		BaseBranch: strings.TrimPrefix(a.Base, "origin/"),
 	})
 	if err != nil {
 		return nil, err
@@ -185,8 +187,13 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	return &Brief{Step: st, State: s, Text: b.String()}, nil
 }
 
-func mergeRule(m string) string {
-	if m == "self" {
+func mergeRule(merge, forge, baseBranch string) string {
+	switch {
+	case forge == "none" && merge == "self":
+		return "Then merge it yourself, since the repository lets Claude merge green work: with no forge that is a fast-forward of the base, `git push origin HEAD:" + baseBranch + "`. If the push is refused because the base moved, merge the base again, run the gate again, and push again."
+	case forge == "none":
+		return "Don't merge: the owner does. Say the branch is ready and name it."
+	case merge == "self":
 		return "The repository lets Claude merge its own green pull request: once the gate is green, merge it."
 	}
 	return "Don't merge: the owner does. Give the owner the pull request's URL."

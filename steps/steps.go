@@ -23,18 +23,21 @@ var files embed.FS
 
 // Step is one step file.
 type Step struct {
-	Step         string   `yaml:"step"`
-	Skill        string   `yaml:"skill"`
-	Description  string   `yaml:"description"`
-	ArgumentHint string   `yaml:"argument_hint"`
-	Model        string   `yaml:"model"`
-	Effort       string   `yaml:"effort"`
-	From         []string `yaml:"from"`  // states the step starts from
-	To           []string `yaml:"to"`    // states that mean it worked
-	Reads        []string `yaml:"reads"` // the parts of the brief it needs
-	Source       string   `yaml:"source"`
-	Judgment     []string `yaml:"judgment"`
-	Body         string   `yaml:"-"`
+	Step         string `yaml:"step"`
+	Skill        string `yaml:"skill"`
+	Description  string `yaml:"description"`
+	ArgumentHint string `yaml:"argument_hint"`
+	Model        string `yaml:"model"`
+	Effort       string `yaml:"effort"`
+	// Scope is item (default) or project: a project step runs once, in the
+	// repository's main checkout, and is not a node of the item graph.
+	Scope    string   `yaml:"scope"`
+	From     []string `yaml:"from"`  // states the step starts from
+	To       []string `yaml:"to"`    // states that mean it worked
+	Reads    []string `yaml:"reads"` // the parts of the brief it needs
+	Source   string   `yaml:"source"`
+	Judgment []string `yaml:"judgment"`
+	Body     string   `yaml:"-"`
 }
 
 // All reads every step, in file-name order.
@@ -93,7 +96,7 @@ func parse(b []byte) (Step, error) {
 	switch {
 	case s.Step == "" || s.Skill == "" || s.Description == "" || s.Model == "":
 		return s, fmt.Errorf("step, skill, description and model are required")
-	case len(s.From) == 0 || len(s.To) == 0:
+	case s.Scope != "project" && (len(s.From) == 0 || len(s.To) == 0):
 		return s, fmt.Errorf("from and to are required")
 	case len(s.Judgment) < 3 || len(s.Judgment) > 8:
 		return s, fmt.Errorf("judgment has %d bullets, want 3–8", len(s.Judgment))
@@ -110,6 +113,12 @@ type Ctx struct {
 	Cmd func(name string) string
 	// Merge says, as a sentence, whether to merge the pull request.
 	Merge string
+	// Forge is github or none (the adapter's forge).
+	Forge string
+	// BaseBranch is the base's branch on origin: main for origin/main.
+	BaseBranch string
+	// Input is a project step's input file (the stakeholder brief).
+	Input string
 }
 
 // Render fills the step's body.
@@ -137,7 +146,10 @@ var SkillCtx = Ctx{
 	Cmd: func(name string) string {
 		return "the adapter's `" + name + "` command"
 	},
-	Merge: "If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL.",
+	Merge:      "If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.)",
+	Forge:      "github",
+	BaseBranch: "main",
+	Input:      "$ARGUMENTS",
 }
 
 // SkillFile is the SKILL.md generated from the step.
@@ -156,6 +168,14 @@ func (s Step) SkillFile() (string, error) {
 		fmt.Fprintf(&b, "effort: %s\n", s.Effort)
 	}
 	fmt.Fprintf(&b, "---\n\n<!-- Generated from steps/%s.md by `go test ./steps -update`. Edit that file, not this one. -->\n\n", s.Step)
+	if s.Scope == "project" {
+		b.WriteString(body)
+		b.WriteString("\n\n## What good looks like\n\n")
+		for _, j := range s.Judgment {
+			fmt.Fprintf(&b, "- %s\n", j)
+		}
+		return b.String(), nil
+	}
 	b.WriteString("The item is $0. The repository's adapter, `.claude/factory.yml`, gives\n")
 	b.WriteString("`<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,\n")
 	b.WriteString("and the `commands` named below. If the `factory` command is installed,\n")
