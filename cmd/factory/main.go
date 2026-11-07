@@ -41,6 +41,8 @@ func run(args []string) error {
 	offline := fs.Bool("offline", false, "don't ask GitHub for pull requests")
 	fetch := fs.Bool("fetch", false, "git fetch before reading")
 	asJSON := fs.Bool("json", false, "print JSON")
+	var allowCmds multi
+	fs.Var(&allowCmds, "allow-cmd", "a command adapters may allow beyond the safe list (repeatable; operator only)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -48,7 +50,7 @@ func run(args []string) error {
 	if len(rest) == 0 {
 		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log")
 	}
-	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr}
+	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
 		if len(rest) != 2 {
 			return fmt.Errorf("usage: factory inception <stakeholder-brief.md>")
@@ -190,6 +192,11 @@ func run(args []string) error {
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 // loadAdapter: the --config file, else the adapter as the base holds it
 // (so an item that changes it takes effect when it merges), else the file in

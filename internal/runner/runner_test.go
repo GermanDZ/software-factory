@@ -93,12 +93,20 @@ func TestTheAdapterCannotWidenPermissions(t *testing.T) {
 		{PermissionMode: "auto", AllowedTools: []string{"Bash(python3:*)"}},
 		{PermissionMode: "auto", AllowedTools: []string{"Bash(/bin/sh:*)"}},
 	} {
-		if checkSession(s) == nil {
+		if checkSession(s, nil) == nil {
 			t.Errorf("%+v was accepted", s)
 		}
 	}
-	if err := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash(git:*)"}}); err != nil {
+	if err := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash(git:*)"}}, nil); err != nil {
 		t.Error(err)
+	}
+	for _, cmd := range []string{"SH", "Python3", "bash", "rake"} {
+		if checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(" + cmd + ":*)"}}, nil) == nil {
+			t.Errorf("%s is not on the list but was allowed", cmd)
+		}
+	}
+	if err := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(rake:*)"}}, []string{"rake"}); err != nil {
+		t.Errorf("the operator allowed rake: %v", err)
 	}
 }
 

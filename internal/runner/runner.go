@@ -35,6 +35,9 @@ type Runner struct {
 	Adapter   *adapter.Adapter // nil: read from Root after inception
 	PluginDir string           // the factory plugin, loaded into each session
 	Claude    string           // the claude binary (default "claude")
+	// AllowCommands are commands the operator lets adapters allow beyond
+	// SafeCommands.
+	AllowCommands []string
 	Out       io.Writer        // progress lines
 	// Engine builds a fresh engine; each check re-reads the repository.
 	Engine func() (*state.Engine, error)
@@ -307,7 +310,7 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if bin == "" {
 		bin = "claude"
 	}
-	if err := checkSession(a.Session); err != nil {
+	if err := checkSession(a.Session, r.AllowCommands); err != nil {
 		return nil, err
 	}
 	args := []string{"-p", "--output-format", "json", "--model", st.Model, "--permission-mode", a.Session.PermissionMode}
@@ -356,11 +359,11 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 // toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
 var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
 
-// wrappers run any command they're given, so a rule for one allows all.
-var wrappers = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "fish": true,
-	"env": true, "xargs": true, "eval": true, "exec": true, "command": true, "nohup": true,
-	"timeout": true, "nice": true, "sudo": true, "doas": true, "find": true, "awk": true, "sed": true,
-	"perl": true, "ruby": true, "php": true, "node": true, "deno": true, "bun": true, "osascript": true}
+// SafeCommands are the commands an adapter may allow by name: build,
+// test and version-control tools. A command outside this list is allowed
+// only when the operator names it (Runner.AllowCommands, --allow-cmd),
+// never by the repository alone.
+var SafeCommands = []string{"make", "go", "gofmt", "git", "npm", "cargo", "mvn", "gradle", "ls", "cat", "grep", "mkdir"}
 
 var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
 
@@ -368,7 +371,7 @@ var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
 // itself widen what its sessions may do. The adapter is a file any merged
 // branch can change, so it may pick a supervised mode and name scoped
 // tools, but never bypass the permission check or allow every command.
-func checkSession(s adapter.Session) error {
+func checkSession(s adapter.Session, extra []string) error {
 	switch s.PermissionMode {
 	case "auto", "acceptEdits", "default", "dontAsk", "plan":
 	default:
@@ -382,8 +385,8 @@ func checkSession(s adapter.Session) error {
 		if m == nil {
 			return fmt.Errorf("session.allowed_tools %q is not a scoped Bash rule like Bash(make:*)", t)
 		}
-		if wrappers[m[1]] || strings.HasPrefix(m[1], "python") {
-			return fmt.Errorf("session.allowed_tools %q names a shell, interpreter or wrapper, which runs any command", t)
+		if !slices.Contains(SafeCommands, m[1]) && !slices.Contains(extra, m[1]) {
+			return fmt.Errorf("session.allowed_tools %q: %s is not one of the commands an adapter may allow (%s); the operator can add it with --allow-cmd %s", t, m[1], strings.Join(SafeCommands, ", "), m[1])
 		}
 		if t == "Bash" || t == "*" || t == "Bash(*)" || t == "Bash(:*)" {
 			return fmt.Errorf("session.allowed_tools %q allows every command; name the commands, e.g. Bash(make:*)", t)
