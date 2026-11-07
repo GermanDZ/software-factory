@@ -19,7 +19,7 @@ It grew out of the process two repositories already follow (kaze-webapp's `docs/
 
 - [`docs/vision.md`](docs/vision.md): the problem, who it is for, scope, success measures, milestones.
 - [`docs/design.md`](docs/design.md): the design and why: the state graph, what the engine will not do, judges, models, the tool harness, lineage. [`docs/landscape.md`](docs/landscape.md): other agentic SDLCs, taken and rejected.
-- [`docs/architecture.md`](docs/architecture.md): the code: packages, the path of one step, formats, invariants, where to add things.
+- [`docs/architecture/`](docs/architecture/README.md): the code in 4+1 views: logical, process, development, physical, and the scenarios that tie them to the tests.
 - [`docs/process.md`](docs/process.md): how this repository works on itself. [`docs/decisions/`](docs/decisions/): every call, one file each. [`docs/gotchas.md`](docs/gotchas.md): traps.
 - [`CLAUDE.md`](CLAUDE.md): where a session starts.
 

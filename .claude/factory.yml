@@ -5,7 +5,7 @@ test_globs: ["*_test.go"]
 order: [milestone, priority, id]
 skip_plan_kinds: [bug, chore]
 decisions: docs/decisions
-read_first: [CLAUDE.md, docs/process.md, docs/architecture.md, docs/gotchas.md]
+read_first: [CLAUDE.md, docs/process.md, docs/architecture/README.md, docs/gotchas.md]
 forge: github
 merge: owner
 commands:

@@ -39,6 +39,8 @@ A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `doc
 
 A session runs one step on one item: `sf-plan`, `sf-build`, `sf-ship`, as [the design](design.md#the-graph) orders them. Bugs and chores skip the plan. The brief for the next step is `bin/factory brief <ID>`; `bin/factory step <ID>` runs it headless. When you finish a step, `bin/factory state <ID>` must read the step's target state; that is the only judgment the engine makes.
 
+Before planning or building, read [the architecture](architecture/README.md): the [scenarios](architecture/scenarios.md) and the view the change lives in. A plan names the invariants it keeps and the extension point it uses, both from the view's "For the next milestones". A change the views don't cover, or one that breaks an invariant, is a decision (§6) before it is code.
+
 ## 5. Ship and merge
 
 The ship step merges the base, runs the acceptance reviewer and `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
@@ -53,13 +55,14 @@ A decision is `docs/decisions/D-NNN.md`: `# D-NNN — the call in one line`, the
 
 ## 8. What a session leaves behind
 
-Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
+Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching [architecture view](architecture/README.md) and its scenario in the same commit. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
 
 ## 9. What enforces what
 
 | Rule | Enforced by |
 |---|---|
 | Items parse; id equals file name; done items' criteria are named by tests | `tools/process/conformance_test.go` (`make check`) |
+| The architecture views name every package, state, step and field, quote real tests, and link to real files | `tools/process/architecture_test.go` (`make check`) |
 | Skills match steps; steps match the graph | `steps/steps_test.go` |
 | Format, vet, tests, build | `make check`, and CI on every push and pull request |
 | State and next step | `bin/factory status`, read from git |

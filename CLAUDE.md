@@ -9,7 +9,7 @@ Read in this order:
 1. [`docs/process.md`](docs/process.md): how we work: items, criteria named by tests, branches, decisions, steps.
 2. `make roadmap`: every item with its derived state and next step (reads `origin/main`, so fetch first).
 3. [`docs/vision.md`](docs/vision.md): the problem, who it is for, scope, measures, milestones.
-4. [`docs/design.md`](docs/design.md): the design and why: the state graph, what the engine will not do, judges, models, lineage. [`docs/architecture.md`](docs/architecture.md): the code: packages, the path of one step, formats, invariants, where to add things.
+4. [`docs/design.md`](docs/design.md): the design and why: the state graph, what the engine will not do, judges, models, lineage. [`docs/architecture/`](docs/architecture/README.md): the code in 4+1 views (logical, process, development, physical, scenarios); read the scenarios and the view your change lives in before you plan or build.
 5. [`docs/decisions/`](docs/decisions/): every call made, one file each, append-only. [`docs/landscape.md`](docs/landscape.md): what other agentic SDLCs do and what was taken or rejected.
 6. [`docs/gotchas.md`](docs/gotchas.md): traps already found.
 
@@ -17,6 +17,7 @@ Rules that bite:
 
 - **Edit `steps/*.md`, never `skills/*/SKILL.md`.** Then `go test ./steps -update`. `make check` fails on drift.
 - **The engine reads git, not your checkout.** Items and the adapter are read from `origin/main` and from pushed branches. Commit and push before expecting `factory status` to change.
+- **How to build is decided from `docs/architecture/`.** A plan names the invariants it keeps and the extension point it uses, from the view's "For the next milestones"; breaking one is a decision first. A change to a package, state, step, field, runtime flow or deployment piece updates its view in the same commit; `make check` fails when a view stops naming the code (D-008).
 - **The engine adds no checks, gates or fences and never grades.** A rule it seems to need goes into a repository's tests, or into a judge's rubric (D-001, D-005). Judges are sessions whose verdict is a file; the engine only reads it.
 - **Decide, record, go on.** A call the owner has not made is the agent's choice: write it as a `proposed` decision and continue. Stop for the owner only for the cases D-005 lists.
 - **Work in your own worktree** (`../software-factory-worktrees/<ID>`), branch `<type>/<ID>-<slug>` from the latest `origin/main`, commits `type(scope): description` naming the item.
