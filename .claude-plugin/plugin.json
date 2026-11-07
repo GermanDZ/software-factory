@@ -1,0 +1,6 @@
+{
+  "name": "software-factory",
+  "description": "A delivery process for one-task Claude sessions: work items, plans, test-first builds, an independent acceptance review, and a deterministic engine that says what each item needs next.",
+  "version": "0.1.0",
+  "author": { "name": "GermanDZ" }
+}

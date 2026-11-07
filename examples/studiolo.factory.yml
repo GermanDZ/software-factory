@@ -1,0 +1,16 @@
+# studiolo's adapter. In studiolo it would live at .claude/factory.yml.
+items_dir: docs/work-items
+base: origin/main
+test_globs: ["*_test.go"]
+order: [milestone, priority, id]   # as `make roadmap` orders them
+skip_plan_kinds: [bug, chore]
+commands:
+  gate: make check
+  lint: make lint
+  test: go test -count=1 {packages}
+  next_id: make next-id P={prefix}
+  roadmap: make roadmap
+  inbox: make inbox
+  acceptance_needed: make acceptance-needed
+  acceptance: make acceptance
+merge: self   # Claude merges its own green PR (studiolo D-186)

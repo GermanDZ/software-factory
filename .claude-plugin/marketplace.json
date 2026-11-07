@@ -1,0 +1,7 @@
+{
+  "name": "software-factory",
+  "owner": { "name": "GermanDZ" },
+  "plugins": [
+    { "name": "software-factory", "source": "./", "description": "The software factory: sf-* skills, the acceptance reviewer, and the factory engine." }
+  ]
+}

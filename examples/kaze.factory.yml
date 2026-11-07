@@ -1,0 +1,15 @@
+# kaze-webapp's adapter. In kaze-webapp it would live at .claude/factory.yml.
+items_dir: docs/work-items
+base: origin/main
+test_globs: ["test/**/*_test.rb", "test/**/*.rb"]
+order: [priority, id]              # as bin/roadmap orders them
+skip_plan_kinds: [bug, chore]
+commands:
+  gate: bin/ci --system
+  fast: bin/ci --fast
+  test: bin/rails test {paths}
+  next_id: bin/next-id {prefix} --fetch
+  roadmap: bin/roadmap
+  inbox: bin/inbox
+  worktree: bin/worktree {id} {branch}
+merge: owner  # the owner merges (kaze D-076)

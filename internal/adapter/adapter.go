@@ -1,0 +1,69 @@
+// Package adapter reads a repository's factory.yml: where its work items
+// live, how its branches and tests name them, and the commands each step
+// runs. The engine names no repository's tooling itself (D-001).
+package adapter
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+// DefaultPath is where a repository keeps its adapter.
+const DefaultPath = ".claude/factory.yml"
+
+// Adapter is one repository's factory.yml.
+type Adapter struct {
+	// ItemsDir holds one <ID>.md per work item; <ID>/plan.md is its plan.
+	ItemsDir string `yaml:"items_dir"`
+	// Base is the ref branches are compared with, e.g. origin/main.
+	Base string `yaml:"base"`
+	// TestGlobs are the pathspecs a criterion's name is searched in.
+	TestGlobs []string `yaml:"test_globs"`
+	// Order sorts ready items: any of milestone, priority, id.
+	Order []string `yaml:"order"`
+	// Small kinds skip the plan step (default bug and chore).
+	SkipPlanKinds []string `yaml:"skip_plan_kinds"`
+	// Commands are the repository's own tools, run by the skills, never
+	// by the engine's state function.
+	Commands map[string]string `yaml:"commands"`
+}
+
+// Load reads the adapter at path and fills defaults.
+func Load(path string) (*Adapter, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var a Adapter
+	if err := yaml.Unmarshal(b, &a); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	a.defaults()
+	return &a, nil
+}
+
+// Resolve finds the adapter: the path given, or DefaultPath under root.
+func Resolve(root, path string) (*Adapter, error) {
+	if path == "" {
+		path = filepath.Join(root, DefaultPath)
+	}
+	return Load(path)
+}
+
+func (a *Adapter) defaults() {
+	if a.ItemsDir == "" {
+		a.ItemsDir = "docs/work-items"
+	}
+	if a.Base == "" {
+		a.Base = "origin/main"
+	}
+	if len(a.Order) == 0 {
+		a.Order = []string{"priority", "id"}
+	}
+	if a.SkipPlanKinds == nil {
+		a.SkipPlanKinds = []string{"bug", "chore"}
+	}
+}

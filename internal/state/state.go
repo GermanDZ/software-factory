@@ -1,0 +1,412 @@
+// Package state works out where each work item stands from what the
+// repository already holds: its frontmatter, its branch, its plan, the
+// tests that name its criteria, and its pull request. Nothing is stored;
+// the same inputs always give the same state (D-001).
+package state
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/items"
+)
+
+// Name is a node of the graph (docs/design.md).
+type Name string
+
+const (
+	Done       Name = "done"        // status: done
+	Parked     Name = "parked"      // status: parked
+	Blocked    Name = "blocked"     // a dependency isn't done
+	Unready    Name = "unready"     // no testable criteria
+	Ready      Name = "ready"       // can start: no branch yet
+	Claimed    Name = "claimed"     // branch pushed, no plan, no work
+	NeedsOwner Name = "needs-owner" // the plan has open owner questions
+	Planned    Name = "planned"     // plan.md, no work yet
+	Building   Name = "building"    // work on the branch, criteria not all named
+	Built      Name = "built"       // every criterion named by a test on the branch
+	Filing     Name = "filing"      // a pull request that only files or plans the item
+	Shipped    Name = "shipped"     // pull request open with the work
+)
+
+// Next is the step that moves an item on: a skill a session runs, or
+// "owner" for an edge the engine never crosses.
+var nextStep = map[Name]string{
+	Ready:      "sf-plan",
+	Claimed:    "sf-plan",
+	Planned:    "sf-build",
+	Building:   "sf-build",
+	Built:      "sf-ship",
+	Filing:     "merge",
+	Shipped:    "merge",
+	NeedsOwner: "owner",
+	Blocked:    "",
+	Unready:    "owner",
+}
+
+// State is one item's derived state and the evidence for it.
+type State struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	State    Name     `json:"state"`
+	Next     string   `json:"next,omitempty"`
+	Branch   string   `json:"branch,omitempty"`
+	PR       string   `json:"pr,omitempty"`
+	Missing  []string `json:"missing,omitempty"` // criteria no test names yet
+	Waiting  []string `json:"waiting,omitempty"` // dependencies not done
+	Notes    []string `json:"notes,omitempty"`
+	Priority string   `json:"priority,omitempty"`
+}
+
+// PR is what the forge says about a branch's pull request.
+type PR struct {
+	Number int    `json:"number"`
+	State  string `json:"state"` // OPEN, MERGED, CLOSED
+	URL    string `json:"url"`
+}
+
+// PRLookup finds a branch's pull request; nil means offline.
+type PRLookup func(branch string) (*PR, error)
+
+// Engine derives states for one repository.
+type Engine struct {
+	Root     string
+	Adapter  *adapter.Adapter
+	Items    map[string]items.Item
+	LookupPR PRLookup
+	branches []string
+}
+
+// New loads the items and branches of the repository at root. Items are
+// read from git, never the working tree: the base's items, then on top the
+// item each branch names, as that branch has it. An item filed or moved to
+// in-progress on its own branch is seen before it merges, and an
+// uncommitted edit in some checkout changes nothing.
+func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
+	its, err := items.LoadRef(root, a.Base, a.ItemsDir)
+	if err != nil {
+		return nil, err
+	}
+	// Full names, so a local branch called origin/x can't pass for a remote.
+	out, err := git(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	if err != nil {
+		return nil, err
+	}
+	var brs []string
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		ref := strings.TrimSpace(sc.Text())
+		switch {
+		case ref == "" || ref == "refs/remotes/origin/HEAD":
+		case strings.HasPrefix(ref, "refs/heads/"):
+			brs = append(brs, strings.TrimPrefix(ref, "refs/heads/"))
+		case strings.HasPrefix(ref, "refs/remotes/"):
+			brs = append(brs, strings.TrimPrefix(ref, "refs/remotes/"))
+		}
+	}
+	e := &Engine{Root: root, Adapter: a, Items: its, LookupPR: lookup, branches: brs}
+	if err := e.overlayBranches(); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+var itemFileRe = regexp.MustCompile(`([A-Z]+-\d+)\.md$`)
+
+// overlayBranches takes, for each branch, the version of its own item that
+// the branch holds, when that differs from the base's.
+func (e *Engine) overlayBranches() error {
+	seen := map[string]bool{}
+	for _, b := range e.branches {
+		short := strings.TrimPrefix(b, "origin/")
+		out, err := git(e.Root, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
+		if err != nil {
+			continue // unrelated history, or a branch git can't compare
+		}
+		for _, f := range strings.Fields(string(out)) {
+			m := itemFileRe.FindStringSubmatch(f)
+			if m == nil || !regexp.MustCompile(`(^|/)`+regexp.QuoteMeta(m[1])+`(-|$)`).MatchString(short) {
+				continue // only the item the branch is named after
+			}
+			ref, _ := e.branchFor(m[1])
+			if ref != b || seen[m[1]] {
+				continue
+			}
+			body, err := git(e.Root, "show", b+":"+f)
+			if err != nil {
+				continue // deleted on the branch
+			}
+			it, err := items.Parse(body)
+			if err != nil {
+				return fmt.Errorf("%s:%s: %w", b, f, err)
+			}
+			if it.ID == "" {
+				it.ID = m[1]
+			}
+			e.Items[it.ID] = it
+			seen[m[1]] = true
+		}
+	}
+	return nil
+}
+
+// branchFor finds the item's branch: a remote one (the claim) before a
+// local one. A branch belongs to an item when the id is a whole segment:
+// feat/T-15-x is T-15's, not T-156's.
+func (e *Engine) branchFor(id string) (ref, name string) {
+	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
+	base := e.Adapter.Base
+	var local string
+	for _, b := range e.branches {
+		short := b
+		remote := strings.HasPrefix(b, "origin/")
+		if remote {
+			short = strings.TrimPrefix(b, "origin/")
+		}
+		if b == base || short == "main" || short == "master" || !re.MatchString(short) {
+			continue
+		}
+		if remote {
+			return b, short
+		}
+		if local == "" {
+			local = b
+		}
+	}
+	if local != "" {
+		return local, local
+	}
+	return "", ""
+}
+
+// Of derives one item's state.
+func (e *Engine) Of(id string) (s State, err error) {
+	it, ok := e.Items[id]
+	if !ok {
+		return State{}, fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
+	}
+	s = State{ID: id, Title: it.Title, Priority: it.Priority}
+	defer func() { s.Next = e.next(it, s.State) }()
+
+	ref, name := e.branchFor(id)
+	var pr *PR
+	if ref != "" && e.LookupPR != nil {
+		if pr, err = e.LookupPR(name); err != nil {
+			s.Notes = append(s.Notes, "pull request lookup failed: "+err.Error())
+			pr, err = nil, nil
+		}
+	}
+	open := pr != nil && pr.State == "OPEN"
+	if pr != nil && !open {
+		// A merged or closed PR's branch no longer claims the item: a
+		// filing PR merged, or a stage merged and the next one is owed.
+		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL)
+		ref, name = "", ""
+	}
+	s.Branch = name
+	if open {
+		s.PR = pr.URL
+	}
+
+	// The ship step sets status: done on the branch before the PR merges,
+	// so done counts only once no open PR carries it.
+	switch {
+	case it.Status == "done" && !open:
+		s.State = Done
+		return s, nil
+	case it.Status == "parked":
+		s.State = Parked
+		return s, nil
+	}
+	for _, d := range it.DependsOn {
+		if dep, ok := e.Items[d]; !ok || dep.Status != "done" {
+			s.Waiting = append(s.Waiting, d)
+		}
+	}
+	criteria := it.Criteria()
+	planPath := e.Adapter.ItemsDir + "/" + id + "/plan.md"
+
+	if ref == "" {
+		switch {
+		case len(s.Waiting) > 0:
+			s.State = Blocked
+		case len(criteria) == 0 && it.Kind != "chore":
+			s.State = Unready
+			s.Notes = append(s.Notes, "no AC-n criteria")
+		case e.exists(e.Adapter.Base, planPath) && e.openQuestions(e.Adapter.Base, id):
+			s.State = NeedsOwner
+			s.Notes = append(s.Notes, "plan.md has open owner questions")
+		case e.exists(e.Adapter.Base, planPath):
+			s.State = Planned
+		default:
+			s.State = Ready
+			if it.Status == "in-progress" && pr == nil {
+				s.Notes = append(s.Notes, "status is in-progress but no branch claims it")
+			}
+		}
+		return s, nil
+	}
+
+	plan := e.exists(ref, planPath) || e.exists(e.Adapter.Base, planPath)
+	work := e.hasWork(ref)
+	s.Missing = e.missing(ref, id, criteria)
+	switch {
+	case open && !work:
+		s.State = Filing
+		s.Missing = nil
+	case open:
+		s.State = Shipped
+	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
+		s.State = Built
+	case work:
+		s.State = Building
+	case plan && e.openQuestions(ref, id):
+		s.State = NeedsOwner
+		s.Notes = append(s.Notes, "plan.md has open owner questions")
+	case plan:
+		s.State = Planned
+	default:
+		s.State = Claimed
+	}
+	return s, nil
+}
+
+func (e *Engine) next(it items.Item, n Name) string {
+	step := nextStep[n]
+	if (n == Ready || n == Claimed) && slices.Contains(e.Adapter.SkipPlanKinds, it.Kind) {
+		return "sf-build"
+	}
+	return step
+}
+
+// All derives every item's state, open items only unless all is set,
+// ordered as the adapter says.
+func (e *Engine) All(all bool) ([]State, error) {
+	list := make([]items.Item, 0, len(e.Items))
+	for _, it := range e.Items {
+		list = append(list, it)
+	}
+	items.Sort(list, e.Adapter.Order)
+	out := make([]State, 0, len(list))
+	for _, it := range list {
+		s, err := e.Of(it.ID)
+		if err != nil {
+			return nil, err
+		}
+		if all || s.State != Done {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// NextReady is the first item, in the adapter's order, that is ready to
+// start: no branch claims it and its dependencies are done. Items already
+// in flight are not "next"; `factory status` lists them.
+func (e *Engine) NextReady() (*State, error) {
+	list := make([]items.Item, 0, len(e.Items))
+	for _, it := range e.Items {
+		if it.Status == "pending" || it.Status == "in-progress" {
+			list = append(list, it)
+		}
+	}
+	items.Sort(list, e.Adapter.Order)
+	for _, it := range list {
+		s, err := e.Of(it.ID)
+		if err != nil {
+			return nil, err
+		}
+		if s.State == Ready {
+			return &s, nil
+		}
+	}
+	return nil, nil
+}
+
+func (e *Engine) exists(ref, path string) bool {
+	_, err := git(e.Root, "cat-file", "-e", ref+":"+path)
+	return err == nil
+}
+
+// hasWork: the branch has commits beyond the base that change anything
+// besides the work items themselves (filing and claiming an item is not work).
+func (e *Engine) hasWork(ref string) bool {
+	out, err := git(e.Root, "rev-list", "--count", e.Adapter.Base+".."+ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	return err == nil && strings.TrimSpace(string(out)) != "0"
+}
+
+// missing lists the criteria whose "<ID> AC-n" no test file on ref names.
+// Like the repositories' own conformance tests, the id and criterion must
+// appear together; a word boundary keeps AC-1 from matching AC-10.
+func (e *Engine) missing(ref, id string, criteria []string) []string {
+	var out []string
+	for _, ac := range criteria {
+		args := []string{"grep", "-q", "-E", regexp.QuoteMeta(id+" "+ac) + `([^0-9]|$)`, ref, "--"}
+		args = append(args, e.Adapter.TestGlobs...)
+		if _, err := git(e.Root, args...); err != nil {
+			out = append(out, ac)
+		}
+	}
+	return out
+}
+
+var questionsRe = regexp.MustCompile(`(?ims)^##+\s*owner questions\s*$(.*?)(^##\s|\z)`)
+
+// openQuestions: plan.md's "Owner questions" section says something other
+// than none. Answered questions move to "Answers taken" (kaze's sf-plan).
+func (e *Engine) openQuestions(ref, id string) bool {
+	path := e.Adapter.ItemsDir + "/" + id + "/plan.md"
+	b, err := git(e.Root, "show", ref+":"+path)
+	if err != nil {
+		b, err = git(e.Root, "show", e.Adapter.Base+":"+path)
+		if err != nil {
+			return false
+		}
+	}
+	m := questionsRe.FindSubmatch(b)
+	if m == nil {
+		return false
+	}
+	body := strings.ToLower(strings.TrimSpace(string(m[1])))
+	body = strings.Trim(body, "-* .")
+	return body != "" && body != "none"
+}
+
+func git(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+// GitHubPR looks a branch's pull request up with the gh CLI.
+func GitHubPR(root string) PRLookup {
+	return func(branch string) (*PR, error) {
+		cmd := exec.Command("gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url", "--limit", "1")
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, err
+		}
+		var prs []PR
+		if err := json.Unmarshal(out, &prs); err != nil {
+			return nil, err
+		}
+		if len(prs) == 0 {
+			return nil, nil
+		}
+		return &prs[0], nil
+	}
+}
