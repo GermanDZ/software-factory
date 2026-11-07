@@ -158,6 +158,27 @@ func TestStates(t *testing.T) {
 		}
 	})
 
+	t.Run("a local branch ahead of its remote is read before it is pushed", func(t *testing.T) {
+		r.git("switch", "-q", "-c", "feat/T-3-local", "main")
+		r.write("docs/work-items/T-3.md", item("T-3", "in-progress", "feature", "", "AC-1"))
+		r.commit("claim")
+		r.git("push", "-q", "-u", "origin", "feat/T-3-local")
+		r.write("y_test.go", "package x\n// t.Run(\"T-3 AC-1: works\")\n")
+		r.commit("build, not pushed")
+		got := r.state(r.engine(nil), "T-3")
+		if got.State != Built || got.Branch != "feat/T-3-local" {
+			t.Fatalf("unpushed build: %+v", got)
+		}
+		// A local branch behind its remote (another clone pushed) is not:
+		// the remote is read.
+		r.git("push", "-q")
+		r.git("reset", "-q", "--hard", "HEAD~1")
+		if got := r.state(r.engine(nil), "T-3").State; got != Built {
+			t.Fatalf("local behind remote: %s", got)
+		}
+		r.git("switch", "-q", "main")
+	})
+
 	t.Run("an open PR with the work is shipped even when the branch says done", func(t *testing.T) {
 		r.write("docs/work-items/T-2.md", item("T-2", "done", "feature", "T-1", "AC-1", "AC-10"))
 		r.commit("done")

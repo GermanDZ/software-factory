@@ -1,0 +1,52 @@
+---
+name: sf-build
+description: Build one stage of a planned work item test-first, or fix a filed bug or chore. Use when an item is planned or building, or a bug or chore is ready.
+argument-hint: <ID> [stage]
+model: opus
+effort: medium
+---
+
+<!-- Generated from steps/build.md by `go test ./steps -update`. Edit that file, not this one. -->
+
+The item is $0. The repository's adapter, `.claude/factory.yml`, gives
+`<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,
+and the `commands` named below. If the `factory` command is installed,
+`factory brief $0 --step build` prints this step with all of them filled
+in, plus the item, its plan and the decisions it cites.
+
+Build $0 on its branch, in its own worktree. The plan is
+<items_dir>/$0/plan.md; for a bug or chore with no plan, the item is the
+spec. If no branch claims the item yet, claim it first: a branch
+`<type>/$0-<slug>` from <base>, `status: in-progress` in its work item,
+pushed.
+
+The stage is the one named, or else the first stage in the plan whose criteria
+no test names yet. For a bug, state the cause in two sentences with file:line
+before changing code.
+
+For each AC-n in the stage, write the test named "$0 AC-n: …" first, watch
+it fail, then make it pass. The name goes in the test's declaration; a comment
+doesn't count. The test must reach the system (a request, a persisted record, a
+real file, the real binary) and assert on output the code produced, not on a
+value the test supplied.
+
+Finish the stage before you end the turn. Don't stop between criteria to report
+progress or offer to carry on. Stop early only for an owner question the plan
+doesn't answer or a check you can't make green, and say which. Don't start the
+next stage.
+
+Update the docs the change affects. Commit as `type(scope): description` naming
+$0. Don't push; the ship step pushes after the gate.
+
+Done means you ran the adapter's `test` command on what you touched and the adapter's `fast` command, and
+read their output. If a check can't run here, say which and why instead of
+calling the stage done.
+
+## What good looks like
+
+- Reuses code that already does the job instead of adding a parallel path.
+- Each test sets up a known state, checks a result decided before the code was written, and leaves nothing behind.
+- Each test fails without the change; it would still fail if the feature's branch or template were deleted.
+- Covers the boundary and error cases the criterion implies, not only the main path.
+- Refactors in small steps with the tests green after each; the code is at least as clear as it was.
+- The docs the change affects are updated in the same commits.

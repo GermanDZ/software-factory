@@ -1,0 +1,492 @@
+// Package runner starts the sessions: one headless `claude -p` per step of
+// one item, in the item's own worktree. It judges a step only by the state
+// the engine reads afterwards, never by what the session says; when the
+// state isn't reached it resumes the session naming what is missing, up to
+// the adapter's retries, then calls the item stuck (D-001).
+//
+// The runner adds no checks of its own. What it records is the run log, one
+// line per session, kept in the git directory so it is never committed and
+// never read as state.
+package runner
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
+)
+
+// Runner runs steps in one repository.
+type Runner struct {
+	Root      string           // the repository's main checkout
+	Adapter   *adapter.Adapter // nil: read from Root after inception
+	PluginDir string           // the factory plugin, loaded into each session
+	Claude    string           // the claude binary (default "claude")
+	// AllowCommands are commands the operator lets adapters allow beyond
+	// SafeCommands.
+	AllowCommands []string
+	Out           io.Writer // progress lines
+	// Engine builds a fresh engine; each check re-reads the repository.
+	Engine func() (*state.Engine, error)
+}
+
+// Session is what one claude -p call reported.
+type Session struct {
+	ID       string  `json:"session_id"`
+	Cost     float64 `json:"total_cost_usd"`
+	Turns    int     `json:"num_turns"`
+	Duration int     `json:"duration_ms"`
+	IsError  bool    `json:"is_error"`
+	Result   string  `json:"result"`
+	Subtype  string  `json:"subtype"`
+}
+
+// Entry is one line of the run log.
+type Entry struct {
+	Time     time.Time `json:"time"`
+	Item     string    `json:"item"`
+	Step     string    `json:"step"`
+	Attempt  int       `json:"attempt"`
+	Model    string    `json:"model"`
+	Session  string    `json:"session,omitempty"`
+	Turns    int       `json:"turns"`
+	CostUSD  float64   `json:"cost_usd"`
+	Seconds  float64   `json:"seconds"`
+	From     string    `json:"from"`
+	Reached  string    `json:"reached"`
+	Outcome  string    `json:"outcome"` // advanced, retry, stuck, error
+	Missing  []string  `json:"missing,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Worktree string    `json:"worktree,omitempty"`
+}
+
+// Result is how one step ended.
+type Result struct {
+	Item, Step string
+	From, To   state.Name
+	Advanced   bool
+	Attempts   int
+	CostUSD    float64
+}
+
+func (r *Runner) logf(format string, args ...any) {
+	if r.Out != nil {
+		fmt.Fprintf(r.Out, "factory: "+format+"\n", args...)
+	}
+}
+
+// Step runs one step of one item: the step named, or the item's next.
+func (r *Runner) Step(id, stepName string) (*Result, error) {
+	e, err := r.Engine()
+	if err != nil {
+		return nil, err
+	}
+	b, err := brief.Build(e, id, stepName)
+	if err != nil {
+		return nil, err
+	}
+	st := b.Step
+	wt, err := r.worktree(e, id)
+	if err != nil {
+		return nil, err
+	}
+	res := &Result{Item: id, Step: st.Step, From: b.State.State}
+	prompt := b.Text
+	sessionID := ""
+	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
+		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, b.State.State, attempt, wt)
+		start := time.Now()
+		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
+		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model,
+			From: string(b.State.State), Seconds: time.Since(start).Seconds(), Worktree: wt}
+		if sess != nil {
+			sessionID = sess.ID
+			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+			res.CostUSD += sess.Cost
+		}
+		res.Attempts = attempt
+
+		e2, err := r.Engine()
+		if err != nil {
+			return res, err
+		}
+		now, err := e2.Of(id)
+		if err != nil {
+			return res, err
+		}
+		res.To = now.State
+		entry.Reached, entry.Missing = string(now.State), now.Missing
+		if runErr != nil {
+			entry.Error = runErr.Error()
+		}
+		if slices.Contains(st.To, string(now.State)) {
+			entry.Outcome = "advanced"
+			res.Advanced = true
+			r.record(entry)
+			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
+			return res, nil
+		}
+		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
+			entry.Outcome = "stuck"
+			r.record(entry)
+			r.logf("%s: stuck at %s after %d attempts", id, now.State, attempt)
+			return res, nil
+		}
+		entry.Outcome = "retry"
+		r.record(entry)
+		prompt = retryPrompt(id, st, now, runErr)
+		r.logf("%s: reads %s, not %s; resuming the session", id, now.State, strings.Join(st.To, " or "))
+	}
+	return res, nil
+}
+
+// retryPrompt names what the engine found, in the session that was meant
+// to fix it.
+func retryPrompt(id string, st steps.Step, now state.State, runErr error) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "The factory read the repository after your turn: `factory state %s` is %s, and this step must reach %s.\n",
+		id, now.State, strings.Join(st.To, " or "))
+	if now.Branch != "" {
+		fmt.Fprintf(&b, "It read branch `%s`.\n", now.Branch)
+	} else {
+		b.WriteString("No branch claims the item: create and push its branch.\n")
+	}
+	if len(now.Missing) > 0 {
+		fmt.Fprintf(&b, "No test on the branch names: %s (the id and criterion together, e.g. \"%s %s\").\n",
+			strings.Join(now.Missing, ", "), id, now.Missing[0])
+	}
+	for _, n := range now.Notes {
+		fmt.Fprintf(&b, "Note: %s.\n", n)
+	}
+	if runErr != nil {
+		fmt.Fprintf(&b, "The session ended with: %s.\n", runErr)
+	}
+	b.WriteString("Finish the step as the brief says, commit, and end your turn. If you cannot, say exactly what blocks you.")
+	return b.String()
+}
+
+// Run steps items until none needs a session, max steps have run, or the
+// budget is spent: in-flight items first, in the adapter's order, then the
+// next ready one. An item that sticks is skipped for the rest of the run.
+func (r *Runner) Run(max int, budget float64) ([]Result, error) {
+	var out []Result
+	skip := map[string]bool{}
+	spent := 0.0
+	for len(out) < max {
+		if budget > 0 && spent >= budget {
+			r.logf("budget of $%.2f spent", budget)
+			break
+		}
+		e, err := r.Engine()
+		if err != nil {
+			return out, err
+		}
+		id, err := pick(e, skip)
+		if err != nil {
+			return out, err
+		}
+		if id == "" {
+			r.logf("no item needs a session")
+			break
+		}
+		res, err := r.Step(id, "")
+		if err != nil {
+			return out, err
+		}
+		out = append(out, *res)
+		spent += res.CostUSD
+		if !res.Advanced {
+			skip[id] = true
+		}
+	}
+	return out, nil
+}
+
+// pick: the first in-flight item whose next step is a session's, then the
+// next ready item.
+func pick(e *state.Engine, skip map[string]bool) (string, error) {
+	all, err := e.All(false)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range all {
+		if s.Branch != "" && strings.HasPrefix(s.Next, "sf-") && !skip[s.ID] {
+			return s.ID, nil
+		}
+	}
+	for _, s := range all {
+		if s.State == state.Ready && !skip[s.ID] {
+			return s.ID, nil
+		}
+	}
+	return "", nil
+}
+
+// Inception runs the project step in the main checkout, with the
+// stakeholder brief as its input, and checks the repository has an adapter
+// and work items afterwards.
+func (r *Runner) Inception(input string) error {
+	st, err := steps.Get("inception")
+	if err != nil {
+		return err
+	}
+	text, err := os.ReadFile(input)
+	if err != nil {
+		return err
+	}
+	body, err := st.Render(steps.Ctx{ID: "", Base: "origin/main", Items: "docs/work-items",
+		Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: "main", Input: filepath.Base(input)})
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n%s\n\n## What good looks like\n\n", st.Skill, body)
+	for _, j := range st.Judgment {
+		fmt.Fprintf(&b, "- %s\n", j)
+	}
+	fmt.Fprintf(&b, "\n## The stakeholder brief (%s)\n\n````markdown\n%s\n````\n", filepath.Base(input), strings.TrimSpace(string(text)))
+
+	a := &adapter.Adapter{Session: adapter.Session{MaxBudgetUSD: 10}}
+	a.Defaults()
+	start := time.Now()
+	r.logf("inception in %s", r.Root)
+	sess, runErr := r.claude(a, r.Root, st, b.String(), "", "inception")
+	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Seconds: time.Since(start).Seconds()}
+	if sess != nil {
+		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+	}
+	if runErr != nil {
+		entry.Error = runErr.Error()
+	}
+	// The check: an adapter on the base, and items the engine can read.
+	ok := func() error {
+		if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
+			return err
+		}
+		ab, err := gitOut(r.Root, "show", "origin/main:"+adapter.DefaultPath)
+		if err != nil {
+			return fmt.Errorf("no %s on origin/main", adapter.DefaultPath)
+		}
+		ad, err := adapter.Parse(ab, adapter.DefaultPath)
+		if err != nil {
+			return err
+		}
+		e, err := state.New(r.Root, ad, nil)
+		if err != nil {
+			return err
+		}
+		if len(e.Items) == 0 {
+			return fmt.Errorf("no work items on origin/main")
+		}
+		return nil
+	}()
+	if ok != nil {
+		entry.Outcome, entry.Error = "stuck", strings.TrimSpace(entry.Error+" "+ok.Error())
+		r.record(entry)
+		return fmt.Errorf("inception did not leave a usable repository: %w", ok)
+	}
+	entry.Outcome, entry.Reached = "advanced", "incepted"
+	r.record(entry)
+	r.logf("inception done ($%.2f, %d turns)", entry.CostUSD, entry.Turns)
+	return nil
+}
+
+// claude runs one headless session and returns what it reported.
+func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, resume, tag string) (*Session, error) {
+	bin := r.Claude
+	if bin == "" {
+		bin = "claude"
+	}
+	tools, dropped, err := checkSession(a.Session, r.AllowCommands)
+	if err != nil {
+		return nil, err
+	}
+	if len(dropped) > 0 {
+		r.logf("not passing allowed_tools %s: only scoped rules for %s, or a command given with --allow-cmd", strings.Join(dropped, ", "), strings.Join(SafeCommands, ", "))
+	}
+	args := []string{"-p", "--output-format", "json", "--model", st.Model, "--permission-mode", a.Session.PermissionMode}
+	if st.Effort != "" {
+		args = append(args, "--effort", st.Effort)
+	}
+	if a.Session.MaxBudgetUSD > 0 {
+		args = append(args, "--max-budget-usd", strconv.FormatFloat(a.Session.MaxBudgetUSD, 'f', 2, 64))
+	}
+	for _, t := range tools {
+		args = append(args, "--allowedTools", t) // one rule per argument
+	}
+	if r.PluginDir != "" {
+		args = append(args, "--plugin-dir", r.PluginDir)
+	}
+	if resume != "" {
+		args = append(args, "--resume", resume)
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(prompt)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+
+	// Keep every session's output for the retrospective.
+	if logDir, lerr := r.logDir(); lerr == nil {
+		name := fmt.Sprintf("%s-%s-%s.json", time.Now().Format("20060102-150405"), tag, st.Step)
+		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o755)
+		_ = os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o644)
+		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o644)
+	}
+	var s Session
+	if jerr := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &s); jerr != nil {
+		if err == nil {
+			err = fmt.Errorf("claude printed no JSON result: %v", jerr)
+		}
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if err == nil && s.IsError {
+		err = fmt.Errorf("session ended in error (%s): %s", s.Subtype, firstLine(s.Result))
+	}
+	return &s, err
+}
+
+// toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
+var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
+
+// SafeCommands are the commands an adapter may allow by name: build,
+// test and version-control tools. A command outside this list is allowed
+// only when the operator names it (Runner.AllowCommands, --allow-cmd),
+// never by the repository alone.
+var SafeCommands = []string{"make", "go", "gofmt", "git", "npm", "cargo", "mvn", "gradle", "ls", "cat", "grep", "mkdir"}
+
+var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
+
+// checkSession refuses session settings that would let the repository
+// itself widen what its sessions may do. The adapter is a file any merged
+// branch can change, so it may pick a supervised mode and name scoped
+// tools, but never bypass the permission check or allow every command.
+func checkSession(s adapter.Session, extra []string) (kept, dropped []string, err error) {
+	switch s.PermissionMode {
+	case "auto", "acceptEdits", "default", "dontAsk", "plan":
+	default:
+		return nil, nil, fmt.Errorf("session.permission_mode %q is not allowed from the adapter (use auto, acceptEdits, default, dontAsk or plan)", s.PermissionMode)
+	}
+	// A rule that isn't a scoped rule for a listed command is dropped, not
+	// fatal: dropping a rule only ever narrows what the session may do.
+	for _, t := range s.AllowedTools {
+		m := toolRe.FindStringSubmatch(t)
+		if m == nil || (!slices.Contains(SafeCommands, m[1]) && !slices.Contains(extra, m[1])) {
+			dropped = append(dropped, t)
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept, dropped, nil
+}
+
+// worktree is the item's own worktree: reused when it exists, made on the
+// item's branch when one claims it, else detached at the base for the
+// session to branch in.
+func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
+	if !idRe.MatchString(id) {
+		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
+	}
+	dir := e.Adapter.Session.Worktrees
+	if dir == "" {
+		dir = filepath.Join("..", filepath.Base(absPath(r.Root))+"-worktrees")
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(r.Root, dir)
+	}
+	path := filepath.Join(dir, id)
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	_, branch := e.Ref(id)
+	args := []string{"worktree", "add", "--detach", path, e.Adapter.Base}
+	if branch != "" {
+		if _, err := gitOut(r.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+			args = []string{"worktree", "add", path, branch}
+		} else {
+			args = []string{"worktree", "add", "--track", "-b", branch, path, "origin/" + branch}
+		}
+	}
+	if _, err := gitOut(r.Root, args...); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func (r *Runner) logDir() (string, error) {
+	out, err := gitOut(r.Root, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	d := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(d) {
+		d = filepath.Join(r.Root, d)
+	}
+	return filepath.Join(d, "factory"), nil
+}
+
+// LogPath is the run log: <git dir>/factory/runs.jsonl.
+func (r *Runner) LogPath() (string, error) {
+	d, err := r.logDir()
+	return filepath.Join(d, "runs.jsonl"), err
+}
+
+func (r *Runner) record(e Entry) {
+	p, err := r.LogPath()
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	b, _ := json.Marshal(e)
+	f.Write(append(b, '\n'))
+}
+
+func gitOut(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+func absPath(p string) string {
+	a, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return a
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}

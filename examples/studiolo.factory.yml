@@ -8,9 +8,12 @@ commands:
   gate: make check
   lint: make lint
   test: go test -count=1 {packages}
+  fast: make lint test
   next_id: make next-id P={prefix}
   roadmap: make roadmap
   inbox: make inbox
   acceptance_needed: make acceptance-needed
   acceptance: make acceptance
 merge: self   # Claude merges its own green PR (studiolo D-186)
+decisions: docs/decisions        # one file per decision (studiolo D-181)
+read_first: [CLAUDE.md, docs/process.md, docs/gotchas.md]

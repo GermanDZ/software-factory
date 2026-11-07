@@ -1,30 +1,54 @@
 # Software factory
 
-A delivery process that runs one work item per Claude session, and an engine that says, from what the repository already holds, what each item needs next.
+A delivery process that runs one work item per Claude session, and an engine that says, from what the repository already holds, what each item needs next, briefs the session, runs it, and judges it by the state it leaves behind.
 
-It grew out of the process two repositories already follow (kaze-webapp's `docs/process.md`, and studiolo's, which copied it). Kaze's `/sf-*` skills were its first form. This repository makes the shared part one thing both use, so the copies stop drifting.
+It grew out of the process two repositories already follow (kaze-webapp's `docs/process.md`, and studiolo's, which copied it), and out of what kaze learned retiring two heavier engines. This repository makes the shared part one thing both use, so the copies stop drifting. It develops itself through the same process (D-004).
 
 ## Parts
 
 | Part | Where | Status |
 |---|---|---|
-| The engine, `factory` | `cmd/factory`, `internal/` | `state`, `status`, `next`: read-only |
-| The skills: `sf-item`, `sf-plan`, `sf-build`, `sf-ship`, `sf-run` | `skills/` | next: ported from kaze |
-| The acceptance reviewer | `agents/` | next: ported from kaze |
-| A repository's adapter | `<repo>/.claude/factory.yml` (examples in `examples/`) | studiolo and kaze drafted |
+| The engine, `factory` | `cmd/factory`, `internal/` | `status`, `state`, `next`, `brief` read; `step`, `run`, `inception` start sessions; `log` prints the run log |
+| The step library | `steps/*.md` | `plan`, `build`, `ship`, `inception`: the one source for each step's instructions and "what good looks like" |
+| The skills | `skills/sf-*` | generated from `steps/` (`make skills`); a test fails on drift |
+| The acceptance reviewer, `sf-ac-reviewer` | `agents/` | ported from kaze |
+| A repository's adapter | `<repo>/.claude/factory.yml` | this repository's in `.claude/`; kaze's and studiolo's drafted in `examples/` |
+| Judges, deterministic tools, model overrides, `sf-item`, parallel runs | `docs/work-items/` | the roadmap: `make roadmap` (D-005, D-006, D-007) |
 
-The design is [`docs/design.md`](docs/design.md); the calls behind it are in [`docs/decisions/`](docs/decisions/).
+## Docs
+
+- [`docs/vision.md`](docs/vision.md): the problem, who it is for, scope, success measures, milestones.
+- [`docs/design.md`](docs/design.md): the design and why: the state graph, what the engine will not do, judges, models, the tool harness, lineage. [`docs/landscape.md`](docs/landscape.md): other agentic SDLCs, taken and rejected.
+- [`docs/architecture/`](docs/architecture/README.md): the code in 4+1 views: logical, process, development, physical, and the scenarios that tie them to the tests.
+- [`docs/process.md`](docs/process.md): how this repository works on itself. [`docs/decisions/`](docs/decisions/): every call, one file each. [`docs/gotchas.md`](docs/gotchas.md): traps.
+- [`CLAUDE.md`](CLAUDE.md): where a session starts.
 
 ## Try it
 
 ```
-go build -o bin/factory ./cmd/factory
+make build
 bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml status   # what is in flight
 bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml next     # the next item to start
 bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml state T-157
+bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml brief T-157
+bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml step T-157   # one claude -p session, judged by state
+bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml run --max 5 --budget 20
 ```
 
-`--offline` skips GitHub; `--fetch` fetches first; `--json` for scripts. It changes nothing in the repository it reads.
+`brief <ID>` prints what one session needs for the item's next step (or `--step plan|build|ship`): the step with the repository's commands filled in, the item and its plan as its branch holds them, the items and decisions they cite, the files to read first, and what the engine still finds missing. `step` feeds that to `claude -p` in the item's worktree, re-reads the state afterwards, and resumes the session up to three times naming what is missing. `inception <brief.md>` starts a new repository from a stakeholder brief.
+
+`--offline` skips GitHub; `--fetch` fetches first; `--json` for scripts. The read-only commands change nothing in the repository they read; `step` and `run` change it only through the sessions they start.
+
+## Develop
+
+```
+make check        # gofmt, go vet, go test ./..., build
+make skills       # regenerate skills/ after editing steps/
+make roadmap      # this repository's items, with their derived state
+make next-id P=T  # the next free item id (BUG, D likewise)
+```
+
+The engine must run as `bin/factory` from this checkout (or with `FACTORY_PLUGIN_DIR` set) for `step` and `run` to load the plugin's skills; T-005 lifts that.
 
 ## Install the plugin
 

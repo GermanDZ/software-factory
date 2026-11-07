@@ -29,6 +29,32 @@ type Adapter struct {
 	// Commands are the repository's own tools, run by the skills, never
 	// by the engine's state function.
 	Commands map[string]string `yaml:"commands"`
+	// Decisions is where decisions live: a directory of <ID>.md files, or
+	// one .md file with a "## D-NNN" heading per decision.
+	Decisions string `yaml:"decisions"`
+	// ReadFirst are the files every session reads before working, in order.
+	// The brief lists them; it does not copy them.
+	ReadFirst []string `yaml:"read_first"`
+	// Merge is who merges a green pull request: self (Claude) or owner.
+	Merge string `yaml:"merge"`
+	// Forge is where pull requests live: github (default), or none for a
+	// repository whose only remote is a plain git one. With none, the ship
+	// step fast-forwards the base itself and an item is done only once the
+	// base says so.
+	Forge string `yaml:"forge"`
+	// Session is how `factory step` starts each claude -p session.
+	Session Session `yaml:"session"`
+}
+
+// Session configures the headless sessions the engine starts.
+type Session struct {
+	PermissionMode string   `yaml:"permission_mode"` // default auto
+	AllowedTools   []string `yaml:"allowed_tools"`
+	MaxBudgetUSD   float64  `yaml:"max_budget_usd"` // per session; 0 means no cap
+	// Worktrees is the directory item worktrees go in, relative to the
+	// repository (default ../<repo>-worktrees).
+	Worktrees string `yaml:"worktrees"`
+	Retries   int    `yaml:"retries"` // re-prompts before stuck (default 3)
 }
 
 // Load reads the adapter at path and fills defaults.
@@ -37,13 +63,21 @@ func Load(path string) (*Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Parse(b, path)
+}
+
+// Parse reads an adapter's text and fills defaults; name is for errors.
+func Parse(b []byte, name string) (*Adapter, error) {
 	var a Adapter
 	if err := yaml.Unmarshal(b, &a); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	a.defaults()
 	return &a, nil
 }
+
+// Defaults fills what an adapter built in code leaves empty.
+func (a *Adapter) Defaults() { a.defaults() }
 
 // Resolve finds the adapter: the path given, or DefaultPath under root.
 func Resolve(root, path string) (*Adapter, error) {
@@ -65,5 +99,17 @@ func (a *Adapter) defaults() {
 	}
 	if a.SkipPlanKinds == nil {
 		a.SkipPlanKinds = []string{"bug", "chore"}
+	}
+	if a.Merge == "" {
+		a.Merge = "owner"
+	}
+	if a.Forge == "" {
+		a.Forge = "github"
+	}
+	if a.Session.PermissionMode == "" {
+		a.Session.PermissionMode = "auto"
+	}
+	if a.Session.Retries == 0 {
+		a.Session.Retries = 3
 	}
 }

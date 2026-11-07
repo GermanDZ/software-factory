@@ -1,0 +1,142 @@
+# Development view
+
+Where the code lives, what depends on what, how it is built, generated and tested. One Go module, `github.com/GermanDZ/software-factory`, one binary, and a Claude Code plugin whose skills are generated from the same step files the binary embeds.
+
+## Repository layout
+
+```
+cmd/factory/            the CLI: flags, commands, output; wires the packages
+internal/adapter/       reads .claude/factory.yml and fills defaults
+internal/items/         reads work items from a directory or a git ref; sorts them
+internal/state/         the graph and the derivation of each item's state
+internal/brief/         renders one step for one item
+internal/runner/        starts claude -p sessions, judges them by state, retries, logs
+steps/                  the step library (*.md, embedded) and the skill generator
+skills/<skill>/SKILL.md generated from steps/; never edited by hand (D-002)
+agents/                 hand-written agents (sf-ac-reviewer)
+.claude-plugin/         plugin.json and marketplace.json: this checkout is the plugin
+examples/               adapters for kaze-webapp and studiolo
+tools/process/          this repository's own conformance tests (not part of the engine)
+docs/                   vision, design, process, architecture, decisions, work items, gotchas
+.claude/factory.yml     this repository's own adapter (D-004)
+Makefile                build, test, lint, check, skills, roadmap, next-id
+.github/workflows/      CI: make check on every push to main and every pull request
+```
+
+## Package map
+
+| Package | Holds | Main types and functions |
+|---|---|---|
+| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `origin/main`, else the checkout), builds the engine, dispatches the command, prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `loadAdapter`, `pluginDir`, `report`, `print` |
+| `internal/adapter` | The adapter's schema and defaults. No git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath` |
+| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. | `Item`, `Item.Criteria`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
+| `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
+| `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `MaxDecisions` |
+| `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession` |
+| `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`). | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
+| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md). | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `architecture_test.go` |
+
+## Package dependencies
+
+```mermaid
+flowchart TD
+    CLI[cmd/factory] --> ADP[internal/adapter]
+    CLI --> STATE[internal/state]
+    CLI --> BRIEF[internal/brief]
+    CLI --> RUN[internal/runner]
+    STATE --> ADP
+    STATE --> ITEMS[internal/items]
+    BRIEF --> STATE
+    BRIEF --> STEPS[steps]
+    RUN --> ADP
+    RUN --> STATE
+    RUN --> BRIEF
+    RUN --> STEPS
+    STEPSTEST[steps tests] -.-> STATE
+    PROC[tools/process tests] -.-> ITEMS
+    PROC -.-> STATE
+    PROC -.-> ADP
+    PROC -.-> STEPS
+```
+
+Dependencies point one way: `adapter`, `items` and `steps` know nothing of the rest; `state` uses the first two; `brief` adds `steps`; `runner` uses all of them; `cmd/factory` wires them. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`). External modules: `gopkg.in/yaml.v3` only.
+
+### Commands and the code behind them
+
+| Command | Code |
+|---|---|
+| `factory status [--all]` | `state.Engine.All`; without `--all` only items with a branch or waiting on the owner |
+| `factory state <ID>` | `state.Engine.Of` |
+| `factory next` | `state.Engine.NextReady` |
+| `factory brief <ID> [--step S]` | `brief.Build` |
+| `factory step <ID> [--step S]` | `runner.Runner.Step` |
+| `factory run [--max N] [--budget USD]` | `runner.Runner.Run` |
+| `factory inception <brief.md>` | `runner.Runner.Inception` |
+| `factory log` | `runner.Runner.LogPath`, printed as is |
+
+Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).
+
+## Build rules
+
+- `make build` writes `bin/factory`. The binary finds the plugin as the directory above `bin/` when it holds `.claude-plugin/plugin.json`, or `FACTORY_PLUGIN_DIR`. A rebuild while a `factory run` uses `bin/factory` elsewhere changes what the next run starts with.
+- Steps are embedded at build time: a changed step needs a rebuild to reach `factory brief`, and `make skills` to reach the plugin.
+- `skills/*/SKILL.md` are generated by `go test ./steps -update`; `TestSkillsInSync` fails on drift. Never edit them by hand.
+- `gofmt` and `go vet` are the lint (`make lint`); `make check` is lint, test and build, and is what CI runs.
+
+## Test layers
+
+| Layer | Where | What it proves |
+|---|---|---|
+| Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
+| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs |
+| Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
+| This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
+
+Not covered yet: `cmd/factory` end to end (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order, `runner.Inception`.
+
+## Tooling
+
+| Target | Does |
+|---|---|
+| `make build` | `go build -o bin/factory ./cmd/factory` |
+| `make test` | `go test -count=1 ./...` |
+| `make lint` | `gofmt -l` must be empty; `go vet ./...` |
+| `make check` | lint, test, build; CI runs it (`.github/workflows/check.yml`, Go from `go.mod`) |
+| `make skills` | regenerate `skills/` from `steps/`, then check |
+| `make roadmap` | `bin/factory --fetch --offline status --all` |
+| `make status` | `bin/factory --fetch status` |
+| `make next-id P=T\|BUG\|D` | the next free id across files and every local and remote branch |
+
+## For the next milestones
+
+### Invariants a change must not break
+
+| Invariant | Enforced by |
+|---|---|
+| Dependencies point one way; `adapter`, `items` and `steps` import no other package of this module | Review; this view's graph |
+| Steps are the only source; skills are generated | `TestSkillsInSync` (D-002) |
+| Every state a step names is derived; every skill the graph names has a step | `TestStepsMatchTheGraph` |
+| The read-only commands have no side effect on the repository they read | Review; `cmd/factory` dispatch |
+| Every package is in this view | `tools/process/architecture_test.go` |
+| Every criterion of a done item is named by a test declaration | `TestDoneItemsCriteriaAreNamedByTests` |
+| Format, vet, tests and build pass | `make check`, CI |
+
+### Extension points
+
+| To add | Plug in at |
+|---|---|
+| A step | `steps/<name>.md` with valid frontmatter; if it is a node of the graph, its skill in `nextStep` and its `from` and `to`; `go test ./steps -update`, then `make check` |
+| A project-scope step (like inception) | Its own command in `cmd/factory` and a `runner` method |
+| A state | The constant, `state.Names()`, `nextStep`, `Engine.Of`, the [logical view](logical-view.md), design.md's graph, `state_test.go` |
+| A forge | Implement `state.PRLookup` and choose it in `cmd/factory` from `forge`; teach `brief.mergeRule` and the ship step's template what changes |
+| An adapter field | `adapter.Adapter` with a default in `defaults()`, the [logical view](logical-view.md#the-adapter), `examples/*.yml`, the inception step |
+| A part of the brief | A key for the step's `reads` list and a block in `brief.Build` guarded by `wants(st, key)` |
+| A CLI command | A case in `cmd/factory`'s `run`; keep read-only commands free of side effects |
+| A deterministic tool (D-007, once T-011 lands) | `internal/tools`, registered, called from a step as `{{tool "name"}}` or listed in `before:`/`after:`; a repository swaps it with `tools:` in its adapter; `factory-tool-<name>` on the path is picked up without code |
+| A package | Anywhere under `internal/`, named in the package map above (the architecture test fails until it is) |
+
+### Known limits
+
+- `cmd/factory` has no tests of its own; flag parsing and output are checked only by hand (T-002).
+- The plugin directory is found only from `bin/` in this checkout or `FACTORY_PLUGIN_DIR` (T-005).
+- One module holds the engine and the plugin; an adopting repository installs both from this checkout until T-005.

@@ -1,0 +1,69 @@
+# How we work
+
+The delivery process for this repository, on one page. It is the process the factory runs for other repositories (steps in `steps/`), applied to itself (D-004).
+
+**The repository is the process.** Work items, decisions and design docs are plain files. `make check` and the tests enforce what matters; the factory engine reads the rest and says what each item needs next.
+
+## 1. Work items
+
+One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work-items/_TEMPLATE.md). A plan goes in `docs/work-items/<ID>/plan.md`.
+
+| Field | Required | Values |
+|---|---|---|
+| `id` | yes | same as the file name: `T-003`, `BUG-001` |
+| `title` | yes | one line, what changes for whom |
+| `status` | yes | `pending`, `in-progress`, `done`, or `parked` |
+| `kind` | yes | `feature`, `bug`, `chore` |
+| `priority` | yes | `critical`, `high`, `medium`, `low` |
+| `milestone` | yes | `M1`, `M2`, … ([vision.md](vision.md#milestones)) |
+| `depends_on` | no | ids of other items; the engine holds the item until they are done |
+| `acceptance` | features and bugs | a list of `"AC-n <criterion>"` strings; a chore may have none |
+
+`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`) gives the next free id, reading files and every branch. Take the id, set `status: in-progress`, branch, and push: a pushed branch is the claim.
+
+## 2. Criteria are named by tests
+
+Each `AC-n` of a `done` item is named in the declaration of the test that proves it, id and criterion together:
+
+```go
+t.Run("T-003 AC-1: the generated skill matches the step", func(t *testing.T) { … })
+```
+
+A comment does not count, and `AC-1` is not `AC-10`. `tools/process/conformance_test.go` enforces this in `make check`; the engine reads the same names to decide that an item is `built`. The test has to reach the system: a real temp git repository, the real binary, a rendered step. Asserting a value the test itself supplied proves nothing.
+
+## 3. Branches, worktrees and commits
+
+A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `docs`; the id is a whole segment so `T-1` never claims `T-15`'s branch. Work in your own worktree (`git worktree add ../software-factory-worktrees/<ID> …`); never switch, reset or stash in a checkout you did not create. Start each branch from the latest `origin/main`. Commits are `type(scope): description` and name the item.
+
+## 4. Steps
+
+A session runs one step on one item: `sf-plan`, `sf-build`, `sf-ship`, as [the design](design.md#the-graph) orders them. Bugs and chores skip the plan. The brief for the next step is `bin/factory brief <ID>`; `bin/factory step <ID>` runs it headless. When you finish a step, `bin/factory state <ID>` must read the step's target state; that is the only judgment the engine makes.
+
+Before planning or building, read [the architecture](architecture/README.md): the [scenarios](architecture/scenarios.md) and the view the change lives in. A plan names the invariants it keeps and the extension point it uses, both from the view's "For the next milestones". A change the views don't cover, or one that breaks an invariant, is a decision (§6) before it is code.
+
+## 5. Ship and merge
+
+The ship step merges the base, runs the acceptance reviewer and `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
+
+## 6. Decisions
+
+A decision is `docs/decisions/D-NNN.md`: `# D-NNN — the call in one line`, then Date, status (`proposed` or `accepted`), Accepted by, Context, Decision, Consequences, Supersedes. Decisions are append-only: a later one supersedes an earlier one; none is edited after acceptance except to mark it superseded. A call the brief or the owner did not make is marked "(agent's choice)" and is the owner's to overrule in review. Draft the decision in the plan; write the file in the build.
+
+## 7. The step library and the skills
+
+`steps/*.md` is the only source for what a session is told. `skills/*/SKILL.md` is generated: run `go test ./steps -update` after editing a step, never edit a skill by hand. `go test ./steps` fails when they drift or when a step names a state the engine does not have (D-002).
+
+## 8. What a session leaves behind
+
+Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching [architecture view](architecture/README.md) and its scenario in the same commit. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
+
+## 9. What enforces what
+
+| Rule | Enforced by |
+|---|---|
+| Items parse; id equals file name; done items' criteria are named by tests | `tools/process/conformance_test.go` (`make check`) |
+| The architecture views name every package, state, step and field, quote real tests, and link to real files | `tools/process/architecture_test.go` (`make check`) |
+| Skills match steps; steps match the graph | `steps/steps_test.go` |
+| Format, vet, tests, build | `make check`, and CI on every push and pull request |
+| State and next step | `bin/factory status`, read from git |
+| Merge | the owner |
