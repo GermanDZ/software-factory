@@ -310,8 +310,12 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if bin == "" {
 		bin = "claude"
 	}
-	if err := checkSession(a.Session, r.AllowCommands); err != nil {
+	tools, dropped, err := checkSession(a.Session, r.AllowCommands)
+	if err != nil {
 		return nil, err
+	}
+	if len(dropped) > 0 {
+		r.logf("not passing allowed_tools %s: only scoped rules for %s, or a command given with --allow-cmd", strings.Join(dropped, ", "), strings.Join(SafeCommands, ", "))
 	}
 	args := []string{"-p", "--output-format", "json", "--model", st.Model, "--permission-mode", a.Session.PermissionMode}
 	if st.Effort != "" {
@@ -320,7 +324,7 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if a.Session.MaxBudgetUSD > 0 {
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(a.Session.MaxBudgetUSD, 'f', 2, 64))
 	}
-	for _, t := range a.Session.AllowedTools {
+	for _, t := range tools {
 		args = append(args, "--allowedTools", t) // one rule per argument
 	}
 	if r.PluginDir != "" {
@@ -334,7 +338,7 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 
 	// Keep every session's output for the retrospective.
 	if logDir, lerr := r.logDir(); lerr == nil {
@@ -371,28 +375,23 @@ var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
 // itself widen what its sessions may do. The adapter is a file any merged
 // branch can change, so it may pick a supervised mode and name scoped
 // tools, but never bypass the permission check or allow every command.
-func checkSession(s adapter.Session, extra []string) error {
+func checkSession(s adapter.Session, extra []string) (kept, dropped []string, err error) {
 	switch s.PermissionMode {
 	case "auto", "acceptEdits", "default", "dontAsk", "plan":
 	default:
-		return fmt.Errorf("session.permission_mode %q is not allowed from the adapter (use auto, acceptEdits, default, dontAsk or plan)", s.PermissionMode)
+		return nil, nil, fmt.Errorf("session.permission_mode %q is not allowed from the adapter (use auto, acceptEdits, default, dontAsk or plan)", s.PermissionMode)
 	}
+	// A rule that isn't a scoped rule for a listed command is dropped, not
+	// fatal: dropping a rule only ever narrows what the session may do.
 	for _, t := range s.AllowedTools {
-		if strings.ContainsAny(t, " \t\n,") {
-			return fmt.Errorf("session.allowed_tools %q holds more than one rule; give one per entry, with no spaces or commas", t)
-		}
 		m := toolRe.FindStringSubmatch(t)
-		if m == nil {
-			return fmt.Errorf("session.allowed_tools %q is not a scoped Bash rule like Bash(make:*)", t)
+		if m == nil || (!slices.Contains(SafeCommands, m[1]) && !slices.Contains(extra, m[1])) {
+			dropped = append(dropped, t)
+			continue
 		}
-		if !slices.Contains(SafeCommands, m[1]) && !slices.Contains(extra, m[1]) {
-			return fmt.Errorf("session.allowed_tools %q: %s is not one of the commands an adapter may allow (%s); the operator can add it with --allow-cmd %s", t, m[1], strings.Join(SafeCommands, ", "), m[1])
-		}
-		if t == "Bash" || t == "*" || t == "Bash(*)" || t == "Bash(:*)" {
-			return fmt.Errorf("session.allowed_tools %q allows every command; name the commands, e.g. Bash(make:*)", t)
-		}
+		kept = append(kept, t)
 	}
-	return nil
+	return kept, dropped, nil
 }
 
 // worktree is the item's own worktree: reused when it exists, made on the

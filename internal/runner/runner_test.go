@@ -84,29 +84,21 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 }
 
 func TestTheAdapterCannotWidenPermissions(t *testing.T) {
-	for _, s := range []adapter.Session{
-		{PermissionMode: "bypassPermissions"},
-		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash"}},
-		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*) Bash"}},
-		{PermissionMode: "auto", AllowedTools: []string{"Read,Bash"}},
-		{PermissionMode: "auto", AllowedTools: []string{"Bash(sh:*)"}},
-		{PermissionMode: "auto", AllowedTools: []string{"Bash(python3:*)"}},
-		{PermissionMode: "auto", AllowedTools: []string{"Bash(/bin/sh:*)"}},
-	} {
-		if checkSession(s, nil) == nil {
-			t.Errorf("%+v was accepted", s)
-		}
+	if _, _, err := checkSession(adapter.Session{PermissionMode: "bypassPermissions"}, nil); err == nil {
+		t.Error("bypassPermissions was accepted")
 	}
-	if err := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash(git:*)"}}, nil); err != nil {
-		t.Error(err)
+	s := adapter.Session{PermissionMode: "auto", AllowedTools: []string{
+		"Bash(make:*)", "Bash(git:*)", // kept
+		"Bash", "*", "Bash(*)", "Bash(make:*) Bash", "Read,Bash", "Bash(sh:*)", "Bash(SH:*)",
+		"Bash(Python3:*)", "Bash(/bin/sh:*)", "Bash(sqlite3:*)", "Bash(rake:*)",
+	}}
+	kept, dropped, err := checkSession(s, nil)
+	if err != nil || strings.Join(kept, " ") != "Bash(make:*) Bash(git:*)" || len(dropped) != 11 {
+		t.Errorf("kept %v, dropped %v, %v", kept, dropped, err)
 	}
-	for _, cmd := range []string{"SH", "Python3", "bash", "rake"} {
-		if checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(" + cmd + ":*)"}}, nil) == nil {
-			t.Errorf("%s is not on the list but was allowed", cmd)
-		}
-	}
-	if err := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(rake:*)"}}, []string{"rake"}); err != nil {
-		t.Errorf("the operator allowed rake: %v", err)
+	kept, _, _ = checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(rake:*)"}}, []string{"rake"})
+	if len(kept) != 1 {
+		t.Error("the operator allowed rake, but it was dropped")
 	}
 }
 
