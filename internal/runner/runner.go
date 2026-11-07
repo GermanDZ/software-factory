@@ -306,6 +306,9 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if bin == "" {
 		bin = "claude"
 	}
+	if err := checkSession(a.Session); err != nil {
+		return nil, err
+	}
 	args := []string{"-p", "--output-format", "json", "--model", st.Model, "--permission-mode", a.Session.PermissionMode}
 	if st.Effort != "" {
 		args = append(args, "--effort", st.Effort)
@@ -347,6 +350,25 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		err = fmt.Errorf("session ended in error (%s): %s", s.Subtype, firstLine(s.Result))
 	}
 	return &s, err
+}
+
+// checkSession refuses session settings that would let the repository
+// itself widen what its sessions may do. The adapter is a file any merged
+// branch can change, so it may pick a supervised mode and name scoped
+// tools, but never bypass the permission check or allow every command.
+func checkSession(s adapter.Session) error {
+	switch s.PermissionMode {
+	case "auto", "acceptEdits", "default", "dontAsk", "plan":
+	default:
+		return fmt.Errorf("session.permission_mode %q is not allowed from the adapter (use auto, acceptEdits, default, dontAsk or plan)", s.PermissionMode)
+	}
+	for _, t := range s.AllowedTools {
+		t = strings.TrimSpace(t)
+		if t == "Bash" || t == "*" || t == "Bash(*)" || t == "Bash(:*)" {
+			return fmt.Errorf("session.allowed_tools %q allows every command; name the commands, e.g. Bash(make:*)", t)
+		}
+	}
+	return nil
 }
 
 // worktree is the item's own worktree: reused when it exists, made on the

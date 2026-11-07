@@ -82,3 +82,17 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 		t.Errorf("the session did not run in the item's worktree: %v", err)
 	}
 }
+
+func TestTheAdapterCannotWidenPermissions(t *testing.T) {
+	for _, s := range []adapter.Session{
+		{PermissionMode: "bypassPermissions"},
+		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash"}},
+	} {
+		if checkSession(s) == nil {
+			t.Errorf("%+v was accepted", s)
+		}
+	}
+	if err := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash(git:*)"}}); err != nil {
+		t.Error(err)
+	}
+}

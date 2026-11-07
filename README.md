@@ -14,7 +14,7 @@ It grew out of the process two repositories already follow (kaze-webapp's `docs/
 | The acceptance reviewer, `sf-ac-reviewer` | `agents/` | ported from kaze |
 | A repository's adapter | `<repo>/.claude/factory.yml` (examples in `examples/`) | studiolo and kaze drafted |
 
-The design is [`docs/design.md`](docs/design.md); the calls behind it are in [`docs/decisions/`](docs/decisions/).
+The design is [`docs/design.md`](docs/design.md); the calls behind it are in [`docs/decisions/`](docs/decisions/); how it compares with other agentic SDLCs is [`docs/landscape.md`](docs/landscape.md).
 
 ## Try it
 
