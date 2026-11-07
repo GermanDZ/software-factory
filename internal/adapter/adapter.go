@@ -29,6 +29,14 @@ type Adapter struct {
 	// Commands are the repository's own tools, run by the skills, never
 	// by the engine's state function.
 	Commands map[string]string `yaml:"commands"`
+	// Decisions is where decisions live: a directory of <ID>.md files, or
+	// one .md file with a "## D-NNN" heading per decision.
+	Decisions string `yaml:"decisions"`
+	// ReadFirst are the files every session reads before working, in order.
+	// The brief lists them; it does not copy them.
+	ReadFirst []string `yaml:"read_first"`
+	// Merge is who merges a green pull request: self (Claude) or owner.
+	Merge string `yaml:"merge"`
 }
 
 // Load reads the adapter at path and fills defaults.
@@ -65,5 +73,8 @@ func (a *Adapter) defaults() {
 	}
 	if a.SkipPlanKinds == nil {
 		a.SkipPlanKinds = []string{"bug", "chore"}
+	}
+	if a.Merge == "" {
+		a.Merge = "owner"
 	}
 }

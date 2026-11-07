@@ -1,0 +1,120 @@
+package brief
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
+)
+
+func run(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, out)
+	}
+}
+
+func write(t *testing.T, dir, path, body string) {
+	t.Helper()
+	p := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fixture: a clone with T-1 (done), T-2 citing T-1, D-1 and D-9 (missing),
+// and T-2 claimed and planned on its own pushed branch.
+func fixture(t *testing.T, decisions string) *state.Engine {
+	t.Helper()
+	root := t.TempDir()
+	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
+	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
+	run(t, root, "git", "clone", "-q", up, dir)
+	run(t, dir, "git", "config", "user.email", "t@example.com")
+	run(t, dir, "git", "config", "user.name", "t")
+	write(t, dir, "docs/work-items/T-1.md", "---\nid: T-1\ntitle: first\nstatus: done\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n")
+	write(t, dir, "docs/work-items/T-2.md", "---\nid: T-2\ntitle: second\nstatus: pending\nkind: feature\npriority: high\ndepends_on: [T-1]\nacceptance: [\"AC-1 x\", \"AC-2 y\"]\n---\n\n# T-2\n\nBuilds on T-1, as D-1 says; see D-9.\n")
+	write(t, dir, "docs/decisions/D-1.md", "# D-1 — the first call\n")
+	write(t, dir, "docs/decisions.md", "# Decisions\n\n## D-1 — the first call, in one file\n\nbody\n\n## D-2 — another\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "init")
+	run(t, dir, "git", "push", "-q", "origin", "main")
+	run(t, dir, "git", "switch", "-q", "-c", "feat/T-2-second")
+	write(t, dir, "docs/work-items/T-2/plan.md", "# plan\n\n## Owner questions\n\nNone.\n\n## Stages\n\n1. AC-1, AC-2\n")
+	write(t, dir, "x_test.go", "package x\n// T-2 AC-1\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "plan and half")
+	run(t, dir, "git", "push", "-q", "-u", "origin", "feat/T-2-second")
+
+	a := &adapter.Adapter{ItemsDir: "docs/work-items", Base: "origin/main", TestGlobs: []string{"*_test.go"},
+		Order: []string{"priority", "id"}, SkipPlanKinds: []string{"bug", "chore"}, Merge: "owner",
+		Decisions: decisions, ReadFirst: []string{"CLAUDE.md"},
+		Commands: map[string]string{"gate": "make check", "test": "go test {packages}"}}
+	e, err := state.New(dir, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestBrief(t *testing.T) {
+	e := fixture(t, "docs/decisions")
+	b, err := Build(e, "T-2", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Step.Step != "build" || b.State.State != state.Building {
+		t.Fatalf("step %s from %s, want build from building", b.Step.Step, b.State.State)
+	}
+	for _, want := range []string{
+		"`factory state T-2` must read built",
+		"- Branch: `feat/T-2-second`",
+		"- Criteria no test names yet: AC-2",
+		"`go test {packages}` on what you touched",
+		"the `fast` command (the adapter names none",
+		"## The plan (`docs/work-items/T-2/plan.md`)",
+		"- T-1 (done): first",
+		"# D-1 — the first call\n",
+		"Also cited, not copied here: D-9 (not found in docs/decisions).",
+		"- `CLAUDE.md`",
+	} {
+		if !strings.Contains(b.Text, want) {
+			t.Errorf("brief lacks %q", want)
+		}
+	}
+
+	t.Run("a decision log in one file gives the decision's section", func(t *testing.T) {
+		b, err := Build(fixture(t, "docs/decisions.md"), "T-2", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.Text, "## D-1 — the first call, in one file\n\nbody\n````") || strings.Contains(b.Text, "D-2 — another") {
+			t.Errorf("wrong section:\n%s", b.Text)
+		}
+	})
+
+	t.Run("a named step out of order is briefed with a warning", func(t *testing.T) {
+		b, err := Build(e, "T-2", "ship")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.Text, "this step starts from built: check") || !strings.Contains(b.Text, "Don't merge: the owner does.") {
+			t.Errorf("no warning or merge rule:\n%s", b.Text)
+		}
+	})
+
+	t.Run("an item waiting on the owner has no brief unless a step is named", func(t *testing.T) {
+		if _, err := Build(e, "T-1", ""); err == nil {
+			t.Error("a done item got a brief")
+		}
+	})
+}

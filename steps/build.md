@@ -1,0 +1,47 @@
+---
+step: build
+skill: sf-build
+description: Build one stage of a planned work item test-first, or fix a filed bug or chore. Use when an item is planned or building, or a bug or chore is ready.
+argument_hint: <ID> [stage]
+model: opus
+effort: medium
+from: [ready, claimed, planned, building]
+to: [built]
+reads: [item, plan, decisions, items, read_first, missing]
+source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
+judgment:
+  - Reuses code that already does the job instead of adding a parallel path.
+  - Each test sets up a known state, checks a result decided before the code was written, and leaves nothing behind.
+  - Each test fails without the change; it would still fail if the feature's branch or template were deleted.
+  - Covers the boundary and error cases the criterion implies, not only the main path.
+  - Refactors in small steps with the tests green after each; the code is at least as clear as it was.
+  - The docs the change affects are updated in the same commits.
+---
+
+Build {{.ID}} on its branch, in its own worktree. The plan is
+{{.Items}}/{{.ID}}/plan.md; for a bug or chore with no plan, the item is the
+spec. If no branch claims the item yet, claim it first: a branch
+`<type>/{{.ID}}-<slug>` from {{.Base}}, `status: in-progress` in its work item,
+pushed.
+
+The stage is the one named, or else the first stage in the plan whose criteria
+no test names yet. For a bug, state the cause in two sentences with file:line
+before changing code.
+
+For each AC-n in the stage, write the test named "{{.ID}} AC-n: …" first, watch
+it fail, then make it pass. The name goes in the test's declaration; a comment
+doesn't count. The test must reach the system (a request, a persisted record, a
+real file, the real binary) and assert on output the code produced, not on a
+value the test supplied.
+
+Finish the stage before you end the turn. Don't stop between criteria to report
+progress or offer to carry on. Stop early only for an owner question the plan
+doesn't answer or a check you can't make green, and say which. Don't start the
+next stage.
+
+Update the docs the change affects. Commit as `type(scope): description` naming
+{{.ID}}. Don't push; the ship step pushes after the gate.
+
+Done means you ran {{cmd "test"}} on what you touched and {{cmd "fast"}}, and
+read their output. If a check can't run here, say which and why instead of
+calling the stage done.

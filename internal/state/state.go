@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -49,6 +50,23 @@ var nextStep = map[Name]string{
 	NeedsOwner: "owner",
 	Blocked:    "",
 	Unready:    "owner",
+}
+
+// Names lists every state the engine derives.
+func Names() []Name {
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, NeedsOwner, Planned, Building, Built, Filing, Shipped}
+}
+
+// Skills lists the skills the engine names as a next step.
+func Skills() []string {
+	var out []string
+	for s := range maps.Values(nextStep) {
+		if strings.HasPrefix(s, "sf-") && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // State is one item's derived state and the evidence for it.
@@ -158,32 +176,64 @@ func (e *Engine) overlayBranches() error {
 }
 
 // branchFor finds the item's branch: a remote one (the claim) before a
-// local one. A branch belongs to an item when the id is a whole segment:
+// local one, unless the local branch of the same name is strictly ahead of
+// it: a session that built and committed but hasn't pushed yet has moved
+// the item on. A branch belongs to an item when the id is a whole segment:
 // feat/T-15-x is T-15's, not T-156's.
 func (e *Engine) branchFor(id string) (ref, name string) {
 	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
 	base := e.Adapter.Base
-	var local string
+	var local, remote string
 	for _, b := range e.branches {
 		short := b
-		remote := strings.HasPrefix(b, "origin/")
-		if remote {
+		isRemote := strings.HasPrefix(b, "origin/")
+		if isRemote {
 			short = strings.TrimPrefix(b, "origin/")
 		}
 		if b == base || short == "main" || short == "master" || !re.MatchString(short) {
 			continue
 		}
-		if remote {
-			return b, short
+		if isRemote && remote == "" {
+			remote = b
 		}
-		if local == "" {
+		if !isRemote && local == "" {
 			local = b
 		}
 	}
-	if local != "" {
+	switch {
+	case remote != "" && local == strings.TrimPrefix(remote, "origin/") && e.ahead(local, remote):
+		return local, local
+	case remote != "":
+		return remote, strings.TrimPrefix(remote, "origin/")
+	case local != "":
 		return local, local
 	}
 	return "", ""
+}
+
+// ahead: local holds every commit of remote and at least one more.
+func (e *Engine) ahead(local, remote string) bool {
+	if _, err := git(e.Root, "merge-base", "--is-ancestor", remote, local); err != nil {
+		return false
+	}
+	out, err := git(e.Root, "rev-list", "--count", remote+".."+local)
+	return err == nil && strings.TrimSpace(string(out)) != "0"
+}
+
+// Ref is the git ref the item's state is read from: its branch, or the
+// base when no branch claims it. Name is the branch's short name.
+func (e *Engine) Ref(id string) (ref, name string) {
+	ref, name = e.branchFor(id)
+	if ref == "" {
+		return e.Adapter.Base, ""
+	}
+	return ref, name
+}
+
+// Show reads path as ref holds it.
+func (e *Engine) Show(ref, path string) ([]byte, bool) {
+	b, err := git(e.Root, "show", ref+":"+path)
+	return b, err == nil
 }
 
 // Of derives one item's state.

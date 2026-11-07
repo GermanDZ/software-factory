@@ -14,7 +14,7 @@ Each Claude session should do one task well and leave the repository in a state 
 `factory state <ID>` is a pure function of:
 
 - the item's frontmatter, read from git (the base's version, or the version on the item's own branch), never from a working tree;
-- the item's branch (`<type>/<ID>-<slug>`, the id a whole segment), the remote one before a local one;
+- the item's branch (`<type>/<ID>-<slug>`, the id a whole segment), the remote one before a local one unless the local one is ahead;
 - `<items_dir>/<ID>/plan.md` on the branch or the base, and its "Owner questions" section;
 - whether the branch changes anything beyond the work items;
 - which `<ID> AC-n` names the branch's test files hold, AC-1 never counting for AC-10;
@@ -45,6 +45,8 @@ pending ────┤
 | shipped | an open PR with the work | merge |
 | done | status done and no open PR carries it | |
 
+A local branch strictly ahead of its remote counts before the remote: a build that committed but has not pushed has moved the item on. A local branch behind its remote does not.
+
 A merged or closed PR releases its branch: after a filing PR merges, the item is ready; after a stage merges, a planned item is planned again.
 
 ## What the engine will not do
@@ -57,9 +59,14 @@ Kaze ran two step engines before this one, OpenUP and loom, and retired both (ka
 - **No completion from bookkeeping.** OpenUP marked work complete when its logs were written (kaze framework defect FD-001). Here, built means tests on the branch name every criterion, and shipped means a PR exists.
 - **Nothing vendored.** The process ships as a plugin; a repository holds only its adapter, so no stale copies sit in the tree for agents to read as instructions.
 
+## Steps
+
+Each step is one file in `steps/`, in the shape of OpenUP's task library: the states it starts `from`, the states that mean it worked (`to`), the parts of the brief it `reads`, its model and effort, where its text came from, and 3–8 `judgment` bullets of what good looks like. The body is the instruction, with the repository's commands as `{{cmd "gate"}}`.
+
+The files are the only source. The skills are generated from them, and a test fails when the two drift. `factory brief` renders the same body with the adapter's real commands. The judgment bullets go to the session and the reviewer; the engine never grades them (kaze's loom and OpenUP turned judgment into gates, and both were retired).
+
 ## Next
 
-1. Port kaze's `sf-*` skills and `sf-ac-reviewer` here, naming commands through the adapter.
-2. `factory brief <ID>`: the one input a session gets (the item, its plan, cited decisions, the relevant gotchas and the commands).
-3. `factory step <ID>`: run the item's next skill as `claude -p` in its worktree, check the state after, re-prompt up to three times naming what is missing, then mark it stuck.
-4. A run log, one line per step, for cycle time, retries and cost.
+1. `sf-item` and `sf-run` as steps.
+2. `factory step <ID>`: run the item's next skill as `claude -p` in its worktree, check the state after, re-prompt up to three times naming what is missing, then mark it stuck.
+3. A run log, one line per step, for cycle time, retries and cost.

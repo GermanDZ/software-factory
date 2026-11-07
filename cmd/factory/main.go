@@ -4,6 +4,7 @@
 //	factory [--repo DIR] [--config FILE] [--offline] [--fetch] [--json] status [--all]
 //	factory ... state <ID>
 //	factory ... next
+//	factory ... brief <ID> [--step plan|build|ship]
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
@@ -38,7 +40,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S]")
 	}
 	a, err := adapter.Resolve(*repo, *config)
 	if err != nil {
@@ -88,6 +90,31 @@ func run(args []string) error {
 			list = kept
 		}
 		return print(*asJSON, list)
+	case "brief":
+		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
+		step := bf.String("step", "", "the step to brief (default: the item's next)")
+		if len(rest) < 2 {
+			return fmt.Errorf("usage: factory brief <ID> [--step S]")
+		}
+		if err := bf.Parse(rest[2:]); err != nil {
+			return err
+		}
+		b, err := brief.Build(e, rest[1], *step)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(map[string]any{
+				"id": rest[1], "step": b.Step.Step, "skill": b.Step.Skill,
+				"model": b.Step.Model, "effort": b.Step.Effort,
+				"from": b.Step.From, "to": b.Step.To,
+				"state": b.State, "brief": b.Text,
+			})
+		}
+		fmt.Print(b.Text)
+		return nil
 	case "next":
 		s, err := e.NextReady()
 		if err != nil {

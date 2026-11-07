@@ -13,3 +13,5 @@ commands:
   inbox: bin/inbox
   worktree: bin/worktree {id} {branch}
 merge: owner  # the owner merges (kaze D-076)
+decisions: docs/decisions.md     # one file, a "## D-NNN" heading each
+read_first: [AGENTS.md, docs/process.md]

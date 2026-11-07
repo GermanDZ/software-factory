@@ -1,0 +1,170 @@
+// Package steps is the factory's step library: one markdown file per step
+// (plan, build, ship), in the shape of OpenUP's task library: what the step
+// reads, the state it must reach, and 3–8 bullets of what good looks like.
+//
+// These files are the only source. The skills in skills/ are generated from
+// them (TestSkillsInSync), and `factory brief` renders them for one item with
+// the repository's own commands filled in.
+package steps
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"sort"
+	"strings"
+	"text/template"
+
+	"gopkg.in/yaml.v3"
+)
+
+//go:embed *.md
+var files embed.FS
+
+// Step is one step file.
+type Step struct {
+	Step         string   `yaml:"step"`
+	Skill        string   `yaml:"skill"`
+	Description  string   `yaml:"description"`
+	ArgumentHint string   `yaml:"argument_hint"`
+	Model        string   `yaml:"model"`
+	Effort       string   `yaml:"effort"`
+	From         []string `yaml:"from"`  // states the step starts from
+	To           []string `yaml:"to"`    // states that mean it worked
+	Reads        []string `yaml:"reads"` // the parts of the brief it needs
+	Source       string   `yaml:"source"`
+	Judgment     []string `yaml:"judgment"`
+	Body         string   `yaml:"-"`
+}
+
+// All reads every step, in file-name order.
+func All() ([]Step, error) {
+	entries, err := files.ReadDir(".")
+	if err != nil {
+		return nil, err
+	}
+	var out []Step
+	for _, e := range entries {
+		b, err := files.ReadFile(e.Name())
+		if err != nil {
+			return nil, err
+		}
+		s, err := parse(b)
+		if err != nil {
+			return nil, fmt.Errorf("steps/%s: %w", e.Name(), err)
+		}
+		if s.Step+".md" != e.Name() {
+			return nil, fmt.Errorf("steps/%s: step is %q", e.Name(), s.Step)
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Step < out[j].Step })
+	return out, nil
+}
+
+// Get finds a step by its name (build) or its skill's (sf-build).
+func Get(name string) (Step, error) {
+	all, err := All()
+	if err != nil {
+		return Step{}, err
+	}
+	for _, s := range all {
+		if s.Step == name || s.Skill == name {
+			return s, nil
+		}
+	}
+	return Step{}, fmt.Errorf("no step %q", name)
+}
+
+func parse(b []byte) (Step, error) {
+	var s Step
+	if !bytes.HasPrefix(b, []byte("---\n")) {
+		return s, fmt.Errorf("no frontmatter")
+	}
+	rest := b[4:]
+	end := bytes.Index(rest, []byte("\n---\n"))
+	if end < 0 {
+		return s, fmt.Errorf("frontmatter not closed")
+	}
+	if err := yaml.Unmarshal(rest[:end], &s); err != nil {
+		return s, err
+	}
+	s.Body = strings.TrimSpace(string(rest[end+5:]))
+	switch {
+	case s.Step == "" || s.Skill == "" || s.Description == "" || s.Model == "":
+		return s, fmt.Errorf("step, skill, description and model are required")
+	case len(s.From) == 0 || len(s.To) == 0:
+		return s, fmt.Errorf("from and to are required")
+	case len(s.Judgment) < 3 || len(s.Judgment) > 8:
+		return s, fmt.Errorf("judgment has %d bullets, want 3–8", len(s.Judgment))
+	}
+	return s, nil
+}
+
+// Ctx is what a step's body is rendered with.
+type Ctx struct {
+	ID    string // the item, or "$0" in a skill
+	Base  string // the ref branches start from
+	Items string // the work-items directory
+	// Cmd names one of the repository's commands in a sentence.
+	Cmd func(name string) string
+	// Merge says, as a sentence, whether to merge the pull request.
+	Merge string
+}
+
+// Render fills the step's body.
+func (s Step) Render(c Ctx) (string, error) {
+	t, err := template.New(s.Step).Option("missingkey=error").Funcs(template.FuncMap{
+		"cmd":   c.Cmd,
+		"merge": func() string { return c.Merge },
+	}).Parse(s.Body)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if err := t.Execute(&b, c); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// SkillCtx renders a step for its skill, where the item and the commands
+// are only known when the skill runs.
+var SkillCtx = Ctx{
+	ID:    "$0",
+	Base:  "<base>",
+	Items: "<items_dir>",
+	Cmd: func(name string) string {
+		return "the adapter's `" + name + "` command"
+	},
+	Merge: "If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL.",
+}
+
+// SkillFile is the SKILL.md generated from the step.
+func (s Step) SkillFile() (string, error) {
+	body, err := s.Render(SkillCtx)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\nname: %s\ndescription: %s\n", s.Skill, s.Description)
+	if s.ArgumentHint != "" {
+		fmt.Fprintf(&b, "argument-hint: %s\n", s.ArgumentHint)
+	}
+	fmt.Fprintf(&b, "model: %s\n", s.Model)
+	if s.Effort != "" {
+		fmt.Fprintf(&b, "effort: %s\n", s.Effort)
+	}
+	fmt.Fprintf(&b, "---\n\n<!-- Generated from steps/%s.md by `go test ./steps -update`. Edit that file, not this one. -->\n\n", s.Step)
+	b.WriteString("The item is $0. The repository's adapter, `.claude/factory.yml`, gives\n")
+	b.WriteString("`<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,\n")
+	b.WriteString("and the `commands` named below. If the `factory` command is installed,\n")
+	b.WriteString("`factory brief $0 --step " + s.Step + "` prints this step with all of them filled\n")
+	b.WriteString("in, plus the item, its plan and the decisions it cites.\n\n")
+	b.WriteString(body)
+	b.WriteString("\n\n## What good looks like\n\n")
+	for _, j := range s.Judgment {
+		fmt.Fprintf(&b, "- %s\n", j)
+	}
+	return b.String(), nil
+}
