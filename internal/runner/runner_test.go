@@ -89,6 +89,9 @@ func TestTheAdapterCannotWidenPermissions(t *testing.T) {
 		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*)", "Bash"}},
 		{PermissionMode: "auto", AllowedTools: []string{"Bash(make:*) Bash"}},
 		{PermissionMode: "auto", AllowedTools: []string{"Read,Bash"}},
+		{PermissionMode: "auto", AllowedTools: []string{"Bash(sh:*)"}},
+		{PermissionMode: "auto", AllowedTools: []string{"Bash(python3:*)"}},
+		{PermissionMode: "auto", AllowedTools: []string{"Bash(/bin/sh:*)"}},
 	} {
 		if checkSession(s) == nil {
 			t.Errorf("%+v was accepted", s)

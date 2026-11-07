@@ -354,7 +354,13 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 }
 
 // toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
-var toolRe = regexp.MustCompile(`^Bash\([A-Za-z0-9._/-]+(:\*)?\)$`)
+var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
+
+// wrappers run any command they're given, so a rule for one allows all.
+var wrappers = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "fish": true,
+	"env": true, "xargs": true, "eval": true, "exec": true, "command": true, "nohup": true,
+	"timeout": true, "nice": true, "sudo": true, "doas": true, "find": true, "awk": true, "sed": true,
+	"perl": true, "ruby": true, "php": true, "node": true, "deno": true, "bun": true, "osascript": true}
 
 var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
 
@@ -372,8 +378,12 @@ func checkSession(s adapter.Session) error {
 		if strings.ContainsAny(t, " \t\n,") {
 			return fmt.Errorf("session.allowed_tools %q holds more than one rule; give one per entry, with no spaces or commas", t)
 		}
-		if !toolRe.MatchString(t) {
+		m := toolRe.FindStringSubmatch(t)
+		if m == nil {
 			return fmt.Errorf("session.allowed_tools %q is not a scoped Bash rule like Bash(make:*)", t)
+		}
+		if wrappers[m[1]] || strings.HasPrefix(m[1], "python") {
+			return fmt.Errorf("session.allowed_tools %q names a shell, interpreter or wrapper, which runs any command", t)
 		}
 		if t == "Bash" || t == "*" || t == "Bash(*)" || t == "Bash(:*)" {
 			return fmt.Errorf("session.allowed_tools %q allows every command; name the commands, e.g. Bash(make:*)", t)
