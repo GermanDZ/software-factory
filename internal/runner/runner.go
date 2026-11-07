@@ -38,7 +38,7 @@ type Runner struct {
 	// AllowCommands are commands the operator lets adapters allow beyond
 	// SafeCommands.
 	AllowCommands []string
-	Out       io.Writer        // progress lines
+	Out           io.Writer // progress lines
 	// Engine builds a fresh engine; each check re-reads the repository.
 	Engine func() (*state.Engine, error)
 }
