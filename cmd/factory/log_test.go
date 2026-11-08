@@ -18,13 +18,9 @@ import (
 // These tests run the real binary. Their helpers are named log* so they never
 // collide with the package's other test files.
 
-// logBinary builds the factory binary into a temp dir the test removes.
+// logBinary is the binary TestMain built (main_test.go).
 func logBinary(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "factory")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
 	return bin
 }
 
