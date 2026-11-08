@@ -100,8 +100,11 @@ type Engine struct {
 	Items   map[string]items.Item
 	// BaseItems are the items as the base holds them, before any branch.
 	BaseItems map[string]items.Item
-	LookupPR  PRLookup
-	branches  []string
+	// Broken are the item files that do not parse, as the base or the
+	// item's own branch holds them; Of reads each as unready (BUG-002).
+	Broken   items.Broken
+	LookupPR PRLookup
+	branches []string
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -117,7 +120,7 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 		return nil, err
 	}
 	a.Base = full
-	its, err := items.LoadRef(root, a.Base, a.ItemsDir)
+	its, broken, err := items.LoadRef(root, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -142,18 +145,17 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 	for k, v := range its {
 		base[k] = v
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, LookupPR: lookup, branches: brs}
-	if err := e.overlayBranches(); err != nil {
-		return nil, err
-	}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs}
+	e.overlayBranches()
 	return e, nil
 }
 
 var itemFileRe = regexp.MustCompile(`([A-Z]+-\d+)\.md$`)
 
 // overlayBranches takes, for each branch, the version of its own item that
-// the branch holds, when that differs from the base's.
-func (e *Engine) overlayBranches() error {
+// the branch holds, when that differs from the base's. A version that does
+// not parse makes the item broken; one that does mends a broken base file.
+func (e *Engine) overlayBranches() {
 	seen := map[string]bool{}
 	for _, b := range e.branches {
 		short := strings.TrimPrefix(b, "origin/")
@@ -174,18 +176,20 @@ func (e *Engine) overlayBranches() error {
 			if err != nil {
 				continue // deleted on the branch
 			}
+			seen[m[1]] = true
 			it, err := items.Parse(body)
 			if err != nil {
-				return fmt.Errorf("%s:%s: %w", b, f, err)
+				e.Broken[m[1]] = fmt.Errorf("%s:%s: %w", b, f, err)
+				delete(e.Items, m[1])
+				continue
 			}
 			if it.ID == "" {
 				it.ID = m[1]
 			}
+			delete(e.Broken, m[1])
 			e.Items[it.ID] = it
-			seen[m[1]] = true
 		}
 	}
-	return nil
 }
 
 // branchFor finds the item's branch: a remote one (the claim) before a
@@ -251,6 +255,13 @@ func (e *Engine) Show(ref, path string) ([]byte, bool) {
 
 // Of derives one item's state.
 func (e *Engine) Of(id string) (s State, err error) {
+	if perr, ok := e.Broken[id]; ok {
+		// Nothing else about the item can be read; the fix is an edit to
+		// its file, on the branch that claims it if one does.
+		_, name := e.branchFor(id)
+		return State{ID: id, State: Unready, Next: nextStep[Unready], Branch: name,
+			Notes: []string{"work item does not parse: " + perr.Error()}}, nil
+	}
 	it, ok := e.Items[id]
 	if !ok {
 		return State{}, fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
@@ -357,9 +368,12 @@ func (e *Engine) next(it items.Item, n Name) string {
 // All derives every item's state, open items only unless all is set,
 // ordered as the adapter says.
 func (e *Engine) All(all bool) ([]State, error) {
-	list := make([]items.Item, 0, len(e.Items))
+	list := make([]items.Item, 0, len(e.Items)+len(e.Broken))
 	for _, it := range e.Items {
 		list = append(list, it)
+	}
+	for id := range e.Broken {
+		list = append(list, items.Item{ID: id}) // no milestone or priority: sorts last
 	}
 	items.Sort(list, e.Adapter.Order)
 	out := make([]State, 0, len(list))

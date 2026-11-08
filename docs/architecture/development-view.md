@@ -29,7 +29,7 @@ Makefile                build, test, lint, check, skills, roadmap, next-id
 |---|---|---|
 | `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `adapter.FromBase`, else the checkout), builds the engine, dispatches the command, prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `loadAdapter`, `pluginDir`, `report`, `print` |
 | `internal/adapter` | The adapter's schema and defaults, and where the trusted copy is: origin's default branch, then once the base it names; a base is checked as a ref before git reads it (D-010). Uses git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `FromBase`, `DefaultBranch`, `CheckRef`, `ErrNone` |
-| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. | `Item`, `Item.Criteria`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
+| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. A file that does not parse is returned in `Broken` beside the good items, never as the load's error. | `Item`, `Item.Criteria`, `Broken`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
 | `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `MaxDecisions` |
 | `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession` |
@@ -88,12 +88,12 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | Layer | Where | What it proves |
 |---|---|---|
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
-| The binary against real git | `cmd/factory/main_test.go` | `go build`s the real binary and runs it on temp repositories whose base is not `main`; where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused |
+| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory`; each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
 | Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
-Not covered yet: `cmd/factory`'s other flags and output (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
+Not covered yet: the rest of `cmd/factory` end to end (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
 
 ## Tooling
 
@@ -138,6 +138,6 @@ Not covered yet: `cmd/factory`'s other flags and output (T-002), `adapter` and `
 
 ### Known limits
 
-- `cmd/factory`'s tests cover only where the adapter comes from; the rest of its flag parsing and output is checked by hand (T-002).
+- `cmd/factory`'s tests cover only where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002).
 - The plugin directory is found only from `bin/` in this checkout or `FACTORY_PLUGIN_DIR` (T-005).
 - One module holds the engine and the plugin; an adopting repository installs both from this checkout until T-005.

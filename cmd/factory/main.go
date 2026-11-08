@@ -136,7 +136,8 @@ func run(args []string) error {
 		return print(*asJSON, []state.State{s})
 	case "status":
 		// Ready and blocked items are the roadmap's business; status shows
-		// what is in flight unless --all.
+		// what is in flight, and what waits on the owner (an item that does
+		// not parse among them), unless --all.
 		all := len(rest) > 1 && rest[1] == "--all"
 		list, err := e.All(all)
 		if err != nil {
@@ -145,7 +146,7 @@ func run(args []string) error {
 		if !all {
 			kept := list[:0]
 			for _, s := range list {
-				if s.Branch != "" || s.State == state.NeedsOwner {
+				if s.Branch != "" || s.Next == "owner" {
 					kept = append(kept, s)
 				}
 			}
