@@ -9,6 +9,7 @@
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log
+//	factory version
 package main
 
 import (
@@ -48,7 +49,11 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log | version")
+	}
+	if rest[0] == "version" {
+		fmt.Println(versionString())
+		return nil
 	}
 	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {

@@ -77,6 +77,8 @@ Test, reaching the system: `cmd/factory/version_test.go` `TestVersion` "T-005 AC
 
 The test also runs `<bin> version` from an empty temp directory, outside any repository, to show that `version` needs no adapter.
 
+Built differently (build session): Go stamps no VCS information in a git worktree, whose `.git` is a file, so a plain `go build` in the item's worktree gives `(devel)`, not a pseudo-version (gotchas.md). The test therefore copies the module's working tree into a fresh repository tagged `v1.2.3` (`verModule`) and makes all three builds there: ldflags prints `v9.8.7-test` over the tag, the plain build prints `v1.2.3` (checked against `debug/buildinfo` too), and `-buildvcs=false` prints `dev`.
+
 ### Stage 2: the installed binary finds the installed plugin, or fails before any session (AC-2)
 
 Changes:
