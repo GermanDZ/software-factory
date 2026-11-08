@@ -33,6 +33,10 @@ type Adapter struct {
 	// Commands are the repository's own tools, run by the skills, never
 	// by the engine's state function.
 	Commands map[string]string `yaml:"commands"`
+	// Tools overrides the engine's deterministic tools by name (D-007): a
+	// shell line in which {id}, {branch}, {base} and {items_dir} are
+	// expanded (internal/tools). Unlike Commands, the engine expands these.
+	Tools map[string]string `yaml:"tools"`
 	// Decisions is where decisions live: a directory of <ID>.md files, or
 	// one .md file with a "## D-NNN" heading per decision.
 	Decisions string `yaml:"decisions"`
@@ -89,6 +93,24 @@ func Resolve(root, path string) (*Adapter, error) {
 		path = filepath.Join(root, DefaultPath)
 	}
 	return Load(path)
+}
+
+// WorktreePath is where item id's worktree lives for the repository at
+// root: under session.worktrees, relative to root, default
+// ../<repo>-worktrees. It says where; it makes nothing.
+func (a *Adapter) WorktreePath(root, id string) string {
+	dir := a.Session.Worktrees
+	if dir == "" {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			abs = root
+		}
+		dir = filepath.Join("..", filepath.Base(abs)+"-worktrees")
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	return filepath.Join(dir, id)
 }
 
 func (a *Adapter) defaults() {

@@ -9,6 +9,8 @@
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log
+//	factory ... tools [--json]           list the tools, where each comes from, what it hides
+//	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 package main
 
 import (
@@ -26,6 +28,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
 func main() {
@@ -34,6 +37,10 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// commands are factory's own; they win over any tool of the same name
+// (D-012), which factory tools lists as shadowed.
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "log", "tools"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -49,7 +56,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log | tools [--json] | <tool> <ID>")
 	}
 	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
@@ -80,6 +87,18 @@ func run(args []string) error {
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("git fetch: %w", err)
 		}
+	}
+	if rest[0] == "tools" {
+		// Needs only the adapter, not the engine, and writes nothing.
+		tf := flag.NewFlagSet("tools", flag.ContinueOnError)
+		j := tf.Bool("json", false, "print JSON")
+		if err := tf.Parse(rest[1:]); err != nil {
+			return err
+		}
+		if tf.NArg() != 0 {
+			return fmt.Errorf("usage: factory tools [--json]")
+		}
+		return printTools(*asJSON || *j, tools.New(a, os.Getenv("PATH"), commands).List())
 	}
 	var lookup state.PRLookup
 	if !*offline {
@@ -192,6 +211,14 @@ func run(args []string) error {
 		fmt.Println(s.ID) // bare, for $(factory next)
 		return nil
 	}
+	// Any other name is a tool's (D-012); factory's own commands win above.
+	reg := tools.New(a, os.Getenv("PATH"), commands)
+	if _, ok := reg.Get(rest[0]); ok {
+		if len(rest) != 2 {
+			return fmt.Errorf("usage: factory %s <ID>", rest[0])
+		}
+		return tools.Run(reg, tools.Env{Engine: e, Stdout: os.Stdout, Stderr: os.Stderr}, rest[0], rest[1])
+	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }
 
@@ -246,6 +273,35 @@ func report(list []runner.Result) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t$%.2f\n", r.Item, r.Step, r.From, r.To, out, r.Attempts, r.CostUSD)
 	}
 	fmt.Fprintf(w, "\t\t\t\t\ttotal\t$%.2f\n", total)
+	return w.Flush()
+}
+
+func printTools(asJSON bool, list []tools.Listed) error {
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(list)
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tSOURCE\tRUNS\tNOTE")
+	for _, l := range list {
+		runs := l.Runs
+		if runs == "" {
+			runs = "-"
+		}
+		var note []string
+		if len(l.Overrides) > 0 {
+			hid := make([]string, len(l.Overrides))
+			for i, s := range l.Overrides {
+				hid[i] = string(s)
+			}
+			note = append(note, "overrides "+strings.Join(hid, ", "))
+		}
+		if l.ShadowedBy != "" {
+			note = append(note, "shadowed by "+l.ShadowedBy+", never runs")
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", l.Name, l.Source, runs, strings.Join(note, "; "))
+	}
 	return w.Flush()
 }
 

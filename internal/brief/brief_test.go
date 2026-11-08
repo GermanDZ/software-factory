@@ -9,6 +9,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 func run(t *testing.T, dir string, args ...string) {
@@ -109,6 +110,47 @@ func TestBrief(t *testing.T) {
 		}
 		if !strings.Contains(b.Text, "this step starts from built: check") || !strings.Contains(b.Text, "Don't merge: the owner does.") {
 			t.Errorf("no warning or merge rule:\n%s", b.Text)
+		}
+	})
+
+	t.Run("T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill", func(t *testing.T) {
+		st := steps.Step{Step: "x", Skill: "sf-x", Description: "d", Model: "sonnet", Body: "Run {{tool \"claim\"}}."}
+		out, err := st.Render(Ctx(e, "T-2"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "Run `factory claim T-2`." {
+			t.Errorf("brief renders %q, want Run `factory claim T-2`.", out)
+		}
+		skill, err := st.SkillFile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(skill, "Run `factory claim $0`.") {
+			t.Errorf("skill lacks Run `factory claim $0`.:\n%s", skill)
+		}
+	})
+
+	t.Run("an adapter's tool override renders as its own command, expanded", func(t *testing.T) {
+		e := fixture(t, "docs/decisions")
+		e.Adapter.Tools = map[string]string{"claim": "bin/claim {id} {branch} {base} {items_dir} {packages}"}
+		st := steps.Step{Step: "x", Skill: "sf-x", Body: "Run {{tool \"claim\"}}; then {{tool \"noop\"}}."}
+		out, err := st.Render(Ctx(e, "T-2"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// {base} is the full ref git reads (D-010, D-012), not the short form the text shows.
+		want := "Run `bin/claim T-2 feat/T-2-second refs/remotes/origin/main docs/work-items {packages}`; then `factory noop T-2`."
+		if out != want {
+			t.Errorf("renders %q, want %q", out, want)
+		}
+		// T-1 has no branch: {branch} stays as written.
+		out, err = st.Render(Ctx(e, "T-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "`bin/claim T-1 {branch} refs/remotes/origin/main") {
+			t.Errorf("an unclaimed item renders %q", out)
 		}
 	})
 

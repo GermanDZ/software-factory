@@ -15,6 +15,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -54,20 +55,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		return nil, err
 	}
 	a := e.Adapter
-	body, err := st.Render(steps.Ctx{
-		ID:    id,
-		Base:  adapter.Short(a.Base),
-		Items: a.ItemsDir,
-		Cmd: func(name string) string {
-			if c, ok := a.Commands[name]; ok {
-				return "`" + c + "`"
-			}
-			return "the `" + name + "` command (the adapter names none: say so in your report)"
-		},
-		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(adapter.Short(a.Base), "origin/")),
-		Forge:      a.Forge,
-		BaseBranch: strings.TrimPrefix(adapter.Short(a.Base), "origin/"),
-	})
+	body, err := st.Render(Ctx(e, id))
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +174,34 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		}
 	}
 	return &Brief{Step: st, State: s, Text: b.String()}, nil
+}
+
+// Ctx is what a step's body is rendered with for one item: the adapter's
+// commands, merge rule and forge, and its tools ({{tool "name"}}).
+func Ctx(e *state.Engine, id string) steps.Ctx {
+	a := e.Adapter
+	_, branch := e.Ref(id)
+	// A tool gets the base as git should read it, the full ref (D-010); the
+	// step's text shows it as people write it (adapter.Short).
+	v := tools.Vars{ID: id, Branch: branch, Base: a.Base, ItemsDir: a.ItemsDir}
+	base := adapter.Short(a.Base)
+	return steps.Ctx{
+		ID:    id,
+		Base:  base,
+		Items: a.ItemsDir,
+		Cmd: func(name string) string {
+			if c, ok := a.Commands[name]; ok {
+				return "`" + c + "`"
+			}
+			return "the `" + name + "` command (the adapter names none: say so in your report)"
+		},
+		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/")),
+		Forge:      a.Forge,
+		BaseBranch: strings.TrimPrefix(base, "origin/"),
+		Tool: func(name string) string {
+			return tools.Render(a, name, v)
+		},
+	}
 }
 
 func mergeRule(merge, forge, baseBranch string) string {

@@ -11,6 +11,8 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log` | the owner | one command | the run log file |
+| `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
+| `factory <tool> <ID>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`; an override's `sh -c` child, or a path tool's `<file> <ID>` child (no shell), in the item's worktree, else the repository root, with `FACTORY_*` in its environment; whatever that child does is the tool's |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
@@ -105,6 +107,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
 | The worktree already exists on another branch | It is reused as it is. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
+| A tool fails, or is refused (an id that is not one, an unknown item, an override whose `{branch}` has no branch or a value outside the safe set) | `factory: tool <name>: …`, exit 1. A refusal runs nothing; a failing override's exit code is the error. Nothing is stored by the engine. | Fix the cause, or read the value from `$FACTORY_BRANCH` and the like in the override (D-012); run it again. |
 | Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. | Take ids with `make next-id` right before writing (gotchas.md). |
 
 Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A step that ends stuck is reported in the table (`RESULT stuck`) and still exits 0, since stuck is an outcome, not an error.
