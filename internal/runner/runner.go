@@ -248,7 +248,7 @@ func (r *Runner) Inception(input string) error {
 	if err != nil {
 		return err
 	}
-	branch := defaultBranch(r.Root)
+	branch := adapter.DefaultBranch(r.Root)
 	base := "origin/" + branch
 	body, err := st.Render(steps.Ctx{ID: "", Base: base, Items: "docs/work-items",
 		Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: branch, Input: filepath.Base(input)})
@@ -465,16 +465,6 @@ func (r *Runner) record(e Entry) {
 	defer f.Close()
 	b, _ := json.Marshal(e)
 	f.Write(append(b, '\n'))
-}
-
-// defaultBranch is origin's default branch, as the clone recorded it in
-// refs/remotes/origin/HEAD, or main when there is none.
-func defaultBranch(dir string) string {
-	out, err := gitOut(dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-	if b := strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/"); err == nil && b != "" {
-		return b
-	}
-	return "main"
 }
 
 func gitOut(dir string, args ...string) ([]byte, error) {

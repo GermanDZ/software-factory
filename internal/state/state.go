@@ -110,6 +110,9 @@ type Engine struct {
 // in-progress on its own branch is seen before it merges, and an
 // uncommitted edit in some checkout changes nothing.
 func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
+	if err := adapter.CheckRef(root, a.Base); err != nil {
+		return nil, err
+	}
 	its, err := items.LoadRef(root, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err

@@ -4,9 +4,13 @@
 package adapter
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -112,4 +116,90 @@ func (a *Adapter) defaults() {
 	if a.Session.Retries == 0 {
 		a.Session.Retries = 3
 	}
+}
+
+// ErrNone is FromBase's error when origin's default branch holds no adapter.
+var ErrNone = errors.New("no adapter on origin's default branch")
+
+// DefaultBranch is origin's default branch, as the clone recorded it in
+// refs/remotes/origin/HEAD, or main when there is none.
+func DefaultBranch(repo string) string {
+	out, err := git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+	if b := strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/"); err == nil && b != "" {
+		return b
+	}
+	return "main"
+}
+
+// CheckRef refuses a ref git could read as an option, and one that names
+// no commit in repo. A base comes from a file any branch can change.
+func CheckRef(repo, ref string) error {
+	if ref == "" || strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("base %q is not a ref", ref)
+	}
+	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err != nil {
+		return fmt.Errorf("base %q names no commit", ref)
+	}
+	return nil
+}
+
+// FromBase reads the adapter the remote holds, never one a checkout or an
+// unmerged branch chose: the one on origin's default branch, and when that
+// adapter's base names another ref, the one on that ref. That is one hop,
+// taken from the trusted copy only, and the hop's own base is ignored: the
+// default branch's adapter says what the base is. An adapter on the default
+// branch with no base has that branch as its base. It returns ErrNone when
+// the default branch holds no adapter.
+func FromBase(repo string) (*Adapter, error) {
+	def := "origin/" + DefaultBranch(repo)
+	if CheckRef(repo, def) != nil {
+		return nil, ErrNone
+	}
+	b, err := show(repo, def)
+	if err != nil {
+		return nil, ErrNone
+	}
+	a, err := Parse(b, def+":"+DefaultPath)
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Base string `yaml:"base"`
+	}
+	if yaml.Unmarshal(b, &raw) == nil && raw.Base == "" {
+		a.Base = def
+	}
+	if a.Base == def {
+		return a, nil
+	}
+	if err := CheckRef(repo, a.Base); err != nil {
+		return nil, fmt.Errorf("%s:%s: %w", def, DefaultPath, err)
+	}
+	hb, err := show(repo, a.Base)
+	if err != nil {
+		return a, nil // the base holds no adapter of its own; the trusted copy stands
+	}
+	h, err := Parse(hb, a.Base+":"+DefaultPath)
+	if err != nil {
+		return nil, err
+	}
+	h.Base = a.Base
+	return h, nil
+}
+
+// show is the adapter at ref, which CheckRef has passed.
+func show(repo, ref string) ([]byte, error) {
+	return git(repo, "show", "--end-of-options", ref+":"+DefaultPath)
+}
+
+func git(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
 }

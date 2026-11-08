@@ -27,9 +27,13 @@ sequenceDiagram
     participant E as state.Engine
     participant G as git
     participant F as gh (forge)
-    CLI->>A: the checkout's .claude/factory.yml, for base
-    CLI->>G: git show <base>:.claude/factory.yml
-    G-->>CLI: adapter (else the checkout's file)
+    CLI->>A: FromBase
+    A->>G: symbolic-ref refs/remotes/origin/HEAD (else origin/main)
+    A->>G: rev-parse --verify; show --end-of-options <default>:.claude/factory.yml
+    opt its base names another ref
+        A->>G: show --end-of-options <base>:.claude/factory.yml (once)
+    end
+    A-->>CLI: adapter (else the checkout's file)
     opt --fetch
         CLI->>G: git fetch --prune origin
     end
@@ -88,7 +92,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 ## Inception
 
-`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
+`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`adapter.DefaultBranch`: `git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
 
 ## Failure and recovery
 

@@ -44,11 +44,12 @@ flowchart LR
 
 **Steps.**
 
-1. `cmd/factory` loads the adapter from the base the checkout's adapter names (`base`, default `origin/main`), else the checkout; `--config` wins over both. It fetches with `--fetch`.
-2. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item.
-3. `Engine.All` derives each item in the adapter's `order`; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or waiting on the owner.
+1. `cmd/factory` loads the adapter from origin's default branch (`adapter.FromBase`: `refs/remotes/origin/HEAD`, else `origin/main`, then once from the `base` that copy names), else the checkout; `--config` wins over both. The checkout never chooses the ref (D-009). It fetches with `--fetch`.
+2. `state.New` refuses a base git would read as an option or that names no commit (`adapter.CheckRef`).
+3. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item.
+4. `Engine.All` derives each item in the adapter's `order`; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or waiting on the owner.
 
-**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`.
+**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing, the adapter's `base` included. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`.
 
 **Tests.**
 
@@ -177,7 +178,7 @@ flowchart LR
 
 **Trigger.** `bin/factory --repo ../new inception brief.md`.
 
-**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that the base holds an adapter and at least one readable item. The base is origin's default branch (`refs/remotes/origin/HEAD`, else `main`); the step is told to push there and to write it as the adapter's `base`.
+**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that the base holds an adapter and at least one readable item. The base is origin's default branch (`adapter.DefaultBranch`: `refs/remotes/origin/HEAD`, else `main`); the step is told to push there and to write it as the adapter's `base`.
 
 **Guarantees.** Inception is judged like a step: by what the repository holds afterwards, not by the session's report.
 
