@@ -92,7 +92,7 @@ The twelve states are `state.Names()`; `nextStep` in `internal/state/state.go` m
 | `done` | status `done` and no open pull request; with `forge: none`, also `done` on the base | none |
 | `parked` | status `parked` | none |
 | `blocked` | no branch, and a dependency is not `done` | none (waits) |
-| `unready` | no branch, no criteria, kind not `chore` | owner |
+| `unready` | no branch, no criteria, kind not `chore`; or, before anything else, its file does not parse at the base or on its own branch (`Engine.Broken`, the error in a note) | owner |
 | `needs-owner` | a plan with open owner questions, and no work yet | owner |
 | `planned` | a plan, no work | `sf-build` |
 | `ready` | no branch claims it, none of the above | `sf-plan`, or `sf-build` for kinds that skip the plan |
@@ -104,7 +104,7 @@ The twelve states are `state.Names()`; `nextStep` in `internal/state/state.go` m
 
 The order inside `Engine.Of` is the contract: status first, then (with no branch) dependencies, criteria, plan and questions; then (with a branch) open pull request, work and named criteria, plan and questions. A merged or closed pull request releases its branch, so the item is read again as if unclaimed. The picture and the reasons are in [design.md § The graph](../design.md#the-graph).
 
-**The branch that claims an item** (`state.branchFor`): a branch whose name contains the id as a whole segment (`(^|/)<ID>(-|$)`); `main`, `master` and the base never claim. The remote branch wins over the local one unless the local branch of the same name is strictly ahead of it. The item's frontmatter is the base's, overlaid with the version its own branch holds (`state.overlayBranches`), so an item filed or set in progress on its branch is seen before it merges.
+**The branch that claims an item** (`state.branchFor`): a branch whose name contains the id as a whole segment (`(^|/)<ID>(-|$)`); `main`, `master` and the base never claim. The remote branch wins over the local one unless the local branch of the same name is strictly ahead of it. The item's frontmatter is the base's, overlaid with the version its own branch holds (`state.overlayBranches`), so an item filed or set in progress on its branch is seen before it merges. A version that does not parse makes the item broken; a branch version that parses mends a broken base file.
 
 ## Steps, skills and briefs
 
@@ -186,7 +186,6 @@ M1 adds judges (T-007, T-008, T-009), per-step model overrides (T-010) and tools
 ### Known limits
 
 - `origin/main` is hardcoded where `base` should be used, in `loadAdapter` and `runner.Inception` (BUG-001).
-- One item with broken frontmatter fails every command (BUG-002): `items.LoadRef` returns the first error.
 - A criterion named only in a comment counts as named.
 - `status: in-progress` with no branch reads `ready` with a note; status is not a claim.
 - A plan has no structure the engine reads beyond its owner questions.
