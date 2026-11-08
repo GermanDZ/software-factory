@@ -116,6 +116,8 @@ Test, reaching the system: `cmd/factory/plugin_test.go` `TestPluginDir`. It buil
   - `factory --offline status` and `brief T-1` succeed with no plugin anywhere.
   - `factory inception <brief>` with no plugin fails before the fake runs.
 
+Built differently (build session): the decision is D-014. The env-vars reference (read 2026-11-08) does document `CLAUDE_CONFIG_DIR`: "All settings, session history, and plugins are stored under this path", so the `$CLAUDE_CONFIG_DIR/plugins` step stays and is tested. `session.retries: 0` is replaced by the default 3 (`adapter.defaults`), so the fake `claude` reports an empty `session_id` instead of `s1`, and the runner stops after one attempt. The checkout case copies the built binary into `<tmp>/checkout/bin/` instead of building twice. Extra subtests: `CLAUDE_CONFIG_DIR`, an unreadable record, and `run` with no plugin. The commands print `factory: plugin <dir>` on stderr, so the operator sees which copy a session gets.
+
 ### Stage 3: `make dist`, the release workflow, the install instructions (AC-3)
 
 Changes:

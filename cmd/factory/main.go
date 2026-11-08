@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -55,10 +54,15 @@ func run(args []string) error {
 		fmt.Println(versionString())
 		return nil
 	}
-	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
+	// The plugin is looked up only by the commands that start sessions
+	// (withPlugin), so the read-only ones work without one.
+	r := &runner.Runner{Root: *repo, Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
 		if len(rest) != 2 {
 			return fmt.Errorf("usage: factory inception <stakeholder-brief.md>")
+		}
+		if err := withPlugin(r); err != nil {
+			return err
 		}
 		return r.Inception(rest[1])
 	}
@@ -112,6 +116,9 @@ func run(args []string) error {
 		if err := sf.Parse(rest[2:]); err != nil {
 			return err
 		}
+		if err := withPlugin(r); err != nil {
+			return err
+		}
 		res, err := r.Step(rest[1], *step)
 		if err != nil {
 			return err
@@ -122,6 +129,9 @@ func run(args []string) error {
 		max := rf.Int("max", 20, "the most steps to run")
 		budget := rf.Float64("budget", 0, "stop once this many USD are spent (0: no limit)")
 		if err := rf.Parse(rest[1:]); err != nil {
+			return err
+		}
+		if err := withPlugin(r); err != nil {
 			return err
 		}
 		res, err := r.Run(*max, *budget)
@@ -218,22 +228,16 @@ func loadAdapter(repo, config string) (*adapter.Adapter, error) {
 	return adapter.Resolve(repo, "")
 }
 
-// pluginDir is the factory checkout the binary was built in (bin/factory),
-// so each session loads the same skills and agents.
-func pluginDir() string {
-	if d := os.Getenv("FACTORY_PLUGIN_DIR"); d != "" {
-		return d
-	}
-	exe, err := os.Executable()
+// withPlugin gives the runner the plugin every session loads, or fails
+// before any worktree is made or session started (pluginDir, D-014).
+func withPlugin(r *runner.Runner) error {
+	d, err := pluginDir()
 	if err != nil {
-		return ""
+		return err
 	}
-	exe, _ = filepath.EvalSymlinks(exe)
-	root := filepath.Dir(filepath.Dir(exe))
-	if _, err := os.Stat(filepath.Join(root, ".claude-plugin", "plugin.json")); err == nil {
-		return root
-	}
-	return ""
+	r.PluginDir = d
+	fmt.Fprintf(os.Stderr, "factory: plugin %s\n", d)
+	return nil
 }
 
 func report(list []runner.Result) error {

@@ -48,7 +48,7 @@ make roadmap      # this repository's items, with their derived state
 make next-id P=T  # the next free item id (BUG, D likewise)
 ```
 
-The engine must run as `bin/factory` from this checkout (or with `FACTORY_PLUGIN_DIR` set) for `step` and `run` to load the plugin's skills; T-005 lifts that.
+`step`, `run` and `inception` pass the plugin to each session: from `FACTORY_PLUGIN_DIR`, else this checkout when the binary is `bin/factory`, else the copy installed in Claude Code (below). With none, they stop before starting a session and say so (D-014).
 
 ## Install the plugin
 

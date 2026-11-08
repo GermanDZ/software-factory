@@ -8,7 +8,8 @@ Where the factory runs, on what, and what it touches. Everything runs on the own
 flowchart LR
     subgraph Owner machine
         direction TB
-        FCO["software-factory checkout<br/>bin/factory, skills/, agents/, .claude-plugin/"]
+        FCO["factory binary<br/>bin/factory in a checkout, or installed on PATH"]
+        PLG["the plugin<br/>FACTORY_PLUGIN_DIR, the checkout, or<br/>~/.claude/plugins (installed_plugins.json)"]
         subgraph Repository being worked on
             MAIN["main checkout<br/>.claude/factory.yml, docs/work-items/"]
             GITDIR[".git/factory/<br/>runs.jsonl, sessions/"]
@@ -23,7 +24,8 @@ flowchart LR
     CI["GitHub Actions<br/>make check"]
 
     FCO -- "factory --repo" --> MAIN
-    FCO -- "--plugin-dir" --> CL
+    FCO -- "finds" --> PLG
+    PLG -- "--plugin-dir" --> CL
     MAIN --- GITDIR
     MAIN --- WT
     FCO --> GIT --> ORIGIN
@@ -37,8 +39,8 @@ flowchart LR
 
 | Piece | Where | Notes |
 |---|---|---|
-| The binary | `bin/factory` in the factory checkout, built with `make build` | Runs against any repository with `--repo`. A `go install`ed binary has no plugin directory unless `FACTORY_PLUGIN_DIR` is set (T-005). |
-| The plugin | The factory checkout itself (`.claude-plugin/plugin.json`, `skills/`, `agents/`) | Passed to every session as `--plugin-dir`; installed in Claude Code for sessions run by hand. One copy serves every repository: no adopting repository holds the skills. |
+| The binary | `bin/factory` in the factory checkout (`make build`), or anywhere on `PATH` (`go install`) | Runs against any repository with `--repo`. `factory version` says which build it is. |
+| The plugin | `FACTORY_PLUGIN_DIR`; else the checkout above the binary's `bin/` (`.claude-plugin/plugin.json`, `skills/`, `agents/`); else the copy Claude Code installed, read from `installed_plugins.json` under `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `$CLAUDE_CONFIG_DIR/plugins` or `~/.claude/plugins` (`/plugin install software-factory@software-factory`, D-014) | Passed to every session as `--plugin-dir` by `step`, `run` and `inception`, which fail before any session when none is found. The same install serves sessions run by hand. One copy serves every repository: no adopting repository holds the skills. |
 | The repository's main checkout | Wherever the owner cloned it | The engine reads only its git objects and refs (`origin/main`, branches). Its working tree matters only to `inception`, which runs there. |
 | Item worktrees | `../<repo>-worktrees/<ID>` (`session.worktrees`) | Created by the runner or by a session; reused as found. One item, one worktree. |
 | The run log and transcripts | `<git common dir>/factory/` | Shared by all worktrees of the repository; never committed; lost with the clone. |
@@ -51,7 +53,7 @@ flowchart LR
 ## Trust boundaries
 
 - **The adapter is repository content.** Any merged branch can change `.claude/factory.yml`, so it cannot widen what a session may do: the permission mode must be one Claude Code supervises, and `allowed_tools` may only name scoped rules for commands on `runner.SafeCommands` (make, go, gofmt, git, npm, cargo, mvn, gradle, ls, cat, grep, mkdir). Anything wider is the operator's flag, `--allow-cmd`.
-- **The operator is whoever runs `factory`.** Flags and environment (`--allow-cmd`, `FACTORY_PLUGIN_DIR`) are theirs and never read from the repository.
+- **The operator is whoever runs `factory`.** Flags and environment (`--allow-cmd`, `FACTORY_PLUGIN_DIR`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CONFIG_DIR`) and their home directory's Claude Code install are theirs; the plugin's location is never read from the repository.
 - **The owner merges.** With `merge: owner` (this repository, D-004) no session merges; with `merge: self` a session merges only green work, and Claude Code's permission check still applies.
 - **Sessions spend money.** Every session is bounded by its budget, every step by its retries, every run by `--max` and `--budget`.
 
@@ -76,7 +78,7 @@ flowchart LR
 
 | To add | Plug in at |
 |---|---|
-| An installed binary beside the plugin (T-005) | `pluginDir` in `cmd/factory`; the plugin's install location |
+| Another place the plugin can live | `pluginDir` in `cmd/factory/plugin.go`, in its order: the variable, the checkout, Claude Code's install record (D-014) |
 | Another forge | A `state.PRLookup`, chosen from `forge` (see the [development view](development-view.md#extension-points)) |
 | A command on the safe list | `runner.SafeCommands`, with a reason: it must not be a shell, an interpreter or a wrapper |
 | CI for an adopting repository | That repository's own workflow; the factory adds no CI of its own to it |

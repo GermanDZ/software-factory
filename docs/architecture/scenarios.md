@@ -37,6 +37,7 @@ flowchart LR
 | 9 | A step's text changes | `steps`, `state` | D-002 |
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
+| 12 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -192,6 +193,29 @@ flowchart LR
 
 **Not proved by a test.** `pick`'s order and the budget stop (T-006 will need them).
 
+## 12. An installed `factory` finds the installed plugin
+
+**Trigger.** `factory --repo . step T-7` with a binary from `go install` or a release, outside any factory checkout, after `/plugin install software-factory@software-factory`.
+
+**Steps.**
+
+1. `cmd/factory` parses the command, then `withPlugin` calls `pluginDir`: `FACTORY_PLUGIN_DIR` if set (it must hold `.claude-plugin/plugin.json`), else the checkout above the binary's `bin/`, else the plugins root (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `$CLAUDE_CONFIG_DIR/plugins`, `~/.claude/plugins`) and its `installed_plugins.json`: the first `installPath` of `software-factory@software-factory`, then of another marketplace, user scope first, that holds `plugin.json`.
+2. Found: `factory: plugin <dir>` on stderr, and scenario 3 runs with `--plugin-dir <dir>` on every `claude` call.
+3. Not found: the command exits 1 with a message naming `FACTORY_PLUGIN_DIR`, the install commands and the places looked in; no worktree, no session.
+
+**Guarantees.** No session starts without the plugin. The variable wins, then the checkout, then the install. A stale or unreadable install record is "not found", never a crash. The read-only commands never look, so they work with no plugin anywhere.
+
+**Tests.**
+
+- `cmd/factory/plugin_test.go` `TestPluginDir` "T-005 AC-2: an installed binary passes the installed plugin, or fails before any session naming FACTORY_PLUGIN_DIR"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "CLAUDE_CODE_PLUGIN_CACHE_DIR wins over HOME"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "FACTORY_PLUGIN_DIR wins over an installed plugin"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "a binary in a checkout's bin passes the checkout over an installed plugin"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "inception with no plugin fails before any session"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "the read-only commands never look for the plugin"
+
+**Not proved by a test.** A real `/plugin install` writing the record (the test writes the format seen on the owner's machine).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -202,4 +226,4 @@ flowchart LR
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` | T-011 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |
-| kaze-webapp and studiolo run their process through the factory | Their adapters; the installed binary | T-005, M2 | |
+| kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 12) | M2 | D-014 |
