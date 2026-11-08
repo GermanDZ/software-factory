@@ -471,6 +471,9 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 	case !shaRe.MatchString(sha):
 		s.Notes = append(s.Notes, "the tests verdict's sha "+strconv.Quote(v.SHA)+" is not 7 to 64 hex digits: it counts as none")
 		return Built
+	case !e.isCommit(sha):
+		s.Notes = append(s.Notes, "the tests verdict's sha "+short+" names no commit: it counts as none")
+		return Built
 	case !e.OnlyItemsChangedSince(sha, ref):
 		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
 		return Built
@@ -478,8 +481,12 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
 		return Verified
 	case verdict == "fail":
-		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
 		f := v.Findings()
+		if len(f) == 0 {
+			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
+			return Refuted
+		}
+		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
 		if rest := len(f) - maxFindingNotes; rest > 0 {
 			more := fmt.Sprintf("%d more findings", rest)
 			if rest == 1 {
@@ -513,6 +520,15 @@ func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	}
 	out, err := git(e.Root, "diff", "--name-only", strings.TrimSpace(string(full)), ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
 	return err == nil && strings.TrimSpace(string(out)) == ""
+}
+
+// isCommit: sha, 7 to 64 hex digits, names exactly one commit.
+func (e *Engine) isCommit(sha string) bool {
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	_, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	return err == nil
 }
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)

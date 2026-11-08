@@ -26,8 +26,9 @@ before changing code.
 
 If the item is refuted, the tests judge's findings, in the notes above or in
 <items_dir>/$0/judgments/tests.md, are the stage: fix each one, or answer
-it with a proposed decision, and commit. The new head makes the verdict stale
-and the judge runs again.
+it with a proposed decision. Delete <items_dir>/$0/judgments/tests.md in
+the same commit: a fix inside <items_dir> alone leaves the verdict current, and
+the deleted verdict sends the item back to the judge.
 
 For each AC-n in the stage, write the test named "$0 AC-n: …" first, watch
 it fail, then make it pass. The name goes in the test's declaration; a comment

@@ -420,17 +420,17 @@ func TestTestsJudge(t *testing.T) {
 		// writes, a sha that is not a commit, a file that does not parse and
 		// one with no frontmatter all count as none and never fail the engine.
 		head := r.out("rev-parse", "HEAD")
-		for _, body := range []string{
-			testsVerdict("pass", head[:6]),
-			testsVerdict("owner", head),
-			testsVerdict("pass", "-"+head[:7]),
-			testsVerdict("pass", strings.Repeat("a", 40)),
-			"---\nverdict: [pass\n---\n",
-			"no frontmatter\n",
+		for _, c := range []struct{ body, note string }{
+			{testsVerdict("pass", head[:6]), "not 7 to 64 hex digits"},
+			{testsVerdict("owner", head), "not pass or fail"},
+			{testsVerdict("pass", "-"+head[:7]), "not 7 to 64 hex digits"},
+			{testsVerdict("pass", strings.Repeat("a", 40)), "names no commit"},
+			{"---\nverdict: [pass\n---\n", "no tests verdict"},
+			{"no frontmatter\n", "no tests verdict"},
 		} {
-			judge(r, body)
-			if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || len(s.Notes) == 0 {
-				t.Fatalf("verdict %q: %+v", body, s)
+			judge(r, c.body)
+			if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, c.note) {
+				t.Fatalf("verdict %q, want a note with %q: %+v", c.body, c.note, s)
 			}
 		}
 
@@ -486,6 +486,25 @@ func TestTestsJudge(t *testing.T) {
 		s = r.state(r.parsed(""), "T-7")
 		if s.State != Refuted || !slices.Contains(s.Notes, many[9]) || slices.Contains(s.Notes, many[10]) || !hasNote(s, "1 more finding in "+testsPath) {
 			t.Fatalf("eleven findings: %+v", s)
+		}
+
+		// A fail with no `- ` lines points at the file.
+		judge(r, "---\njudge: tests\nverdict: fail\nsha: "+r.out("rev-parse", "HEAD")+"\n---\n\n1. x.go:3: a numbered finding\n")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Refuted || !hasNote(s, "its findings are in "+testsPath) {
+			t.Fatalf("fail with no finding lines: %+v", s)
+		}
+
+		// A fix inside items_dir alone keeps the verdict current, so the build
+		// deletes the verdict with it: the item is built again, owed to the judge.
+		r.write(planPath, closedPlan+"\n1. AC-1, every fact with file:line.\n")
+		r.commit("docs(T-7): answer a plan finding")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Refuted {
+			t.Fatalf("after a fix inside items_dir: %+v", s)
+		}
+		r.git("rm", "-q", testsPath)
+		r.commit("fix(T-7): answer the findings")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" {
+			t.Fatalf("after deleting the verdict: %+v", s)
 		}
 	})
 }

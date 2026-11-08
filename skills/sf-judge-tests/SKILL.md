@@ -76,7 +76,8 @@ each one whole on its line.
 
 Set `sha:` to the head you reviewed. The verdict holds while nothing outside
 <items_dir> changes on the branch; any later change to code, tests or docs makes
-it stale, and the judge runs again.
+it stale, and the judge runs again. A build that answers a `fail` deletes the
+verdict, so a fix inside <items_dir> is judged again too.
 
 Commit only that file as `docs($0): tests judged`, and don't push: the
 ship step pushes after the gate. Change nothing else.
