@@ -1,0 +1,31 @@
+# A release: the owner bumps .claude-plugin/plugin.json's version, merges, and
+# pushes the tag v<that version>. No session pushes a tag (D-015).
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: git config --global user.email ci@example.com && git config --global user.name ci
+      - name: The tag is v + plugin.json's version
+        run: |
+          want="v$(jq -r .version .claude-plugin/plugin.json)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not $want, the version in .claude-plugin/plugin.json; bump plugin.json and tag that version (D-015)"
+            exit 1
+          fi
+      - run: make check
+      - run: make dist VERSION="$GITHUB_REF_NAME"
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

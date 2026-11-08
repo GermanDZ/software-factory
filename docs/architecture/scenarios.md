@@ -38,6 +38,7 @@ flowchart LR
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
 | 12 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
+| 13 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -215,6 +216,26 @@ flowchart LR
 - `cmd/factory/plugin_test.go` `TestPluginDir` "the read-only commands never look for the plugin"
 
 **Not proved by a test.** A real `/plugin install` writing the record (the test writes the format seen on the owner's machine).
+
+## 13. The owner cuts a release
+
+**Trigger.** The owner bumps `"version"` in `.claude-plugin/plugin.json` to `0.2.0`, merges, and pushes the tag `v0.2.0`.
+
+**Steps.**
+
+1. `.github/workflows/release.yml` starts on the tag and compares it with `v` plus `plugin.json`'s `version`; a tag that differs fails the job before anything is built.
+2. `make check`, then `make dist VERSION=v0.2.0`: one `CGO_ENABLED=0 -trimpath` build per platform, `dist/factory_darwin_arm64` and `dist/factory_linux_amd64`, each with `-X main.version=v0.2.0`.
+3. `gh release create v0.2.0 dist/* --generate-notes` attaches both binaries; `releases/latest/download/factory_<os>_<arch>` now serves them.
+4. An adopter downloads the binary (README, Install), runs `factory version` (`v0.2.0`), and, with the plugin updated to `0.2.0`, runs scenario 12.
+
+**Guarantees.** A release's binary and plugin carry the same version. No session pushes a tag, so nothing is published without the owner.
+
+**Tests.**
+
+- `cmd/factory/dist_test.go` `TestDist` "T-005 AC-3: make dist builds darwin/arm64 and linux/amd64 into dist with the version embedded"
+- `cmd/factory/dist_test.go` `TestDist` "the version defaults to git describe"
+
+**Not proved by a test.** The workflow itself, which review reads and the owner's first tag runs (T-005's scope).
 
 ## Planned scenarios (not built yet)
 

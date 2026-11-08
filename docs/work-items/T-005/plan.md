@@ -154,6 +154,8 @@ Test, reaching the system: `cmd/factory/dist_test.go` `TestDist` "T-005 AC-3: ma
 
 Because `DIST` is overridable, the test never writes into the checkout's `dist/`.
 
+Built differently (build session): the decision is D-015. Under `-trimpath` Go records no `-ldflags` in the build info (`cmd/go/internal/load/pkg.go`), so the test checks `GOOS`, `GOARCH`, `CGO_ENABLED=0` and `-trimpath=true` there, the file's Mach-O or ELF machine, the version string in the binary's bytes, and runs the binary for this machine. `VERSION` and `DIST` are plain `=` assignments, overridden on the command line but not from the environment, and the test strips `MAKEFLAGS`, `MAKELEVEL`, `GOOS`, `GOARCH` and the like from the inner `make`'s environment. An extra subtest checks the default version is `git describe`'s. The workflow's actions are pinned to commit SHAs (`actions/checkout` v4.3.1, `actions/setup-go` v5.6.0), and `gh release create` gets `--verify-tag`.
+
 ## Decisions to record
 
 Take both ids with `make next-id P=D` when the files are written in the build. D-009 to D-013 are being taken on other branches.
