@@ -62,6 +62,9 @@ flowchart LR
 - `internal/state/state_test.go` `TestStates`
 - `internal/state/state_test.go` `TestStates` "next is the first ready item in order"
 - `internal/state/state_test.go` `TestStates` "an uncommitted edit in the checkout changes nothing"
+- `internal/items/items_test.go` `TestLoadRef` "T-001 AC-4: LoadRef reads an item as the ref holds it while the working tree holds another version"
+- `internal/items/items_test.go` `TestSort` "T-001 AC-3: milestone, then priority, then id by number with prefixes kept apart"
+- `internal/adapter/adapter_test.go` `TestParse` "T-001 AC-1: an adapter that names only commands gets every default"
 - `cmd/factory/main_test.go` `TestTheAdapterIsReadFromItsBase`
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-1: factory status lists every other item and the unparsable one as unready with its parse error"
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-2: factory next skips an item that does not parse and returns the next ready one"
