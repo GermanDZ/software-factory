@@ -215,10 +215,12 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 			break
 		}
 		res, err := r.Step(id, "")
+		if res != nil {
+			out = append(out, *res) // a step that failed after its session still cost money
+		}
 		if err != nil {
 			return out, err
 		}
-		out = append(out, *res)
 		spent += res.CostUSD
 		if !res.Advanced {
 			skip[id] = true

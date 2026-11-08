@@ -195,6 +195,31 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 	})
 }
 
+func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
+	root, dir := bugRepo(t)
+	fake := filepath.Join(root, "claude")
+	if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_IS_ERROR", "")
+	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
+	a.Defaults()
+	calls := 0
+	r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+		if calls++; calls <= 2 { // Run's pick and Step's brief
+			return state.New(dir, a, nil)
+		}
+		return nil, errors.New("git fetch: network is down")
+	}}
+	out, err := r.Run(5, 0)
+	if err == nil || !strings.Contains(err.Error(), "network is down") {
+		t.Fatalf("Run returned %v, want the engine's error", err)
+	}
+	if len(out) != 1 || out[0].Item != "BUG-1" || out[0].CostUSD != 0.75 {
+		t.Errorf("results %+v, want BUG-1's failed step with its $0.75", out)
+	}
+}
+
 func TestTheAdapterCannotWidenPermissions(t *testing.T) {
 	if _, _, err := checkSession(adapter.Session{PermissionMode: "bypassPermissions"}, nil); err == nil {
 		t.Error("bypassPermissions was accepted")

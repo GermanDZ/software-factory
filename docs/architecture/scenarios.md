@@ -108,6 +108,7 @@ flowchart LR
 
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached`
 - `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge`
+- `internal/runner/runner_test.go` `TestRunReportsAStepTheEngineCannotJudge`
 - `internal/runner/runner_test.go` `TestAWorktreeIsOnlyMadeForAnItemID`
 
 ## 4. A build is committed but not pushed yet
