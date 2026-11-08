@@ -30,6 +30,11 @@ type Env struct {
 	Vars  Vars
 	// Args are the tool's arguments as given, after its Args check.
 	Args []string
+	// ClaimBranch is the branch that claims the item, else the one claim
+	// would make for it; empty when the arguments name no known item or
+	// claim names no branch for its kind. FACTORY_CLAIM_BRANCH carries it;
+	// it is no placeholder (D-012 §2, D-018 §8).
+	ClaimBranch string
 	// Root is the repository's main worktree, absolute, whichever of its
 	// worktrees factory runs in; item worktrees are placed from it. Here is
 	// the checkout factory runs in (the toplevel of --repo). Dir is where the
@@ -83,7 +88,7 @@ type Registry struct {
 }
 
 // builtIns are the tools the engine ships.
-var builtIns = []Tool{noop{}, nextID{}, newFile{}}
+var builtIns = []Tool{noop{}, nextID{}, newFile{}, claim{}}
 
 // New is the registry for a repository with adapter a, the PATH-style list
 // path, and factory's own commands, which win over any tool of their name.
@@ -208,6 +213,10 @@ func run(r *Registry, env Env, name string, args []string) error {
 	env.Vars = Vars{ID: id, Base: a.Base, ItemsDir: a.ItemsDir}
 	if known {
 		_, env.Vars.Branch = env.Engine.Ref(id)
+		env.ClaimBranch = env.Vars.Branch
+		if it, ok := env.Engine.Items[id]; ok && env.ClaimBranch == "" {
+			env.ClaimBranch, _ = ClaimBranch(it)
+		}
 	}
 	var err error
 	if env.Here, err = toplevel(env.Engine.Root); err != nil {

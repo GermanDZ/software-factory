@@ -38,6 +38,7 @@ func Environ(env Env) []string {
 		"FACTORY_BASE=" + env.Vars.Base,
 		"FACTORY_ITEMS_DIR=" + env.Vars.ItemsDir,
 		"FACTORY_REPO=" + env.Root, // the main worktree
+		"FACTORY_CLAIM_BRANCH=" + env.ClaimBranch,
 	}
 }
 

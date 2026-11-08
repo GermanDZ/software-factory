@@ -12,11 +12,11 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
 | `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
-| `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing. The built-in `new` reads the item template from the base with `git show` and writes one new file into the checkout `factory` runs in; it never commits |
+| `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing. The built-in `new` reads the item template from the base with `git show` and writes one new file into the checkout `factory` runs in; it never commits. The built-in `claim` runs `git fetch` on the base's remote and `git worktree add` in the main worktree, and everything else (`switch`, `commit`, `push -u`) in the item's worktree |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
-Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim, an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. Parallel steps inside one run are T-006.
+Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim (`factory claim` names it from the item, so a second clone pushing the same claim is refused), an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. Parallel steps inside one run are T-006.
 
 ## Reading the state
 
@@ -67,7 +67,7 @@ sequenceDiagram
     participant C as claude -p
     participant L as .git/factory
     R->>E: Of(T-7), brief.Build
-    R->>W: reuse, or git worktree add (branch, or detached at base)
+    R->>W: tools.Worktree: reuse, or git worktree add (branch, or detached at base; factory claim switches it onto the branch)
     loop attempt 1 .. retries+1
         R->>R: checkSession(adapter.session, --allow-cmd)
         R->>C: brief on stdin (attempt 1) or retryPrompt (--resume)
@@ -106,7 +106,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
 | One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
 | No plugin is found for `step`, `run` or `inception` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |
-| The worktree already exists on another branch | It is reused as it is. | Remove it (`git worktree remove`) and run again. |
+| The worktree already exists on another branch | The runner reuses it as it is; `factory claim` refuses to switch it and says which branch it is on. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
 | A run log line is partial or not an entry (a kill mid-write) | `factory log` skips it and says `factory: skipped N unreadable lines in <path>` on stderr; exit 0. `--raw` prints it as it is. | Nothing; the next attempt appends a whole line. |
 | No run log yet (a fresh clone, or no session run) | `factory log` prints the header and a zero totals line, `--json` prints `[]`, `--raw` prints nothing; exit 0. Any other error opening the log is an error. | Nothing; the first session writes it. |

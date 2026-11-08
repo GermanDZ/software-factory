@@ -361,10 +361,14 @@ func TestTools(t *testing.T) {
 		if got["claim"].Runs != "bin/claim {id}" || got["hello"].Runs != filepath.Join(pathDir, "factory-tool-hello") {
 			t.Errorf("factory tools says claim runs %q and hello %q", got["claim"].Runs, got["hello"].Runs)
 		}
-		for _, name := range []string{"noop", "claim", "hello"} {
+		for _, name := range []string{"noop", "hello"} {
 			if got[name].ShadowedBy != "" || len(got[name].Overrides) != 0 {
 				t.Errorf("%s is listed as hiding %v or shadowed by %q", name, got[name].Overrides, got[name].ShadowedBy)
 			}
+		}
+		// claim is a built-in (T-012), which the adapter's claim hides.
+		if c := got["claim"]; c.ShadowedBy != "" || len(c.Overrides) != 1 || c.Overrides[0] != "built-in" {
+			t.Errorf("the adapter's claim is listed as hiding %v, shadowed by %q; want it to override the built-in", c.Overrides, c.ShadowedBy)
 		}
 		if got["status"].ShadowedBy != "factory status" {
 			t.Errorf("factory-tool-status is not listed as shadowed by factory status: %+v", got["status"])
