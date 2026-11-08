@@ -89,11 +89,11 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 |---|---|---|
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
 | The binary against real git | `cmd/factory/main_test.go` | `go build`s the real binary and runs it on a temp repository whose base is not `main`; where the adapter is read from |
-| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs |
+| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
-Not covered yet: `cmd/factory`'s other flags and output (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order, `runner.Inception`.
+Not covered yet: `cmd/factory`'s other flags and output (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
 
 ## Tooling
 

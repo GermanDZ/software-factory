@@ -9,7 +9,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline` |
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
-| `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of `origin/main` |
+| `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log` | the owner | one command | the run log file |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
@@ -88,7 +88,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 ## Inception
 
-`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that `origin/main` holds `.claude/factory.yml` and at least one work item the engine can read. There is no retry: a failed inception is stuck, logged, and returned as an error.
+`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
 
 ## Failure and recovery
 

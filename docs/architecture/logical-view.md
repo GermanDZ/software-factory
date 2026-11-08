@@ -185,7 +185,6 @@ M1 adds judges (T-007, T-008, T-009), per-step model overrides (T-010) and tools
 
 ### Known limits
 
-- `origin/main` is hardcoded where `base` should be used, in `loadAdapter` and `runner.Inception` (BUG-001).
 - One item with broken frontmatter fails every command (BUG-002): `items.LoadRef` returns the first error.
 - A criterion named only in a comment counts as named.
 - `status: in-progress` with no branch reads `ready` with a note; status is not a claim.

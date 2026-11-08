@@ -39,13 +39,13 @@ flowchart LR
 |---|---|---|
 | The binary | `bin/factory` in the factory checkout, built with `make build` | Runs against any repository with `--repo`. A `go install`ed binary has no plugin directory unless `FACTORY_PLUGIN_DIR` is set (T-005). |
 | The plugin | The factory checkout itself (`.claude-plugin/plugin.json`, `skills/`, `agents/`) | Passed to every session as `--plugin-dir`; installed in Claude Code for sessions run by hand. One copy serves every repository: no adopting repository holds the skills. |
-| The repository's main checkout | Wherever the owner cloned it | The engine reads only its git objects and refs (`origin/main`, branches). Its working tree matters only to `inception`, which runs there. |
+| The repository's main checkout | Wherever the owner cloned it | The engine reads only its git objects and refs (the base, `origin/main` here, and branches). Its working tree matters only to `inception`, which runs there. |
 | Item worktrees | `../<repo>-worktrees/<ID>` (`session.worktrees`) | Created by the runner or by a session; reused as found. One item, one worktree. |
 | The run log and transcripts | `<git common dir>/factory/` | Shared by all worktrees of the repository; never committed; lost with the clone. |
 | `git` | `PATH` | Every read and every claim. Needs `user.name` and `user.email` for sessions that commit. |
 | `gh` | `PATH`, logged in | Pull-request lookups for `shipped`, `filing` and merged or closed branches; sessions use it to open pull requests. Optional with `--offline` or `forge: none`. |
 | `claude` | `PATH` (`Runner.Claude`) | Headless sessions, `--output-format json`. Cost is charged to the owner's account; `session.max_budget_usd` and `run --budget` bound it. |
-| The remote | `origin`, GitHub here | Branches are claims; `origin/main` is the base the engine and the adapter are read from. |
+| The remote | `origin`, GitHub here | Branches are claims; the adapter's `base` (`origin/main` here) is the ref the engine and the adapter are read from. |
 | CI | `.github/workflows/check.yml`, `ubuntu-latest`, Go from `go.mod` | `make check` on pushes to `main` and on pull requests; full history fetched, git identity set for the tests' temp repositories. |
 
 ## Trust boundaries

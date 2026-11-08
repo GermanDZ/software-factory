@@ -177,11 +177,15 @@ flowchart LR
 
 **Trigger.** `bin/factory --repo ../new inception brief.md`.
 
-**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that `origin/main` holds an adapter and at least one readable item.
+**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that the base holds an adapter and at least one readable item. The base is origin's default branch (`refs/remotes/origin/HEAD`, else `main`); the step is told to push there and to write it as the adapter's `base`.
 
 **Guarantees.** Inception is judged like a step: by what the repository holds afterwards, not by the session's report.
 
-**Not proved by a test.** Inception has no test yet; `origin/main` is hardcoded in it (BUG-001).
+**Tests.**
+
+- `internal/runner/runner_test.go` `TestInceptionUsesTheRepositorysDefaultBranch`
+
+**Not proved by a test.** That a real opus session writes a good vision and items; the fake session only pushes an adapter and one item.
 
 ## 11. `factory run` works through the roadmap
 
