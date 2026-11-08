@@ -144,7 +144,7 @@ func run(args []string) error {
 		if !all {
 			kept := list[:0]
 			for _, s := range list {
-				if s.Branch != "" || s.State == state.NeedsOwner {
+				if s.Branch != "" || s.State == state.NeedsOwner || s.State == state.Questioned {
 					kept = append(kept, s)
 				}
 			}

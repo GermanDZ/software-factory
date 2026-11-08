@@ -305,7 +305,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 			s.State = Unready
 			s.Notes = append(s.Notes, "no AC-n criteria")
 		case e.exists(e.Adapter.Base, planPath):
-			s.State = e.planned(&s, e.Adapter.Base, id)
+			s.State = e.planned(&s, e.Adapter.Base, e.Adapter.Base, id)
 		default:
 			s.State = Ready
 			if it.Status == "in-progress" && pr == nil {
@@ -333,7 +333,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	case work:
 		s.State = Building
 	case plan:
-		s.State = e.planned(&s, planRef, id)
+		s.State = e.planned(&s, ref, planRef, id)
 	default:
 		s.State = Claimed
 	}
@@ -341,10 +341,12 @@ func (e *Engine) Of(id string) (s State, err error) {
 }
 
 // planned is the state of an item whose plan, read at ref, exists and that
-// has no work yet. Open owner questions go to the questions judge unless
+// has no work yet. The verdict is read at verdictRef (the branch, where the
+// judge commits it) and judged against the plan read at ref, which is the
+// base when the branch holds no copy of the plan. Open owner questions go to the questions judge unless
 // its verdict for this very plan kept them for the owner, or the adapter
 // runs no questions judge (D-005, D-011).
-func (e *Engine) planned(s *State, ref, id string) Name {
+func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 	if !e.openQuestions(ref, id) {
 		return Planned
 	}
@@ -352,7 +354,8 @@ func (e *Engine) planned(s *State, ref, id string) Name {
 		s.Notes = append(s.Notes, "plan.md has open owner questions")
 		return NeedsOwner
 	}
-	v, ok := e.Verdict(ref, id, "questions")
+	v, ok := e.Verdict(verdictRef, id, "questions")
+	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
 	switch {
 	case !ok:
 		if v.Note != "" {
