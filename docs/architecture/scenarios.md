@@ -64,17 +64,20 @@ flowchart LR
 
 **Steps.**
 
-1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with the adapter's commands, merge rule and forge.
+1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name"}}` as the adapter's override, expanded (`tools.Render`), or `factory <name> <ID>`.
 2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite.
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
-**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
+**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command, so a session's permission check sees what runs; the skill always shows `factory <name> $0`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
 
 **Tests.**
 
 - `internal/brief/brief_test.go` `TestBrief`
 - `internal/brief/brief_test.go` `TestBrief` "a decision log in one file gives the decision's section"
 - `internal/brief/brief_test.go` `TestBrief` "a named step out of order is briefed with a warning"
+- `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+- `internal/brief/brief_test.go` `TestBrief` "an adapter's tool override renders as its own command, expanded"
+- `internal/tools/tools_test.go` `TestExpand`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
 
 ## 3. `factory step`: a session falls short, is resumed, advances

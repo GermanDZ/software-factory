@@ -87,7 +87,7 @@ Leaves alone: tools on the path being run by the runner (T-014); a check that ev
 
 ## Decisions to record
 
-One decision, written in stage 1 with the id `make next-id P=D` gives at that moment (D-009 today; T-007 may take it first).
+One decision, written in stage 1 with the id `make next-id P=D` gives at that moment (D-009 today; T-007 may take it first). Written in stage 1 as D-012 (D-009 to D-011 were taken on other branches).
 
 > **D-NNN — Tool overrides expand four placeholders, quoted, run in the item's worktree; tools resolve adapter, then path, then built-in; the brief shows an override's own command**
 >

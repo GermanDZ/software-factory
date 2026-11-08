@@ -1,10 +1,10 @@
 # Logical view
 
-What the factory knows about and what must always hold between those things. The concepts live in four packages: `internal/items` (work items), `internal/adapter` (a repository's declaration), `internal/state` (the graph and how a state is derived), `steps` (the step library), with `internal/brief` and `internal/runner` producing the two artifacts that are not repository files: the brief and the run log. [design.md](../design.md) says why the model looks like this; this view says what it is.
+What the factory knows about and what must always hold between those things. The concepts live in four packages: `internal/items` (work items), `internal/adapter` (a repository's declaration), `internal/state` (the graph and how a state is derived), `steps` (the step library), with `internal/tools` naming the engine's deterministic tools, and `internal/brief` and `internal/runner` producing the two artifacts that are not repository files: the brief and the run log. [design.md](../design.md) says why the model looks like this; this view says what it is.
 
 ## The model in one paragraph
 
-A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. Planned: **judges** whose **verdicts** are files the state will read (D-005), and **tools** that do a step's known parts without a model (D-007).
+A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. A step calls a **tool**, a deterministic operation the engine provides and a repository may swap, by name (D-007). Planned: **judges** whose **verdicts** are files the state will read (D-005), and tools the runner runs around a session (T-014).
 
 ```mermaid
 classDiagram
@@ -12,7 +12,7 @@ classDiagram
     class Adapter {
       items_dir, base, test_globs
       order, skip_plan_kinds
-      commands, decisions, read_first
+      commands, tools, decisions, read_first
       merge, forge, session
     }
     class WorkItem {
@@ -121,9 +121,11 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `source` | Where the text came from (lineage). |
 | `judgment` | 3 to 8 bullets of what good looks like, for the session and the reviewer; never graded by the engine. |
 
-**A brief** (`brief.Brief`) is the step's body rendered with `steps.Ctx` (the item id, base, items dir, the adapter's commands through `{{cmd "name"}}`, the merge sentence, the forge), followed by where the item stands, the judgment bullets, the `read_first` list, the commands, and, as `reads` asks, the item and plan as the item's ref holds them, the items they cite, and the decisions they cite (first mention first, up to `brief.MaxDecisions` in full). A brief is read from git, so two sessions asking get the same text.
+**A brief** (`brief.Brief`) is the step's body rendered with `steps.Ctx`, built by `brief.Ctx` (the item id, base, items dir, the adapter's commands through `{{cmd "name"}}`, the engine's tools through `{{tool "name"}}`, the merge sentence, the forge), followed by where the item stands, the judgment bullets, the `read_first` list, the commands, and, as `reads` asks, the item and plan as the item's ref holds them, the items they cite, and the decisions they cite (first mention first, up to `brief.MaxDecisions` in full). A brief is read from git, so two sessions asking get the same text.
 
-**A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0` and commands are named in prose, since a skill run by hand has no adapter in hand.
+**A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0`, commands are named in prose and a tool is always `factory <name> $0`, since a skill run by hand has no adapter in hand.
+
+**A tool call** `{{tool "name"}}` renders, in a brief, the adapter's override for `name` with its placeholders expanded (`tools.Render`), else `factory <name> <ID>`. Rendering does not check that the tool exists (D-012).
 
 ## The adapter
 
@@ -136,7 +138,8 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `test_globs` | none | Pathspecs searched for `<ID> AC-n`; without them nothing is ever `built`. |
 | `order` | `[priority, id]` | Sort keys for `status`, `next` and `run`: any of `milestone`, `priority`, `id`. |
 | `skip_plan_kinds` | `[bug, chore]` | Kinds that go straight to `sf-build`. |
-| `commands` | none | The repository's own commands by name (`gate`, `fast`, `test`, …), rendered into steps; never run by the engine. |
+| `commands` | none | The repository's own commands by name (`gate`, `fast`, `test`, …), rendered into steps; never run by the engine. Their placeholders (`{packages}`, `{prefix}`, …) are shown as written, never expanded. |
+| `tools` | none | Overrides of the engine's tools by name (`claim: "bin/claim {id}"`): one shell line, in which the engine expands `{id}`, `{branch}`, `{base}` and `{items_dir}` (`tools.Expand`; a value with a shell character is single-quoted, `{branch}` with no branch stays as written). `{{tool "claim"}}` renders it (D-007, D-012). |
 | `decisions` | none | A directory of `D-NNN.md`, or one file with `## D-NNN` headings. |
 | `read_first` | none | Files every session reads first; listed in the brief, not copied. |
 | `merge` | `owner` | `owner` or `self`: who merges a green pull request. |

@@ -17,7 +17,13 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **Never edit `skills/*/SKILL.md`.** They are generated; `go test ./steps` fails until you run `go test ./steps -update` after editing `steps/*.md`.
 - **A step's body is a Go template.** Literal `{{` in a step must be escaped, and `missingkey=error` makes a typo in `{{.Field}}` fail every brief.
+- **`{{tool "name"}}` renders without checking that the tool exists**; only running it does. A typo in a step's tool name shows up as `factory <typo> <ID>` in every brief, not as a test failure.
+- **The placeholders in `commands:` are never expanded by the engine.** `{packages}`, `{prefix}`, `{paths}`, `{id}` in a command are shown to the session as written, for it to fill. Only an override in `tools:` is expanded, and only `{id}`, `{branch}`, `{base}`, `{items_dir}` (D-012).
 - **`judgment` must have 3 to 8 bullets**, and item-scope steps need `from` and `to`; `steps.parse` refuses the file otherwise, which surfaces as every command failing with `steps/<name>.md: …`.
+
+## Planning
+
+- **A plan session that commits anything outside `items_dir` makes the item `building`, not `planned`.** `state.hasWork` counts any commit beyond the base touching a path outside `items_dir`, a revert included. A gotcha or doc fix found while planning goes in the plan's "For the build session" section, for the build to write.
 
 ## Running sessions
 

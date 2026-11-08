@@ -29,6 +29,10 @@ type Adapter struct {
 	// Commands are the repository's own tools, run by the skills, never
 	// by the engine's state function.
 	Commands map[string]string `yaml:"commands"`
+	// Tools overrides the engine's deterministic tools by name (D-007): a
+	// shell line in which {id}, {branch}, {base} and {items_dir} are
+	// expanded (internal/tools). Unlike Commands, the engine expands these.
+	Tools map[string]string `yaml:"tools"`
 	// Decisions is where decisions live: a directory of <ID>.md files, or
 	// one .md file with a "## D-NNN" heading per decision.
 	Decisions string `yaml:"decisions"`
