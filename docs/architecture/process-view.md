@@ -11,7 +11,8 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of `origin/main` |
 | `factory log` | the owner | one command | the run log file |
-| `factory <tool> <ID>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`; an override's `sh -c` child in the item's worktree, else the repository root, with `FACTORY_*` in its environment; whatever that line does is the tool's |
+| `factory tools [--json]` | the owner, a session | one command; read-only | `git show` for the adapter on `origin/main`; a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
+| `factory <tool> <ID>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`; an override's `sh -c` child, or a path tool's `<file> <ID>` child (no shell), in the item's worktree, else the repository root, with `FACTORY_*` in its environment; whatever that child does is the tool's |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 

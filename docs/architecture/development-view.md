@@ -28,12 +28,12 @@ Makefile                build, test, lint, check, skills, roadmap, next-id
 
 | Package | Holds | Main types and functions |
 |---|---|---|
-| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `origin/main`, else the checkout), builds the engine, dispatches the command (a name that is none of its own and a tool's runs that tool), prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `loadAdapter`, `pluginDir`, `report`, `print` |
+| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `origin/main`, else the checkout), builds the engine, dispatches the command (a name that is none of its own `commands` and a tool's runs that tool), prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `commands`, `loadAdapter`, `pluginDir`, `report`, `print`, `printTools` |
 | `internal/adapter` | The adapter's schema and defaults. No git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `Adapter.WorktreePath` |
 | `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. | `Item`, `Item.Criteria`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
 | `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `Ctx`, `MaxDecisions` |
-| `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name"}}` renders; the registry (the adapter's override, else the built-in); running one for an item, in its worktree or the repository root. An override's placeholders expand only to safe values, else it is refused. No git of its own: the values come from the engine it is handed. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Environ`, `Registry`, `New`, `Run`, `IDRe`; the built-in `noop` (`noop.go`), overrides (`shell.go`) |
+| `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name"}}` renders; the registry (the adapter's override, else a `factory-tool-<name>` on the path, else the built-in; factory's own commands shadow any of them) and its listing; running one for an item, in its worktree or the repository root. An override's placeholders expand only to safe values, else it is refused. No git of its own: the values come from the engine it is handed. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Environ`, `Registry`, `New`, `Listed`, `List`, `Run`, `IDRe`, `PathPrefix`; the built-in `noop` (`noop.go`), overrides (`shell.go`), path tools (`path.go`, `scanPath`) |
 | `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession` |
 | `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`). | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
 | `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md). | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `architecture_test.go` |
@@ -79,6 +79,7 @@ Dependencies point one way: `adapter`, `items` and `steps` know nothing of the r
 | `factory run [--max N] [--budget USD]` | `runner.Runner.Run` |
 | `factory inception <brief.md>` | `runner.Runner.Inception` |
 | `factory log` | `runner.Runner.LogPath`, printed as is |
+| `factory tools [--json]` | `tools.New`, `tools.Registry.List`; the adapter only, no engine |
 | `factory <tool> <ID>` | `tools.New`, `tools.Run`: any name that is none of the above and a tool the registry knows; exactly one argument |
 
 Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).
@@ -97,7 +98,7 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
 | Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
-| Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override or the built-in against a temp repository and refuses bad ids and unsafe values before anything runs |
+| Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
 Not covered yet: `cmd/factory` end to end beyond its tools (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order, `runner.Inception`.
@@ -140,7 +141,7 @@ Not covered yet: `cmd/factory` end to end beyond its tools (T-002), `adapter` an
 | An adapter field | `adapter.Adapter` with a default in `defaults()`, the [logical view](logical-view.md#the-adapter), `examples/*.yml`, the inception step |
 | A part of the brief | A key for the step's `reads` list and a block in `brief.Build` guarded by `wants(st, key)` |
 | A CLI command | A case in `cmd/factory`'s `run`; keep read-only commands free of side effects |
-| A deterministic tool (D-007, D-012) | `internal/tools`; called from a step as `{{tool "name"}}`, which `brief.Ctx` renders through `tools.Render`; a repository swaps it with `tools:` in its adapter. A built-in implements `tools.Tool` and joins `builtIns` in `registry.go`; `factory <name> <ID>` runs it through `tools.Run`. Still to come in T-011: `factory-tool-<name>` on the path, `factory tools`; in T-014, `before:`/`after:` |
+| A deterministic tool (D-007, D-012) | `internal/tools`; called from a step as `{{tool "name"}}`, which `brief.Ctx` renders through `tools.Render`; a repository swaps it with `tools:` in its adapter. A built-in implements `tools.Tool` and joins `builtIns` in `registry.go`; `factory <name> <ID>` runs it through `tools.Run`; `factory tools` lists it. An operator adds one with no repository change as a `factory-tool-<name>` executable on `PATH`. Still to come in T-014: `before:`/`after:` |
 | A package | Anywhere under `internal/`, named in the package map above (the architecture test fails until it is) |
 
 ### Known limits

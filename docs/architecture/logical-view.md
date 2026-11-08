@@ -125,7 +125,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 **A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0`, commands are named in prose and a tool is always `factory <name> $0`, since a skill run by hand has no adapter in hand.
 
-**A tool call** `{{tool "name"}}` renders, in a brief, the adapter's override for `name` with its placeholders expanded (`tools.Render`), else `factory <name> <ID>`. Rendering does not check that the tool exists (D-012).
+**A tool call** `{{tool "name"}}` renders, in a brief, the adapter's override for `name` with its placeholders expanded (`tools.Render`), else `factory <name> <ID>`. Rendering does not check that the tool exists (D-012). A name resolves, when run, to the adapter's override, else a `factory-tool-<name>` executable on the operator's `PATH`, else the built-in; factory's own commands win over all three. A path tool is never rendered by its file, so the brief stays a function of git.
 
 ## The adapter
 

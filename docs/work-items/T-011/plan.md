@@ -41,7 +41,7 @@ Invariants kept, from the views' "For the next milestones": dependencies point o
 
 Adds:
 
-- `internal/tools/tools.go`: `Vars{ID, Branch, Base, ItemsDir}`; `Expand(line string, v Vars) string`, replacing `{id}`, `{branch}`, `{base}`, `{items_dir}` (a value outside `[A-Za-z0-9._/@:+=-]` is single-quoted; an empty `{branch}` is left as the literal `{branch}`); `Render(a *adapter.Adapter, name string, v Vars) string`, giving `` `<expanded override>` `` when `a.Tools[name]` exists, else `` `factory <name> <ID>` ``.
+- `internal/tools/tools.go`: `Vars{ID, Branch, Base, ItemsDir}`; `Expand(line string, v Vars) string`, replacing `{id}`, `{branch}`, `{base}`, `{items_dir}` (superseded on quoting by D-012 §2: an empty or unsafe value is never quoted; it stays as its placeholder and running is refused, and overrides read `FACTORY_*` instead); `Render(a *adapter.Adapter, name string, v Vars) string`, giving `` `<expanded override>` `` when `a.Tools[name]` exists, else `` `factory <name> <ID>` ``.
 - `internal/tools/tools_test.go`: expansion of each placeholder, quoting, the literal `{branch}` with no branch.
 - `internal/adapter/adapter.go`: `Tools map[string]string \`yaml:"tools"\``, no default.
 - `steps/steps.go`: `Ctx.Tool func(name string) string`; `Render` registers `tool`, falling back to `` `factory <name> <ID>` `` when `Tool` is nil (so contexts built in tests and elsewhere keep working); `SkillCtx.Tool` returns `` `factory <name> $0` ``.
@@ -98,7 +98,7 @@ One decision, written in stage 1 with the id `make next-id P=D` gives at that mo
 > **Decision**:
 >
 > 1. An override in `tools:` is one shell line run with `sh -c`, in the item's worktree (`session.worktrees/<ID>`) when it exists, else the repository root, since `claim` is what makes the worktree (agent's choice).
-> 2. It expands `{id}`, `{branch}`, `{base}` and `{items_dir}` and nothing else; any other `{…}` is left as written. A value with a character outside `[A-Za-z0-9._/@:+=-]` is single-quoted, so a branch name cannot inject shell. `{branch}` is the branch that claims the item; when none does, the brief shows `{branch}` as written and running the tool is refused (agent's choice). `commands:` stays unexpanded.
+> 2. It expands `{id}`, `{branch}`, `{base}` and `{items_dir}` and nothing else; any other `{…}` is left as written. (Stale: values are refused, never quoted, and overrides get `FACTORY_*`; D-012 §2 is the record.) `{branch}` is the branch that claims the item; when none does, the brief shows `{branch}` as written and running the tool is refused (agent's choice). `commands:` stays unexpanded.
 > 3. The same values go to every non-built-in tool's environment as `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO`; a path tool gets the id as its one argument (agent's choice).
 > 4. A name resolves to the adapter's override, then a `factory-tool-<name>` on the path, then the built-in. The adapter is the repository's own choice and wins; `factory tools` says what each one hides. factory's own commands (`status`, `state`, `next`, `brief`, `step`, `run`, `inception`, `log`, `tools`) always win over a tool of the same name, which is listed as shadowed (agent's choice).
 > 5. `{{tool "x"}}` renders the adapter's override, expanded, when there is one, else `factory x <ID>`, in the brief; in a skill always `factory x $0`. A path tool is never rendered by its file name, so the brief stays a function of git. Rendering does not check that `x` exists; running does (agent's choice).

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +89,78 @@ func toolsRun(bin, dir string, args ...string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
+// toolsRunPath is toolsRun with dir first on the binary's PATH.
+func toolsRunPath(bin, dir, pathDir string, args ...string) (string, string, error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "PATH="+pathDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	return out.String(), errb.String(), err
+}
+
+// toolsPathDir is a fresh directory holding the given executables, name to
+// script body.
+func toolsPathDir(t *testing.T, scripts map[string]string) string {
+	t.Helper()
+	d := t.TempDir()
+	for name, body := range scripts {
+		toolsWrite(t, d, name, body, 0o755)
+	}
+	return d
+}
+
+// toolsEngine is the engine of the clone dir, with the adapter as its
+// origin/main holds it, as factory reads it.
+func toolsEngine(t *testing.T, dir string) *state.Engine {
+	t.Helper()
+	show := exec.Command("git", "show", "origin/main:"+adapter.DefaultPath)
+	show.Dir = dir
+	raw, err := show.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := adapter.Parse(raw, "origin/main:"+adapter.DefaultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := state.New(dir, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// toolsListed is factory tools --json, by name.
+type toolsListed struct {
+	Name       string   `json:"name"`
+	Source     string   `json:"source"`
+	Runs       string   `json:"runs"`
+	Overrides  []string `json:"overrides"`
+	ShadowedBy string   `json:"shadowed_by"`
+}
+
+func toolsList(t *testing.T, bin, dir, pathDir string) map[string]toolsListed {
+	t.Helper()
+	out, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "tools", "--json")
+	if err != nil {
+		t.Fatalf("factory tools --json: %v\n%s%s", err, out, errs)
+	}
+	var list []toolsListed
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		t.Fatalf("factory tools --json is not a JSON list: %v\n%s", err, out)
+	}
+	got := map[string]toolsListed{}
+	for _, l := range list {
+		if _, dup := got[l.Name]; dup {
+			t.Errorf("factory tools lists %s twice", l.Name)
+		}
+		got[l.Name] = l
+	}
+	return got
+}
+
 func toolsRead(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -104,22 +177,8 @@ func TestTools(t *testing.T) {
 		dir := toolsRepo(t, "tools:\n  claim: \"bin/claim {id}\"\n  noop: \"bin/claim {id}\"\n", "feat/T-2-x")
 
 		// The brief: the adapter as origin/main holds it, the engine of the clone.
-		show := exec.Command("git", "show", "origin/main:"+adapter.DefaultPath)
-		show.Dir = dir
-		raw, err := show.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		a, err := adapter.Parse(raw, "origin/main:"+adapter.DefaultPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		e, err := state.New(dir, a, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
 		st := steps.Step{Step: "x", Skill: "sf-x", Body: "Run {{tool \"claim\"}}."}
-		got, err := st.Render(brief.Ctx(e, "T-1"))
+		got, err := st.Render(brief.Ctx(toolsEngine(t, dir), "T-1"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,21 +287,7 @@ func TestTools(t *testing.T) {
 			t.Fatal("FACTORY_BRANCH ran as shell: pwned exists")
 		}
 		// The brief shows the placeholder, never the spliced value.
-		show := exec.Command("git", "show", "origin/main:"+adapter.DefaultPath)
-		show.Dir = dir
-		raw, err := show.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		a, err := adapter.Parse(raw, "x")
-		if err != nil {
-			t.Fatal(err)
-		}
-		e, err := state.New(dir, a, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := steps.Step{Step: "x", Body: `{{tool "dq"}}`}.Render(brief.Ctx(e, "T-2"))
+		got, err := steps.Step{Step: "x", Body: `{{tool "dq"}}`}.Render(brief.Ctx(toolsEngine(t, dir), "T-2"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -255,6 +300,158 @@ func TestTools(t *testing.T) {
 		}
 		if out, errs, err := toolsRun(bin, dir, "--offline", "idonly", "T-1"); err != nil {
 			t.Errorf("factory idonly T-1: %v\n%s%s", err, out, errs)
+		}
+	})
+
+	// helloScript appends its arguments and $FACTORY_ID to hello.txt in
+	// the directory it runs in.
+	const helloScript = "#!/bin/sh\nprintf '%s|%s\\n' \"$*\" \"$FACTORY_ID\" >> hello.txt\n"
+
+	t.Run("T-011 AC-3: a factory-tool executable on the path is listed and runs for {{tool}} with the item id", func(t *testing.T) {
+		dir := toolsRepo(t, "", "feat/T-2-x")
+		pathDir := toolsPathDir(t, map[string]string{"factory-tool-hello": helloScript})
+		hello := filepath.Join(pathDir, "factory-tool-hello")
+
+		out, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "tools")
+		if err != nil {
+			t.Fatalf("factory tools: %v\n%s%s", err, out, errs)
+		}
+		var row []string
+		for _, l := range strings.Split(out, "\n") {
+			if f := strings.Fields(l); len(f) > 0 && f[0] == "hello" {
+				row = f
+			}
+		}
+		if len(row) < 3 || row[1] != "path" || row[2] != hello {
+			t.Errorf("factory tools does not list hello from the path as %s:\n%s", hello, out)
+		}
+
+		// The brief names the tool, not the file: it is read from git.
+		got, err := steps.Step{Step: "x", Body: `{{tool "hello"}}`}.Render(brief.Ctx(toolsEngine(t, dir), "T-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "`factory hello T-1`" {
+			t.Fatalf("the brief renders %q, want `factory hello T-1`", got)
+		}
+		words := strings.Fields(strings.Trim(got, "`"))
+		out, errs, err = toolsRunPath(bin, dir, pathDir, append([]string{"--offline"}, words[1:]...)...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s%s", got, err, out, errs)
+		}
+		if got := toolsRead(t, filepath.Join(dir, "hello.txt")); got != "T-1|T-1\n" {
+			t.Errorf("factory hello T-1 left hello.txt holding %q, want the id as its one argument and $FACTORY_ID", got)
+		}
+
+		// A path tool takes no shell: an id is checked first, and the
+		// branch reaches it only as data.
+		if _, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "hello", "T-1;x"); err == nil || !strings.Contains(errs, "factory: tool hello:") {
+			t.Errorf("factory hello 'T-1;x': %v %q", err, errs)
+		}
+		if got := toolsRead(t, filepath.Join(dir, "hello.txt")); got != "T-1|T-1\n" {
+			t.Errorf("a refused id ran the path tool: hello.txt holds %q", got)
+		}
+		// Without the directory on the path, there is no such tool.
+		if _, errs, err := toolsRun(bin, dir, "--offline", "hello", "T-1"); err == nil || !strings.Contains(errs, `unknown command "hello"`) {
+			t.Errorf("factory hello T-1 with nothing on the path: %v %q", err, errs)
+		}
+	})
+
+	t.Run("T-011 AC-4: factory tools lists every tool with where it comes from", func(t *testing.T) {
+		dir := toolsRepo(t, "tools:\n  claim: \"bin/claim {id}\"\n", "feat/T-2-x")
+		statusRan := filepath.Join(t.TempDir(), "status-ran")
+		pathDir := toolsPathDir(t, map[string]string{
+			"factory-tool-hello":  helloScript,
+			"factory-tool-status": "#!/bin/sh\ntouch " + statusRan + "\n",
+		})
+		got := toolsList(t, bin, dir, pathDir)
+		for name, want := range map[string]string{"noop": "built-in", "claim": "adapter", "hello": "path", "status": "path"} {
+			if got[name].Source != want {
+				t.Errorf("factory tools gives %s from %q, want %s (all: %+v)", name, got[name].Source, want, got)
+			}
+		}
+		if got["claim"].Runs != "bin/claim {id}" || got["hello"].Runs != filepath.Join(pathDir, "factory-tool-hello") {
+			t.Errorf("factory tools says claim runs %q and hello %q", got["claim"].Runs, got["hello"].Runs)
+		}
+		for _, name := range []string{"noop", "claim", "hello"} {
+			if got[name].ShadowedBy != "" || len(got[name].Overrides) != 0 {
+				t.Errorf("%s is listed as hiding %v or shadowed by %q", name, got[name].Overrides, got[name].ShadowedBy)
+			}
+		}
+		if got["status"].ShadowedBy != "factory status" {
+			t.Errorf("factory-tool-status is not listed as shadowed by factory status: %+v", got["status"])
+		}
+		out, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "tools")
+		if err != nil || !strings.Contains(out, "shadowed by factory status") {
+			t.Errorf("the table does not say status is shadowed: %v\n%s%s", err, out, errs)
+		}
+
+		// factory's own command still runs; the tool never does.
+		out, errs, err = toolsRunPath(bin, dir, pathDir, "--offline", "status")
+		if err != nil || !strings.HasPrefix(out, "ID") || !strings.Contains(out, "T-2") {
+			t.Errorf("factory status with a factory-tool-status on the path: %v\n%s%s", err, out, errs)
+		}
+		if _, err := os.Stat(statusRan); err == nil {
+			t.Error("factory-tool-status ran instead of factory status")
+		}
+		// Listing writes nothing.
+		st := exec.Command("git", "status", "--porcelain")
+		st.Dir = dir
+		if b, err := st.Output(); err != nil || len(b) != 0 {
+			t.Errorf("factory tools left the checkout changed: %v %q", err, b)
+		}
+	})
+
+	t.Run("a tool says what it hides: the adapter over the path over the built-in, the first path directory first", func(t *testing.T) {
+		dir := toolsRepo(t, "tools:\n  hello: 'printf \"adapter\\n\" > hello.txt'\n", "feat/T-2-x")
+		first := toolsPathDir(t, map[string]string{
+			"factory-tool-noop":    "#!/bin/sh\nprintf 'path %s\\n' \"$1\" > noop.txt\n",
+			"factory-tool-hello":   helloScript,
+			"factory-tool-Bad":     helloScript,
+			"factory-tool-":        helloScript,
+			"factory-tool-notexec": "",
+		})
+		if err := os.Chmod(filepath.Join(first, "factory-tool-notexec"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(first, "factory-tool-adir"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		second := toolsPathDir(t, map[string]string{"factory-tool-noop": "#!/bin/sh\necho second > noop.txt\n"})
+		pathDir := first + string(os.PathListSeparator) + "relative" + string(os.PathListSeparator) + second
+		toolsWrite(t, dir, "relative/factory-tool-cwd", helloScript, 0o755)
+
+		got := toolsList(t, bin, dir, pathDir)
+		if l := got["noop"]; l.Source != "path" || l.Runs != filepath.Join(first, "factory-tool-noop") || strings.Join(l.Overrides, ",") != "built-in" {
+			t.Errorf("noop: %+v, want the first directory's, hiding the built-in", l)
+		}
+		if l := got["hello"]; l.Source != "adapter" || strings.Join(l.Overrides, ",") != "path" {
+			t.Errorf("hello: %+v, want the adapter's, hiding the path's", l)
+		}
+		for _, name := range []string{"Bad", "", "notexec", "adir", "cwd"} {
+			if _, ok := got[name]; ok {
+				t.Errorf("factory tools lists %q, which is not a tool on the path", name)
+			}
+		}
+		out, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "tools")
+		if err != nil || !strings.Contains(out, "overrides built-in") || !strings.Contains(out, "overrides path") {
+			t.Errorf("the table does not say what each hides: %v\n%s%s", err, out, errs)
+		}
+
+		if out, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "noop", "T-1"); err != nil {
+			t.Fatalf("factory noop T-1: %v\n%s%s", err, out, errs)
+		}
+		if got := toolsRead(t, filepath.Join(dir, "noop.txt")); got != "path T-1\n" {
+			t.Errorf("factory noop T-1 left noop.txt holding %q, want the first path directory's tool", got)
+		}
+		if out, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "hello", "T-1"); err != nil {
+			t.Fatalf("factory hello T-1: %v\n%s%s", err, out, errs)
+		}
+		if got := toolsRead(t, filepath.Join(dir, "hello.txt")); got != "adapter\n" {
+			t.Errorf("factory hello T-1 left hello.txt holding %q, want the adapter's override", got)
+		}
+		if _, errs, err := toolsRunPath(bin, dir, pathDir, "--offline", "cwd", "T-1"); err == nil || !strings.Contains(errs, `unknown command "cwd"`) {
+			t.Errorf("a tool in a relative PATH directory ran: %v %q", err, errs)
 		}
 	})
 }
