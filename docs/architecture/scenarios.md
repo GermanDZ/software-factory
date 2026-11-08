@@ -140,12 +140,17 @@ flowchart LR
 
 **Steps.** `openQuestions` reads the section; the item is `needs-owner`, next `owner`. `brief.Build` refuses a brief unless a step is named. The owner answers in the plan (moving them to "Answers taken"), and the item is `planned`.
 
-**Guarantees.** The engine never answers for the owner; it only reads whether questions are open. Which questions truly need the owner is the questions judge's call (T-007, planned).
+**The questions judge, run by name.** `factory brief <ID> --step judge-questions` (or the `sf-judge-questions` skill) briefs a session with D-005's five cases that reach the owner. It keeps only those questions, answers every other one as the agent's choice (moved to "Answers taken" with a proposed decision), and writes `judgments/questions.md` with `verdict: owner` or `pass` and the plan's blob sha (D-011). The item is then `needs-owner` if a question was kept, `planned` if none was. The engine does not route to the judge yet, nor read its verdict: that is T-007's second stage.
+
+**Guarantees.** The engine never answers for the owner; it only reads whether questions are open. Which questions truly need the owner is the questions judge's call, a session with the policy in its brief.
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a branch walks claimed, planned, building, built"
 - `internal/brief/brief_test.go` `TestBrief` "an item waiting on the owner has no brief unless a step is named"
+- `internal/brief/brief_test.go` `TestQuestionsJudgeBrief` "T-007 AC-2: the judge's brief carries D-005's contact policy and tells the session to answer the rest as the agent's choice"
+
+**Not proved by a test.** The judge session itself (a session's work).
 
 ## 8. An adapter tries to widen what sessions may do
 
@@ -197,7 +202,7 @@ flowchart LR
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
-| A questions judge answers what it can and parks only what the owner must decide | Between `sf-plan` and `needs-owner` | T-007 | D-005 |
+| The engine routes a plan's open questions to the questions judge and reads its verdict | Between `sf-plan` and `needs-owner`; the step exists (scenario 7) | T-007 stage 2 | D-005, D-011 |
 | A tests judge passes or fails a built item at its sha before ship | Between `built` and `sf-ship`; stale verdicts owed again | T-009 | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` | T-011 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |

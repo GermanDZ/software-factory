@@ -4,7 +4,7 @@ What the factory knows about and what must always hold between those things. The
 
 ## The model in one paragraph
 
-A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. Planned: **judges** whose **verdicts** are files the state will read (D-005), and **tools** that do a step's known parts without a model (D-007).
+A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. **Judges** are steps whose **verdicts** are files on the item's branch (D-005); the questions judge exists, run by name, and the state reads its verdict from T-007's second stage. Planned: the spec and tests judges (T-008, T-009), and **tools** that do a step's known parts without a model (D-007).
 
 ```mermaid
 classDiagram
@@ -81,6 +81,8 @@ classDiagram
 
 **Plan.** `<items_dir>/<ID>/plan.md`, on the branch or the base. The engine reads only whether it exists and its `## Owner questions` section: anything but empty or "None" means open questions.
 
+**Questions verdict.** `<items_dir>/<ID>/judgments/questions.md`, written by the `judge-questions` step (`sf-judge-questions`) next to the plan it judges: frontmatter `judge: questions`, `verdict: pass | owner` and `sha`, the blob sha of `plan.md` as the judge left it (`git hash-object`), then the questions kept for the owner and the ones answered (D-011). The judge edits the plan: it moves every question outside D-005's cases to "Answers taken" with a proposed decision. Today it runs by name on a `needs-owner` item and the state does not read the verdict yet; T-007's second stage adds the `questioned` state that routes to it.
+
 **Work on a branch.** Commits beyond the base that touch anything outside `items_dir` (`state.hasWork`). Filing or claiming an item, or writing its plan, is not work.
 
 ## States and the graph
@@ -108,11 +110,11 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## Steps, skills and briefs
 
-`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship` (item scope) and `inception` (project scope).
+`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-questions` (item scope) and `inception` (project scope).
 
 | Field | Meaning |
 |---|---|
-| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-inception`). |
+| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-questions`, `sf-inception`). |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
 | `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |

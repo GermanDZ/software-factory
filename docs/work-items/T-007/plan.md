@@ -10,10 +10,10 @@ None.
 
 ## Answers taken
 
-- The item leaves `from: [needs-owner]` versus a new `questioned` state to the plan (`docs/work-items/T-007.md:23`). This plan takes a new state, `questioned`. (agent's choice; D-009 draft below)
-- Freshness: the verdict's `sha` is the blob sha of `plan.md` as the judge left it, not the branch head. (agent's choice; D-009)
-- The questions judge writes only `pass` or `owner`. A `fail`, any other value, or a file that does not parse counts as no verdict, and the item stays `questioned`. (agent's choice; D-009)
-- `judges:` left unset means every known judge; `judges: []` means none, and then open questions go straight to `needs-owner` as they do today. (agent's choice; D-009, the same nil-versus-empty rule `skip_plan_kinds` uses at `internal/adapter/adapter.go:100`)
+- The item leaves `from: [needs-owner]` versus a new `questioned` state to the plan (`docs/work-items/T-007.md:23`). This plan takes a new state, `questioned`. (agent's choice; D-011 draft below)
+- Freshness: the verdict's `sha` is the blob sha of `plan.md` as the judge left it, not the branch head. (agent's choice; D-011)
+- The questions judge writes only `pass` or `owner`. A `fail`, any other value, or a file that does not parse counts as no verdict, and the item stays `questioned`. (agent's choice; D-011)
+- `judges:` left unset means every known judge; `judges: []` means none, and then open questions go straight to `needs-owner` as they do today. (agent's choice; D-011, the same nil-versus-empty rule `skip_plan_kinds` uses at `internal/adapter/adapter.go:100`)
 - The judge is a decider, not an independent reviewer, so it edits the plan it judges (the item's Notes, `docs/work-items/T-007.md:29`). D-005.
 - The contact policy is D-005 §3, written once in the step file so the brief and the skill carry the same text. D-005 and the item's Notes.
 - The judge runs on opus, the plan step's model (D-006 §2: a judge is never weaker than the work it judges). D-006.
@@ -52,8 +52,8 @@ The judge exists and can be run by hand on a `needs-owner` item. The engine stil
   5. Write `{{.Items}}/{{.ID}}/judgments/questions.md`. Its frontmatter is `judge: questions`, `verdict: owner` when any question was kept, `pass` otherwise, and `sha:` set to the output of `git hash-object {{.Items}}/{{.ID}}/plan.md` run after the plan edits. Its body lists the questions kept for the owner, each with its case, then the ones answered, each with its decision id.
   6. Commit both files as `docs({{.ID}}): questions judged` and push.
 - `go test ./steps -update` writes `skills/sf-judge-questions/SKILL.md`.
-- Write the decision file D-009 from the draft below (take the id with `make next-id P=D` at build time; renumber if it is taken by then).
-- Docs in the same commit: `docs/architecture/logical-view.md` (the step list in "Steps, skills and briefs", "the steps today are plan, build, ship, judge-questions"; the verdict file under "Plan"); `docs/architecture/scenarios.md` scenario 7 (the judge can be run by name, with the new test listed); `docs/architecture/development-view.md` if it lists the steps or skills; `docs/design.md` "Judges" (the questions judge's sha is the plan's blob, D-009).
+- Write the decision file D-011 from the draft below (take the id with `make next-id P=D` at build time; renumber if it is taken by then). Drafted as D-009; at build time BUG-001 and BUG-002 had both taken D-009, so one of them will move to D-010, and this is D-011.
+- Docs in the same commit: `docs/architecture/logical-view.md` (the step list in "Steps, skills and briefs", "the steps today are plan, build, ship, judge-questions"; the verdict file under "Plan"); `docs/architecture/scenarios.md` scenario 7 (the judge can be run by name, with the new test listed); `docs/architecture/development-view.md` if it lists the steps or skills; `docs/design.md` "Judges" (the questions judge's sha is the plan's blob, D-011).
 - Test: `internal/brief/brief_test.go` `TestQuestionsJudgeBrief`, with `t.Run("T-007 AC-2: the judge's brief carries D-005's contact policy and tells the session to answer the rest as the agent's choice")`. It sets up a real temp clone with an item whose pushed branch holds a plan with two open questions, calls `Build(e, id, "judge-questions")`, and asserts that the rendered text contains each of the five cases, "(agent's choice)", "Answers taken", "proposed", `docs/work-items/<ID>/judgments/questions.md`, `verdict:` and `git hash-object`, and that the plan's questions are copied in. The test reaches the system through the real step file, the real renderer and git.
 - Leaves alone: `internal/state`, `internal/adapter`, `internal/runner`, `steps/plan.md`.
 
@@ -76,7 +76,7 @@ The judge exists and can be run by hand on a `needs-owner` item. The engine stil
 
 ## Decisions to record
 
-### D-009 — The questions judge: a `questioned` state, a verdict pinned to the plan's blob, `pass` or `owner` only
+### D-011 — The questions judge: a `questioned` state, a verdict pinned to the plan's blob, `pass` or `owner` only
 
 **status**: proposed. **Accepted by**: nobody yet. All of it is the agent's choice, drafted in T-007's plan under D-005 ("Decide, record, go on").
 
