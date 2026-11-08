@@ -16,8 +16,10 @@ import (
 // fixture, asserting on stdout, stderr and the exit status. The helpers
 // here are prefixed cli*; clone, item, sh and write are main_test.go's.
 
-// cliAdapter is the adapter --config names; clone commits the same one.
-const cliAdapter = "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\norder: [priority, id]\nforge: none\n"
+// cliAdapter is the adapter --config names. It differs from the one clone
+// commits only in skip_plan_kinds, so a feature's next step reads sf-build
+// only when --config is the adapter read.
+const cliAdapter = "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\norder: [priority, id]\nforge: none\nskip_plan_kinds: [feature]\n"
 
 // cliClaim is the branch that claims T-1 in cliRepo.
 const cliClaim = "feat/T-1-claimed"
@@ -96,12 +98,12 @@ func TestReadOnlyCommands(t *testing.T) {
 		if want := []string{"ID", "STATE", "NEXT", "BRANCH", "DETAIL"}; !reflect.DeepEqual(header, want) {
 			t.Fatalf("header %q, want %q", header, want)
 		}
-		if want := [][]string{{"T-1", "claimed", "sf-plan", cliClaim, "unnamed:", "AC-1"}}; !reflect.DeepEqual(rows, want) {
+		if want := [][]string{{"T-1", "claimed", "sf-build", cliClaim, "unnamed:", "AC-1"}}; !reflect.DeepEqual(rows, want) {
 			t.Errorf("status rows %q, want %q", rows, want)
 		}
 
 		_, rows = cliTable(t, cliOK(t, dir, cfg, "status", "--all"))
-		want := [][]string{{"T-1", "claimed", "sf-plan", cliClaim, "unnamed:", "AC-1"}, {"T-2", "ready", "sf-plan"}}
+		want := [][]string{{"T-1", "claimed", "sf-build", cliClaim, "unnamed:", "AC-1"}, {"T-2", "ready", "sf-build"}}
 		if !reflect.DeepEqual(rows, want) {
 			t.Errorf("status --all rows %q, want %q", rows, want)
 		}
@@ -146,15 +148,15 @@ func TestReadOnlyCommands(t *testing.T) {
 			t.Errorf("stderr %q does not say no step is owed", errs)
 		}
 		// An item a step is owed to is briefed, on stdout.
-		if b := cliOK(t, done, dcfg, "brief", "T-2"); !strings.HasPrefix(b, "# sf-plan T-2:") {
+		if b := cliOK(t, done, dcfg, "brief", "T-2"); !strings.HasPrefix(b, "# sf-build T-2:") {
 			t.Errorf("brief T-2 starts %q", strings.SplitN(b, "\n", 2)[0])
 		}
 	})
 
 	t.Run("T-002 AC-4: factory state --offline --json prints an object whose id, state, next and branch fields match the fixture.", func(t *testing.T) {
 		for id, want := range map[string]map[string]any{
-			"T-1": {"id": "T-1", "state": "claimed", "next": "sf-plan", "branch": cliClaim},
-			"T-2": {"id": "T-2", "state": "ready", "next": "sf-plan", "branch": nil},
+			"T-1": {"id": "T-1", "state": "claimed", "next": "sf-build", "branch": cliClaim},
+			"T-2": {"id": "T-2", "state": "ready", "next": "sf-build", "branch": nil},
 		} {
 			out := cliOK(t, dir, cfg, "--json", "state", id)
 			var got map[string]any
