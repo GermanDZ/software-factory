@@ -15,7 +15,9 @@ flowchart LR
     R -->|no criteria| UN[unready] -->|owner writes criteria| R
     R --> RD[ready]
     RD -->|sf-plan| PL[planned]
-    RD -->|sf-plan, open questions| NO[needs-owner] -->|owner answers| PL
+    RD -->|sf-plan, open questions| QU[questioned]
+    QU -->|sf-judge-questions, none kept| PL
+    QU -->|sf-judge-questions, kept| NO[needs-owner] -->|owner answers| PL
     RD -->|sf-build for bug, chore| BU
     PL -->|sf-build| BU[building] -->|sf-build| BT[built]
     BT -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
@@ -32,7 +34,7 @@ flowchart LR
 | 4 | A build is committed but not pushed yet | `state` | D-001 |
 | 5 | An item is filed through a pull request | `state` | D-001 |
 | 6 | Ship, merge, done | `state`, `steps` (ship) | D-001, D-004 |
-| 7 | A plan has questions only the owner can answer | `state`, `brief` | D-005 |
+| 7 | A plan leaves owner questions; the questions judge decides which reach the owner | `state`, `adapter`, `brief`, `steps` (judge-questions) | D-005, D-011 |
 | 8 | An adapter tries to widen what sessions may do | `runner`, `adapter` | D-003 |
 | 9 | A step's text changes | `steps`, `state` | D-002 |
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
@@ -143,18 +145,31 @@ flowchart LR
 
 **Not proved by a test.** The ship step itself (a session's work); the `forge: none` path to `done`.
 
-## 7. A plan has questions only the owner can answer
+## 7. A plan leaves owner questions; the questions judge decides which reach the owner
 
 **Trigger.** `sf-plan` writes `plan.md` with an `## Owner questions` section that is not "None".
 
-**Steps.** `openQuestions` reads the section; the item is `needs-owner`, next `owner`. `brief.Build` refuses a brief unless a step is named. The owner answers in the plan (moving them to "Answers taken"), and the item is `planned`.
+**Steps.**
 
-**Guarantees.** The engine never answers for the owner; it only reads whether questions are open. Which questions truly need the owner is the questions judge's call (T-007, planned).
+1. `openQuestions` reads the section at the ref the plan is read from (the branch, else the base). With the adapter's `judges` including `questions` (the default), `Engine.Verdict` reads `judgments/questions.md` at the same ref. With no verdict, or one whose `sha` is not a prefix of the plan's blob there, the item is `questioned`, next `sf-judge-questions`. The plan step counts a `questioned` item as done (`to` includes it).
+2. `factory brief <ID>` (or `factory step`, or the `sf-judge-questions` skill) briefs a session with D-005's five cases that reach the owner. It keeps only those questions, answers every other one as the agent's choice (moved to "Answers taken" with a proposed decision), and writes `judgments/questions.md` with `verdict: owner` or `pass` and `sha` from `git hash-object` of the plan as it left it (D-011).
+3. A current `owner` verdict makes the item `needs-owner`, next `owner`; `brief.Build` then refuses a brief unless a step is named. No open questions makes it `planned`, whatever the verdict. A current `pass` with questions still open is `questioned` again: the judge did not finish.
+4. The owner answers what was kept, in the plan; the edit makes the verdict stale. Answered in full, the item is `planned`; answered in part, it is `questioned` and the judge runs once more.
+
+With `judges: []` there is no questions judge, and open questions are `needs-owner` at once, as before T-007.
+
+**Guarantees.** The engine never answers for the owner and never grades; it reads whether questions are open and what the verdict file says. Which questions truly need the owner is the questions judge's call, a session with the policy in its brief. A missing, stale or unparseable verdict, or one that is neither `pass` nor `owner`, counts as none and never fails a command. Only an edit to the plan makes the verdict stale; merging the base does not.
 
 **Tests.**
 
+- `internal/state/state_test.go` `TestQuestionsJudge` "T-007 AC-1: open owner questions with no questions verdict at the plan's sha go to the questions judge"
+- `internal/state/state_test.go` `TestQuestionsJudge` "T-007 AC-3: an owner verdict at the plan's sha is needs-owner; a pass with no open questions is planned"
 - `internal/state/state_test.go` `TestStates` "a branch walks claimed, planned, building, built"
 - `internal/brief/brief_test.go` `TestBrief` "an item waiting on the owner has no brief unless a step is named"
+- `internal/brief/brief_test.go` `TestQuestionsJudgeBrief` "T-007 AC-2: the judge's brief carries D-005's contact policy and tells the session to answer the rest as the agent's choice"
+- `internal/brief/brief_test.go` `TestQuestionsJudgeBrief` "with no step named, a questioned item is briefed for the judge, and the owner's item is not"
+
+**Not proved by a test.** The judge session itself (a session's work); `factory run` picking a `questioned` item (it takes only items with a branch, so a `questioned` item whose plan merged through a filing pull request is not picked).
 
 ## 8. An adapter tries to widen what sessions may do
 
@@ -236,7 +251,6 @@ flowchart LR
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
-| A questions judge answers what it can and parks only what the owner must decide | Between `sf-plan` and `needs-owner` | T-007 | D-005 |
 | A tests judge passes or fails a built item at its sha before ship | Between `built` and `sf-ship`; stale verdicts owed again | T-009 | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |

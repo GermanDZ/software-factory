@@ -14,6 +14,13 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 ## Working in this checkout
 
 - **Other sessions commit here too.** On 2026-11-07 a session committed its runner fix together with a `docs/vision.md` another session had just written in the same checkout. Work in your own worktree, take ids with `make next-id` right before writing, and stage only your files.
+- **`git worktree add <dir> -b <branch> origin/main` makes the new branch track `origin/main`.** A bare `git push` then refuses, because the upstream's name differs. Push the first time with `git push -u origin <branch>`.
+- **Before the build, commit only under `items_dir`.** `hasWork` (`internal/state/state.go`) counts any commit outside `docs/work-items/` as work. A plan session that also fixes `docs/gotchas.md` turns its item from `planned` into `building` and skips the plan's checks. Put the note in the plan, and have the build add it (T-007's plan did).
+- **`make next-id` sees the checkout's own directories and branch names, not the files other branches hold.** On 2026-11-08 it said D-009 while `fix/BUG-001-adapter-base` and `fix/BUG-002-malformed-item-reported` each already held a `docs/decisions/D-009.md`. Before writing a decision, also run `for b in $(git branch -a --format='%(refname:short)'); do git ls-tree --name-only "$b" docs/decisions/; done | sort -u` and take the next number above all of them.
+
+## Writing tests
+
+- **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
 
 ## Steps and skills
 

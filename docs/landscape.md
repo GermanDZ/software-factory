@@ -14,7 +14,7 @@ A human states intent as a spec. An agent plans it into small tasks, builds each
 | A failure becomes a permanent constraint | InterCode ("harness") | a stuck or retried step goes to the retrospective; its fix is a test or a gotcha in the repository, never a rule in the engine |
 | A repository has to be ready for agents first | Factory (readiness levels) | the inception step makes the gate command, offline tests and the process doc before any feature |
 | Cost per task, capped | InterCode, Factory | `session.max_budget_usd`, `run --budget`, the run log's cost per item and step |
-| A plan approved before code | Factory Missions, Spec Kit | `sf-plan`'s owner questions put the item in needs-owner |
+| A plan approved before code | Factory Missions, Spec Kit | `sf-plan`'s owner questions go to the questions judge, which parks in needs-owner only the cases D-005 lists |
 | An independent reviewer | Microsoft, InterCode | `sf-ac-reviewer`, read-only |
 
 ## Not yet, worth doing
