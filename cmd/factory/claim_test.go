@@ -420,6 +420,34 @@ func TestClaim(t *testing.T) {
 		}
 	})
 
+	t.Run("claim refuses a path it did not make at the item's worktree and leaves it, the branch and origin as they were", func(t *testing.T) {
+		w, _ := claimRepo(t, "", map[string]string{"T-5": claimItem("T-5", "Occupied", "pending", "feature")})
+		worktrees := filepath.Join(filepath.Dir(w), "w-worktrees")
+		if err := os.MkdirAll(worktrees, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		occupant := filepath.Join(worktrees, "T-5")
+		if err := os.WriteFile(occupant, []byte("someone's notes\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := claimCheckout(w)
+		if _, errs, err := toolsRun(bin, w, "--offline", "claim", "T-5"); err == nil || !strings.Contains(errs, "move it aside") {
+			t.Errorf("claim over a file at the worktree path: %v %q", err, errs)
+		}
+		if b, err := os.ReadFile(occupant); err != nil || string(b) != "someone's notes\n" {
+			t.Errorf("claim changed the file at the worktree path: %q %v", b, err)
+		}
+		if claimGit(w, "rev-parse", "--verify", "-q", "refs/heads/feat/T-5-occupied") != "" {
+			t.Error("claim left a branch behind")
+		}
+		if claimGit(w, "ls-remote", "origin", "refs/heads/feat/T-5-occupied") != "" {
+			t.Error("claim pushed a branch")
+		}
+		if after := claimCheckout(w); after != before {
+			t.Errorf("claim touched the main checkout: %q, was %q", after, before)
+		}
+	})
+
 	t.Run("a tool's environment names the branch claim would make, or the one that claims the item", func(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "cb.txt")
 		w, _ := claimRepo(t, "tools:\n  envy: 'printf \"%s\\n\" \"$FACTORY_CLAIM_BRANCH\" >> "+out+"'\n", map[string]string{

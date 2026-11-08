@@ -133,6 +133,15 @@ func (claim) Run(env Env) error {
 			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
 		}
 	} else {
+		// undo deletes the branch and force-removes the worktree, so both
+		// must be this run's own: refuse a local branch or a path that is
+		// already there rather than adopt it and risk deleting someone's work.
+		if hasRef(env.Root, "refs/heads/"+branch) {
+			return fmt.Errorf("this clone already has a branch %s that no pushed claim names; claim will not adopt or delete it: push it, or delete it after saving anything on it, then run factory claim %s again", branch, id)
+		}
+		if _, err := os.Lstat(wt); err == nil {
+			return fmt.Errorf("%s exists but is not a worktree claim can use; move it aside", wt)
+		}
 		if wt, err = Worktree(env.Root, &a, id, branch); err != nil {
 			return err
 		}
