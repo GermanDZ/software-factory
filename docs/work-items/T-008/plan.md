@@ -4,7 +4,7 @@ The item's wording mostly matches the code. Four things the code says differentl
 
 1. **A `docs/<ID>-spec` branch would claim the item.** `branchFor` takes any branch whose name holds the id as a whole segment (Fact 3), so the item would read `claimed`, not `ready`. The base is no option either: `merge: owner` makes every verdict a pull request the owner merges. So the judge does what every other step does: it claims the item's branch and commits the verdict there. The verdict is read at the ref the item is read from, the branch or else the base, so a verdict merged to the base also counts.
 2. **"The item step" cannot be T-003's `sf-item`.** T-003 makes `item` a project-scope step that files a new item from a sentence (T-003's plan, stage 1). A project step can be no item's next step (`TestStepsMatchTheGraph`, Fact 11), and it takes no id. This plan adds an item-scope step that rewrites an existing item from the judge's findings, `revise-item` (`sf-revise-item`). It is the item step for an item that already exists. The judge never rewrites, as the item says.
-3. **The runner would count a judge that did nothing as done.** The spec judge leaves the item `claimed` whatever its verdict, and `claimed` is also the state with no verdict. `runner.Step` decides only by `to` (Fact 9). T-009 hits the same thing: `built` comes before its judge and after it. This plan adds one generic rule: a session has not advanced while the engine still names the step it ran as next.
+3. **The runner would count a judge that did nothing as done.** The spec judge leaves the item `claimed` whatever its verdict, and `claimed` is also the state with no verdict. `runner.Step` decides only by `to` (Fact 9). T-009 met the same problem at `built` and chose two new states, `verified` and `refuted`. T-008 cannot do that without breaking its own criteria, which say a pass leaves the item `ready` (AC-3). So this plan adds one generic rule: a session has not advanced while the engine still names the step it ran as next.
 4. **design.md says bugs and chores skip the spec judge** (`docs/design.md:84`). AC-1 says the judge comes "before sf-plan or sf-build", and only bugs and chores go to `sf-build` from `ready` (Fact 5). This plan follows the criterion: every kind is judged once before it starts, and design.md's sentence changes.
 
 Invariants this plan keeps, from the views' "For the next milestones":
@@ -35,7 +35,9 @@ None.
 - **Every kind is judged, bugs and chores included** (agent's choice, D-NNN-1 §4). See point 4 above.
 - **`pass`, `fail` and `owner` are all read** (agent's choice, D-NNN-1 §5). `pass` gives the usual next. `fail` makes the item `unready` with the findings as notes, next `sf-revise-item`. `owner` makes it `needs-owner`, because a scope that contradicts the vision is D-005 §3 case 1. Anything else, or a file that does not parse, counts as none, with a note (as D-011 §3).
 - **The fail route goes to a new item-scope step, `revise-item`** (agent's choice, D-NNN-1 §6). See point 2 above.
-- **A session has not advanced while its own skill is still next** (agent's choice, D-NNN-2). See point 3 above. It is shared with T-009.
+- **A session has not advanced while its own skill is still next** (agent's choice, D-NNN-2). See point 3 above. T-009 does not need the rule, since its states differ before and after the judge, and the rule changes none of T-009's routes (Fact 17).
+- **The findings are `Verdict.Findings()`, as T-009 defines it** (T-009's plan, D-NNN §4 there). They are the verdict body's `- ` lines, carried as notes, at most 10, then one note naming the file. T-008 writes no helper of its own (agent's choice, D-NNN-1 §5).
+- **No new state, and the judge's name is `spec`** (agent's choice). T-009 adds the states `verified` and `refuted` and the judge `tests`. T-008 adds no state and the judge `spec`, so nothing collides; both append to `KnownJudges`.
 - **The contact policy is cited, not copied.** `steps/judge-questions.md` is the one place D-005 §3's list is written (D-011 §6). `judge-spec.md` points to D-005 §3 for the `owner` verdict.
 - **Models** (D-006 §1, §2): `judge-spec` runs on opus, medium (judging). `revise-item` runs on sonnet, medium (authoring, the tier D-006 gives "item"). The judge is stronger than the work it judges.
 - **`judges:` keeps its one meaning** (D-011 §8). `spec` joins `KnownJudges`, so an unset `judges` runs it.
@@ -62,6 +64,7 @@ None.
     - `parsed` (`internal/state/state_test.go:231-242`) runs every judge. `TestQuestionsJudge` uses it only on items that already have a plan, which the spec judge does not touch. `judges: [spec]` at `:309` still reads `needs-owner`.
 14. T-003's `item` step has `scope: project`, takes a sentence as input, and renders `<ID>` as literal text (T-003's plan on `origin/feat/T-003-file-item`, stage 1 and "For the build session").
 15. T-010's plan (`origin/feat/T-010-model-overrides`, stage 2) adds `judges_step: <step>` to a judge step's frontmatter. `steps.All` will refuse a name that is not another step in the library. `CheckJudges` will check that the judge's model ranks at least the judged step's.
+17. T-009's plan (`origin/feat/T-009-tests-judge`) adds the states `verified` (next `sf-ship`) and `refuted` (next `sf-build`), and makes `built`'s next `sf-judge-tests`. Its judge's `to` is `[verified, refuted]` and its build's `from` gains `refuted`. None of these leaves a step's own skill as next, so D-NNN-2 changes no T-009 outcome. It adds `Verdict.Findings()` (the body's `- `/`* ` lines) and caps the notes at 10, then a pointer to the file. T-013's plan (`origin/feat/T-013-shipping-tools`, "Shared") adds `Engine.OnlyItemSince(sha, ref, id)` for commit-pinned records.
 16. The views to change: logical view, state table `docs/architecture/logical-view.md:103-108`, the steps list at `:120`, the `judges` row at `:157`, and the extension points at `:193-195`. Process view, the judges row at `docs/architecture/process-view.md:135`. Scenarios: the item's-life diagram at `docs/architecture/scenarios.md:11-25`, the planned row at `:322`. design.md, the judges sketch at `docs/design.md:79` and the bugs-and-chores sentence at `:84`.
 
 ## Stages
@@ -103,7 +106,7 @@ After this stage, a ready or claimed item with no current spec verdict goes to `
     - `owner`: `NeedsOwner`, next `owner`, with the findings as notes;
     - any other value: counts as none, with a note quoting it, next `sf-judge-spec`.
   - Call it at `:327` (the no-branch `default`, after blocked, unready and planned) and at `:355` (the branch `default`, `claimed`). The `defer` at `:273` uses the next step `spec` returned when it is not empty. Keep that override in one place (a local `next string` that the `defer` prefers), not two.
-  - `func (v Verdict) Findings() []string`: the body's lines that start with `- ` or `* `, trimmed. With none, the trimmed body as one line, unless it is empty. This is shared with T-009 (its AC-2 "brief carries the findings").
+  - Findings: reuse `Verdict.Findings()` and T-009's note rule (at most 10 notes, then one naming `judgments/spec.md`). If T-009 has not merged, add both exactly as T-009's plan specifies, as one helper both judges call (for example `findingNotes(v Verdict, path string) []string`). T-009 then reuses them. Don't write a second variant.
   - `Skills()` also lists the skills `Engine.next` can return that `nextStep` does not hold: `sf-judge-spec`, and `sf-revise-item` from stage 2. Use a small `var routed = []string{…}` next to `nextStep`, so `TestStepsMatchTheGraph` checks them.
 - `internal/runner/runner.go:135`: advanced only when `slices.Contains(st.To, string(now.State)) && now.Next != st.Skill` (D-NNN-2). The retry prompt already names the state and the notes.
 - Tests:
@@ -185,7 +188,7 @@ Write both in stage 1 as `docs/decisions/D-NNN.md`, status `proposed`. Take the 
 > 2. The judge claims the item, as every step does, and commits `<items_dir>/<ID>/judgments/spec.md` on its branch. The verdict is read at the ref the item's state is read from: the branch, else the base. A verdict merged to the base counts too.
 > 3. The verdict is current when its `sha` is a prefix of the item file's blob at that ref (as D-011 §2 does with the plan). The judge runs `git hash-object` after the claim's status edit. Any later edit to the item makes the verdict stale. A verdict made at the base's blob is stale once a claim edits the status; that costs one more judge session.
 > 4. Every kind is judged, bugs and chores included. They skip the plan, not the spec judge. AC-1 asks for the judge before `sf-build` as well as `sf-plan`. A repository that wants less sets `judges:`.
-> 5. `pass` gives the usual next step. `fail` gives `unready`, with one note per finding (`Verdict.Findings`), next `sf-revise-item`. `owner` gives `needs-owner`, for a D-005 §3 case such as scope against the vision. Any other value, a short sha, or a file that does not parse counts as none, with a note, and never fails the engine.
+> 5. `pass` gives the usual next step. `fail` gives `unready`, with one note per finding (`Verdict.Findings`, at most 10, then a pointer to the file, as for the tests judge), next `sf-revise-item`. `owner` gives `needs-owner`, for a D-005 §3 case such as scope against the vision. Any other value, a short sha, or a file that does not parse counts as none, with a note, and never fails the engine.
 > 6. "The item step" for an existing item is `revise-item` (item scope, sonnet). It rewrites the item from the findings in its brief. T-003's `item` stays the step that files new ones. The judge never edits the item.
 > 7. The judge runs on opus. Under T-010 its `judges_step` is `revise-item`.
 >
@@ -199,9 +202,9 @@ Write both in stage 1 as `docs/decisions/D-NNN.md`, status `proposed`. Take the 
 
 > **D-NNN-2 — A session has not advanced while the engine still names the step it ran as next**
 >
-> **Date**: (build date) · **status**: proposed · **Accepted by**: nobody yet. Agent's choice, from T-008's plan. T-009 needs the same rule.
+> **Date**: (build date) · **status**: proposed · **Accepted by**: nobody yet. Agent's choice, from T-008's plan.
 >
-> **Context**: `runner.Step` counts a session done when the fresh state is in the step's `to` (D-003). A judge routed through the next step leaves the state as it found it. The spec judge leaves `claimed` with or without a verdict, and the tests judge (T-009) leaves `built`. So a judge that wrote nothing would read as advanced.
+> **Context**: `runner.Step` counts a session done when the fresh state is in the step's `to` (D-003). A judge routed through the next step leaves the state as it found it: the spec judge leaves `claimed` with or without a verdict. So a judge that wrote nothing would read as advanced. T-009 met this at `built` and gave each verdict its own state. T-008's criteria keep `ready` and `claimed` (AC-1, AC-3), so the state alone cannot tell the two cases apart.
 >
 > **Decision**: a session advanced when the fresh state is in the step's `to` **and** the fresh `Next` is not the step's own skill. Otherwise the runner resumes it as for any other shortfall. No existing step leaves its own skill as next, so no outcome changes for them.
 >
@@ -233,7 +236,13 @@ Write both in stage 1 as `docs/decisions/D-NNN.md`, status `proposed`. Take the 
 - **The architecture test needs `judge-spec`, `sf-judge-spec` (and `revise-item`, `sf-revise-item` in stage 2) in `docs/architecture/logical-view.md`** in the same commit as the step. It also checks every test name a scenario quotes.
 - **Steps are Go templates with `missingkey=error`.** The judgment needs 3 to 8 bullets. Never edit `skills/*/SKILL.md`; run `go test ./steps -update`.
 - **Parallel items:**
-  - **T-009** (`origin/feat/T-009-tests-judge`, claimed, no plan pushed at the time of this plan) needs D-NNN-2's runner rule and `Verdict.Findings`. Whichever builds first adds them, and the other reuses them; check `origin/main` first. Both add a name to `KnownJudges` and a row to the same view tables: a trivial merge.
+  - **T-009** (`origin/feat/T-009-tests-judge`, planned) adds `Verdict.Findings()` and the cap of 10 notes. Whichever of T-008 and T-009 merges first adds that helper, and the other reuses it; check `origin/main` first. T-009 adds no runner rule. D-NNN-2 is T-008's own, and it must keep T-009's routes as they are (Fact 17). Rerun T-009's state and runner tests if it merged first. Both add a name to `KnownJudges` (`tests`, `spec`) and rows to the same view tables, and both take a new scenario number: a trivial merge, but take the numbers last.
+  - **One currency helper for all three.**
+    - The questions and spec verdicts pin a blob and use `Engine.current(sha, ref, path)` as it is. T-008 adds no currency code.
+    - T-009's tests verdict pins a commit (a tree diff outside `items_dir`).
+    - T-013's gate record pins a commit (`Engine.OnlyItemSince(sha, ref, id)`).
+
+    Those two commit checks should be one helper next to `current`, not two. If T-008's build is the one touching `state.go` when either has landed, don't add a third. Leave a note in gotchas.md if the two still differ.
   - **T-010** adds `judges_step`. If it merged first, `judge-spec.md` carries `judges_step: plan` in stage 1 and `revise-item` in stage 2. If it merges later, its build adds the field.
   - **T-003** adds the project-scope `item` step. `revise-item` is a separate file and does not conflict. If T-003 merged first, cite its `item.md` in `revise-item.md`'s `source`.
   - **T-012** may turn the claim prose into `{{tool "claim"}}`. Word the judge's claim exactly as `plan.md` does today, so that change touches every step alike.
