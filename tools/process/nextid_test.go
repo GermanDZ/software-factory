@@ -9,18 +9,23 @@ import (
 )
 
 // nextIDEnv is the test's environment without the variables an outer make
-// passes down, so `make test` cannot change what the inner make does.
+// passes down, so `make test` cannot change what the inner make does, and
+// without any GIT_* variable or system and global git config, so a hook's
+// GIT_DIR or the user's ~/.gitconfig (hooksPath, clone.defaultRemoteName)
+// cannot reach the fixture.
 func nextIDEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		switch name {
-		case "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "P":
+		switch {
+		case strings.HasPrefix(name, "GIT_"):
+			continue
+		case name == "MAKEFLAGS", name == "MFLAGS", name == "MAKELEVEL", name == "MAKEOVERRIDES", name == "P":
 			continue
 		}
 		env = append(env, kv)
 	}
-	return append(env, "GIT_CONFIG_NOSYSTEM=1")
+	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 }
 
 // nextIDGit runs git in dir and fails the test on error.
@@ -50,7 +55,7 @@ func nextIDCommit(t *testing.T, dir string, files ...string) {
 	nextIDGit(t, dir, "commit", "-q", "-m", "add "+strings.Join(files, " "))
 }
 
-// nextIDUser sets the fixture's own identity, so no global config is needed.
+// nextIDUser sets the fixture's own identity; nextIDEnv shuts out the global one.
 func nextIDUser(t *testing.T, dir string) {
 	t.Helper()
 	nextIDGit(t, dir, "config", "user.name", "next-id test")

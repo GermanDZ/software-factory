@@ -38,7 +38,7 @@ status: build
 	$(BIN) --fetch status
 
 # The next free id for P (T, BUG, D): the checkout's items and decisions, every
-# branch name, local and remote, and the items and decisions every remote
+# branch name, local and remote, and the items and decisions every origin
 # branch holds (BUG-004).
 next-id:
 	@git fetch -q origin 2>/dev/null || true
