@@ -5,7 +5,7 @@ description: Gate a built branch and open its pull request (merge the base, inde
 argument_hint: <ID>
 model: sonnet
 effort: medium
-from: [built]
+from: [built, verified]
 to: [shipped, done]
 reads: [item, plan, read_first, missing]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)

@@ -20,7 +20,10 @@ flowchart LR
     QU -->|sf-judge-questions, kept| NO[needs-owner] -->|owner answers| PL
     RD -->|sf-build for bug, chore| BU
     PL -->|sf-build| BU[building] -->|sf-build| BT[built]
-    BT -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    BT -->|sf-judge-tests, pass| VE[verified]
+    BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
+    VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    BT -.->|sf-ship, no tests judge| SH
     RD -.->|PR that only files| FI[filing] -.->|merge| RD
 ```
 
@@ -43,6 +46,7 @@ flowchart LR
 | 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
 | 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
+| 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -135,7 +139,7 @@ flowchart LR
 
 ## 6. Ship, merge, done
 
-**Trigger.** `sf-ship` on a `built` item.
+**Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
 **Steps.** The ship step merges the base, runs the reviewer and `/code-review`, runs the gate, sets `status: done`, pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
@@ -315,12 +319,36 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 **Not proved by a test.** The workflow itself, which review reads and the owner's first tag runs (T-005's scope).
 
+## 16. A built item is judged before ship
+
+**Trigger.** A build names every criterion of the item in a test and commits; the state reads `built`.
+
+**Steps.**
+
+1. `Engine.Of` reads `built` and calls `Engine.tested`. With the adapter's `judges` including `tests` (the default), `Engine.Verdict` reads `judgments/tests.md` on the branch (the local branch when it is ahead of its remote, as the build leaves it). With no verdict, or one `Engine.OnlyItemsChangedSince` finds stale, the item stays `built`, next `sf-judge-tests`.
+2. `factory brief <ID>` (or `factory step`, or the `sf-judge-tests` skill) briefs a read-only session with `sf-ac-reviewer`'s rubric: the four refutation questions per criterion, the diff checks. It takes `git rev-parse HEAD` first, writes `judgments/tests.md` with `verdict: pass` or `fail`, that sha, and one `- file:line: …` line per finding, and commits only that file without pushing (D-017).
+3. A current `fail` is `refuted`, next `sf-build`; the findings are the state's notes, so the build's brief and `factory status` show them (at most ten, then the file). The build fixes them or answers them with a proposed decision and commits; the new head makes the verdict stale and the item is `built` again, owed to the judge.
+4. A current `pass` is `verified`, next `sf-ship` (scenario 6). Commits that touch only `items_dir` (a plan edit, a gate record, `status: done`) keep the verdict current; a base merge that brings code makes it stale.
+
+With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship` and any verdict file is ignored.
+
+**Guarantees.** The engine never grades: it reads `verdict` and `sha`, compares two trees with `git diff`, and copies the findings. A missing, stale or unparseable verdict, a sha that is not 7 to 64 hex digits or names no commit, and a verdict that is neither `pass` nor `fail` count as none, with a note, and never fail a command. A sha never reaches git unless it is hex. Nothing caps the rounds between `refuted` and `built`; `factory run`'s bounds do. The judge step carries the reviewer's rubric word for word.
+
+**Tests.**
+
+- `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-1: a built item with no tests verdict at the branch's head is next-stepped to the tests judge"
+- `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-2: a fail verdict at the head is refuted, next sf-build, with its findings in the notes; a pass is verified, next sf-ship"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-1: the judge's brief tells the session to write judgments/tests.md with verdict, sha and one line per finding"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-2: a refuted item is briefed for sf-build with the judge's findings"
+- `steps/steps_test.go` `TestTheTestsJudgeCarriesTheReviewersRubric`
+
+**Not proved by a test.** The judge session itself (a session's work). The ship step still starts `sf-ac-reviewer` on a `verified` item until T-009's stage 2 (AC-3) makes it read the verdict instead.
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
-| A tests judge passes or fails a built item at its sha before ship | Between `built` and `sf-ship`; stale verdicts owed again | T-009 | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |

@@ -132,7 +132,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | To add | Plug in at |
 |---|---|
 | Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
-| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007) |
+| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017) |
 | Parallel steps in one run (T-006) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
 | Per-step model overrides (T-010) | Where `claude` builds `--model` and `--effort`, from the adapter |
 

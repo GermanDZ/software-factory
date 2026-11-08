@@ -10,6 +10,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 - **`factory status` without `--all` shows only items with a branch or whose next step is the owner's** (`needs-owner`, and `unready`, which includes an item whose file does not parse). Ready and blocked items are the roadmap's business: `make roadmap` runs `status --all`.
 - **An item file that does not parse no longer stops the engine** (BUG-002). It reads `unready` with the parse error in its note, and `items.Load`/`LoadRef` return it in `Broken`, not as their error: a caller that wants a bad file to fail (as `tools/process` does) must check `Broken` itself.
 - **A criterion counts as named when `<ID> AC-n` appears in any file matching `test_globs`**, comment or not. The state is a cheap signal; the acceptance reviewer and `tools/process` check the declaration.
+- **A tests verdict stays current across commits that touch only `items_dir`, and goes stale on any other change, a base merge included** (D-017 §1). To re-judge without a code change, delete `judgments/tests.md`. Every `- ` line of the verdict's body is read as a finding (`Verdict.Findings`), so a judge that lists its criteria as bullets turns them into findings the build is told to fix; the step puts them in a table.
 
 ## Working in this checkout
 
@@ -20,7 +21,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Writing tests
 
-- **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
+- **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`, and a built item goes to `sf-ship`, not `sf-judge-tests`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
 
 - **`-trimpath` drops `-ldflags` from the build info.** `cmd/go` records `-ldflags` only when `-trimpath` is off (`cmd/go/internal/load/pkg.go`), so `go version -m dist/factory_*` shows no `main.version`. The version is still there: run the binary, or look for the string in it (`cmd/factory/dist_test.go`).
 - **Go embeds no VCS information when building in a git worktree.** `cmd/go` finds the git root only where `.git` is a directory (`cmd/go/internal/vcs/vcs.go`, `isDir: true`), and a worktree's `.git` is a file. So `make build` in `../software-factory-worktrees/<ID>` gives a binary whose module version is `(devel)` and whose `factory version` prints `dev`, while the same build in the main checkout or in CI prints a pseudo-version. A test that needs a stamped build makes its own repository (`verModule` in `cmd/factory/version_test.go`).

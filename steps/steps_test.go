@@ -84,3 +84,46 @@ func TestRenderFillsTheRepositorysCommands(t *testing.T) {
 		}
 	}
 }
+
+// The tests judge carries sf-ac-reviewer's rubric in its own body: a step
+// cannot include the plugin's agent file (D-017 §5). This fails when the two
+// copies drift: every numbered refutation question and every diff check of
+// the agent must be in the judge step, word for word.
+func TestTheTestsJudgeCarriesTheReviewersRubric(t *testing.T) {
+	agent, err := os.ReadFile(filepath.Join("..", "agents", "sf-ac-reviewer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := Get("judge-tests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	body := flat(st.Body)
+	var rules []string
+	for _, para := range strings.Split(string(agent), "\n\n") {
+		var cur string
+		for _, l := range strings.Split(para, "\n") {
+			switch {
+			case len(l) > 2 && l[0] >= '1' && l[0] <= '9' && l[1] == '.', strings.HasPrefix(l, "- "):
+				if cur != "" {
+					rules = append(rules, cur)
+				}
+				cur = l
+			case cur != "":
+				cur += " " + l
+			}
+		}
+		if cur != "" {
+			rules = append(rules, cur)
+		}
+	}
+	if len(rules) < 7 {
+		t.Fatalf("read %d rules from agents/sf-ac-reviewer.md, want its 4 questions and 3 diff checks", len(rules))
+	}
+	for _, r := range rules {
+		if !strings.Contains(body, flat(r)) {
+			t.Errorf("steps/judge-tests.md lacks the reviewer's %q", flat(r))
+		}
+	}
+}
