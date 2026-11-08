@@ -149,6 +149,27 @@ func TestTheAdapterIsReadFromItsBase(t *testing.T) {
 			t.Errorf("status listed %q, want T-9 from the adapter on origin/trunk", got)
 		}
 	})
+	t.Run("a tag named origin/main does not change which adapter is read", func(t *testing.T) {
+		dir := remote(t, "main", "items_dir: docs/work-items\n", nil)
+		sh(t, dir, "git", "config", "user.email", "t@example.com")
+		sh(t, dir, "git", "config", "user.name", "t")
+		write(t, filepath.Join(dir, ".claude/factory.yml"), "items_dir: other/items\n")
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "shadow")
+		sh(t, dir, "git", "tag", "origin/main")
+		sh(t, dir, "git", "branch", "origin/trunk") // a local branch shadowing a base
+		if got := ids(t, bin, dir); got != "BUG-1" {
+			t.Errorf("status listed %q, want BUG-1 from refs/remotes/origin/main, not the tag", got)
+		}
+	})
+	t.Run("a base that a tag or local branch shadows is refused", func(t *testing.T) {
+		dir := remote(t, "main", "base: origin/trunk\n", map[string]string{"trunk": "items_dir: other/items\n"})
+		sh(t, dir, "git", "tag", "origin/trunk", "HEAD")
+		out, err := status(bin, dir)
+		if err == nil || !strings.Contains(string(out), "is not a remote-tracking branch") {
+			t.Errorf("status gave %v:\n%s", err, out)
+		}
+	})
 	t.Run("a base git would read as an option is refused", func(t *testing.T) {
 		for name, dir := range map[string]string{
 			"in the checkout": remote(t, "main", "", nil),

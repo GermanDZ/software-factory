@@ -28,7 +28,7 @@ Makefile                build, test, lint, check, skills, roadmap, next-id
 | Package | Holds | Main types and functions |
 |---|---|---|
 | `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `adapter.FromBase`, else the checkout), builds the engine, dispatches the command, prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `loadAdapter`, `pluginDir`, `report`, `print` |
-| `internal/adapter` | The adapter's schema and defaults, and where the trusted copy is: origin's default branch, then once the base it names; a base is checked as a ref before git reads it (D-009). Uses git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `FromBase`, `DefaultBranch`, `CheckRef`, `ErrNone` |
+| `internal/adapter` | The adapter's schema and defaults, and where the trusted copy is: origin's default branch, then once the base it names; a base is checked as a ref before git reads it (D-010). Uses git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `FromBase`, `DefaultBranch`, `CheckRef`, `ErrNone` |
 | `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. | `Item`, `Item.Criteria`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
 | `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `MaxDecisions` |

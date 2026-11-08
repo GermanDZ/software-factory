@@ -127,7 +127,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## The adapter
 
-`adapter.Adapter`, a repository's `.claude/factory.yml`, read from the remote before the checkout so a change takes effect when it merges: from origin's default branch, then once from the `base` that copy names (`adapter.FromBase`, D-009). The checkout's copy is used only when the remote has none, and never chooses the ref. A base is checked as a ref before git reads it (`adapter.CheckRef`).
+`adapter.Adapter`, a repository's `.claude/factory.yml`, read from the remote before the checkout so a change takes effect when it merges: from origin's default branch, then once from the `base` that copy names (`adapter.FromBase`, D-010). The checkout's copy is used only when the remote has none, and never chooses the ref. A base is checked as a ref before git reads it (`adapter.CheckRef`).
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -159,7 +159,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 2. **One branch per item, found by name.** The id is a whole segment, so `T-1` never claims `T-15`'s branch.
 3. **Built means named.** An item is `built` only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it.
 4. **Steps and the graph agree.** Every `from` and `to` is a state the engine derives, and every `sf-*` skill `nextStep` names has a step file (`TestStepsMatchTheGraph`).
-5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`). The adapter that counts is the remote's, read from origin's default branch; a checkout or an unmerged branch never chooses which ref it is read from, and a base is a ref git cannot read as an option (D-009, `TestTheAdapterIsReadFromItsBase`).
+5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`). The adapter that counts is the remote's, read from origin's default branch; a checkout or an unmerged branch never chooses which ref it is read from, and a base is a ref git cannot read as an option (D-010, `TestTheAdapterIsReadFromItsBase`).
 
 ## For the next milestones
 

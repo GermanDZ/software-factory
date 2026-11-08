@@ -44,7 +44,7 @@ flowchart LR
 
 **Steps.**
 
-1. `cmd/factory` loads the adapter from origin's default branch (`adapter.FromBase`: `refs/remotes/origin/HEAD`, else `origin/main`, then once from the `base` that copy names), else the checkout; `--config` wins over both. The checkout never chooses the ref (D-009). It fetches with `--fetch`.
+1. `cmd/factory` loads the adapter from origin's default branch (`adapter.FromBase`: `refs/remotes/origin/HEAD`, else `origin/main`, then once from the `base` that copy names), else the checkout; `--config` wins over both. The checkout never chooses the ref (D-010). It fetches with `--fetch`.
 2. `state.New` refuses a base git would read as an option or that names no commit (`adapter.CheckRef`).
 3. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item.
 4. `Engine.All` derives each item in the adapter's `order`; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or waiting on the owner.

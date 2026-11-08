@@ -124,8 +124,8 @@ var ErrNone = errors.New("no adapter on origin's default branch")
 // DefaultBranch is origin's default branch, as the clone recorded it in
 // refs/remotes/origin/HEAD, or main when there is none.
 func DefaultBranch(repo string) string {
-	out, err := git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-	if b := strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/"); err == nil && b != "" {
+	out, err := git(repo, "symbolic-ref", "refs/remotes/origin/HEAD") // not --short: a tag named origin/main makes it print remotes/origin/main
+	if b := strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/remotes/origin/"); err == nil && b != "" {
 		return b
 	}
 	return "main"
@@ -152,10 +152,13 @@ func CheckRef(repo, ref string) error {
 // the default branch holds no adapter.
 func FromBase(repo string) (*Adapter, error) {
 	def := "origin/" + DefaultBranch(repo)
-	if CheckRef(repo, def) != nil {
+	// Read at the fully qualified remote-tracking ref: a tag or a local branch
+	// named origin/<branch> would shadow the short name.
+	defFull := "refs/remotes/" + def
+	if CheckRef(repo, defFull) != nil {
 		return nil, ErrNone
 	}
-	b, err := show(repo, def)
+	b, err := show(repo, defFull)
 	if err != nil {
 		return nil, ErrNone
 	}
@@ -172,10 +175,11 @@ func FromBase(repo string) (*Adapter, error) {
 	if a.Base == def {
 		return a, nil
 	}
-	if err := CheckRef(repo, a.Base); err != nil {
+	full, err := remoteRef(repo, a.Base)
+	if err != nil {
 		return nil, fmt.Errorf("%s:%s: %w", def, DefaultPath, err)
 	}
-	hb, err := show(repo, a.Base)
+	hb, err := show(repo, full)
 	if err != nil {
 		return a, nil // the base holds no adapter of its own; the trusted copy stands
 	}
@@ -185,6 +189,27 @@ func FromBase(repo string) (*Adapter, error) {
 	}
 	h.Base = a.Base
 	return h, nil
+}
+
+// remoteRef resolves a base named by the trusted adapter to its full ref
+// name and requires a remote-tracking branch. git resolves a short name
+// like origin/main as refs/<name>, refs/tags/<name>, refs/heads/<name>, then
+// refs/remotes/<name>, so a tag or local branch of that name would otherwise
+// choose which adapter is trusted.
+func remoteRef(repo, ref string) (string, error) {
+	if err := CheckRef(repo, ref); err != nil {
+		return "", err
+	}
+	out, err := git(repo, "rev-parse", "--symbolic-full-name", "--end-of-options", ref)
+	lines := strings.Fields(string(out))
+	full := ""
+	if n := len(lines); n > 0 {
+		full = lines[n-1] // some git versions echo --end-of-options first
+	}
+	if err != nil || !strings.HasPrefix(full, "refs/remotes/") {
+		return "", fmt.Errorf("base %q is not a remote-tracking branch (it resolves to %q); use origin/<branch>", ref, full)
+	}
+	return full, nil
 }
 
 // show is the adapter at ref, which CheckRef has passed.
