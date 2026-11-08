@@ -237,7 +237,8 @@ func pick(e *state.Engine, skip map[string]bool) (string, error) {
 
 // Inception runs the project step in the main checkout, with the
 // stakeholder brief as its input, and checks the repository has an adapter
-// and work items afterwards.
+// and work items afterwards. The base is origin's default branch
+// (refs/remotes/origin/HEAD), or main when origin names none.
 func (r *Runner) Inception(input string) error {
 	st, err := steps.Get("inception")
 	if err != nil {
@@ -247,8 +248,10 @@ func (r *Runner) Inception(input string) error {
 	if err != nil {
 		return err
 	}
-	body, err := st.Render(steps.Ctx{ID: "", Base: "origin/main", Items: "docs/work-items",
-		Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: "main", Input: filepath.Base(input)})
+	branch := adapter.DefaultBranch(r.Root)
+	base := "origin/" + branch
+	body, err := st.Render(steps.Ctx{ID: "", Base: base, Items: "docs/work-items",
+		Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: branch, Input: filepath.Base(input)})
 	if err != nil {
 		return err
 	}
@@ -276,20 +279,21 @@ func (r *Runner) Inception(input string) error {
 		if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
 			return err
 		}
-		ab, err := gitOut(r.Root, "show", "origin/main:"+adapter.DefaultPath)
+		ab, err := gitOut(r.Root, "show", "refs/remotes/"+base+":"+adapter.DefaultPath)
 		if err != nil {
-			return fmt.Errorf("no %s on origin/main", adapter.DefaultPath)
+			return fmt.Errorf("no %s on %s", adapter.DefaultPath, base)
 		}
 		ad, err := adapter.Parse(ab, adapter.DefaultPath)
 		if err != nil {
 			return err
 		}
+		ad.Base = base // the items are checked where the adapter was found
 		e, err := state.New(r.Root, ad, nil)
 		if err != nil {
 			return err
 		}
 		if len(e.Items) == 0 {
-			return fmt.Errorf("no work items on origin/main")
+			return fmt.Errorf("no work items on %s", base)
 		}
 		return nil
 	}()

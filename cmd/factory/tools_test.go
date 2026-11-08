@@ -15,8 +15,8 @@ import (
 	"github.com/GermanDZ/software-factory/steps"
 )
 
-// The helpers here are prefixed tools*, and the file has no TestMain, so it
-// sits beside other test files of this package without clashing.
+// The helpers here are prefixed tools*, so they sit beside main_test.go's
+// without clashing; the binary is the one main_test.go's TestMain builds.
 
 func toolsGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
@@ -36,16 +36,6 @@ func toolsWrite(t *testing.T, dir, path, body string, mode os.FileMode) {
 	if err := os.WriteFile(p, []byte(body), mode); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// toolsBinary builds the real factory binary into a temp directory.
-func toolsBinary(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "factory")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
 }
 
 // claimScript appends its arguments, one line per run, to claimed.txt in
@@ -171,8 +161,6 @@ func toolsRead(t *testing.T, path string) string {
 }
 
 func TestTools(t *testing.T) {
-	bin := toolsBinary(t)
-
 	t.Run("T-011 AC-2: an adapter override renders in the brief and runs instead of the built-in", func(t *testing.T) {
 		dir := toolsRepo(t, "tools:\n  claim: \"bin/claim {id}\"\n  noop: \"bin/claim {id}\"\n", "feat/T-2-x")
 
@@ -238,7 +226,7 @@ func TestTools(t *testing.T) {
 		if out, errs, err := toolsRun(bin, dir, "--offline", "claim", "T-2"); err != nil {
 			t.Fatalf("factory claim T-2: %v\n%s%s", err, out, errs)
 		}
-		if got := toolsRead(t, filepath.Join(wt, "claimed.txt")); got != "T-2 feat/T-2-x origin/main docs/work-items\n" {
+		if got := toolsRead(t, filepath.Join(wt, "claimed.txt")); got != "T-2 feat/T-2-x refs/remotes/origin/main docs/work-items\n" {
 			t.Errorf("the worktree's claimed.txt holds %q", got)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "claimed.txt")); err == nil {
@@ -250,7 +238,7 @@ func TestTools(t *testing.T) {
 		abs, _ := filepath.EvalSymlinks(dir)
 		got := strings.TrimSpace(toolsRead(t, filepath.Join(wt, "env.txt")))
 		parts := strings.Split(got, "|")
-		if len(parts) != 5 || parts[0] != "T-2" || parts[1] != "feat/T-2-x" || parts[2] != "origin/main" || parts[3] != "docs/work-items" {
+		if len(parts) != 5 || parts[0] != "T-2" || parts[1] != "feat/T-2-x" || parts[2] != "refs/remotes/origin/main" || parts[3] != "docs/work-items" {
 			t.Fatalf("env.txt holds %q", got)
 		}
 		if repo, _ := filepath.EvalSymlinks(parts[4]); repo != abs {

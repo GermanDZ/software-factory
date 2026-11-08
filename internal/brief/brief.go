@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
@@ -80,7 +81,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if branch != "" {
 		fmt.Fprintf(&b, "- Branch: `%s`\n", branch)
 	} else {
-		fmt.Fprintf(&b, "- Branch: none yet; branch from `%s`\n", a.Base)
+		fmt.Fprintf(&b, "- Branch: none yet; branch from `%s`\n", adapter.Short(a.Base))
 	}
 	if s.PR != "" {
 		fmt.Fprintf(&b, "- Pull request: %s\n", s.PR)
@@ -180,10 +181,13 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 func Ctx(e *state.Engine, id string) steps.Ctx {
 	a := e.Adapter
 	_, branch := e.Ref(id)
+	// A tool gets the base as git should read it, the full ref (D-010); the
+	// step's text shows it as people write it (adapter.Short).
 	v := tools.Vars{ID: id, Branch: branch, Base: a.Base, ItemsDir: a.ItemsDir}
+	base := adapter.Short(a.Base)
 	return steps.Ctx{
 		ID:    id,
-		Base:  a.Base,
+		Base:  base,
 		Items: a.ItemsDir,
 		Cmd: func(name string) string {
 			if c, ok := a.Commands[name]; ok {
@@ -191,9 +195,9 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			}
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
-		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(a.Base, "origin/")),
+		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/")),
 		Forge:      a.Forge,
-		BaseBranch: strings.TrimPrefix(a.Base, "origin/"),
+		BaseBranch: strings.TrimPrefix(base, "origin/"),
 		Tool: func(name string) string {
 			return tools.Render(a, name, v)
 		},

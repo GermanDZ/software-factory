@@ -139,7 +139,8 @@ func TestBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "Run `bin/claim T-2 feat/T-2-second origin/main docs/work-items {packages}`; then `factory noop T-2`."
+		// {base} is the full ref git reads (D-010, D-012), not the short form the text shows.
+		want := "Run `bin/claim T-2 feat/T-2-second refs/remotes/origin/main docs/work-items {packages}`; then `factory noop T-2`."
 		if out != want {
 			t.Errorf("renders %q, want %q", out, want)
 		}
@@ -148,7 +149,7 @@ func TestBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out, "`bin/claim T-1 {branch} origin/main") {
+		if !strings.Contains(out, "`bin/claim T-1 {branch} refs/remotes/origin/main") {
 			t.Errorf("an unclaimed item renders %q", out)
 		}
 	})

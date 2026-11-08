@@ -28,9 +28,9 @@ Makefile                build, test, lint, check, skills, roadmap, next-id
 
 | Package | Holds | Main types and functions |
 |---|---|---|
-| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `origin/main`, else the checkout), builds the engine, dispatches the command (a name that is none of its own `commands` and a tool's runs that tool), prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `commands`, `loadAdapter`, `pluginDir`, `report`, `print`, `printTools` |
-| `internal/adapter` | The adapter's schema and defaults. No git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `Adapter.WorktreePath` |
-| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. | `Item`, `Item.Criteria`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
+| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `adapter.FromBase`, else the checkout), builds the engine, dispatches the command (a name that is none of its own `commands` and a tool's runs that tool), prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `commands`, `loadAdapter`, `pluginDir`, `report`, `print`, `printTools` |
+| `internal/adapter` | The adapter's schema and defaults, and where the trusted copy is: origin's default branch, then once the base it names; a base is checked as a ref before git reads it (D-010). Uses git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `FromBase`, `DefaultBranch`, `CheckRef`, `ErrNone`, `Adapter.WorktreePath` |
+| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. A file that does not parse is returned in `Broken` beside the good items, never as the load's error. | `Item`, `Item.Criteria`, `Broken`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
 | `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `Ctx`, `MaxDecisions` |
 | `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name"}}` renders; the registry (the adapter's override, else a `factory-tool-<name>` on the path, else the built-in; factory's own commands shadow any of them) and its listing; running one for an item, in its worktree or the repository root. An override's placeholders expand only to safe values, else it is refused. No git of its own: the values come from the engine it is handed. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Environ`, `Registry`, `New`, `Listed`, `List`, `Run`, `IDRe`, `PathPrefix`; the built-in `noop` (`noop.go`), overrides (`shell.go`), path tools (`path.go`, `scanPath`) |
@@ -96,12 +96,13 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | Layer | Where | What it proves |
 |---|---|---|
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
-| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs |
+| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory`; each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
+| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
-Not covered yet: `cmd/factory` end to end beyond its tools (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order, `runner.Inception`.
+Not covered yet: the rest of `cmd/factory` end to end beyond its tools (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
 
 ## Tooling
 
@@ -146,6 +147,6 @@ Not covered yet: `cmd/factory` end to end beyond its tools (T-002), `adapter` an
 
 ### Known limits
 
-- `cmd/factory` has tests only for its tools (`tools_test.go`); other flag parsing and output are checked by hand (T-002).
+- `cmd/factory`'s tests cover only its tools (`tools_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002).
 - The plugin directory is found only from `bin/` in this checkout or `FACTORY_PLUGIN_DIR` (T-005).
 - One module holds the engine and the plugin; an adopting repository installs both from this checkout until T-005.

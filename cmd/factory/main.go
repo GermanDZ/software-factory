@@ -15,6 +15,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -154,7 +155,8 @@ func run(args []string) error {
 		return print(*asJSON, []state.State{s})
 	case "status":
 		// Ready and blocked items are the roadmap's business; status shows
-		// what is in flight unless --all.
+		// what is in flight, and what waits on the owner (an item that does
+		// not parse among them), unless --all.
 		all := len(rest) > 1 && rest[1] == "--all"
 		list, err := e.All(all)
 		if err != nil {
@@ -163,7 +165,7 @@ func run(args []string) error {
 		if !all {
 			kept := list[:0]
 			for _, s := range list {
-				if s.Branch != "" || s.State == state.NeedsOwner {
+				if s.Branch != "" || s.Next == "owner" {
 					kept = append(kept, s)
 				}
 			}
@@ -225,19 +227,19 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
-// loadAdapter: the --config file, else the adapter as the base holds it
-// (so an item that changes it takes effect when it merges), else the file in
-// the checkout.
+// loadAdapter: the --config file, else the adapter as the remote holds it
+// (adapter.FromBase: origin's default branch, then the base it names), so
+// an item that changes it takes effect when it merges, else the file in the
+// checkout. The checkout never chooses where the adapter is read from.
 func loadAdapter(repo, config string) (*adapter.Adapter, error) {
 	if config != "" {
 		return adapter.Load(config)
 	}
-	cmd := exec.Command("git", "show", "origin/main:"+adapter.DefaultPath)
-	cmd.Dir = repo
-	if b, err := cmd.Output(); err == nil {
-		return adapter.Parse(b, "origin/main:"+adapter.DefaultPath)
+	a, err := adapter.FromBase(repo)
+	if errors.Is(err, adapter.ErrNone) {
+		return adapter.Resolve(repo, "")
 	}
-	return adapter.Resolve(repo, "")
+	return a, err
 }
 
 // pluginDir is the factory checkout the binary was built in (bin/factory),
