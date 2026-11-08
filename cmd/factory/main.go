@@ -242,8 +242,6 @@ func report(list []runner.Result) error {
 	return w.Flush()
 }
 
-// logCmd reports the run log, one row per item and a totals line (D-013);
-// --raw prints the file as it is. It reads nothing but the log.
 // logCmd prints the run log report (D-013). asJSON is the global --json,
 // parsed before the command; log's own --json is the same flag.
 func logCmd(r *runner.Runner, asJSON bool, args []string) error {
@@ -284,9 +282,6 @@ func logCmd(r *runner.Runner, asJSON bool, args []string) error {
 	}
 	rows := runner.Report(entries)
 	if asJSON {
-		if rows == nil {
-			rows = []runner.Row{}
-		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
