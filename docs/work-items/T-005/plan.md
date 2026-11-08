@@ -97,7 +97,7 @@ Changes:
     - the extension-point row (`:79`) now describes how it is done, not what is planned.
   - `docs/architecture/development-view.md:81,141-142`.
   - `docs/architecture/process-view.md:132`.
-  - `docs/architecture/scenarios.md`: a new scenario 12, "An installed `factory` finds the installed plugin", whose tests are the ones below; the planned-scenarios row at `:205` keeps only the M2 adoption part.
+  - `docs/architecture/scenarios.md`: a new scenario 14 (planned as 12; T-011 and T-004 took 12 and 13 first), "An installed `factory` finds the installed plugin", whose tests are the ones below; the planned-scenarios row at `:205` keeps only the M2 adoption part.
   - The decision file D-NNN-a.
 
 Leaves alone: `internal/runner`. Its `PluginDir == ""` behaviour stays for library callers and for its own tests.

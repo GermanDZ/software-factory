@@ -28,8 +28,8 @@ the code already differs, say so first.
 Write <items_dir>/$0/plan.md with these sections:
 
 - `## Owner questions`: only the calls the owner must make, each with your
-  recommendation. Write `None.` when there are none; the engine reads this
-  section to decide whether the item waits on the owner.
+  recommendation. Write `None.` when there are none. The questions judge reads
+  this section next and keeps for the owner only the cases D-005 lists.
 - `## Answers taken`: calls already made, each with its decision id.
 - `## Facts`: what the plan rests on, each with file:line.
 - `## Stages`: each mergeable on its own, with the AC-n it proves and how its

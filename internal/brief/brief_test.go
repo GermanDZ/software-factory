@@ -9,6 +9,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 func run(t *testing.T, dir string, args ...string) {
@@ -112,9 +113,141 @@ func TestBrief(t *testing.T) {
 		}
 	})
 
+	t.Run("T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill", func(t *testing.T) {
+		st := steps.Step{Step: "x", Skill: "sf-x", Description: "d", Model: "sonnet", Body: "Run {{tool \"claim\"}}."}
+		out, err := st.Render(Ctx(e, "T-2"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "Run `factory claim T-2`." {
+			t.Errorf("brief renders %q, want Run `factory claim T-2`.", out)
+		}
+		skill, err := st.SkillFile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(skill, "Run `factory claim $0`.") {
+			t.Errorf("skill lacks Run `factory claim $0`.:\n%s", skill)
+		}
+	})
+
+	t.Run("an adapter's tool override renders as its own command, expanded", func(t *testing.T) {
+		e := fixture(t, "docs/decisions")
+		e.Adapter.Tools = map[string]string{"claim": "bin/claim {id} {branch} {base} {items_dir} {packages}"}
+		st := steps.Step{Step: "x", Skill: "sf-x", Body: "Run {{tool \"claim\"}}; then {{tool \"noop\"}}."}
+		out, err := st.Render(Ctx(e, "T-2"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// {base} is the full ref git reads (D-010, D-012), not the short form the text shows.
+		want := "Run `bin/claim T-2 feat/T-2-second refs/remotes/origin/main docs/work-items {packages}`; then `factory noop T-2`."
+		if out != want {
+			t.Errorf("renders %q, want %q", out, want)
+		}
+		// T-1 has no branch: {branch} stays as written.
+		out, err = st.Render(Ctx(e, "T-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "`bin/claim T-1 {branch} refs/remotes/origin/main") {
+			t.Errorf("an unclaimed item renders %q", out)
+		}
+	})
+
 	t.Run("an item waiting on the owner has no brief unless a step is named", func(t *testing.T) {
 		if _, err := Build(e, "T-1", ""); err == nil {
 			t.Error("a done item got a brief")
+		}
+	})
+}
+
+// questionsFixture: a clone with T-3 claimed on its pushed branch, whose plan
+// leaves two questions for the owner.
+func questionsFixture(t *testing.T) *state.Engine {
+	t.Helper()
+	root := t.TempDir()
+	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
+	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
+	run(t, root, "git", "clone", "-q", up, dir)
+	run(t, dir, "git", "config", "user.email", "t@example.com")
+	run(t, dir, "git", "config", "user.name", "t")
+	write(t, dir, "docs/work-items/T-3.md", "---\nid: T-3\ntitle: third\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n\n# T-3\n")
+	write(t, dir, "docs/decisions/D-5.md", "# D-5 — the contact policy\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "init")
+	run(t, dir, "git", "push", "-q", "origin", "main")
+	run(t, dir, "git", "switch", "-q", "-c", "feat/T-3-third")
+	write(t, dir, "docs/work-items/T-3/plan.md", "# plan\n\n## Owner questions\n\n"+
+		"- Should the cache key include the tenant? Recommendation: yes.\n"+
+		"- May the migration delete the old table in production? Recommendation: no, keep it a release.\n\n"+
+		"## Answers taken\n\n- None yet.\n\n## Stages\n\n1. AC-1\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "plan")
+	run(t, dir, "git", "push", "-q", "-u", "origin", "feat/T-3-third")
+
+	a := &adapter.Adapter{ItemsDir: "docs/work-items", Base: "origin/main", TestGlobs: []string{"*_test.go"},
+		Order: []string{"priority", "id"}, SkipPlanKinds: []string{"bug", "chore"}, Merge: "owner",
+		Decisions: "docs/decisions", ReadFirst: []string{"CLAUDE.md"},
+		Commands: map[string]string{"gate": "make check"}, Judges: []string{"questions"}}
+	e, err := state.New(dir, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestQuestionsJudgeBrief(t *testing.T) {
+	t.Run("T-007 AC-2: the judge's brief carries D-005's contact policy and tells the session to answer the rest as the agent's choice", func(t *testing.T) {
+		e := questionsFixture(t)
+		b, err := Build(e, "T-3", "judge-questions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-judge-questions" || b.Step.Model != "opus" {
+			t.Errorf("step %s on %s, want sf-judge-questions on opus", b.Step.Skill, b.Step.Model)
+		}
+		if b.State.State != state.Questioned {
+			t.Errorf("state %s, want questioned", b.State.State)
+		}
+		for _, want := range []string{
+			// The five cases of D-005 §3 that reach the owner.
+			"a change to the vision's scope or to a success measure",
+			"money beyond the budgets the adapter sets",
+			"an action that cannot be undone or that reaches outside the repository",
+			"safety, privacy or legal exposure",
+			"a question the brief or the owner has already said to ask",
+			// Everything else is answered, recorded and moved.
+			"(agent's choice)",
+			"`## Answers taken`",
+			"`proposed`",
+			// The verdict file, with the plan's blob as its sha.
+			"`docs/work-items/T-3/judgments/questions.md`",
+			"`verdict: owner`",
+			"`verdict: pass`",
+			"`git hash-object docs/work-items/T-3/plan.md`",
+			// The plan it judges, copied in from the branch.
+			"## The plan (`docs/work-items/T-3/plan.md`)",
+			"- Should the cache key include the tenant? Recommendation: yes.",
+			"- May the migration delete the old table in production?",
+		} {
+			if !strings.Contains(b.Text, want) {
+				t.Errorf("judge's brief lacks %q", want)
+			}
+		}
+		if strings.Contains(b.Text, "this step starts from") {
+			t.Errorf("a questioned item should be in the judge's from:\n%s", b.Text)
+		}
+	})
+
+	t.Run("with no step named, a questioned item is briefed for the judge, and the owner's item is not", func(t *testing.T) {
+		e := questionsFixture(t)
+		b, err := Build(e, "T-3", "")
+		if err != nil || b.Step.Skill != "sf-judge-questions" {
+			t.Fatalf("brief for a questioned item: %v, %v", b, err)
+		}
+		e.Adapter.Judges = []string{}
+		if _, err := Build(e, "T-3", ""); err == nil || !strings.Contains(err.Error(), "needs-owner") {
+			t.Fatalf("with no questions judge the item waits on the owner, got %v", err)
 		}
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -209,6 +210,150 @@ func TestStates(t *testing.T) {
 		r.write("docs/work-items/T-4.md", item("T-4", "done", "feature", "", "AC-1"))
 		if got := r.state(r.engine(nil), "T-4").State; got != Unready {
 			t.Fatalf("read the working tree: %s", got)
+		}
+	})
+}
+
+// out runs git in the clone and returns its trimmed output.
+func (r *repo) out(args ...string) string {
+	r.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = r.dir
+	b, err := cmd.Output()
+	if err != nil {
+		r.t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// parsed builds the engine with an adapter read by the real parser, so the
+// defaults (judges: unset means every known judge) are the ones a repository gets.
+func (r *repo) parsed(yml string) *Engine {
+	r.t.Helper()
+	a, err := adapter.Parse([]byte("items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+yml), "factory.yml")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	e, err := New(r.dir, a, nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return e
+}
+
+func verdict(v, sha string) string {
+	return "---\njudge: questions\nverdict: " + v + "\nsha: " + sha + "\n---\n\n## Kept for the owner\n\n- Which way?\n"
+}
+
+func hasNote(s State, part string) bool {
+	return slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, part) })
+}
+
+const (
+	openPlan   = "# plan\n\n## Owner questions\n\n1. Which way? Recommendation: left.\n\n## Answers taken\n\nNone.\n\n## Stages\n"
+	closedPlan = "# plan\n\n## Owner questions\n\nNone.\n\n## Answers taken\n\n- Which way: left (D-1, agent's choice).\n\n## Stages\n"
+	planPath   = "docs/work-items/T-7/plan.md"
+	judgedPath = "docs/work-items/T-7/judgments/questions.md"
+)
+
+func TestQuestionsJudge(t *testing.T) {
+	setup := func(t *testing.T) *repo {
+		r := newRepo(t)
+		r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
+		r.commit("file")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "-c", "feat/T-7-judged")
+		r.write("docs/work-items/T-7.md", item("T-7", "in-progress", "feature", "", "AC-1"))
+		r.write(planPath, openPlan)
+		r.commit("plan")
+		r.git("push", "-q", "-u", "origin", "feat/T-7-judged")
+		return r
+	}
+	push := func(r *repo, path, body string) {
+		r.write(path, body)
+		r.commit("edit " + path)
+		r.git("push", "-q")
+	}
+
+	t.Run("T-007 AC-1: open owner questions with no questions verdict at the plan's sha go to the questions judge", func(t *testing.T) {
+		r := setup(t)
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != Questioned || s.Next != "sf-judge-questions" || !hasNote(s, "no questions verdict") {
+			t.Fatalf("plan with questions, no verdict: %+v", s)
+		}
+
+		// A verdict at an older blob of the plan is stale: it counts as none.
+		old := r.out("hash-object", planPath)
+		push(r, planPath, openPlan+"\n1. AC-1, with the edge case.\n")
+		push(r, judgedPath, verdict("owner", old))
+		if s := r.state(r.parsed(""), "T-7"); s.State != Questioned || s.Next != "sf-judge-questions" || !hasNote(s, "stale") {
+			t.Fatalf("stale owner verdict: %+v", s)
+		}
+
+		// A sha too short to pin anything, a verdict the questions judge
+		// never writes, and a file that does not parse all count as none and
+		// never fail the engine.
+		cur := r.out("hash-object", planPath)
+		for _, body := range []string{verdict("owner", cur[:6]), verdict("fail", cur), "---\nverdict: [owner\n---\n", "no frontmatter\n"} {
+			push(r, judgedPath, body)
+			if s := r.state(r.parsed(""), "T-7"); s.State != Questioned {
+				t.Fatalf("verdict %q: %+v", body, s)
+			}
+		}
+
+		// judges: [] runs no judge: open questions go to the owner as before.
+		if s := r.state(r.parsed("judges: []\n"), "T-7"); s.State != NeedsOwner || s.Next != "owner" {
+			t.Fatalf("judges: []: %+v", s)
+		}
+		// A list without questions is the same.
+		if s := r.state(r.parsed("judges: [spec]\n"), "T-7"); s.State != NeedsOwner {
+			t.Fatalf("judges: [spec]: %+v", s)
+		}
+
+		// With no branch, a plan on the base with questions is judged too.
+		r.git("switch", "-q", "main")
+		r.write("docs/work-items/T-8.md", item("T-8", "pending", "feature", "", "AC-1"))
+		r.write("docs/work-items/T-8/plan.md", openPlan)
+		r.commit("T-8 planned through a filing PR")
+		r.git("push", "-q", "origin", "main")
+		if s := r.state(r.parsed(""), "T-8"); s.State != Questioned || s.Next != "sf-judge-questions" || s.Branch != "" {
+			t.Fatalf("plan on the base with questions: %+v", s)
+		}
+	})
+
+	t.Run("T-007 AC-3: an owner verdict at the plan's sha is needs-owner; a pass with no open questions is planned", func(t *testing.T) {
+		r := setup(t)
+		push(r, judgedPath, verdict("owner", r.out("hash-object", planPath)))
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != NeedsOwner || s.Next != "owner" || !hasNote(s, "kept questions for the owner") {
+			t.Fatalf("current owner verdict: %+v", s)
+		}
+		// The engine reads the sha as a prefix of the plan's blob.
+		push(r, judgedPath, verdict("owner", r.out("hash-object", planPath)[:7]))
+		if s := r.state(r.parsed(""), "T-7"); s.State != NeedsOwner {
+			t.Fatalf("owner verdict with a short sha: %+v", s)
+		}
+
+		// A current pass while questions are still open: the judge did not
+		// finish, and it is owed again.
+		push(r, judgedPath, verdict("pass", r.out("hash-object", planPath)))
+		if s := r.state(r.parsed(""), "T-7"); s.State != Questioned {
+			t.Fatalf("pass with open questions: %+v", s)
+		}
+
+		// The judge answers the question, moves it to Answers taken and
+		// passes at the plan's new blob.
+		r.write(planPath, closedPlan)
+		r.write(judgedPath, verdict("pass", r.out("hash-object", planPath)))
+		r.commit("questions judged")
+		r.git("push", "-q")
+		e := r.parsed("")
+		if s := r.state(e, "T-7"); s.State != Planned || s.Next != "sf-build" {
+			t.Fatalf("pass, no open questions: %+v", s)
+		}
+		v, ok := e.Verdict("origin/feat/T-7-judged", "T-7", "questions")
+		if !ok || v.Judge != "questions" || v.Verdict != "pass" || !strings.Contains(v.Body, "Kept for the owner") {
+			t.Fatalf("Verdict read back: %+v, %v", v, ok)
 		}
 	})
 }
