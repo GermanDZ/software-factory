@@ -72,7 +72,7 @@ Dependencies point one way: `adapter`, `items` and `steps` know nothing of the r
 | `factory step <ID> [--step S]` | `runner.Runner.Step` |
 | `factory run [--max N] [--budget USD]` | `runner.Runner.Run` |
 | `factory inception <brief.md>` | `runner.Runner.Inception` |
-| `factory log [--raw]` | `runner.ReadLog`, `runner.Report`, `runner.Totals` over `runner.Runner.LogPath`, one row per item (D-013); `--raw` prints the file as is |
+| `factory log [--raw] [--json]` | `runner.ReadLog`, `runner.Report`, `runner.Totals` over `runner.Runner.LogPath`, one row per item (D-013); `--json` (or the global `--json`) prints the rows as a JSON array; `--raw` prints the file as is; no log yet is an empty report |
 
 Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).
 
@@ -89,7 +89,7 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 |---|---|---|
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
 | Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs, and that the report reads the log the runner wrote |
-| The run log report | `internal/runner/report_test.go`, `cmd/factory/log_test.go` | The fold over `Entry` values; the real binary's `factory log` over a log marshalled from `runner.Entry` in a temp clone's git common dir |
+| The run log report | `internal/runner/report_test.go`, `cmd/factory/log_test.go` | The fold over `Entry` values; the real binary's `factory log`, `--raw` and `--json` over a log marshalled from `runner.Entry` in a temp clone's git common dir, and over a fresh clone with none |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 

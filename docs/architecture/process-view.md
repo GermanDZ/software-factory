@@ -10,7 +10,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of `origin/main` |
-| `factory log` | the owner | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
+| `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
@@ -101,6 +101,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | The worktree already exists on another branch | It is reused as it is. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
 | A run log line is partial or not an entry (a kill mid-write) | `factory log` skips it and says `factory: skipped N unreadable lines in <path>` on stderr; exit 0. `--raw` prints it as it is. | Nothing; the next attempt appends a whole line. |
+| No run log yet (a fresh clone, or no session run) | `factory log` prints the header and a zero totals line, `--json` prints `[]`, `--raw` prints nothing; exit 0. Any other error opening the log is an error. | Nothing; the first session writes it. |
 | Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. | Take ids with `make next-id` right before writing (gotchas.md). |
 
 Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A step that ends stuck is reported in the table (`RESULT stuck`) and still exits 0, since stuck is an outcome, not an error.

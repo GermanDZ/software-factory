@@ -8,14 +8,16 @@
 //	factory ... step <ID> [--step S]     run one step as a claude -p session
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
-//	factory ... log [--raw]              the run log, one row per item; --raw prints it as is
+//	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
 package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +52,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw]")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json]")
 	}
 	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
@@ -60,7 +62,7 @@ func run(args []string) error {
 		return r.Inception(rest[1])
 	}
 	if rest[0] == "log" {
-		return logCmd(r, rest[1:])
+		return logCmd(r, *asJSON, rest[1:])
 	}
 	a, err := loadAdapter(*repo, *config)
 	if err != nil {
@@ -242,36 +244,54 @@ func report(list []runner.Result) error {
 
 // logCmd reports the run log, one row per item and a totals line (D-013);
 // --raw prints the file as it is. It reads nothing but the log.
-func logCmd(r *runner.Runner, args []string) error {
+// logCmd prints the run log report (D-013). asJSON is the global --json,
+// parsed before the command; log's own --json is the same flag.
+func logCmd(r *runner.Runner, asJSON bool, args []string) error {
+	const usage = "usage: factory log [--raw] [--json]"
 	lf := flag.NewFlagSet("log", flag.ContinueOnError)
 	raw := lf.Bool("raw", false, "print the run log's JSON lines unchanged")
+	lf.BoolVar(&asJSON, "json", asJSON, "print the rows as a JSON array")
 	if err := lf.Parse(args); err != nil {
 		return err
 	}
-	if lf.NArg() > 0 {
-		return fmt.Errorf("usage: factory log [--raw]")
+	if lf.NArg() > 0 || (*raw && asJSON) {
+		return errors.New(usage)
 	}
 	p, err := r.LogPath()
 	if err != nil {
 		return err
 	}
+	// A clone that has run no session has no log: that is an empty report.
+	var in io.Reader = strings.NewReader("")
 	f, err := os.Open(p)
-	if err != nil {
+	switch {
+	case err == nil:
+		defer f.Close()
+		in = f
+	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	defer f.Close()
 	if *raw {
-		_, err := io.Copy(os.Stdout, f)
+		_, err := io.Copy(os.Stdout, in)
 		return err
 	}
-	entries, skipped, err := runner.ReadLog(f)
+	entries, skipped, err := runner.ReadLog(in)
 	if err != nil {
 		return err
 	}
 	if skipped > 0 {
 		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
 	}
-	return logReport(runner.Report(entries))
+	rows := runner.Report(entries)
+	if asJSON {
+		if rows == nil {
+			rows = []runner.Row{}
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rows)
+	}
+	return logReport(rows)
 }
 
 func logReport(rows []runner.Row) error {
