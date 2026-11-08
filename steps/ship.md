@@ -25,7 +25,7 @@ Ship {{.ID}}'s branch, from its worktree.
    and run `/code-review`. Fix what they find, or list what you left and why.
 3. Run {{cmd "gate"}} and read the summary. If anything fails, fix it or stop
    and show the failure. Never open the pull request red.
-4. If the item is finished, set `status: done` in its work item.
+4. If the item is finished, run {{tool "done"}}.
 {{if eq .Forge "none"}}5. The repository has no forge, so the evidence a pull request would carry goes
    in {{.Items}}/{{.ID}}/shipped.md, committed on the branch:
    - a table of every AC-n: the test that names it (file:line) and its result;

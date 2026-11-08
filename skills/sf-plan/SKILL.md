@@ -16,16 +16,17 @@ in, plus the item, its plan and the decisions it cites.
 
 Plan $0.
 
-If no branch claims the item yet, claim it: a branch `<type>/$0-<slug>`
-from <base> in its own worktree, `status: in-progress` in its work item,
-pushed. A pushed branch is the claim.
+Claim it: `factory claim $0`. It makes the branch, the worktree and the pushed
+claim, or says which branch already claims it and changes nothing. Work in the
+worktree it names.
 
 Read the item, every decision and item it cites, the design doc for its area,
 and the code it will touch. Look around before deciding: other callers of that
 code and the tests that cover it. Check the item's claims against the code; if
 the code already differs, say so first.
 
-Write <items_dir>/$0/plan.md with these sections:
+Write <items_dir>/$0/plan.md with these sections. Start it with
+`factory new plan $0`.
 
 - `## Owner questions`: only the calls the owner must make, each with your
   recommendation. Write `None.` when there are none. The questions judge reads

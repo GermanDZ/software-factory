@@ -234,6 +234,110 @@ func TestClaim(t *testing.T) {
 		}
 	})
 
+	t.Run("T-012 AC-4: done sets status done on the item's branch and commits, and refuses outside the item's worktree", func(t *testing.T) {
+		w, _ := claimRepo(t, "", map[string]string{
+			"T-1": claimItem("T-1", "Finish me", "pending", "feature"),
+			"T-2": claimItem("T-2", "Dirty", "pending", "feature"),
+			"T-3": claimItem("T-3", "Gone", "pending", "feature"),
+			"T-4": claimItem("T-4", "Unclaimed", "pending", "feature"),
+		})
+		worktrees := filepath.Join(filepath.Dir(w), "w-worktrees")
+		for _, id := range []string{"T-1", "T-2", "T-3"} {
+			if out, errs, err := toolsRun(bin, w, "--offline", "claim", id); err != nil {
+				t.Fatalf("factory claim %s: %v\n%s%s", id, err, out, errs)
+			}
+		}
+		before := claimCheckout(w)
+		const b1 = "feat/T-1-finish-me"
+		claimed := claimGit(w, "rev-parse", b1)
+		pushed := claimGit(w, "rev-parse", "origin/"+b1)
+
+		out, errs, err := toolsRun(bin, w, "--offline", "done", "T-1")
+		if err != nil {
+			t.Fatalf("factory done T-1: %v\n%s%s", err, out, errs)
+		}
+		tip := claimGit(w, "rev-parse", b1)
+		if n := claimGit(w, "rev-list", "--count", claimed+".."+tip); n != "1" {
+			t.Errorf("done added %s commits to %s, want 1", n, b1)
+		}
+		if msg := claimGit(w, "log", "-1", "--format=%s", tip); msg != "docs(T-1): done" {
+			t.Errorf("the done commit reads %q", msg)
+		}
+		if files := claimGit(w, "diff", "--name-only", claimed, tip); files != "docs/work-items/T-1.md" {
+			t.Errorf("the done commit touches %q, want only the item", files)
+		}
+		if body := claimGit(w, "show", b1+":docs/work-items/T-1.md"); !strings.Contains(body, "\nstatus: done\n") || strings.Count(body, "status:") != 1 {
+			t.Errorf("the item on %s reads:\n%s", b1, body)
+		}
+		if st := claimGit(filepath.Join(worktrees, "T-1"), "status", "--porcelain"); st != "" {
+			t.Errorf("done left the worktree dirty: %q", st)
+		}
+		if now := claimGit(w, "ls-remote", "origin", "refs/heads/"+b1); !strings.HasPrefix(now, pushed) {
+			t.Errorf("done pushed: origin's %s is %q, was %s", b1, now, pushed)
+		}
+		if !strings.Contains(out, "done") || !strings.Contains(out, b1) {
+			t.Errorf("done does not say what it did:\n%s", out)
+		}
+
+		// Again: it says so and commits nothing.
+		out, errs, err = toolsRun(bin, w, "--offline", "done", "T-1")
+		if err != nil || !strings.Contains(out, "already") {
+			t.Errorf("done run again: %v\n%s%s", err, out, errs)
+		}
+		if again := claimGit(w, "rev-parse", b1); again != tip {
+			t.Errorf("done run again moved %s to %s", b1, again)
+		}
+
+		refuse := func(id, why, want string, branches ...string) {
+			t.Helper()
+			tips := map[string]string{}
+			for _, b := range branches {
+				tips[b] = claimGit(w, "rev-parse", b)
+			}
+			_, errs, err := toolsRun(bin, w, "--offline", "done", id)
+			if err == nil || !strings.Contains(errs, want) {
+				t.Errorf("done %s %s: %v %q, want exit 1 naming %q", id, why, err, errs, want)
+			}
+			for b, sha := range tips {
+				if now := claimGit(w, "rev-parse", b); now != sha {
+					t.Errorf("done %s %s moved %s from %s to %s", id, why, b, sha, now)
+				}
+			}
+		}
+
+		// The item file has changes not committed.
+		const b2 = "feat/T-2-dirty"
+		wt2 := filepath.Join(worktrees, "T-2")
+		toolsWrite(t, wt2, "docs/work-items/T-2.md", claimItem("T-2", "Dirty", "in-progress", "feature")+"edited\n", 0o644)
+		refuse("T-2", "with the item edited", "uncommitted", b2)
+		toolsGit(t, wt2, "checkout", "--", "docs/work-items/T-2.md")
+
+		// The worktree is on another branch.
+		toolsGit(t, wt2, "switch", "-q", "-c", "other")
+		refuse("T-2", "with the worktree on another branch", "other", b2, "other")
+		if body := claimGit(w, "show", b2+":docs/work-items/T-2.md"); !strings.Contains(body, "status: in-progress") {
+			t.Errorf("%s's item changed:\n%s", b2, body)
+		}
+
+		// The worktree was removed, then stands in as a plain directory.
+		const b3 = "feat/T-3-gone"
+		wt3 := filepath.Join(worktrees, "T-3")
+		toolsGit(t, w, "worktree", "remove", wt3)
+		refuse("T-3", "with no worktree", "no worktree", b3)
+		toolsWrite(t, wt3, "docs/work-items/T-3.md", claimItem("T-3", "Gone", "in-progress", "feature"), 0o644)
+		refuse("T-3", "in a directory git has not registered", "not a worktree", b3)
+		if body := toolsRead(t, filepath.Join(wt3, "docs/work-items/T-3.md")); strings.Contains(body, "status: done") {
+			t.Errorf("done wrote into an unregistered directory:\n%s", body)
+		}
+
+		// No branch claims the item.
+		refuse("T-4", "unclaimed", "no branch claims")
+
+		if after := claimCheckout(w); after != before {
+			t.Errorf("done touched the main checkout: %q, was %q", after, before)
+		}
+	})
+
 	t.Run("a tool's environment names the branch claim would make, or the one that claims the item", func(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "cb.txt")
 		w, _ := claimRepo(t, "tools:\n  envy: 'printf \"%s\\n\" \"$FACTORY_CLAIM_BRANCH\" >> "+out+"'\n", map[string]string{

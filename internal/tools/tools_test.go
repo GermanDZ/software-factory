@@ -59,6 +59,21 @@ func TestRender(t *testing.T) {
 	if got := Render(&adapter.Adapter{}, "claim", v); got != "`factory claim T-7`" {
 		t.Errorf("an adapter with no tools renders %q", got)
 	}
+	if got := Render(&adapter.Adapter{}, "new", v, "plan", "T-7"); got != "`factory new plan T-7`" {
+		t.Errorf("a built-in with arguments renders %q", got)
+	}
+	a.Tools["next-id"] = `bin/next-id "$1" --fetch`
+	if got := Render(a, "next-id", v, "D"); got != "`factory next-id D` (the adapter's override: `bin/next-id \"$1\" --fetch`)" {
+		t.Errorf("an override called with arguments renders %q", got)
+	}
+	a.Tools["claim"] = `bin/worktree "$FACTORY_ID" "$FACTORY_CLAIM_BRANCH"`
+	if got := Render(a, "claim", v); got != "`factory claim T-7` (the adapter's override: `bin/worktree \"$FACTORY_ID\" \"$FACTORY_CLAIM_BRANCH\"`)" {
+		t.Errorf("an override reading $FACTORY_ renders %q", got)
+	}
+	a.Tools["claim"] = `bin/claim "$1"`
+	if got := Render(a, "claim", v); got != "`factory claim T-7` (the adapter's override: `bin/claim \"$1\"`)" {
+		t.Errorf("an override reading $1 renders %q", got)
+	}
 }
 
 func TestRemoteOf(t *testing.T) {

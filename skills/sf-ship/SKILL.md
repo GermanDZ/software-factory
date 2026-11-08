@@ -22,7 +22,7 @@ Ship $0's branch, from its worktree.
    and run `/code-review`. Fix what they find, or list what you left and why.
 3. Run the adapter's `gate` command and read the summary. If anything fails, fix it or stop
    and show the failure. Never open the pull request red.
-4. If the item is finished, set `status: done` in its work item.
+4. If the item is finished, run `factory done $0`.
 5. Push the branch and open the pull request, from the repository's template if
    it has one, with:
    - a table of every AC-n: the test that names it (file:line) and its result;

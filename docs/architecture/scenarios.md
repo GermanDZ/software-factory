@@ -75,11 +75,11 @@ flowchart LR
 
 **Steps.**
 
-1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name"}}` as the adapter's override, expanded (`tools.Render`), or `factory <name> <ID>`.
+1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name" args…}}` as `factory <name> <args>` (or `factory <name> <ID>`), or as the adapter's override, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1` (`tools.Render`; otherwise the override's line is shown beside factory's command). The plan and build steps claim the item with `factory claim <ID>`; they no longer spell out the branch, status, commit and push.
 2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite.
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
-**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command, so a session's permission check sees what runs; the skill always shows `factory <name> $0`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
+**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command when that line runs on its own, so a session's permission check sees what runs; one that needs what only `factory` sets shows `factory <name> …` with the line beside it; the skill always shows `factory <name> $0` or `factory <name> <args>`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
 
 **Tests.**
 
@@ -88,7 +88,9 @@ flowchart LR
 - `internal/brief/brief_test.go` `TestBrief` "a named step out of order is briefed with a warning"
 - `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
 - `internal/brief/brief_test.go` `TestBrief` "an adapter's tool override renders as its own command, expanded"
+- `internal/brief/brief_test.go` `TestBrief` "T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push"
 - `internal/tools/tools_test.go` `TestExpand`
+- `internal/tools/tools_test.go` `TestRender`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
 
 ## 3. `factory step`: a session falls short, is resumed, advances
@@ -137,7 +139,7 @@ flowchart LR
 
 **Trigger.** `sf-ship` on a `built` item.
 
-**Steps.** The ship step merges the base, runs the reviewer and `/code-review`, runs the gate, sets `status: done`, pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step merges the base, runs the reviewer and `/code-review`, runs the gate, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
 **Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
 
@@ -229,14 +231,15 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 **Steps.**
 
-1. The brief renders the call through `brief.Ctx` and `tools.Render`: the override, expanded, else `factory claim T-7`; the skill shows `factory claim $0`.
-2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop`, `next-id`, `new`, `claim`). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
+1. The brief renders the call through `brief.Ctx` and `tools.Render`: `factory claim T-7`, or the override's own line, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1`; an override that does is shown beside `factory claim T-7`, which is what sets them (D-018 §7). A call with arguments, `{{tool "next-id" "D"}}`, renders `factory next-id D`. The skill shows `factory claim $0`.
+2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop`, `next-id`, `new`, `claim`, `done`). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
 3. `tools.Run` checks the arguments against what the name takes (`tools.ArgsOf`): by default one id matching `^[A-Z]+-\d+$` that `Engine.Of` knows; for a built-in with its own `Args`, its check (`next-id` takes one prefix, `^[A-Z]+$`; `new` a kind, an id of that kind's shape and an optional one-line title), which an override or path tool of that name takes too. Nothing runs before that. It fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, finds the main worktree (the first entry of `git worktree list`), and picks the item's worktree (`Adapter.WorktreePath` from the main worktree) when it exists, else the main worktree, so a session that runs `factory` from its own worktree gets the same paths.
 4. An override runs as `sh -c <line> <name> <args>` there, so the arguments are `$1…`, a path tool as `<file> <args>` (`<file> T-7`) with no shell, each with `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO` and `FACTORY_CLAIM_BRANCH` (the branch that claims the item, else the one `claim` would make) in its environment. A placeholder whose value is empty or outside the safe set refuses the run. The tool reports on stdout and stderr; the next `factory state` reads whatever it committed.
 5. The built-in `claim` fetches and builds a fresh engine, so a branch another clone pushed a moment ago counts. A claimed item is reported and left alone. Otherwise the branch `<feat|fix|chore>/<ID>-<slug>` is made from the base with no upstream in the item's worktree (`tools.Worktree`, or the runner's detached one switched onto it), the item is set `in-progress` and committed, and the branch is pushed with `-u`: the push is the lock. The main worktree only fetches and adds the worktree.
-6. `factory tools [--json]` reads only the adapter and `PATH`: each name once, its source, what it runs, the sources it hides, and `shadowed by factory <name>` where a command of factory's has its name.
+6. The built-in `done` commits only in the item's worktree (`itemWorktree`): a branch claims the item, the worktree exists, git registers it and it is on that branch, and the item's file has no uncommitted change. It sets `status: done`, commits `docs(<ID>): done` and does not push; anything else exits 1 with nothing changed.
+7. `factory tools [--json]` reads only the adapter and `PATH`: each name once, its source, what it runs, the sources it hides, and `shadowed by factory <name>` where a command of factory's has its name.
 
-**Guarantees.** The brief depends only on git. The engine adds no rule and reads no tool output as state. An id or other argument is checked before any line runs and reaches a line only as `$1…`, and a branch name never reaches a shell line unless every character is in `[A-Za-z0-9._/-]`, whatever quotes the override puts around it; a path tool gets values only as its argument and environment. `claim` never switches, resets or commits in the main worktree, and a value from git or a title reaches git only as its own argument, never a shell line. A session sees the override's own command; a path tool shows as `factory <name> <ID>`, so the brief is the same on every machine.
+**Guarantees.** The brief depends only on git. The engine adds no rule and reads no tool output as state. An id or other argument is checked before any line runs and reaches a line only as `$1…`, and a branch name never reaches a shell line unless every character is in `[A-Za-z0-9._/-]`, whatever quotes the override puts around it; a path tool gets values only as its argument and environment. `claim` and `done` never switch, reset or commit in the main worktree, and a value from git or a title reaches git only as its own argument, never a shell line. A session sees the override's own command; a path tool shows as `factory <name> <ID>`, so the brief is the same on every machine.
 
 **Tests.**
 
@@ -248,6 +251,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/tools_test.go` `TestTools` "T-011 AC-4: factory tools lists every tool with where it comes from"
 - `cmd/factory/tools_test.go` `TestTools` "a tool says what it hides: the adapter over the path over the built-in, the first path directory first"
 - `internal/tools/tools_test.go` `TestExpand`
+- `internal/tools/tools_test.go` `TestRender`
 - `internal/tools/tools_test.go` `TestArgsOf`
 - `internal/tools/tools_test.go` `TestRemoteOf`
 - `cmd/factory/nextid_test.go` `TestNextID` "T-012 AC-2: next-id counts the base, every local and remote branch's files and the worktrees, and two clones asking after one pushes get different ids"
@@ -258,10 +262,12 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/new_test.go` `TestNew` "without a template on the base, new item uses the built-in one; a decisions file or none refuses new decision"
 - `internal/tools/new_test.go` `TestNewTemplates`
 - `cmd/factory/claim_test.go` `TestClaim` "T-012 AC-1: claim makes the branch from the base with the kind's type, sets in-progress, commits, pushes and adds the worktree; run again it changes nothing"
+- `cmd/factory/claim_test.go` `TestClaim` "T-012 AC-4: done sets status done on the item's branch and commits, and refuses outside the item's worktree"
 - `cmd/factory/claim_test.go` `TestClaim` "a tool's environment names the branch claim would make, or the one that claims the item"
 - `internal/tools/claim_test.go` `TestClaimBranch`
 - `internal/tools/claim_test.go` `TestSetStatus`
 - `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+- `internal/brief/brief_test.go` `TestBrief` "T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push"
 
 ## 13. The owner reads cost and retries per item
 

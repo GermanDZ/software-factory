@@ -20,16 +20,17 @@ judgment:
 
 Plan {{.ID}}.
 
-If no branch claims the item yet, claim it: a branch `<type>/{{.ID}}-<slug>`
-from {{.Base}} in its own worktree, `status: in-progress` in its work item,
-pushed. A pushed branch is the claim.
+Claim it: {{tool "claim"}}. It makes the branch, the worktree and the pushed
+claim, or says which branch already claims it and changes nothing. Work in the
+worktree it names.
 
 Read the item, every decision and item it cites, the design doc for its area,
 and the code it will touch. Look around before deciding: other callers of that
 code and the tests that cover it. Check the item's claims against the code; if
 the code already differs, say so first.
 
-Write {{.Items}}/{{.ID}}/plan.md with these sections:
+Write {{.Items}}/{{.ID}}/plan.md with these sections. Start it with
+{{tool "new" "plan" .ID}}.
 
 - `## Owner questions`: only the calls the owner must make, each with your
   recommendation. Write `None.` when there are none. The questions judge reads

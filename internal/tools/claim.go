@@ -144,24 +144,30 @@ func (claim) Run(env Env) error {
 // repository at root and that its HEAD is detached, as the runner leaves
 // it; claim switches only such a worktree onto the item's branch.
 func detachedWorktree(root, wt string) error {
-	list, err := worktrees(root)
-	if err != nil {
+	if ok, err := registered(root, wt); err != nil {
 		return err
-	}
-	registered := false
-	for _, p := range list {
-		if samePath(p, wt) {
-			registered = true
-			break
-		}
-	}
-	if !registered {
+	} else if !ok {
 		return fmt.Errorf("%s exists but is not a worktree of %s; move it aside", wt, root)
 	}
 	if out, err := git(wt, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
 		return fmt.Errorf("the worktree %s is on branch %s; claim switches only a detached one", wt, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// registered reports whether wt is a worktree git lists for the repository
+// at root.
+func registered(root, wt string) (bool, error) {
+	list, err := worktrees(root)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range list {
+		if samePath(p, wt) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // samePath reports whether a and b are the same directory, symlinks
