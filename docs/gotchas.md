@@ -5,7 +5,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 ## The engine reads git, not your checkout
 
 - **New or edited work items show up in `factory status` only once they are on `origin/main` or on a pushed branch named after the item.** The engine reads items with `git cat-file` at the base and overlays each branch's own item. Editing `docs/work-items/T-003.md` in a checkout changes nothing until it is committed and the branch is pushed (or the local branch is strictly ahead of its remote).
-- **The adapter is read from `origin/main` first** (`loadAdapter` in `cmd/factory/main.go`), then from the checkout. A change to `.claude/factory.yml` on a branch takes effect for the engine when it merges, unless you pass `--config`.
+- **The adapter is read from its base first** (`loadAdapter` in `cmd/factory/main.go`), then from the checkout. The base is the `base` the checkout's adapter names (default `origin/main`). A change to `.claude/factory.yml` on a branch takes effect for the engine when it merges, unless you pass `--config`; a change to `base` itself takes effect at once, since it says where to read the rest.
 - **`factory status` without `--all` shows only items with a branch or waiting on the owner.** Ready and blocked items are the roadmap's business: `make roadmap` runs `status --all`.
 - **A criterion counts as named when `<ID> AC-n` appears in any file matching `test_globs`**, comment or not. The state is a cheap signal; the acceptance reviewer and `tools/process` check the declaration.
 

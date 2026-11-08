@@ -200,17 +200,25 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 // loadAdapter: the --config file, else the adapter as the base holds it
 // (so an item that changes it takes effect when it merges), else the file in
-// the checkout.
+// the checkout. The base is the checkout's `base` (the default when it has none): the
+// adapter has to be read once to know where to read it from.
 func loadAdapter(repo, config string) (*adapter.Adapter, error) {
 	if config != "" {
 		return adapter.Load(config)
 	}
-	cmd := exec.Command("git", "show", "origin/main:"+adapter.DefaultPath)
+	local, lerr := adapter.Resolve(repo, "")
+	base := &adapter.Adapter{}
+	base.Defaults()
+	if lerr == nil {
+		base = local
+	}
+	ref := base.Base + ":" + adapter.DefaultPath
+	cmd := exec.Command("git", "show", ref)
 	cmd.Dir = repo
 	if b, err := cmd.Output(); err == nil {
-		return adapter.Parse(b, "origin/main:"+adapter.DefaultPath)
+		return adapter.Parse(b, ref)
 	}
-	return adapter.Resolve(repo, "")
+	return local, lerr
 }
 
 // pluginDir is the factory checkout the binary was built in (bin/factory),

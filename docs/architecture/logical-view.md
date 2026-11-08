@@ -127,7 +127,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## The adapter
 
-`adapter.Adapter`, a repository's `.claude/factory.yml`, read from the base (`origin/main`) before the checkout so a change takes effect when it merges.
+`adapter.Adapter`, a repository's `.claude/factory.yml`, read from the base before the checkout so a change takes effect when it merges. The base is the checkout's own `base` (default `origin/main`), since the adapter must be read once to know where to read it from.
 
 | Field | Default | Meaning |
 |---|---|---|

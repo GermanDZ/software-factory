@@ -44,7 +44,7 @@ flowchart LR
 
 **Steps.**
 
-1. `cmd/factory` loads the adapter from `origin/main` (else the checkout), fetches with `--fetch`.
+1. `cmd/factory` loads the adapter from the base the checkout's adapter names (`base`, default `origin/main`), else the checkout; `--config` wins over both. It fetches with `--fetch`.
 2. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item.
 3. `Engine.All` derives each item in the adapter's `order`; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or waiting on the owner.
 
@@ -55,8 +55,9 @@ flowchart LR
 - `internal/state/state_test.go` `TestStates`
 - `internal/state/state_test.go` `TestStates` "next is the first ready item in order"
 - `internal/state/state_test.go` `TestStates` "an uncommitted edit in the checkout changes nothing"
+- `cmd/factory/main_test.go` `TestTheAdapterIsReadFromItsBase`
 
-**Not proved by a test.** The CLI's output and flags (T-002).
+**Not proved by a test.** The CLI's output and flags beyond where the adapter comes from (T-002).
 
 ## 2. A session builds an item by hand from its brief
 

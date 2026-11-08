@@ -27,7 +27,8 @@ sequenceDiagram
     participant E as state.Engine
     participant G as git
     participant F as gh (forge)
-    CLI->>G: git show origin/main:.claude/factory.yml
+    CLI->>A: the checkout's .claude/factory.yml, for base
+    CLI->>G: git show <base>:.claude/factory.yml
     G-->>CLI: adapter (else the checkout's file)
     opt --fetch
         CLI->>G: git fetch --prune origin
