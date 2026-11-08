@@ -47,7 +47,7 @@ flowchart LR
 | The run log and transcripts | `<git common dir>/factory/` | Shared by all worktrees of the repository; never committed; lost with the clone. |
 | `git` | `PATH` | Every read and every claim. Needs `user.name` and `user.email` for sessions that commit. |
 | `gh` | `PATH`, logged in | Pull-request lookups for `shipped`, `filing` and merged or closed branches; sessions use it to open pull requests. Optional with `--offline` or `forge: none`. |
-| Path tools | `factory-tool-<name>` executables in an absolute `PATH` directory | The operator's choice, like `--allow-cmd`: picked up by `factory tools` and `factory <name> <ID>` with no adapter change; run as `<file> <ID>`, no shell. The adapter's override of the same name wins; factory's own commands win over both (D-012). |
+| Path tools | `factory-tool-<name>` executables in an absolute `PATH` directory | The operator's choice, like `--allow-cmd`: picked up by `factory tools` and `factory <name> <ID>` with no adapter change; run as `<file> <args>` (`<file> <ID>` for a tool that takes an item), no shell. The adapter's override of the same name wins; factory's own commands win over both (D-012). |
 | `claude` | `PATH` (`Runner.Claude`) | Headless sessions, `--output-format json`. Cost is charged to the owner's account; `session.max_budget_usd` and `run --budget` bound it. |
 | The remote | `origin`, GitHub here | Branches are claims; the adapter's `base` (`origin/main` here) is the ref the engine and the adapter are read from. |
 | CI | `.github/workflows/check.yml`, `ubuntu-latest`, Go from `go.mod` | `make check` on pushes to `main` and on pull requests; full history fetched, git identity set for the tests' temp repositories. |

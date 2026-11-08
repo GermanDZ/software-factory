@@ -4,8 +4,10 @@
 // its adapter's tools: map.
 //
 // A tool reports what it did; it never decides whether work is good
-// (D-001). The registry knows nothing of git: the values a tool needs (the
-// item, its branch, the base) come from the engine it is handed.
+// (D-001). The registry reads no item from git: the values a tool needs
+// (the item, its branch, the base) come from the engine it is handed; it
+// asks git only where the main worktree is. Built-ins run git through
+// git.go, every value as its own argument.
 package tools
 
 import (

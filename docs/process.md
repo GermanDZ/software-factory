@@ -19,7 +19,7 @@ One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work
 | `depends_on` | no | ids of other items; the engine holds the item until they are done |
 | `acceptance` | features and bugs | a list of `"AC-n <criterion>"` strings; a chore may have none |
 
-`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`) gives the next free id, reading files and every branch. Take the id, set `status: in-progress`, branch, and push: a pushed branch is the claim.
+`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`), which runs `factory next-id`, gives the next free id, reading every branch's files and every worktree. Take the id, set `status: in-progress`, branch, and push: a pushed branch is the claim.
 
 ## 2. Criteria are named by tests
 

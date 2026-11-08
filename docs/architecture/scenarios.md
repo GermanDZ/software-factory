@@ -39,7 +39,7 @@ flowchart LR
 | 9 | A step's text changes | `steps`, `state` | D-002 |
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
-| 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012 |
+| 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012, D-018 |
 | 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
 | 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
@@ -225,17 +225,17 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 ## 12. A step calls a tool, and a repository or the operator swaps it
 
-**Trigger.** A step says `{{tool "claim"}}`; the adapter on `origin/main` may hold `tools: {claim: "bin/claim {id}"}`, and the operator's `PATH` may hold a `factory-tool-claim`. A session or the operator runs `factory claim T-7`, or `factory tools` to see what each name resolves to.
+**Trigger.** A step says `{{tool "claim"}}`; the adapter on `origin/main` may hold `tools: {claim: "bin/claim {id}"}`, and the operator's `PATH` may hold a `factory-tool-claim`. A session or the operator runs `factory claim T-7` or `factory next-id T`, or `factory tools` to see what each name resolves to.
 
 **Steps.**
 
 1. The brief renders the call through `brief.Ctx` and `tools.Render`: the override, expanded, else `factory claim T-7`; the skill shows `factory claim $0`.
-2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop` is the only one). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
-3. `tools.Run` checks the id against `^[A-Z]+-\d+$` and asks `Engine.Of` for it before anything runs; it fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, and picks the item's worktree (`Adapter.WorktreePath`) when it exists, else the repository root.
-4. An override runs as `sh -c <line>` there, a path tool as `<file> T-7` with no shell, each with `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO` in its environment. A placeholder whose value is empty or outside the safe set refuses the run. The tool reports on stdout and stderr; the next `factory state` reads whatever it committed.
+2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop`, `next-id`). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
+3. `tools.Run` checks the arguments against what the name takes (`tools.ArgsOf`): by default one id matching `^[A-Z]+-\d+$` that `Engine.Of` knows; for a built-in with its own `Args`, its check (`next-id` takes one prefix, `^[A-Z]+$`), which an override or path tool of that name takes too. Nothing runs before that. It fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, finds the main worktree (the first entry of `git worktree list`), and picks the item's worktree (`Adapter.WorktreePath` from the main worktree) when it exists, else the main worktree, so a session that runs `factory` from its own worktree gets the same paths.
+4. An override runs as `sh -c <line> <name> <args>` there, so the arguments are `$1…`, a path tool as `<file> <args>` (`<file> T-7`) with no shell, each with `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO` in its environment. A placeholder whose value is empty or outside the safe set refuses the run. The tool reports on stdout and stderr; the next `factory state` reads whatever it committed.
 5. `factory tools [--json]` reads only the adapter and `PATH`: each name once, its source, what it runs, the sources it hides, and `shadowed by factory <name>` where a command of factory's has its name.
 
-**Guarantees.** The brief depends only on git. The engine adds no rule and reads no tool output as state. An id is checked before any line runs, and a branch name never reaches a shell line unless every character is in `[A-Za-z0-9._/-]`, whatever quotes the override puts around it; a path tool gets values only as its argument and environment. A session sees the override's own command; a path tool shows as `factory <name> <ID>`, so the brief is the same on every machine.
+**Guarantees.** The brief depends only on git. The engine adds no rule and reads no tool output as state. An id or other argument is checked before any line runs and reaches a line only as `$1…`, and a branch name never reaches a shell line unless every character is in `[A-Za-z0-9._/-]`, whatever quotes the override puts around it; a path tool gets values only as its argument and environment. A session sees the override's own command; a path tool shows as `factory <name> <ID>`, so the brief is the same on every machine.
 
 **Tests.**
 
@@ -247,6 +247,12 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/tools_test.go` `TestTools` "T-011 AC-4: factory tools lists every tool with where it comes from"
 - `cmd/factory/tools_test.go` `TestTools` "a tool says what it hides: the adapter over the path over the built-in, the first path directory first"
 - `internal/tools/tools_test.go` `TestExpand`
+- `internal/tools/tools_test.go` `TestArgsOf`
+- `internal/tools/tools_test.go` `TestRemoteOf`
+- `cmd/factory/nextid_test.go` `TestNextID` "T-012 AC-2: next-id counts the base, every local and remote branch's files and the worktrees, and two clones asking after one pushes get different ids"
+- `cmd/factory/nextid_test.go` `TestNextID` "the widest id seen sets the padding; an id is a whole branch segment or the start of a file name"
+- `cmd/factory/nextid_test.go` `TestNextID` "an override or path tool named next-id gets the prefix as its argument, after the built-in's check"
+- `cmd/factory/nextid_test.go` `TestNextID` "a tool run from inside an item's worktree resolves the main worktree, not one nested under it"
 - `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
 
 ## 13. The owner reads cost and retries per item

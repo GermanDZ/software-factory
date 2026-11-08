@@ -15,15 +15,16 @@ const PathPrefix = "factory-tool-"
 // nameRe is what a path tool's name may be.
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// onPath is a factory-tool-<name> executable: run as <file> <ID>, never
-// through a shell, with the FACTORY_* environment. Its values reach it as
-// arguments and environment only, so they are data whatever they hold.
+// onPath is a factory-tool-<name> executable: run as <file> <args>
+// (<file> <ID> for a tool that takes one item), never through a shell, with
+// the FACTORY_* environment. Its values reach it as arguments and
+// environment only, so they are data whatever they hold.
 type onPath struct{ name, file string }
 
 func (p onPath) Name() string   { return p.name }
 func (p onPath) Source() Source { return FromPath }
 func (p onPath) Run(env Env) error {
-	cmd := exec.Command(p.file, env.Vars.ID)
+	cmd := exec.Command(p.file, env.Args...)
 	cmd.Dir = env.Dir
 	cmd.Stdout, cmd.Stderr = env.Stdout, env.Stderr
 	cmd.Env = childEnv(env)

@@ -60,3 +60,41 @@ func TestRender(t *testing.T) {
 		t.Errorf("an adapter with no tools renders %q", got)
 	}
 }
+
+func TestRemoteOf(t *testing.T) {
+	for base, want := range map[string]string{
+		"refs/remotes/origin/main":    "origin",
+		"refs/remotes/upstream/trunk": "upstream",
+		"refs/remotes/-x/main":        "", // git would read it as an option
+		"refs/remotes/origin":         "",
+		"origin/main":                 "",
+		"refs/heads/main":             "",
+	} {
+		if got := remoteOf(base); got != want {
+			t.Errorf("remoteOf(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+func TestArgsOf(t *testing.T) {
+	if a := ArgsOf("noop"); !a.Item || a.Check != nil || a.Usage != "<ID>" {
+		t.Errorf("noop takes %+v, want one item", a)
+	}
+	if a := ArgsOf("hello"); !a.Item || a.Usage != "<ID>" {
+		t.Errorf("a name no built-in has takes %+v, want one item (D-012 §7)", a)
+	}
+	a := ArgsOf("next-id")
+	if a.Item || a.Check == nil || a.Usage != "<PREFIX>" {
+		t.Fatalf("next-id takes %+v, want its own check", a)
+	}
+	for _, args := range [][]string{{"T"}, {"BUG"}} {
+		if id, err := a.Check(args); err != nil || id != "" {
+			t.Errorf("next-id's check of %q: %q, %v", args, id, err)
+		}
+	}
+	for _, args := range [][]string{nil, {"t"}, {"T-1"}, {"T", "D"}, {"$(x)"}, {""}} {
+		if _, err := a.Check(args); err == nil {
+			t.Errorf("next-id's check passed %q", args)
+		}
+	}
+}

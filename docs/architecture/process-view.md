@@ -12,11 +12,11 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
 | `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
-| `factory <tool> <ID>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`; an override's `sh -c` child, or a path tool's `<file> <ID>` child (no shell), in the item's worktree, else the repository root, with `FACTORY_*` in its environment; whatever that child does is the tool's |
+| `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
-Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim, an id is taken by `make next-id` reading every branch, and each item has its own worktree. Parallel steps inside one run are T-006.
+Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim, an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. Parallel steps inside one run are T-006.
 
 ## Reading the state
 
@@ -111,7 +111,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | A run log line is partial or not an entry (a kill mid-write) | `factory log` skips it and says `factory: skipped N unreadable lines in <path>` on stderr; exit 0. `--raw` prints it as it is. | Nothing; the next attempt appends a whole line. |
 | No run log yet (a fresh clone, or no session run) | `factory log` prints the header and a zero totals line, `--json` prints `[]`, `--raw` prints nothing; exit 0. Any other error opening the log is an error. | Nothing; the first session writes it. |
 | A tool fails, or is refused (an id that is not one, an unknown item, an override whose `{branch}` has no branch or a value outside the safe set) | `factory: tool <name>: …`, exit 1. A refusal runs nothing; a failing override's exit code is the error. Nothing is stored by the engine. | Fix the cause, or read the value from `$FACTORY_BRANCH` and the like in the override (D-012); run it again. |
-| Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. | Take ids with `make next-id` right before writing (gotchas.md). |
+| Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. `factory next-id` sees an id once it is pushed, on any local branch, or on disk in any worktree of the clone; two clones asking before either pushes still get the same one. | Take ids with `factory next-id` right before writing, and push soon after (gotchas.md). |
 
 Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A step that ends stuck is reported in the table (`RESULT stuck`) and still exits 0, since stuck is an outcome, not an error.
 
