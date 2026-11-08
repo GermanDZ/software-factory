@@ -37,6 +37,7 @@ flowchart LR
 | 9 | A step's text changes | `steps`, `state` | D-002 |
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
+| 12 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -191,6 +192,28 @@ flowchart LR
 **Guarantees.** Bounded by `--max`, `--budget`, `retries` and each session's budget; nothing to recover after a kill.
 
 **Not proved by a test.** `pick`'s order and the budget stop (T-006 will need them).
+
+## 12. The owner reads cost and retries per item
+
+**Trigger.** `bin/factory log`, or `bin/factory log --raw` for the lines themselves.
+
+**Steps.**
+
+1. `cmd/factory` dispatches `log` before loading the adapter or building an engine; `runner.Runner.LogPath` finds `<git common dir>/factory/runs.jsonl`, the file every worktree of the clone shares.
+2. `runner.ReadLog` reads one `Entry` per line; a line that is not an entry (a partial line a kill left) is counted and named on stderr, not an error.
+3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, cost, session seconds, and cycle time to the end of the last `ship` that advanced. Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
+4. With `--raw` the file is copied to stdout as it is.
+
+**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds; an attempt the runner did not log is missing (BUG-003).
+
+**Tests.**
+
+- `cmd/factory/log_test.go` `TestLogReportsPerItem` "T-004 AC-1: factory log prints one row per item with steps, retries, cost, seconds and cycle time"
+- `cmd/factory/log_test.go` `TestLogRaw` "T-004 AC-2: factory log --raw prints the run log unchanged"
+- `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
+- `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
+
+**Not proved by a test yet.** `--json` and a clone with no run log (T-004 stage 2).
 
 ## Planned scenarios (not built yet)
 

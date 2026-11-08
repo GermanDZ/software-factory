@@ -8,18 +8,20 @@
 //	factory ... step <ID> [--step S]     run one step as a claude -p session
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
-//	factory ... log
+//	factory ... log [--raw]              the run log, one row per item; --raw prints it as is
 package main
 
 import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
@@ -48,7 +50,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw]")
 	}
 	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
@@ -58,16 +60,7 @@ func run(args []string) error {
 		return r.Inception(rest[1])
 	}
 	if rest[0] == "log" {
-		p, err := r.LogPath()
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		os.Stdout.Write(b)
-		return nil
+		return logCmd(r, rest[1:])
 	}
 	a, err := loadAdapter(*repo, *config)
 	if err != nil {
@@ -244,6 +237,55 @@ func report(list []runner.Result) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t$%.2f\n", r.Item, r.Step, r.From, r.To, out, r.Attempts, r.CostUSD)
 	}
 	fmt.Fprintf(w, "\t\t\t\t\ttotal\t$%.2f\n", total)
+	return w.Flush()
+}
+
+// logCmd reports the run log, one row per item and a totals line (D-013);
+// --raw prints the file as it is. It reads nothing but the log.
+func logCmd(r *runner.Runner, args []string) error {
+	lf := flag.NewFlagSet("log", flag.ContinueOnError)
+	raw := lf.Bool("raw", false, "print the run log's JSON lines unchanged")
+	if err := lf.Parse(args); err != nil {
+		return err
+	}
+	if lf.NArg() > 0 {
+		return fmt.Errorf("usage: factory log [--raw]")
+	}
+	p, err := r.LogPath()
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if *raw {
+		_, err := io.Copy(os.Stdout, f)
+		return err
+	}
+	entries, skipped, err := runner.ReadLog(f)
+	if err != nil {
+		return err
+	}
+	if skipped > 0 {
+		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
+	}
+	return logReport(runner.Report(entries))
+}
+
+func logReport(rows []runner.Row) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tSECONDS\tCYCLE")
+	for _, r := range rows {
+		cycle := "-"
+		if r.CycleSeconds != nil {
+			cycle = time.Duration(*r.CycleSeconds * float64(time.Second)).Round(time.Minute).String()
+		}
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t$%.2f\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, r.Seconds, cycle)
+	}
+	t := runner.Totals(rows)
+	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t$%.2f\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, t.Seconds)
 	return w.Flush()
 }
 
