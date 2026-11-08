@@ -12,6 +12,7 @@
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
+//	factory ... new item|plan|decision <ID> [<title>]   write one from its template into this checkout
 //	factory version
 package main
 
@@ -60,7 +61,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())

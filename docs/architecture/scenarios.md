@@ -230,8 +230,8 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 **Steps.**
 
 1. The brief renders the call through `brief.Ctx` and `tools.Render`: the override, expanded, else `factory claim T-7`; the skill shows `factory claim $0`.
-2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop`, `next-id`). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
-3. `tools.Run` checks the arguments against what the name takes (`tools.ArgsOf`): by default one id matching `^[A-Z]+-\d+$` that `Engine.Of` knows; for a built-in with its own `Args`, its check (`next-id` takes one prefix, `^[A-Z]+$`), which an override or path tool of that name takes too. Nothing runs before that. It fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, finds the main worktree (the first entry of `git worktree list`), and picks the item's worktree (`Adapter.WorktreePath` from the main worktree) when it exists, else the main worktree, so a session that runs `factory` from its own worktree gets the same paths.
+2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop`, `next-id`, `new`). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
+3. `tools.Run` checks the arguments against what the name takes (`tools.ArgsOf`): by default one id matching `^[A-Z]+-\d+$` that `Engine.Of` knows; for a built-in with its own `Args`, its check (`next-id` takes one prefix, `^[A-Z]+$`; `new` a kind, an id of that kind's shape and an optional one-line title), which an override or path tool of that name takes too. Nothing runs before that. It fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, finds the main worktree (the first entry of `git worktree list`), and picks the item's worktree (`Adapter.WorktreePath` from the main worktree) when it exists, else the main worktree, so a session that runs `factory` from its own worktree gets the same paths.
 4. An override runs as `sh -c <line> <name> <args>` there, so the arguments are `$1…`, a path tool as `<file> <args>` (`<file> T-7`) with no shell, each with `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO` in its environment. A placeholder whose value is empty or outside the safe set refuses the run. The tool reports on stdout and stderr; the next `factory state` reads whatever it committed.
 5. `factory tools [--json]` reads only the adapter and `PATH`: each name once, its source, what it runs, the sources it hides, and `shadowed by factory <name>` where a command of factory's has its name.
 
@@ -253,6 +253,9 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/nextid_test.go` `TestNextID` "the widest id seen sets the padding; an id is a whole branch segment or the start of a file name"
 - `cmd/factory/nextid_test.go` `TestNextID` "an override or path tool named next-id gets the prefix as its argument, after the built-in's check"
 - `cmd/factory/nextid_test.go` `TestNextID` "a tool run from inside an item's worktree resolves the main worktree, not one nested under it"
+- `cmd/factory/new_test.go` `TestNew` "T-012 AC-3: new writes an item, a plan and a decision from their templates with the id and frontmatter filled, and refuses to overwrite"
+- `cmd/factory/new_test.go` `TestNew` "without a template on the base, new item uses the built-in one; a decisions file or none refuses new decision"
+- `internal/tools/new_test.go` `TestNewTemplates`
 - `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
 
 ## 13. The owner reads cost and retries per item
