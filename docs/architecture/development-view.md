@@ -20,15 +20,16 @@ examples/               adapters for kaze-webapp and studiolo
 tools/process/          this repository's own conformance tests (not part of the engine)
 docs/                   vision, design, process, architecture, decisions, work items, gotchas
 .claude/factory.yml     this repository's own adapter (D-004)
-Makefile                build, test, lint, check, skills, roadmap, next-id
-.github/workflows/      CI: make check on every push to main and every pull request
+Makefile                build, test, lint, check, skills, roadmap, next-id, dist
+.github/workflows/      check.yml: make check on every push to main and every pull request;
+                        release.yml: make dist and a GitHub release on a v* tag (D-015)
 ```
 
 ## Package map
 
 | Package | Holds | Main types and functions |
 |---|---|---|
-| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `adapter.FromBase`, else the checkout), builds the engine, dispatches the command (a name that is none of its own `commands` and a tool's runs that tool), prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `commands`, `loadAdapter`, `pluginDir`, `report`, `print`, `printTools` |
+| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `adapter.FromBase`, else the checkout), builds the engine, dispatches the command (a name that is none of its own `commands` and a tool's runs that tool), prints tables or JSON. Finds the plugin for the commands that start sessions (`pluginDir`, `cmd/factory/plugin.go`, D-014). Prints its own version (`versionString`). | `run`, `commands`, `loadAdapter`, `withPlugin`, `pluginDir`, `pluginsRoot`, `installedPlugin`, `versionString`, `report`, `print`, `printTools` |
 | `internal/adapter` | The adapter's schema and defaults, and where the trusted copy is: origin's default branch, then once the base it names; a base is checked as a ref before git reads it (D-010). Uses git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `FromBase`, `DefaultBranch`, `CheckRef`, `ErrNone`, `Adapter.WorktreePath` |
 | `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. A file that does not parse is returned in `Broken` beside the good items, never as the load's error. | `Item`, `Item.Criteria`, `Broken`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
@@ -75,18 +76,21 @@ Dependencies point one way: `adapter`, `items` and `steps` know nothing of the r
 | `factory state <ID>` | `state.Engine.Of` |
 | `factory next` | `state.Engine.NextReady` |
 | `factory brief <ID> [--step S]` | `brief.Build` |
-| `factory step <ID> [--step S]` | `runner.Runner.Step` |
-| `factory run [--max N] [--budget USD]` | `runner.Runner.Run` |
-| `factory inception <brief.md>` | `runner.Runner.Inception` |
+| `factory step <ID> [--step S]` | `withPlugin`, then `runner.Runner.Step` |
+| `factory run [--max N] [--budget USD]` | `withPlugin`, then `runner.Runner.Run` |
+| `factory inception <brief.md>` | `withPlugin`, then `runner.Runner.Inception` |
 | `factory log [--raw] [--json]` | `runner.ReadLog`, `runner.Report`, `runner.Totals` over `runner.Runner.LogPath`, one row per item (D-013); `--json` (or the global `--json`) prints the rows as a JSON array; `--raw` prints the file as is; no log yet is an empty report |
 | `factory tools [--json]` | `tools.New`, `tools.Registry.List`; the adapter only, no engine |
 | `factory <tool> <ID>` | `tools.New`, `tools.Run`: any name that is none of the above and a tool the registry knows; exactly one argument |
+| `factory version` | `versionString` (`cmd/factory/version.go`): `-ldflags -X main.version`, else the module version Go embedded, else `dev`; dispatched before the adapter is read, so it works in any directory |
 
 Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).
 
 ## Build rules
 
-- `make build` writes `bin/factory`. The binary finds the plugin as the directory above `bin/` when it holds `.claude-plugin/plugin.json`, or `FACTORY_PLUGIN_DIR`. A rebuild while a `factory run` uses `bin/factory` elsewhere changes what the next run starts with.
+- `make build` writes `bin/factory`. `step`, `run` and `inception` find the plugin in `FACTORY_PLUGIN_DIR`, else the directory above `bin/` when it holds `.claude-plugin/plugin.json`, else Claude Code's install record, and fail before any session otherwise (D-014); a `go install`ed binary uses the installed plugin. A rebuild while a `factory run` uses `bin/factory` elsewhere changes what the next run starts with.
+- The version `factory version` prints is set with `-ldflags "-X main.version=…"`; without it, Go's embedded module version is used: the tag for `go install …@vX`, a pseudo-version for a build in a plain clone. A build in a git worktree embeds none (Go stamps VCS information only where `.git` is a directory) and prints `dev`, as `-buildvcs=false` does.
+- `make dist` writes `$(DIST)/factory_darwin_arm64` and `$(DIST)/factory_linux_amd64` (`DIST` defaults to `dist`, gitignored) with `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X main.version=$(VERSION)"`; `VERSION` defaults to `git describe --tags --always --dirty`. The release workflow runs it with the tag (D-015). Under `-trimpath` Go records no `-ldflags` in the build info, so the version is seen only by running the binary or in its data.
 - Steps are embedded at build time: a changed step needs a rebuild to reach `factory brief`, and `make skills` to reach the plugin.
 - `skills/*/SKILL.md` are generated by `go test ./steps -update`; `TestSkillsInSync` fails on drift. Never edit them by hand.
 - `gofmt` and `go vet` are the lint (`make lint`); `make check` is lint, test and build, and is what CI runs.
@@ -96,14 +100,17 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | Layer | Where | What it proves |
 |---|---|---|
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
-| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory` (`log_test.go` and `tools_test.go` run the same binary); each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
+| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory` (`log_test.go` and `tools_test.go` run the same binary; `version_test.go`, `dist_test.go` and `plugin_test.go` build their own, where the build or the binary's location is what they test); each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
+| The real binary, built three ways | `cmd/factory/version_test.go` | `TestVersion` builds `factory` from a tagged copy of the module with ldflags, plainly and with `-buildvcs=false`, and runs `version` outside any repository |
+| The release binaries | `cmd/factory/dist_test.go` | `TestDist` runs the real `make dist` with `DIST` in a temp directory, checks each binary's platform from its build info and its file header, finds the version in it, and runs the one for this machine |
+| The real binary finding the plugin | `cmd/factory/plugin_test.go` | `TestPluginDir` runs `factory step`, `run`, `inception` and the read-only commands with a temp `HOME`, a cleaned environment and a fake `claude` first on `PATH`, and reads the `--plugin-dir` the fake got |
 | Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs, and that the report reads the log the runner wrote; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
 | The run log report | `internal/runner/report_test.go`, `cmd/factory/log_test.go` | The fold over `Entry` values; the real binary's `factory log`, `--raw` and `--json` over a log marshalled from `runner.Entry` in a temp clone's git common dir, and over a fresh clone with none |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
-Not covered yet: the rest of `cmd/factory` end to end beyond its tools and `log` (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
+Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `version`, `make dist` and finding the plugin (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
 
 ## Tooling
 
@@ -117,6 +124,7 @@ Not covered yet: the rest of `cmd/factory` end to end beyond its tools and `log`
 | `make roadmap` | `bin/factory --fetch --offline status --all` |
 | `make status` | `bin/factory --fetch status` |
 | `make next-id P=T\|BUG\|D` | the next free id across files and every local and remote branch |
+| `make dist [VERSION=v…] [DIST=dir]` | the release binaries for darwin/arm64 and linux/amd64; `.github/workflows/release.yml` runs it on a `v*` tag (D-015) |
 
 ## For the next milestones
 
@@ -148,7 +156,7 @@ Not covered yet: the rest of `cmd/factory` end to end beyond its tools and `log`
 
 ### Known limits
 
-- `cmd/factory`'s tests cover only its tools (`tools_test.go`), `log` (`log_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002). Its test files share package `main`: each names its helpers for itself (`log*` in `log_test.go`, `tools*` in `tools_test.go`) so files from parallel branches compile together.
+- `cmd/factory`'s tests cover only its tools (`tools_test.go`), `log` (`log_test.go`), `version` (`version_test.go`), `make dist` (`dist_test.go`), finding the plugin (`plugin_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002). Its test files share package `main`: each names its helpers for itself (`log*` in `log_test.go`, `tools*` in `tools_test.go`, `plug*`, `ver*`, `dist*` in theirs) so files from parallel branches compile together.
 - An attempt whose engine re-read fails after the session returns before `record`, so the run log and `factory log` miss its cost (BUG-003).
-- The plugin directory is found only from `bin/` in this checkout or `FACTORY_PLUGIN_DIR` (T-005).
-- One module holds the engine and the plugin; an adopting repository installs both from this checkout until T-005.
+- One module holds the engine and the plugin; the installed plugin and the binary's embedded steps match only when they come from the same release.
+- The install record's JSON is read as seen (`"version": 2`); Claude Code documents its fields, not its shape (D-014).

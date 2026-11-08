@@ -41,6 +41,8 @@ flowchart LR
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
 | 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012 |
 | 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
+| 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
+| 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -270,6 +272,49 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
 - `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
 
+## 14. An installed `factory` finds the installed plugin
+
+**Trigger.** `factory --repo . step T-7` with a binary from `go install` or a release, outside any factory checkout, after `/plugin install software-factory@software-factory`.
+
+**Steps.**
+
+1. `cmd/factory` parses the command, then `withPlugin` calls `pluginDir`: `FACTORY_PLUGIN_DIR` if set (it must hold `.claude-plugin/plugin.json`), else the checkout above the binary's `bin/`, else the plugins root (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `$CLAUDE_CONFIG_DIR/plugins`, `~/.claude/plugins`) and its `installed_plugins.json`: the first `installPath` of `software-factory@software-factory`, then of another marketplace, user scope first, that holds `plugin.json`.
+2. Found: `factory: plugin <dir>` on stderr, and scenario 3 runs with `--plugin-dir <dir>` on every `claude` call.
+3. Not found: the command exits 1 with a message naming `FACTORY_PLUGIN_DIR`, the install commands and the places looked in; no worktree, no session.
+
+**Guarantees.** No session starts without the plugin. The variable wins, then the checkout, then the install. A stale or unreadable install record is "not found", never a crash. The read-only commands never look, so they work with no plugin anywhere.
+
+**Tests.**
+
+- `cmd/factory/plugin_test.go` `TestPluginDir` "T-005 AC-2: an installed binary passes the installed plugin, or fails before any session naming FACTORY_PLUGIN_DIR"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "CLAUDE_CODE_PLUGIN_CACHE_DIR wins over HOME"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "FACTORY_PLUGIN_DIR wins over an installed plugin"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "a binary in a checkout's bin passes the checkout over an installed plugin"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "inception with no plugin fails before any session"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "the read-only commands never look for the plugin"
+
+**Not proved by a test.** A real `/plugin install` writing the record (the test writes the format seen on the owner's machine).
+
+## 15. The owner cuts a release
+
+**Trigger.** The owner bumps `"version"` in `.claude-plugin/plugin.json` to `0.2.0`, merges, and pushes the tag `v0.2.0`.
+
+**Steps.**
+
+1. `.github/workflows/release.yml` starts on the tag and compares it with `v` plus `plugin.json`'s `version`; a tag that differs fails the job before anything is built.
+2. `make check`, then `make dist VERSION=v0.2.0`: one `CGO_ENABLED=0 -trimpath` build per platform, `dist/factory_darwin_arm64` and `dist/factory_linux_amd64`, each with `-X main.version=v0.2.0`.
+3. `gh release create v0.2.0 dist/* --generate-notes` attaches both binaries; `releases/latest/download/factory_<os>_<arch>` now serves them.
+4. An adopter downloads the binary (README, Install), runs `factory version` (`v0.2.0`), and, with the plugin updated to `0.2.0`, runs scenario 14.
+
+**Guarantees.** A release's binary and plugin carry the same version. No session pushes a tag, so nothing is published without the owner.
+
+**Tests.**
+
+- `cmd/factory/dist_test.go` `TestDist` "T-005 AC-3: make dist builds darwin/arm64 and linux/amd64 into dist with the version embedded"
+- `cmd/factory/dist_test.go` `TestDist` "the version defaults to git describe"
+
+**Not proved by a test.** The workflow itself, which review reads and the owner's first tag runs (T-005's scope).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -279,4 +324,4 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |
-| kaze-webapp and studiolo run their process through the factory | Their adapters; the installed binary | T-005, M2 | |
+| kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | M2 | D-014 |

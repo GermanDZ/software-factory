@@ -8,7 +8,8 @@ Where the factory runs, on what, and what it touches. Everything runs on the own
 flowchart LR
     subgraph Owner machine
         direction TB
-        FCO["software-factory checkout<br/>bin/factory, skills/, agents/, .claude-plugin/"]
+        FCO["factory binary<br/>bin/factory in a checkout, or installed on PATH<br/>(a release download or go install)"]
+        PLG["the plugin<br/>FACTORY_PLUGIN_DIR, the checkout, or<br/>~/.claude/plugins (installed_plugins.json)"]
         subgraph Repository being worked on
             MAIN["main checkout<br/>.claude/factory.yml, docs/work-items/"]
             GITDIR[".git/factory/<br/>runs.jsonl, sessions/"]
@@ -20,10 +21,11 @@ flowchart LR
     end
     ORIGIN[("origin<br/>GitHub, or a plain git remote")]
     API["Claude API"]
-    CI["GitHub Actions<br/>make check"]
+    CI["GitHub Actions<br/>make check; on a v* tag, make dist and a release"]
 
     FCO -- "factory --repo" --> MAIN
-    FCO -- "--plugin-dir" --> CL
+    FCO -- "finds" --> PLG
+    PLG -- "--plugin-dir" --> CL
     MAIN --- GITDIR
     MAIN --- WT
     FCO --> GIT --> ORIGIN
@@ -31,14 +33,15 @@ flowchart LR
     FCO --> CL --> API
     CL -- "works in" --> WT
     ORIGIN --> CI
+    CI -- "factory_&lt;os&gt;_&lt;arch&gt;" --> FCO
 ```
 
 ## The pieces
 
 | Piece | Where | Notes |
 |---|---|---|
-| The binary | `bin/factory` in the factory checkout, built with `make build` | Runs against any repository with `--repo`. A `go install`ed binary has no plugin directory unless `FACTORY_PLUGIN_DIR` is set (T-005). |
-| The plugin | The factory checkout itself (`.claude-plugin/plugin.json`, `skills/`, `agents/`) | Passed to every session as `--plugin-dir`; installed in Claude Code for sessions run by hand. One copy serves every repository: no adopting repository holds the skills. |
+| The binary | `bin/factory` in the factory checkout (`make build`); or anywhere on `PATH`, downloaded from a release as `factory_darwin_arm64` or `factory_linux_amd64`, or built with `go install github.com/GermanDZ/software-factory/cmd/factory@<version>` (README, Install) | Runs against any repository with `--repo`. `factory version` says which build it is: the release tag, the module version, or `dev` (D-015). |
+| The plugin | `FACTORY_PLUGIN_DIR`; else the checkout above the binary's `bin/` (`.claude-plugin/plugin.json`, `skills/`, `agents/`); else the copy Claude Code installed, read from `installed_plugins.json` under `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `$CLAUDE_CONFIG_DIR/plugins` or `~/.claude/plugins` (`/plugin install software-factory@software-factory`, D-014) | Passed to every session as `--plugin-dir` by `step`, `run` and `inception`, which fail before any session when none is found. The same install serves sessions run by hand. One copy serves every repository: no adopting repository holds the skills. |
 | The repository's main checkout | Wherever the owner cloned it | The engine reads only its git objects and refs (the base, `origin/main` here, and branches). Its working tree matters only to `inception`, which runs there. |
 | Item worktrees | `../<repo>-worktrees/<ID>` (`session.worktrees`) | Created by the runner or by a session; reused as found. One item, one worktree. |
 | The run log and transcripts | `<git common dir>/factory/` | Shared by all worktrees of the repository; never committed; lost with the clone. |
@@ -48,12 +51,13 @@ flowchart LR
 | `claude` | `PATH` (`Runner.Claude`) | Headless sessions, `--output-format json`. Cost is charged to the owner's account; `session.max_budget_usd` and `run --budget` bound it. |
 | The remote | `origin`, GitHub here | Branches are claims; the adapter's `base` (`origin/main` here) is the ref the engine and the adapter are read from. |
 | CI | `.github/workflows/check.yml`, `ubuntu-latest`, Go from `go.mod` | `make check` on pushes to `main` and on pull requests; full history fetched, git identity set for the tests' temp repositories. |
+| Releases | `.github/workflows/release.yml` on a pushed `v*` tag; GitHub releases of `GermanDZ/software-factory` | Refuses a tag that is not `v` plus `.claude-plugin/plugin.json`'s `version`; then `make check`, `make dist VERSION=<tag>`, and `gh release create` with `factory_darwin_arm64` and `factory_linux_amd64`. Only the owner pushes the tag (D-015). Actions pinned to commit SHAs. |
 
 ## Trust boundaries
 
 - **The adapter is repository content.** Any merged branch can change `.claude/factory.yml`, so it cannot widen what a session may do: the permission mode must be one Claude Code supervises, and `allowed_tools` may only name scoped rules for commands on `runner.SafeCommands` (make, go, gofmt, git, npm, cargo, mvn, gradle, ls, cat, grep, mkdir). Anything wider is the operator's flag, `--allow-cmd`.
 - **A tool override is repository content run by `factory <tool> <ID>`**, which the operator or a session runs; the engine never runs one on its own (that is T-014's to decide). A session's brief shows the override's own command, so Claude Code's permission check sees what runs. Values the repository does not control line by line (a pushed branch's name) reach the line only through a safe character set, else the run is refused; through `FACTORY_*` they are data (D-012).
-- **The operator is whoever runs `factory`.** Flags and environment (`--allow-cmd`, `FACTORY_PLUGIN_DIR`, the `factory-tool-*` on `PATH`) are theirs and never read from the repository. A brief never names a path tool's file, only `factory <name> <ID>`, so it stays the same on every machine.
+- **The operator is whoever runs `factory`.** Flags and environment (`--allow-cmd`, `FACTORY_PLUGIN_DIR`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CONFIG_DIR`, the `factory-tool-*` on `PATH`) and their home directory's Claude Code install are theirs and never read from the repository; nor is the plugin's location. A brief never names a path tool's file, only `factory <name> <ID>`, so it stays the same on every machine.
 - **The owner merges.** With `merge: owner` (this repository, D-004) no session merges; with `merge: self` a session merges only green work, and Claude Code's permission check still applies.
 - **Sessions spend money.** Every session is bounded by its budget, every step by its retries, every run by `--max` and `--budget`.
 
@@ -78,13 +82,14 @@ flowchart LR
 
 | To add | Plug in at |
 |---|---|
-| An installed binary beside the plugin (T-005) | `pluginDir` in `cmd/factory`; the plugin's install location |
+| Another place the plugin can live | `pluginDir` in `cmd/factory/plugin.go`, in its order: the variable, the checkout, Claude Code's install record (D-014) |
 | Another forge | A `state.PRLookup`, chosen from `forge` (see the [development view](development-view.md#extension-points)) |
 | A command on the safe list | `runner.SafeCommands`, with a reason: it must not be a shell, an interpreter or a wrapper |
 | CI for an adopting repository | That repository's own workflow; the factory adds no CI of its own to it |
+| A release platform | `PLATFORMS` in the `Makefile` and `distPlatforms` in `cmd/factory/dist_test.go`; the README's install line (D-015) |
 
 ### Known limits
 
 - Single machine: two machines running `factory run` on one repository are coordinated only by pushed branches.
 - The run log is per clone; cost and cycle time across machines need the logs gathered by hand (T-004 reports one clone).
-- macOS and Linux are what is used; Windows is untested.
+- macOS and Linux are what is used; Windows is untested. Releases ship darwin/arm64 and linux/amd64 only, unsigned and without checksums (D-015).

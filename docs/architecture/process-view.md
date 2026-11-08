@@ -7,7 +7,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | Process | Started by | Lives for | Talks to |
 |---|---|---|---|
 | `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline` |
-| `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log |
+| `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log; first, the plugin's location (`pluginDir`, D-014) |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
@@ -57,7 +57,7 @@ sequenceDiagram
 
 ## One step
 
-`factory step T-7` (`runner.Step`):
+`factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run` and `inception` do the same.
 
 ```mermaid
 sequenceDiagram
@@ -105,6 +105,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
 | One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
+| No plugin is found for `step`, `run` or `inception` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |
 | The worktree already exists on another branch | It is reused as it is. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
 | A run log line is partial or not an entry (a kill mid-write) | `factory log` skips it and says `factory: skipped N unreadable lines in <path>` on stderr; exit 0. `--raw` prints it as it is. | Nothing; the next attempt appends a whole line. |
@@ -139,5 +140,5 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 
 - `status` asks the forge once per item with a branch; many open branches mean many `gh` calls.
 - `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped.
-- Sessions are found by the plugin only when the binary is `bin/factory` in this checkout or `FACTORY_PLUGIN_DIR` is set (T-005).
+- The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item.

@@ -46,13 +46,35 @@ make check        # gofmt, go vet, go test ./..., build
 make skills       # regenerate skills/ after editing steps/
 make roadmap      # this repository's items, with their derived state
 make next-id P=T  # the next free item id (BUG, D likewise)
+make dist         # dist/factory_darwin_arm64 and dist/factory_linux_amd64, version from git describe
 ```
 
-The engine must run as `bin/factory` from this checkout (or with `FACTORY_PLUGIN_DIR` set) for `step` and `run` to load the plugin's skills; T-005 lifts that.
+`step`, `run` and `inception` pass the plugin to each session: from `FACTORY_PLUGIN_DIR`, else this checkout when the binary is `bin/factory`, else the copy installed in Claude Code (below). With none, they stop before starting a session and say so (D-014).
 
-## Install the plugin
+## Install
 
-```
-/plugin marketplace add GermanDZ/software-factory
-/plugin install software-factory@software-factory
-```
+1. Install the plugin in Claude Code; it holds the `sf-*` skills and the reviewer:
+
+   ```
+   /plugin marketplace add GermanDZ/software-factory
+   /plugin install software-factory@software-factory
+   ```
+
+2. Put the `factory` binary on your `PATH`, either from the latest release (darwin/arm64 or linux/amd64):
+
+   ```
+   curl -fsSL --create-dirs -o ~/.local/bin/factory https://github.com/GermanDZ/software-factory/releases/latest/download/factory_darwin_arm64   # or factory_linux_amd64
+   chmod +x ~/.local/bin/factory
+   ```
+
+   or with Go: `go install github.com/GermanDZ/software-factory/cmd/factory@latest`.
+
+3. Check it: `factory version` prints the release (`v0.1.0`), the module version for `go install`, or `dev` for a build with neither.
+
+4. `factory step`, `run` and `inception` find the installed plugin by themselves. To use another copy, such as a checkout of this repository, set `FACTORY_PLUGIN_DIR` to its directory.
+
+Install a release's binary and plugin together: the skills come from the plugin, the briefs from the steps built into the binary, and they match only when both are the same version (D-015).
+
+### Release
+
+The owner bumps `"version"` in `.claude-plugin/plugin.json`, merges, then pushes the tag `v<that version>`. `.github/workflows/release.yml` refuses any other tag, runs `make check` and `make dist`, and attaches the binaries to a GitHub release. No session pushes a tag.

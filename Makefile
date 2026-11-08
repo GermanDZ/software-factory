@@ -2,8 +2,13 @@
 GO ?= go
 BIN := bin/factory
 P ?= T
+# make dist: the release binaries (D-015). VERSION and DIST are overridden on
+# the command line only, never from the environment.
+VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+DIST = dist
+PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test lint fmt check skills roadmap status next-id clean
+.PHONY: build test lint fmt check skills roadmap status next-id dist clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -38,6 +43,18 @@ next-id:
 	@{ ls docs/work-items docs/decisions 2>/dev/null; git branch -a --format='%(refname:short)'; } \
 	  | grep -oE "(^|[^A-Z])$(P)-[0-9]+" | grep -oE '[0-9]+$$' | sort -n | tail -1 \
 	  | awk -v p=$(P) 'END { printf "%s-%03d\n", p, $$1 + 1 }'
+
+# One static binary per platform, $(DIST)/factory_<os>_<arch>, with the version
+# set as main.version. The names carry no version, so the latest release's
+# download URL stays the same.
+dist:
+	@mkdir -p '$(DIST)'
+	@v='$(VERSION)'; for p in $(PLATFORMS); do \
+	  os=$${p%/*}; arch=$${p#*/}; out='$(DIST)'/factory_$${os}_$${arch}; \
+	  echo "$$out $$v"; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath \
+	    -ldflags "-s -w -X main.version=$$v" -o "$$out" ./cmd/factory || exit 1; \
+	done
 
 clean:
 	rm -rf bin dist

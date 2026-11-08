@@ -11,6 +11,7 @@
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
+//	factory version
 package main
 
 import (
@@ -22,7 +23,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -43,7 +43,7 @@ func main() {
 
 // commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "log", "tools"}
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "log", "tools", "version"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -59,12 +59,21 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | tools [--json] | <tool> <ID>")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | tools [--json] | <tool> <ID> | version")
 	}
-	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
+	if rest[0] == "version" {
+		fmt.Println(versionString())
+		return nil
+	}
+	// The plugin is looked up only by the commands that start sessions
+	// (withPlugin), so the read-only ones work without one.
+	r := &runner.Runner{Root: *repo, Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
 		if len(rest) != 2 {
 			return fmt.Errorf("usage: factory inception <stakeholder-brief.md>")
+		}
+		if err := withPlugin(r); err != nil {
+			return err
 		}
 		return r.Inception(rest[1])
 	}
@@ -121,6 +130,9 @@ func run(args []string) error {
 		if err := sf.Parse(rest[2:]); err != nil {
 			return err
 		}
+		if err := withPlugin(r); err != nil {
+			return err
+		}
 		res, err := r.Step(rest[1], *step)
 		if err != nil {
 			return err
@@ -131,6 +143,9 @@ func run(args []string) error {
 		max := rf.Int("max", 20, "the most steps to run")
 		budget := rf.Float64("budget", 0, "stop once this many USD are spent (0: no limit)")
 		if err := rf.Parse(rest[1:]); err != nil {
+			return err
+		}
+		if err := withPlugin(r); err != nil {
 			return err
 		}
 		res, err := r.Run(*max, *budget)
@@ -236,22 +251,16 @@ func loadAdapter(repo, config string) (*adapter.Adapter, error) {
 	return a, err
 }
 
-// pluginDir is the factory checkout the binary was built in (bin/factory),
-// so each session loads the same skills and agents.
-func pluginDir() string {
-	if d := os.Getenv("FACTORY_PLUGIN_DIR"); d != "" {
-		return d
-	}
-	exe, err := os.Executable()
+// withPlugin gives the runner the plugin every session loads, or fails
+// before any worktree is made or session started (pluginDir, D-014).
+func withPlugin(r *runner.Runner) error {
+	d, err := pluginDir()
 	if err != nil {
-		return ""
+		return err
 	}
-	exe, _ = filepath.EvalSymlinks(exe)
-	root := filepath.Dir(filepath.Dir(exe))
-	if _, err := os.Stat(filepath.Join(root, ".claude-plugin", "plugin.json")); err == nil {
-		return root
-	}
-	return ""
+	r.PluginDir = d
+	fmt.Fprintf(os.Stderr, "factory: plugin %s\n", d)
+	return nil
 }
 
 func report(list []runner.Result) error {
