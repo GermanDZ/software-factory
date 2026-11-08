@@ -154,10 +154,13 @@ func TestTheAdapterIsReadFromItsBase(t *testing.T) {
 		sh(t, dir, "git", "config", "user.email", "t@example.com")
 		sh(t, dir, "git", "config", "user.name", "t")
 		write(t, filepath.Join(dir, ".claude/factory.yml"), "items_dir: other/items\n")
+		// The tag also carries a different item set.
+		write(t, filepath.Join(dir, "docs/work-items/BUG-7.md"), item("BUG-7"))
 		sh(t, dir, "git", "add", "-A")
 		sh(t, dir, "git", "commit", "-qm", "shadow")
 		sh(t, dir, "git", "tag", "origin/main")
-		sh(t, dir, "git", "branch", "origin/trunk") // a local branch shadowing a base
+		sh(t, dir, "git", "reset", "-q", "--hard", "origin/main") // the checkout is not ahead of the remote
+		sh(t, dir, "git", "branch", "origin/trunk")               // a local branch shadowing a base
 		if got := ids(t, bin, dir); got != "BUG-1" {
 			t.Errorf("status listed %q, want BUG-1 from refs/remotes/origin/main, not the tag", got)
 		}

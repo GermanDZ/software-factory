@@ -176,6 +176,7 @@ func FromBase(repo string) (*Adapter, error) {
 		a.Base = def
 	}
 	if a.Base == def {
+		a.Base = defFull
 		return a, nil
 	}
 	full, err := remoteRef(repo, a.Base)
@@ -190,9 +191,16 @@ func FromBase(repo string) (*Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	h.Base = a.Base
+	h.Base = full
 	return h, nil
 }
+
+// ResolveBase is the one resolution every engine use of Base goes through:
+// the base's fully qualified remote-tracking ref (see remoteRef).
+func ResolveBase(repo, base string) (string, error) { return remoteRef(repo, base) }
+
+// Short is a full remote-tracking ref as people write it: origin/main.
+func Short(ref string) string { return strings.TrimPrefix(ref, "refs/remotes/") }
 
 // remoteRef resolves a base named by the trusted adapter to its full ref
 // name and requires a remote-tracking branch. git resolves a short name
