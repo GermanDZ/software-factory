@@ -26,7 +26,7 @@ Nothing else is recorded, so stopping the engine loses nothing, and a session th
 
 ```
             ┌──────── blocked (a dependency isn't done)
-            │         unready (no testable criteria)
+            │         unready (no testable criteria, or its file does not parse)
 pending ────┤
             └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ shipped ─▶ done
                   │        │          ▲  ▲

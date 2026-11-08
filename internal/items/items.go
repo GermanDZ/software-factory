@@ -48,41 +48,55 @@ func (it Item) Criteria() []string {
 
 var fileRe = regexp.MustCompile(`^[A-Z]+-\d+\.md$`)
 
-// Load reads every <ID>.md in dir, skipping templates.
-func Load(dir string) (map[string]Item, error) {
+// Broken are the item files that do not parse, by the id their file name
+// gives, each with an error that names the file. One bad file is that
+// item's problem, not every other item's (BUG-002).
+type Broken map[string]error
+
+// add files b's parse error, or the item, under the id its file name gives.
+func add(good map[string]Item, bad Broken, path string, b []byte) {
+	id := strings.TrimSuffix(filepath.Base(path), ".md")
+	it, err := Parse(b)
+	if err != nil {
+		bad[id] = fmt.Errorf("%s: %w", path, err)
+		return
+	}
+	if it.ID == "" {
+		it.ID = id
+	}
+	good[it.ID] = it
+}
+
+// Load reads every <ID>.md in dir, skipping templates. A file that does not
+// parse goes into Broken; the error is for a directory or file it can't read.
+func Load(dir string) (map[string]Item, Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]Item{}
+	out, bad := map[string]Item{}, Broken{}
 	for _, e := range entries {
 		if e.IsDir() || !fileRe.MatchString(e.Name()) {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		it, err := Parse(b)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
-		}
-		if it.ID == "" {
-			it.ID = strings.TrimSuffix(e.Name(), ".md")
-		}
-		out[it.ID] = it
+		add(out, bad, e.Name(), b)
 	}
-	return out, nil
+	return out, bad, nil
 }
 
 // LoadRef reads every <ID>.md under dir as git ref holds it, in one
 // `git cat-file --batch` so a repository of hundreds of items stays fast.
-func LoadRef(root, ref, dir string) (map[string]Item, error) {
+// A file that does not parse goes into Broken; the error is for git.
+func LoadRef(root, ref, dir string) (map[string]Item, Broken, error) {
 	ls := exec.Command("git", "ls-tree", "--name-only", ref, dir+"/")
 	ls.Dir = root
 	names, err := ls.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git ls-tree %s %s: %w", ref, dir, err)
+		return nil, nil, fmt.Errorf("git ls-tree %s %s: %w", ref, dir, err)
 	}
 	var paths []string
 	for _, p := range strings.Fields(string(names)) {
@@ -98,37 +112,30 @@ func LoadRef(root, ref, dir string) (map[string]Item, error) {
 	cat.Dir, cat.Stdin = root, &in
 	out, err := cat.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git cat-file: %w", err)
+		return nil, nil, fmt.Errorf("git cat-file: %w", err)
 	}
-	items := map[string]Item{}
+	items, bad := map[string]Item{}, Broken{}
 	r := bufio.NewReader(bytes.NewReader(out))
 	for _, p := range paths {
 		header, err := r.ReadString('\n')
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		f := strings.Fields(header) // <sha> blob <size>
 		if len(f) != 3 {
-			return nil, fmt.Errorf("%s: %s", p, strings.TrimSpace(header))
+			return nil, nil, fmt.Errorf("%s: %s", p, strings.TrimSpace(header))
 		}
 		size, err := strconv.Atoi(f[2])
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		body := make([]byte, size+1) // the content and its trailing newline
 		if _, err := io.ReadFull(r, body); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		it, err := Parse(body[:size])
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", p, err)
-		}
-		if it.ID == "" {
-			it.ID = strings.TrimSuffix(filepath.Base(p), ".md")
-		}
-		items[it.ID] = it
+		add(items, bad, p, body[:size])
 	}
-	return items, nil
+	return items, bad, nil
 }
 
 // Parse reads an item's frontmatter.

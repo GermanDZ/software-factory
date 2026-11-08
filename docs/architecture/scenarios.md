@@ -39,6 +39,7 @@ flowchart LR
 | 9 | A step's text changes | `steps`, `state` | D-002 |
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
+| 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -46,19 +47,24 @@ flowchart LR
 
 **Steps.**
 
-1. `cmd/factory` loads the adapter from `origin/main` (else the checkout), fetches with `--fetch`.
-2. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item.
-3. `Engine.All` derives each item in the adapter's `order`; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or waiting on the owner.
+1. `cmd/factory` loads the adapter from origin's default branch (`adapter.FromBase`: `refs/remotes/origin/HEAD`, else `origin/main`, then once from the `base` that copy names), else the checkout; `--config` wins over both. The checkout never chooses the ref (D-010). It fetches with `--fetch`.
+2. `state.New` refuses a base git would read as an option or that names no commit (`adapter.CheckRef`).
+3. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item. A file that does not parse, at the base or on the item's own branch, goes into `Engine.Broken` with its error instead of failing the command.
+4. `Engine.All` derives each item in the adapter's `order`, broken items last; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or whose next step is the owner's.
 
-**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`.
+**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing, the adapter's `base` included. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`. An item whose file does not parse is `unready`, next owner, with a note naming the file and the error; every other item is derived as if it were not there (BUG-002).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates`
 - `internal/state/state_test.go` `TestStates` "next is the first ready item in order"
 - `internal/state/state_test.go` `TestStates` "an uncommitted edit in the checkout changes nothing"
+- `cmd/factory/main_test.go` `TestTheAdapterIsReadFromItsBase`
+- `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-1: factory status lists every other item and the unparsable one as unready with its parse error"
+- `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-2: factory next skips an item that does not parse and returns the next ready one"
+- `cmd/factory/main_test.go` `TestBrokenItem` "an item a branch breaks is unready on that branch; the others are untouched"
 
-**Not proved by a test.** The CLI's output and flags (T-002).
+**Not proved by a test.** The CLI's other output and flags, beyond where the adapter comes from and an unparsable item (T-002).
 
 ## 2. A session builds an item by hand from its brief
 
@@ -66,17 +72,20 @@ flowchart LR
 
 **Steps.**
 
-1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with the adapter's commands, merge rule and forge.
+1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name"}}` as the adapter's override, expanded (`tools.Render`), or `factory <name> <ID>`.
 2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite.
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
-**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
+**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command, so a session's permission check sees what runs; the skill always shows `factory <name> $0`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
 
 **Tests.**
 
 - `internal/brief/brief_test.go` `TestBrief`
 - `internal/brief/brief_test.go` `TestBrief` "a decision log in one file gives the decision's section"
 - `internal/brief/brief_test.go` `TestBrief` "a named step out of order is briefed with a warning"
+- `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+- `internal/brief/brief_test.go` `TestBrief` "an adapter's tool override renders as its own command, expanded"
+- `internal/tools/tools_test.go` `TestExpand`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
 
 ## 3. `factory step`: a session falls short, is resumed, advances
@@ -191,11 +200,15 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 **Trigger.** `bin/factory --repo ../new inception brief.md`.
 
-**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that `origin/main` holds an adapter and at least one readable item.
+**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that the base holds an adapter and at least one readable item. The base is origin's default branch (`adapter.DefaultBranch`: `refs/remotes/origin/HEAD`, else `main`); the step is told to push there and to write it as the adapter's `base`.
 
 **Guarantees.** Inception is judged like a step: by what the repository holds afterwards, not by the session's report.
 
-**Not proved by a test.** Inception has no test yet; `origin/main` is hardcoded in it (BUG-001).
+**Tests.**
+
+- `internal/runner/runner_test.go` `TestInceptionUsesTheRepositorysDefaultBranch`
+
+**Not proved by a test.** That a real opus session writes a good vision and items; the fake session only pushes an adapter and one item.
 
 ## 11. `factory run` works through the roadmap
 
@@ -207,13 +220,39 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 **Not proved by a test.** `pick`'s order and the budget stop (T-006 will need them).
 
+## 12. A step calls a tool, and a repository or the operator swaps it
+
+**Trigger.** A step says `{{tool "claim"}}`; the adapter on `origin/main` may hold `tools: {claim: "bin/claim {id}"}`, and the operator's `PATH` may hold a `factory-tool-claim`. A session or the operator runs `factory claim T-7`, or `factory tools` to see what each name resolves to.
+
+**Steps.**
+
+1. The brief renders the call through `brief.Ctx` and `tools.Render`: the override, expanded, else `factory claim T-7`; the skill shows `factory claim $0`.
+2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop` is the only one). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
+3. `tools.Run` checks the id against `^[A-Z]+-\d+$` and asks `Engine.Of` for it before anything runs; it fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, and picks the item's worktree (`Adapter.WorktreePath`) when it exists, else the repository root.
+4. An override runs as `sh -c <line>` there, a path tool as `<file> T-7` with no shell, each with `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO` in its environment. A placeholder whose value is empty or outside the safe set refuses the run. The tool reports on stdout and stderr; the next `factory state` reads whatever it committed.
+5. `factory tools [--json]` reads only the adapter and `PATH`: each name once, its source, what it runs, the sources it hides, and `shadowed by factory <name>` where a command of factory's has its name.
+
+**Guarantees.** The brief depends only on git. The engine adds no rule and reads no tool output as state. An id is checked before any line runs, and a branch name never reaches a shell line unless every character is in `[A-Za-z0-9._/-]`, whatever quotes the override puts around it; a path tool gets values only as its argument and environment. A session sees the override's own command; a path tool shows as `factory <name> <ID>`, so the brief is the same on every machine.
+
+**Tests.**
+
+- `cmd/factory/tools_test.go` `TestTools` "T-011 AC-2: an adapter override renders in the brief and runs instead of the built-in"
+- `cmd/factory/tools_test.go` `TestTools` "the built-in noop runs without an override; a bad or unknown id runs nothing"
+- `cmd/factory/tools_test.go` `TestTools` "an override runs in the item's worktree when it exists, with the FACTORY_ variables"
+- `cmd/factory/tools_test.go` `TestTools` "a branch name holding shell is refused before anything runs, quoted or not"
+- `cmd/factory/tools_test.go` `TestTools` "T-011 AC-3: a factory-tool executable on the path is listed and runs for {{tool}} with the item id"
+- `cmd/factory/tools_test.go` `TestTools` "T-011 AC-4: factory tools lists every tool with where it comes from"
+- `cmd/factory/tools_test.go` `TestTools` "a tool says what it hides: the adapter over the path over the built-in, the first path directory first"
+- `internal/tools/tools_test.go` `TestExpand`
+- `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
 | A tests judge passes or fails a built item at its sha before ship | Between `built` and `sf-ship`; stale verdicts owed again | T-009 | D-005 |
-| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` | T-011 to T-014 | D-007 |
+| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |
 | kaze-webapp and studiolo run their process through the factory | Their adapters; the installed binary | T-005, M2 | |

@@ -1,10 +1,10 @@
 # Logical view
 
-What the factory knows about and what must always hold between those things. The concepts live in four packages: `internal/items` (work items), `internal/adapter` (a repository's declaration), `internal/state` (the graph and how a state is derived), `steps` (the step library), with `internal/brief` and `internal/runner` producing the two artifacts that are not repository files: the brief and the run log. [design.md](../design.md) says why the model looks like this; this view says what it is.
+What the factory knows about and what must always hold between those things. The concepts live in four packages: `internal/items` (work items), `internal/adapter` (a repository's declaration), `internal/state` (the graph and how a state is derived), `steps` (the step library), with `internal/tools` naming the engine's deterministic tools, and `internal/brief` and `internal/runner` producing the two artifacts that are not repository files: the brief and the run log. [design.md](../design.md) says why the model looks like this; this view says what it is.
 
 ## The model in one paragraph
 
-A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. **Judges** are steps whose **verdicts** are files on the item's branch (D-005); the adapter's `judges` says which run. The questions judge decides which of a plan's owner questions reach the owner, and the state reads its verdict (`Engine.Verdict`). Planned: the spec and tests judges (T-008, T-009), and **tools** that do a step's known parts without a model (D-007).
+A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. A step calls a **tool**, a deterministic operation the engine provides and a repository may swap, by name (D-007). **Judges** are steps whose **verdicts** are files on the item's branch (D-005); the adapter's `judges` says which run. The questions judge decides which of a plan's owner questions reach the owner, and the state reads its verdict (`Engine.Verdict`). Planned: the spec and tests judges (T-008, T-009), and tools the runner runs around a session (T-014).
 
 ```mermaid
 classDiagram
@@ -12,7 +12,7 @@ classDiagram
     class Adapter {
       items_dir, base, test_globs
       order, skip_plan_kinds
-      commands, decisions, read_first
+      commands, tools, decisions, read_first
       merge, forge, session
       judges
     }
@@ -100,7 +100,7 @@ The thirteen states are `state.Names()`; `nextStep` in `internal/state/state.go`
 | `done` | status `done` and no open pull request; with `forge: none`, also `done` on the base | none |
 | `parked` | status `parked` | none |
 | `blocked` | no branch, and a dependency is not `done` | none (waits) |
-| `unready` | no branch, no criteria, kind not `chore` | owner |
+| `unready` | no branch, no criteria, kind not `chore`; or, before anything else, its file does not parse at the base or on its own branch (`Engine.Broken`, the error in a note) | owner |
 | `questioned` | a plan with open owner questions, no work yet, and no current questions verdict (none, stale, unreadable, or a `pass` that left questions open) | `sf-judge-questions` |
 | `needs-owner` | a plan with open owner questions, no work yet, and a current `owner` verdict, or an adapter that runs no questions judge | owner |
 | `planned` | a plan, no work | `sf-build` |
@@ -113,7 +113,7 @@ The thirteen states are `state.Names()`; `nextStep` in `internal/state/state.go`
 
 The order inside `Engine.Of` is the contract: status first, then (with no branch) dependencies, criteria, plan and questions; then (with a branch) open pull request, work and named criteria, plan and questions. Plan and questions are one rule at both places (`Engine.planned`): no open questions is `planned`; open questions are `needs-owner` when the adapter runs no questions judge or its current verdict is `owner`, and `questioned` otherwise. A merged or closed pull request releases its branch, so the item is read again as if unclaimed. The picture and the reasons are in [design.md § The graph](../design.md#the-graph).
 
-**The branch that claims an item** (`state.branchFor`): a branch whose name contains the id as a whole segment (`(^|/)<ID>(-|$)`); `main`, `master` and the base never claim. The remote branch wins over the local one unless the local branch of the same name is strictly ahead of it. The item's frontmatter is the base's, overlaid with the version its own branch holds (`state.overlayBranches`), so an item filed or set in progress on its branch is seen before it merges.
+**The branch that claims an item** (`state.branchFor`): a branch whose name contains the id as a whole segment (`(^|/)<ID>(-|$)`); `main`, `master` and the base never claim. The remote branch wins over the local one unless the local branch of the same name is strictly ahead of it. The item's frontmatter is the base's, overlaid with the version its own branch holds (`state.overlayBranches`), so an item filed or set in progress on its branch is seen before it merges. A version that does not parse makes the item broken; a branch version that parses mends a broken base file.
 
 ## Steps, skills and briefs
 
@@ -130,22 +130,25 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `source` | Where the text came from (lineage). |
 | `judgment` | 3 to 8 bullets of what good looks like, for the session and the reviewer; never graded by the engine. |
 
-**A brief** (`brief.Brief`) is the step's body rendered with `steps.Ctx` (the item id, base, items dir, the adapter's commands through `{{cmd "name"}}`, the merge sentence, the forge), followed by where the item stands, the judgment bullets, the `read_first` list, the commands, and, as `reads` asks, the item and plan as the item's ref holds them, the items they cite, and the decisions they cite (first mention first, up to `brief.MaxDecisions` in full). A brief is read from git, so two sessions asking get the same text.
+**A brief** (`brief.Brief`) is the step's body rendered with `steps.Ctx`, built by `brief.Ctx` (the item id, base, items dir, the adapter's commands through `{{cmd "name"}}`, the engine's tools through `{{tool "name"}}`, the merge sentence, the forge), followed by where the item stands, the judgment bullets, the `read_first` list, the commands, and, as `reads` asks, the item and plan as the item's ref holds them, the items they cite, and the decisions they cite (first mention first, up to `brief.MaxDecisions` in full). A brief is read from git, so two sessions asking get the same text.
 
-**A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0` and commands are named in prose, since a skill run by hand has no adapter in hand.
+**A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0`, commands are named in prose and a tool is always `factory <name> $0`, since a skill run by hand has no adapter in hand.
+
+**A tool call** `{{tool "name"}}` renders, in a brief, the adapter's override for `name` with its placeholders expanded (`tools.Render`), else `factory <name> <ID>`. Rendering does not check that the tool exists (D-012). A name resolves, when run, to the adapter's override, else a `factory-tool-<name>` executable on the operator's `PATH`, else the built-in; factory's own commands win over all three. A path tool is never rendered by its file, so the brief stays a function of git.
 
 ## The adapter
 
-`adapter.Adapter`, a repository's `.claude/factory.yml`, read from the base (`origin/main`) before the checkout so a change takes effect when it merges.
+`adapter.Adapter`, a repository's `.claude/factory.yml`, read from the remote before the checkout so a change takes effect when it merges: from origin's default branch, then once from the `base` that copy names (`adapter.FromBase`, D-010). The checkout's copy is used only when the remote has none, and never chooses the ref. A base is checked as a ref before git reads it (`adapter.CheckRef`).
 
 | Field | Default | Meaning |
 |---|---|---|
 | `items_dir` | `docs/work-items` | Where items and their plans live. |
-| `base` | `origin/main` | The ref everything is read from and compared with. |
+| `base` | origin's default branch on the remote's copy (`origin/main` in code) | The ref everything is read from and compared with. Must name a commit and not start with `-`. |
 | `test_globs` | none | Pathspecs searched for `<ID> AC-n`; without them nothing is ever `built`. |
 | `order` | `[priority, id]` | Sort keys for `status`, `next` and `run`: any of `milestone`, `priority`, `id`. |
 | `skip_plan_kinds` | `[bug, chore]` | Kinds that go straight to `sf-build`. |
-| `commands` | none | The repository's own commands by name (`gate`, `fast`, `test`, …), rendered into steps; never run by the engine. |
+| `commands` | none | The repository's own commands by name (`gate`, `fast`, `test`, …), rendered into steps; never run by the engine. Their placeholders (`{packages}`, `{prefix}`, …) are shown as written, never expanded. |
+| `tools` | none | Overrides of the engine's tools by name (`claim: "bin/claim {id}"`): one shell line, in which the engine expands `{id}`, `{branch}`, `{base}` and `{items_dir}` (`tools.Expand`; it fails closed: an empty value or one outside `[A-Za-z0-9._/-]` stays as written in the brief and refuses the run, never quoted). The same values reach the line as `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO`, which an override should prefer. `{base}` and `FACTORY_BASE` are the base's full ref (`refs/remotes/origin/main`), as git should read it (D-010), not the short form a brief's text shows. `factory <name> <ID>` runs it in the item's worktree, else the repository root. `{{tool "claim"}}` renders it (D-007, D-012). |
 | `decisions` | none | A directory of `D-NNN.md`, or one file with `## D-NNN` headings. |
 | `read_first` | none | Files every session reads first; listed in the brief, not copied. |
 | `merge` | `owner` | `owner` or `self`: who merges a green pull request. |
@@ -169,7 +172,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 2. **One branch per item, found by name.** The id is a whole segment, so `T-1` never claims `T-15`'s branch.
 3. **Built means named.** An item is `built` only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it.
 4. **Steps and the graph agree.** Every `from` and `to` is a state the engine derives, and every `sf-*` skill `nextStep` names has a step file (`TestStepsMatchTheGraph`).
-5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`).
+5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`). The adapter that counts is the remote's, read from origin's default branch; a checkout or an unmerged branch never chooses which ref it is read from, and a base is a ref git cannot read as an option (D-010, `TestTheAdapterIsReadFromItsBase`).
 
 ## For the next milestones
 
@@ -195,8 +198,6 @@ M1 adds judges (T-007, T-008, T-009), per-step model overrides (T-010) and tools
 
 ### Known limits
 
-- `origin/main` is hardcoded where `base` should be used, in `loadAdapter` and `runner.Inception` (BUG-001).
-- One item with broken frontmatter fails every command (BUG-002): `items.LoadRef` returns the first error.
 - A criterion named only in a comment counts as named.
 - `status: in-progress` with no branch reads `ready` with a note; status is not a claim.
 - A plan has no structure the engine reads beyond its owner questions.

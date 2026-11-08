@@ -9,8 +9,10 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline` |
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
-| `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of `origin/main` |
+| `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log` | the owner | one command | the run log file |
+| `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
+| `factory <tool> <ID>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`; an override's `sh -c` child, or a path tool's `<file> <ID>` child (no shell), in the item's worktree, else the repository root, with `FACTORY_*` in its environment; whatever that child does is the tool's |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
@@ -27,8 +29,13 @@ sequenceDiagram
     participant E as state.Engine
     participant G as git
     participant F as gh (forge)
-    CLI->>G: git show origin/main:.claude/factory.yml
-    G-->>CLI: adapter (else the checkout's file)
+    CLI->>A: FromBase
+    A->>G: symbolic-ref refs/remotes/origin/HEAD (else origin/main)
+    A->>G: rev-parse --verify; show --end-of-options <default>:.claude/factory.yml
+    opt its base names another ref
+        A->>G: show --end-of-options <base>:.claude/factory.yml (once)
+    end
+    A-->>CLI: adapter (else the checkout's file)
     opt --fetch
         CLI->>G: git fetch --prune origin
     end
@@ -87,7 +94,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 ## Inception
 
-`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that `origin/main` holds `.claude/factory.yml` and at least one work item the engine can read. There is no retry: a failed inception is stuck, logged, and returned as an error.
+`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`adapter.DefaultBranch`: `git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
 
 ## Failure and recovery
 
@@ -97,9 +104,10 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | `claude` exits with an error or prints no JSON | The attempt is logged with `error`. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
 | The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
-| One work item has broken frontmatter | Every command fails (BUG-002). | Fix the file on the base or the branch. |
+| One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
 | The worktree already exists on another branch | It is reused as it is. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
+| A tool fails, or is refused (an id that is not one, an unknown item, an override whose `{branch}` has no branch or a value outside the safe set) | `factory: tool <name>: …`, exit 1. A refusal runs nothing; a failing override's exit code is the error. Nothing is stored by the engine. | Fix the cause, or read the value from `$FACTORY_BRANCH` and the like in the override (D-012); run it again. |
 | Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. | Take ids with `make next-id` right before writing (gotchas.md). |
 
 Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A step that ends stuck is reported in the table (`RESULT stuck`) and still exits 0, since stuck is an outcome, not an error.
