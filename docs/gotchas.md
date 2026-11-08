@@ -19,6 +19,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 - **A step's body is a Go template.** Literal `{{` in a step must be escaped, and `missingkey=error` makes a typo in `{{.Field}}` fail every brief.
 - **`{{tool "name"}}` renders without checking that the tool exists**; only running it does. A typo in a step's tool name shows up as `factory <typo> <ID>` in every brief, not as a test failure.
 - **The placeholders in `commands:` are never expanded by the engine.** `{packages}`, `{prefix}`, `{paths}`, `{id}` in a command are shown to the session as written, for it to fill. Only an override in `tools:` is expanded, and only `{id}`, `{branch}`, `{base}`, `{items_dir}` (D-012).
+- **A tool override's placeholder is refused, not quoted, when its value is unsafe.** `{branch}` with no branch, or with any character outside `[A-Za-z0-9._/-]` (or a leading `-`), stays as written in the brief, and `factory <tool> <ID>` exits 1 without running anything. Quoting would not help: in `bin/x "{branch}"` a quoted value is still shell, and a branch named `feat/T-1-$(touch${IFS}x)` is a valid git ref. In an override, prefer `"$FACTORY_BRANCH"` (and `$FACTORY_ID`, `$FACTORY_BASE`, `$FACTORY_ITEMS_DIR`, `$FACTORY_REPO`) over `{branch}`: through the environment the value is data.
+- **`factory <tool> <ID>` runs in the item's worktree only when it already exists** (`Adapter.WorktreePath`), else in the repository root, so a relative path in an override resolves against the item's checkout or the main one, whichever is there.
 - **`judgment` must have 3 to 8 bullets**, and item-scope steps need `from` and `to`; `steps.parse` refuses the file otherwise, which surfaces as every command failing with `steps/<name>.md: …`.
 
 ## Planning

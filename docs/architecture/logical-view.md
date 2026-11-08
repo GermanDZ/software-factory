@@ -139,7 +139,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `order` | `[priority, id]` | Sort keys for `status`, `next` and `run`: any of `milestone`, `priority`, `id`. |
 | `skip_plan_kinds` | `[bug, chore]` | Kinds that go straight to `sf-build`. |
 | `commands` | none | The repository's own commands by name (`gate`, `fast`, `test`, …), rendered into steps; never run by the engine. Their placeholders (`{packages}`, `{prefix}`, …) are shown as written, never expanded. |
-| `tools` | none | Overrides of the engine's tools by name (`claim: "bin/claim {id}"`): one shell line, in which the engine expands `{id}`, `{branch}`, `{base}` and `{items_dir}` (`tools.Expand`; a value with a shell character is single-quoted, `{branch}` with no branch stays as written). `{{tool "claim"}}` renders it (D-007, D-012). |
+| `tools` | none | Overrides of the engine's tools by name (`claim: "bin/claim {id}"`): one shell line, in which the engine expands `{id}`, `{branch}`, `{base}` and `{items_dir}` (`tools.Expand`; it fails closed: an empty value or one outside `[A-Za-z0-9._/-]` stays as written in the brief and refuses the run, never quoted). The same values reach the line as `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO`, which an override should prefer. `factory <name> <ID>` runs it in the item's worktree, else the repository root. `{{tool "claim"}}` renders it (D-007, D-012). |
 | `decisions` | none | A directory of `D-NNN.md`, or one file with `## D-NNN` headings. |
 | `read_first` | none | Files every session reads first; listed in the brief, not copied. |
 | `merge` | `owner` | `owner` or `self`: who merges a green pull request. |

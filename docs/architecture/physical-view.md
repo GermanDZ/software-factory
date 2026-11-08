@@ -51,6 +51,7 @@ flowchart LR
 ## Trust boundaries
 
 - **The adapter is repository content.** Any merged branch can change `.claude/factory.yml`, so it cannot widen what a session may do: the permission mode must be one Claude Code supervises, and `allowed_tools` may only name scoped rules for commands on `runner.SafeCommands` (make, go, gofmt, git, npm, cargo, mvn, gradle, ls, cat, grep, mkdir). Anything wider is the operator's flag, `--allow-cmd`.
+- **A tool override is repository content run by `factory <tool> <ID>`**, which the operator or a session runs; the engine never runs one on its own (that is T-014's to decide). A session's brief shows the override's own command, so Claude Code's permission check sees what runs. Values the repository does not control line by line (a pushed branch's name) reach the line only through a safe character set, else the run is refused; through `FACTORY_*` they are data (D-012).
 - **The operator is whoever runs `factory`.** Flags and environment (`--allow-cmd`, `FACTORY_PLUGIN_DIR`) are theirs and never read from the repository.
 - **The owner merges.** With `merge: owner` (this repository, D-004) no session merges; with `merge: self` a session merges only green work, and Claude Code's permission check still applies.
 - **Sessions spend money.** Every session is bounded by its budget, every step by its retries, every run by `--max` and `--budget`.

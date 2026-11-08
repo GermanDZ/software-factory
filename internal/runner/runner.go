@@ -401,18 +401,11 @@ func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
 	if !idRe.MatchString(id) {
 		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
 	}
-	dir := e.Adapter.Session.Worktrees
-	if dir == "" {
-		dir = filepath.Join("..", filepath.Base(absPath(r.Root))+"-worktrees")
-	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(r.Root, dir)
-	}
-	path := filepath.Join(dir, id)
+	path := e.Adapter.WorktreePath(r.Root, id)
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
 	_, branch := e.Ref(id)
@@ -473,14 +466,6 @@ func gitOut(dir string, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
-}
-
-func absPath(p string) string {
-	a, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	return a
 }
 
 func firstLine(s string) string {

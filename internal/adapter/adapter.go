@@ -91,6 +91,24 @@ func Resolve(root, path string) (*Adapter, error) {
 	return Load(path)
 }
 
+// WorktreePath is where item id's worktree lives for the repository at
+// root: under session.worktrees, relative to root, default
+// ../<repo>-worktrees. It says where; it makes nothing.
+func (a *Adapter) WorktreePath(root, id string) string {
+	dir := a.Session.Worktrees
+	if dir == "" {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			abs = root
+		}
+		dir = filepath.Join("..", filepath.Base(abs)+"-worktrees")
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	return filepath.Join(dir, id)
+}
+
 func (a *Adapter) defaults() {
 	if a.ItemsDir == "" {
 		a.ItemsDir = "docs/work-items"

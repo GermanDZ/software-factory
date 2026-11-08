@@ -5,12 +5,12 @@
 //
 // A tool reports what it did; it never decides whether work is good
 // (D-001). The registry knows nothing of git: the values a tool needs (the
-// item, its branch, the base) are handed to it.
+// item, its branch, the base) come from the engine it is handed.
 package tools
 
 import (
+	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 )
@@ -25,46 +25,73 @@ type Vars struct {
 
 var placeholder = regexp.MustCompile(`\{(id|branch|base|items_dir)\}`)
 
-// safe is what a value may hold and still go into a shell line unquoted.
-var safe = regexp.MustCompile(`^[A-Za-z0-9._/@:+=-]+$`)
+// IDRe is what a work item id looks like.
+var IDRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
+
+// safe is what a branch, base or items_dir may hold to go into a shell line:
+// no quote, $, backtick, space or newline, and no leading '-'. Nothing is
+// quoted: inside an author's own quotes a quoted value is still shell.
+var safe = regexp.MustCompile(`^[A-Za-z0-9._/][A-Za-z0-9._/-]*$`)
 
 // Expand fills {id}, {branch}, {base} and {items_dir} in an override's
-// line; any other {…} is left as written. A value with a character outside
-// [A-Za-z0-9._/@:+=-] is single-quoted, so it cannot inject shell. An empty
-// {branch} (no branch claims the item) stays as the literal {branch}.
-func Expand(line string, v Vars) string {
-	return placeholder.ReplaceAllStringFunc(line, func(m string) string {
+// line; any other {…} is left as written. It fails closed: a value that is
+// empty (no branch claims the item) or outside the safe set ({id} an item
+// id; the others [A-Za-z0-9._/-], not starting with '-') is not spliced in.
+// Its placeholder stays as written and the error says why, so a brief can
+// still show the line and running it is refused. An override that needs
+// such a value reads it from $FACTORY_BRANCH and the like instead.
+func Expand(line string, v Vars) (string, error) {
+	var first error
+	out := placeholder.ReplaceAllStringFunc(line, func(m string) string {
 		var val string
+		ok := false
 		switch m {
 		case "{id}":
-			val = v.ID
+			val, ok = v.ID, IDRe.MatchString(v.ID)
 		case "{branch}":
 			if v.Branch == "" {
+				if first == nil {
+					first = fmt.Errorf("{branch}: no branch claims %s", v.ID)
+				}
 				return m
 			}
-			val = v.Branch
+			val, ok = v.Branch, safe.MatchString(v.Branch)
 		case "{base}":
-			val = v.Base
+			val, ok = v.Base, safe.MatchString(v.Base)
 		case "{items_dir}":
-			val = v.ItemsDir
+			val, ok = v.ItemsDir, safe.MatchString(v.ItemsDir)
 		}
-		return quote(val)
+		if !ok {
+			if first == nil {
+				first = fmt.Errorf("%s is %q, which is not spliced into a shell line (want [A-Za-z0-9._/-], not starting with -; read $FACTORY_%s instead)", m, val, envName(m))
+			}
+			return m
+		}
+		return val
 	})
+	return out, first
 }
 
-func quote(s string) string {
-	if safe.MatchString(s) {
-		return s
+func envName(placeholder string) string {
+	switch placeholder {
+	case "{id}":
+		return "ID"
+	case "{branch}":
+		return "BRANCH"
+	case "{base}":
+		return "BASE"
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return "ITEMS_DIR"
 }
 
 // Render is what {{tool "name"}} shows in a brief: the adapter's override,
-// expanded, when the adapter has one, else `factory <name> <ID>`. It does
-// not check that the tool exists; running it does.
+// expanded, when the adapter has one, else `factory <name> <ID>`. A value
+// Expand refuses shows as its placeholder. It does not check that the tool
+// exists; running it does.
 func Render(a *adapter.Adapter, name string, v Vars) string {
 	if line, ok := a.Tools[name]; ok {
-		return "`" + Expand(line, v) + "`"
+		out, _ := Expand(line, v)
+		return "`" + out + "`"
 	}
 	return "`factory " + name + " " + v.ID + "`"
 }

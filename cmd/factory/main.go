@@ -9,6 +9,7 @@
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log
+//	factory ... <tool> <ID>              run a tool: the adapter's override or the built-in
 package main
 
 import (
@@ -25,6 +26,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
 func main() {
@@ -48,7 +50,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log | <tool> <ID>")
 	}
 	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
@@ -189,6 +191,14 @@ func run(args []string) error {
 		}
 		fmt.Println(s.ID) // bare, for $(factory next)
 		return nil
+	}
+	// Any other name is a tool's (D-012); factory's own commands win above.
+	reg := tools.New(a)
+	if _, ok := reg.Get(rest[0]); ok {
+		if len(rest) != 2 {
+			return fmt.Errorf("usage: factory %s <ID>", rest[0])
+		}
+		return tools.Run(reg, tools.Env{Engine: e, Stdout: os.Stdout, Stderr: os.Stderr}, rest[0], rest[1])
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }
