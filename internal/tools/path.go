@@ -26,7 +26,7 @@ func (p onPath) Run(env Env) error {
 	cmd := exec.Command(p.file, env.Vars.ID)
 	cmd.Dir = env.Dir
 	cmd.Stdout, cmd.Stderr = env.Stdout, env.Stderr
-	cmd.Env = append(os.Environ(), Environ(env)...)
+	cmd.Env = childEnv(env)
 	return cmd.Run()
 }
 

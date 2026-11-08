@@ -3,6 +3,8 @@ package tools
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
 // shell is an adapter override: one line run with sh -c in the tool's
@@ -17,10 +19,10 @@ func (s shell) Run(env Env) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("sh", "-c", line)
+	cmd := exec.Command("/bin/sh", "-c", line)
 	cmd.Dir = env.Dir
 	cmd.Stdout, cmd.Stderr = env.Stdout, env.Stderr
-	cmd.Env = append(os.Environ(), Environ(env)...)
+	cmd.Env = childEnv(env)
 	return cmd.Run()
 }
 
@@ -35,4 +37,24 @@ func Environ(env Env) []string {
 		"FACTORY_ITEMS_DIR=" + env.Vars.ItemsDir,
 		"FACTORY_REPO=" + env.Root,
 	}
+}
+
+// childEnv is the environment a tool runs with: the operator's, plus
+// FACTORY_*, with PATH cut to its absolute entries so an empty or relative
+// entry cannot resolve a command to a file in the item's worktree.
+func childEnv(env Env) []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "PATH=") {
+			var keep []string
+			for _, d := range filepath.SplitList(kv[len("PATH="):]) {
+				if filepath.IsAbs(d) {
+					keep = append(keep, d)
+				}
+			}
+			kv = "PATH=" + strings.Join(keep, string(os.PathListSeparator))
+		}
+		out = append(out, kv)
+	}
+	return append(out, Environ(env)...)
 }

@@ -291,7 +291,7 @@ func TestTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != "`bin/claim \"{branch}\"`" {
+		if !strings.HasPrefix(got, "`bin/claim \"{branch}\"` (refused:") || strings.Contains(got, "touch") {
 			t.Errorf("the brief renders %q", got)
 		}
 		// An unclaimed item has no branch: a {branch} override is refused.

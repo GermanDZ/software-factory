@@ -70,6 +70,9 @@ func New(a *adapter.Adapter, path string, commands []string) *Registry {
 		add(t)
 	}
 	for name, line := range a.Tools {
+		if !nameRe.MatchString(name) {
+			continue // not a name a command line can carry; never listed or run
+		}
 		add(shell{name: name, line: line})
 	}
 	for _, c := range commands {

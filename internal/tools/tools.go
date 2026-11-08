@@ -90,7 +90,10 @@ func envName(placeholder string) string {
 // exists; running it does.
 func Render(a *adapter.Adapter, name string, v Vars) string {
 	if line, ok := a.Tools[name]; ok {
-		out, _ := Expand(line, v)
+		out, err := Expand(line, v)
+		if err != nil {
+			return "`" + out + "` (refused: a value is empty or not safe to put in a shell line; run factory tools for the line)"
+		}
 		return "`" + out + "`"
 	}
 	return "`factory " + name + " " + v.ID + "`"
