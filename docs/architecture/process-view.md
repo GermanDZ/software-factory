@@ -75,7 +75,10 @@ sequenceDiagram
         C-->>R: JSON result (session id, cost, turns)
         R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
         R->>E: New + Of(T-7)
-        alt state in step.to
+        alt the engine or Of fails
+            R->>L: runs.jsonl outcome stuck, error, nothing reached
+            Note over R: the step returns the error (BUG-003)
+        else state in step.to
             R->>L: runs.jsonl outcome advanced
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
@@ -102,6 +105,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 |---|---|---|
 | `factory` killed at any point | Nothing was stored, so nothing is half-written. A session may have committed. | Run the command again; the state is re-derived from what the session left. |
 | `claude` exits with an error or prints no JSON | The attempt is logged with `error`. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
+| The fresh engine cannot be built, or cannot read the item, after a session | The attempt is logged `stuck` with its session, turns and cost, `reached` empty, and the engine's error (after the session's own, if any) in `error`; then `factory step` fails with `reading <ID> after the session: …`, and `factory run` stops (BUG-003). | Fix the cause (a fetch, a work item gone from the base), then run `factory step` again; the state is re-derived from what the session left. |
 | The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
 | One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
@@ -124,7 +128,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 - **The engine runs no repository command.** The state function never runs a test, linter or gate; sessions and (planned) tools do, and the engine reads what they leave (D-001, D-007).
 - **One session per item at a time, in its own worktree.** Two sessions never share a worktree.
 - **Optional.** Any skill runs by hand in Claude Code, and a fix in an outage may skip the factory entirely; the engine reads the result the same way.
-- **The run log is append-only.** `runner.record` writes one `O_APPEND` line per attempt; `factory log` (`runner.ReadLog`, `runner.Report`) is its only reader, recomputes the report every time, and depends on no line order (D-013).
+- **The run log is append-only.** `runner.record` writes one `O_APPEND` line per attempt, before `Step` returns by any path once a session has run, an engine error included (BUG-003); `factory log` (`runner.ReadLog`, `runner.Report`) is its only reader, recomputes the report every time, and depends on no line order (D-013).
 - **Bounded.** Every loop has a bound: `retries` per step, `--max` and `--budget` per run, `max_budget_usd` per session.
 
 ### Where new runtime pieces plug in

@@ -102,11 +102,12 @@ flowchart LR
 3. A fresh engine reads `claimed`, not `built`: the run log gets `retry`, and the session is resumed with `retryPrompt` naming the state, the branch and the missing criteria.
 4. The second attempt names the criterion in a test; the engine reads `built`; the run log gets `advanced`.
 
-**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged. Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
+**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
 
 **Tests.**
 
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached`
+- `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge`
 - `internal/runner/runner_test.go` `TestAWorktreeIsOnlyMadeForAnItemID`
 
 ## 4. A build is committed but not pushed yet
@@ -261,7 +262,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 4. With `--json` the rows are printed as an indented JSON array, `[]` for none and no totals object; with `--raw` the file is copied to stdout as it is. `--raw` with `--json` is a usage error.
 5. A missing log is an empty log: the header and a zero totals line, `[]`, or nothing for `--raw`, all exit 0. The report never creates the file or its directory.
 
-**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds; an attempt the runner did not log is missing (BUG-003).
+**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds, and every attempt is in it: one the engine could not judge afterwards is logged `stuck` with its cost and the error (BUG-003).
 
 **Tests.**
 
@@ -270,6 +271,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/log_test.go` `TestLogJSON` "T-004 AC-3: factory log --json prints the same rows, and no run log prints an empty table or list"
 - `cmd/factory/log_test.go` `TestLogJSON` "--raw with --json is a usage error"
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
+- `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge` "BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error"
 - `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
 
 ## 14. An installed `factory` finds the installed plugin

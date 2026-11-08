@@ -67,7 +67,7 @@ type Entry struct {
 	Seconds  float64   `json:"seconds"`
 	From     string    `json:"from"`
 	Reached  string    `json:"reached"`
-	Outcome  string    `json:"outcome"` // advanced, retry, stuck, error
+	Outcome  string    `json:"outcome"` // advanced, retry or stuck; Error says what failed
 	Missing  []string  `json:"missing,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Worktree string    `json:"worktree,omitempty"`
@@ -118,20 +118,22 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.CostUSD += sess.Cost
 		}
 		res.Attempts = attempt
-
-		e2, err := r.Engine()
-		if err != nil {
-			return res, err
+		if runErr != nil {
+			entry.Error = runErr.Error()
 		}
-		now, err := e2.Of(id)
+
+		now, err := r.reread(id)
 		if err != nil {
+			// The session ran and cost money: log it before giving up, so
+			// factory log counts it (BUG-003). Nothing was reached.
+			err = fmt.Errorf("reading %s after the session: %w", id, err)
+			entry.Outcome = "stuck"
+			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+			r.record(entry)
 			return res, err
 		}
 		res.To = now.State
 		entry.Reached, entry.Missing = string(now.State), now.Missing
-		if runErr != nil {
-			entry.Error = runErr.Error()
-		}
 		if slices.Contains(st.To, string(now.State)) {
 			entry.Outcome = "advanced"
 			res.Advanced = true
@@ -151,6 +153,16 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		r.logf("%s: reads %s, not %s; resuming the session", id, now.State, strings.Join(st.To, " or "))
 	}
 	return res, nil
+}
+
+// reread derives the item's state with a fresh engine, as the judge of the
+// session just run.
+func (r *Runner) reread(id string) (state.State, error) {
+	e, err := r.Engine()
+	if err != nil {
+		return state.State{}, err
+	}
+	return e.Of(id)
 }
 
 // retryPrompt names what the engine found, in the session that was meant

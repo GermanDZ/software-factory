@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,9 +38,12 @@ esac
 echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done, all good"}'
 `
 
-func TestStepResumesUntilTheStateIsReached(t *testing.T) {
-	root := t.TempDir()
-	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
+// bugRepo is a clone with one pending bug, BUG-1, pushed to origin/main.
+func bugRepo(t *testing.T) (root, dir string) {
+	t.Helper()
+	root = t.TempDir()
+	up := filepath.Join(root, "o.git")
+	dir = filepath.Join(root, "repo")
 	sh(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
 	sh(t, root, "git", "clone", "-q", up, dir)
 	sh(t, dir, "git", "config", "user.email", "t@example.com")
@@ -53,7 +57,11 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	sh(t, dir, "git", "add", "-A")
 	sh(t, dir, "git", "commit", "-qm", "init")
 	sh(t, dir, "git", "push", "-q", "origin", "main")
+	return root, dir
+}
 
+func TestStepResumesUntilTheStateIsReached(t *testing.T) {
+	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
 	if err := os.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
 		t.Fatal(err)
@@ -98,6 +106,91 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 		got := rows[0]
 		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 1.0 || got.Shipped != nil || got.CycleSeconds != nil {
 			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $1.00, not shipped", got)
+		}
+	})
+}
+
+// A fake claude that changes nothing and reports one session, in error
+// when FAKE_IS_ERROR is set.
+const fakeSession = `#!/bin/sh
+cat > /dev/null
+if [ -n "$FAKE_IS_ERROR" ]; then
+  echo '{"session_id":"s9","total_cost_usd":0.75,"num_turns":4,"is_error":true,"subtype":"error_max_turns","result":"ran out of turns"}'
+else
+  echo '{"session_id":"s9","total_cost_usd":0.75,"num_turns":4,"is_error":false,"result":"done"}'
+fi
+`
+
+func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
+	t.Run("BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error", func(t *testing.T) {
+		cases := []struct {
+			name, isError string
+			after         func(dir string, a *adapter.Adapter) (*state.Engine, error)
+			want          []string // in the logged error
+		}{
+			{"the engine cannot be rebuilt", "",
+				func(string, *adapter.Adapter) (*state.Engine, error) {
+					return nil, errors.New("git fetch: network is down")
+				},
+				[]string{"network is down"}},
+			{"the item cannot be read, after a session that ended in error", "1",
+				func(dir string, a *adapter.Adapter) (*state.Engine, error) {
+					other := *a
+					other.ItemsDir = "elsewhere" // a fresh engine that holds no BUG-1
+					return state.New(dir, &other, nil)
+				},
+				[]string{"session ended in error (error_max_turns): ran out of turns", "no work item BUG-1 in elsewhere"}},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				root, dir := bugRepo(t)
+				fake := filepath.Join(root, "claude")
+				if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("FAKE_IS_ERROR", c.isError)
+				a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
+				a.Defaults()
+				calls := 0
+				r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+					if calls++; calls == 1 {
+						return state.New(dir, a, nil)
+					}
+					return c.after(dir, a)
+				}}
+
+				res, err := r.Step("BUG-1", "")
+				if err == nil || !strings.Contains(err.Error(), c.want[len(c.want)-1]) {
+					t.Fatalf("Step returned %v, want the engine's error", err)
+				}
+				if res == nil || res.Attempts != 1 || res.CostUSD != 0.75 || res.Advanced {
+					t.Fatalf("result %+v, want one attempt costing $0.75", res)
+				}
+
+				p, _ := r.LogPath()
+				f, err := os.Open(p)
+				if err != nil {
+					t.Fatalf("no run log: %v", err)
+				}
+				defer f.Close()
+				entries, skipped, err := ReadLog(f)
+				if err != nil || skipped != 0 || len(entries) != 1 {
+					t.Fatalf("run log: %d entries, %d skipped, %v; want the one attempt", len(entries), skipped, err)
+				}
+				got := entries[0]
+				if got.Item != "BUG-1" || got.Step != "build" || got.Attempt != 1 || got.From != "ready" ||
+					got.Session != "s9" || got.Turns != 4 || got.CostUSD != 0.75 || got.Outcome != "stuck" || got.Reached != "" {
+					t.Errorf("entry %+v, want BUG-1 build attempt 1 from ready, session s9, 4 turns, $0.75, stuck, nothing reached", got)
+				}
+				for _, w := range c.want {
+					if !strings.Contains(got.Error, w) {
+						t.Errorf("logged error %q lacks %q", got.Error, w)
+					}
+				}
+				if rows := Report(entries); len(rows) != 1 || rows[0].Steps != 1 || rows[0].CostUSD != 0.75 {
+					t.Errorf("report %+v, want BUG-1 with one step and $0.75", rows)
+				}
+			})
 		}
 	})
 }
