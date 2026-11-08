@@ -146,7 +146,7 @@ func questionsFixture(t *testing.T) *state.Engine {
 	a := &adapter.Adapter{ItemsDir: "docs/work-items", Base: "origin/main", TestGlobs: []string{"*_test.go"},
 		Order: []string{"priority", "id"}, SkipPlanKinds: []string{"bug", "chore"}, Merge: "owner",
 		Decisions: "docs/decisions", ReadFirst: []string{"CLAUDE.md"},
-		Commands: map[string]string{"gate": "make check"}}
+		Commands: map[string]string{"gate": "make check"}, Judges: []string{"questions"}}
 	e, err := state.New(dir, a, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -164,8 +164,8 @@ func TestQuestionsJudgeBrief(t *testing.T) {
 		if b.Step.Skill != "sf-judge-questions" || b.Step.Model != "opus" {
 			t.Errorf("step %s on %s, want sf-judge-questions on opus", b.Step.Skill, b.Step.Model)
 		}
-		if b.State.State != state.NeedsOwner {
-			t.Errorf("state %s, want needs-owner (stage 1 leaves the routing alone)", b.State.State)
+		if b.State.State != state.Questioned {
+			t.Errorf("state %s, want questioned", b.State.State)
 		}
 		for _, want := range []string{
 			// The five cases of D-005 §3 that reach the owner.
@@ -193,7 +193,19 @@ func TestQuestionsJudgeBrief(t *testing.T) {
 			}
 		}
 		if strings.Contains(b.Text, "this step starts from") {
-			t.Errorf("a needs-owner item should be in the judge's from:\n%s", b.Text)
+			t.Errorf("a questioned item should be in the judge's from:\n%s", b.Text)
+		}
+	})
+
+	t.Run("with no step named, a questioned item is briefed for the judge, and the owner's item is not", func(t *testing.T) {
+		e := questionsFixture(t)
+		b, err := Build(e, "T-3", "")
+		if err != nil || b.Step.Skill != "sf-judge-questions" {
+			t.Fatalf("brief for a questioned item: %v, %v", b, err)
+		}
+		e.Adapter.Judges = []string{}
+		if _, err := Build(e, "T-3", ""); err == nil || !strings.Contains(err.Error(), "needs-owner") {
+			t.Fatalf("with no questions judge the item waits on the owner, got %v", err)
 		}
 	})
 }

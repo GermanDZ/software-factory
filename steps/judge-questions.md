@@ -5,7 +5,7 @@ description: Judge which of a plan's owner questions truly reach the owner (D-00
 argument_hint: <ID>
 model: opus
 effort: medium
-from: [needs-owner]
+from: [questioned]
 to: [planned, needs-owner]
 reads: [item, plan, decisions, items, read_first]
 source: D-005 §3 (the contact policy); kaze-webapp .claude/skills/sf-plan, its owner-questions section (2026-11-07); OpenUP task-spec rubric, blocking vs. non-blocking questions (open-up-for-ai-agents .claude/rubrics/task-spec-rubric.md)

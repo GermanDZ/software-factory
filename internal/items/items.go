@@ -134,19 +134,32 @@ func LoadRef(root, ref, dir string) (map[string]Item, error) {
 // Parse reads an item's frontmatter.
 func Parse(b []byte) (Item, error) {
 	var it Item
+	_, err := Frontmatter(b, &it)
+	return it, err
+}
+
+// Frontmatter decodes the YAML between a file's opening "---" and the next
+// one into v, and returns the text after it. Items and verdicts share it.
+func Frontmatter(b []byte, v any) (body []byte, err error) {
 	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
 	if !bytes.HasPrefix(b, []byte("---\n")) {
-		return it, fmt.Errorf("no frontmatter")
+		return nil, fmt.Errorf("no frontmatter")
 	}
 	rest := b[4:]
 	end := bytes.Index(rest, []byte("\n---"))
 	if end < 0 {
-		return it, fmt.Errorf("frontmatter not closed")
+		return nil, fmt.Errorf("frontmatter not closed")
 	}
-	if err := yaml.Unmarshal(rest[:end], &it); err != nil {
-		return it, err
+	if err := yaml.Unmarshal(rest[:end], v); err != nil {
+		return nil, err
 	}
-	return it, nil
+	body = rest[end+len("\n---"):]
+	if i := bytes.IndexByte(body, '\n'); i >= 0 {
+		body = body[i+1:]
+	} else {
+		body = nil
+	}
+	return body, nil
 }
 
 // MilestoneRank orders M1, M2, … by number, then "Later", then none.

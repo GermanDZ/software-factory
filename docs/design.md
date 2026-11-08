@@ -29,7 +29,12 @@ Nothing else is recorded, so stopping the engine loses nothing, and a session th
             │         unready (no testable criteria)
 pending ────┤
             └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ shipped ─▶ done
-                  │         └──▶ needs-owner ◀─┘(open owner questions)
+                  │        │          ▲  ▲
+                  │        │          │  └─────────────── needs-owner (the owner answers)
+                  │        │          │                       ▲
+                  │        │      (none kept)                 │ (some kept for the owner)
+                  │        └──▶ questioned ───────────────────┘
+                  │             (open owner questions: the questions judge)
                   └─▶ filing (a PR that only files the item)
 ```
 
@@ -37,7 +42,8 @@ pending ────┤
 |---|---|---|
 | ready | no branch claims it; dependencies done | `sf-plan` (`sf-build` for kinds that skip the plan) |
 | claimed | a branch, no plan, no work | `sf-plan` |
-| needs-owner | the plan's owner questions are open | owner |
+| questioned | the plan's owner questions are open, and no questions verdict holds for the plan as it is | `sf-judge-questions` |
+| needs-owner | the questions judge kept questions for the owner (or the adapter runs no questions judge) | owner |
 | planned | plan.md, no work yet | `sf-build` |
 | building | work on the branch, some criteria not named by a test | `sf-build` |
 | built | every criterion named by a test on the branch | `sf-ship` |
@@ -77,7 +83,7 @@ built ──▶ [tests judge] ──▶ sf-ship                     fail ──�
 
 Why this is not the gate kaze retired (D-036): a judge never stops the line, since `fail` routes and the owner can edit or delete any verdict; verdicts are evidence in git, not state in a database; a rubric is prose for a model, never a regex bar (kaze D-027 calls that a treadmill); one judge is one bounded session; and ceremony scales with the change while evidence does not: bugs and chores skip the spec judge as they skip the plan, nothing skips the tests judge.
 
-The owner is contacted up front only for the cases D-005 lists: scope or success measures, money beyond the adapter's budgets, actions that cannot be undone or reach outside the repository, safety, privacy or legal exposure, and what the owner asked to be asked. Every other call is the agent's choice, written as a `proposed` decision with its reasons, and the work goes on. The owner re-steers afterwards by accepting the decision or superseding it. The work is T-007, T-008 and T-009. The questions judge's step, `steps/judge-questions.md`, is the one place this list is written, so its brief and its skill carry the same text; it writes only `pass` or `owner`, and it edits the plan it judges, since it is a decider, not an independent reviewer (D-011).
+The owner is contacted up front only for the cases D-005 lists: scope or success measures, money beyond the adapter's budgets, actions that cannot be undone or reach outside the repository, safety, privacy or legal exposure, and what the owner asked to be asked. Every other call is the agent's choice, written as a `proposed` decision with its reasons, and the work goes on. The owner re-steers afterwards by accepting the decision or superseding it. The work is T-007, T-008 and T-009. The questions judge's step, `steps/judge-questions.md`, is the one place this list is written, so its brief and its skill carry the same text; it writes only `pass` or `owner`, and it edits the plan it judges, since it is a decider, not an independent reviewer (D-011). A plan with open questions is `questioned` until a verdict holds for the plan as it is; a current `owner` verdict makes it `needs-owner`. Which judges run is the adapter's `judges:`, every known judge when unset; `judges: []` sends open questions straight to the owner, as before.
 
 ## Models
 

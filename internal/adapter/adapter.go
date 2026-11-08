@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -44,7 +45,20 @@ type Adapter struct {
 	Forge string `yaml:"forge"`
 	// Session is how `factory step` starts each claude -p session.
 	Session Session `yaml:"session"`
+	// Judges are the judges this repository runs, by name (KnownJudges).
+	// Unset means all of them; an explicit [] means none, and the route
+	// skips every judge (D-005 §5, D-011 §5). It names which judges run,
+	// not which step a judge reviews, nor any model.
+	Judges []string `yaml:"judges"`
 }
+
+// KnownJudges are the judges the engine reads a verdict from:
+// <items_dir>/<ID>/judgments/<judge>.md. questions picks which of a plan's
+// owner questions reach the owner (T-007).
+var KnownJudges = []string{"questions"}
+
+// Runs says whether the repository runs the named judge.
+func (a *Adapter) Runs(judge string) bool { return slices.Contains(a.Judges, judge) }
 
 // Session configures the headless sessions the engine starts.
 type Session struct {
@@ -99,6 +113,9 @@ func (a *Adapter) defaults() {
 	}
 	if a.SkipPlanKinds == nil {
 		a.SkipPlanKinds = []string{"bug", "chore"}
+	}
+	if a.Judges == nil {
+		a.Judges = slices.Clone(KnownJudges)
 	}
 	if a.Merge == "" {
 		a.Merge = "owner"

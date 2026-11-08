@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -29,7 +30,8 @@ const (
 	Unready    Name = "unready"     // no testable criteria
 	Ready      Name = "ready"       // can start: no branch yet
 	Claimed    Name = "claimed"     // branch pushed, no plan, no work
-	NeedsOwner Name = "needs-owner" // the plan has open owner questions
+	Questioned Name = "questioned"  // open owner questions, no current questions verdict
+	NeedsOwner Name = "needs-owner" // open owner questions the judge kept, or no questions judge
 	Planned    Name = "planned"     // plan.md, no work yet
 	Building   Name = "building"    // work on the branch, criteria not all named
 	Built      Name = "built"       // every criterion named by a test on the branch
@@ -47,6 +49,7 @@ var nextStep = map[Name]string{
 	Built:      "sf-ship",
 	Filing:     "merge",
 	Shipped:    "merge",
+	Questioned: "sf-judge-questions",
 	NeedsOwner: "owner",
 	Blocked:    "",
 	Unready:    "owner",
@@ -54,7 +57,7 @@ var nextStep = map[Name]string{
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, NeedsOwner, Planned, Building, Built, Filing, Shipped}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Filing, Shipped}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -301,11 +304,8 @@ func (e *Engine) Of(id string) (s State, err error) {
 		case len(criteria) == 0 && it.Kind != "chore":
 			s.State = Unready
 			s.Notes = append(s.Notes, "no AC-n criteria")
-		case e.exists(e.Adapter.Base, planPath) && e.openQuestions(e.Adapter.Base, id):
-			s.State = NeedsOwner
-			s.Notes = append(s.Notes, "plan.md has open owner questions")
 		case e.exists(e.Adapter.Base, planPath):
-			s.State = Planned
+			s.State = e.planned(&s, e.Adapter.Base, id)
 		default:
 			s.State = Ready
 			if it.Status == "in-progress" && pr == nil {
@@ -315,7 +315,11 @@ func (e *Engine) Of(id string) (s State, err error) {
 		return s, nil
 	}
 
-	plan := e.exists(ref, planPath) || e.exists(e.Adapter.Base, planPath)
+	planRef := ref
+	if !e.exists(ref, planPath) {
+		planRef = e.Adapter.Base
+	}
+	plan := e.exists(planRef, planPath)
 	work := e.hasWork(ref)
 	s.Missing = e.missing(ref, id, criteria)
 	switch {
@@ -328,15 +332,85 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.State = Built
 	case work:
 		s.State = Building
-	case plan && e.openQuestions(ref, id):
-		s.State = NeedsOwner
-		s.Notes = append(s.Notes, "plan.md has open owner questions")
 	case plan:
-		s.State = Planned
+		s.State = e.planned(&s, planRef, id)
 	default:
 		s.State = Claimed
 	}
 	return s, nil
+}
+
+// planned is the state of an item whose plan, read at ref, exists and that
+// has no work yet. Open owner questions go to the questions judge unless
+// its verdict for this very plan kept them for the owner, or the adapter
+// runs no questions judge (D-005, D-011).
+func (e *Engine) planned(s *State, ref, id string) Name {
+	if !e.openQuestions(ref, id) {
+		return Planned
+	}
+	if !e.Adapter.Runs("questions") {
+		s.Notes = append(s.Notes, "plan.md has open owner questions")
+		return NeedsOwner
+	}
+	v, ok := e.Verdict(ref, id, "questions")
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+		s.Notes = append(s.Notes, "plan.md has open owner questions and no questions verdict at its sha")
+		return Questioned
+	case !e.current(v.SHA, ref, e.Adapter.ItemsDir+"/"+id+"/plan.md"):
+		s.Notes = append(s.Notes, "plan.md has open owner questions; the questions verdict is stale")
+		return Questioned
+	case v.Verdict == "owner":
+		s.Notes = append(s.Notes, "the questions judge kept questions for the owner")
+		return NeedsOwner
+	case v.Verdict == "pass":
+		s.Notes = append(s.Notes, "plan.md has open owner questions after a pass: the questions judge did not finish")
+		return Questioned
+	}
+	s.Notes = append(s.Notes, "the questions verdict is "+strconv.Quote(v.Verdict)+", not pass or owner: it counts as none")
+	return Questioned
+}
+
+// Verdict is a judge's file, <items_dir>/<ID>/judgments/<judge>.md (D-005 §2).
+type Verdict struct {
+	Judge   string `yaml:"judge"`
+	Verdict string `yaml:"verdict"` // pass, fail or owner
+	SHA     string `yaml:"sha"`     // what the judge judged; each judge picks its subject
+	Body    string `yaml:"-"`       // the findings
+	Note    string `yaml:"-"`       // why a file that exists was not read
+}
+
+// Verdict reads the named judge's verdict on id at ref. A missing file is
+// false; so is one that does not parse, with Note saying why: a broken
+// verdict counts as none, it never fails the engine.
+func (e *Engine) Verdict(ref, id, judge string) (Verdict, bool) {
+	path := e.Adapter.ItemsDir + "/" + id + "/judgments/" + judge + ".md"
+	b, ok := e.Show(ref, path)
+	if !ok {
+		return Verdict{}, false
+	}
+	var v Verdict
+	body, err := items.Frontmatter(b, &v)
+	if err != nil {
+		return Verdict{Note: path + " does not parse, so it counts as none: " + err.Error()}, false
+	}
+	v.Body = string(body)
+	return v, true
+}
+
+var shaRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// current: sha, 7 or more hex digits, is a prefix of path's blob at ref.
+func (e *Engine) current(sha, ref, path string) bool {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	out, err := git(e.Root, "rev-parse", ref+":"+path)
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), sha)
 }
 
 func (e *Engine) next(it items.Item, n Name) string {
