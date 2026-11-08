@@ -162,6 +162,8 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 `runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `retry`, `stuck`), `missing`, `error`, `worktree`. Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
 
+Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Totals`, D-013), which `factory log` prints: a `runner.Row` per item with steps run (entries with `attempt` 1), first (steps whose attempt 1 `advanced`), retries (entries with `attempt` above 1), cost, session seconds, and cycle time from the item's first session to the end of its last `ship` that `advanced`. Inception's `item: "-"` is a row like any other. The fold depends on no line order.
+
 ## Decisions
 
 `docs/decisions/D-NNN.md` here; elsewhere whatever `decisions` names. The engine only finds a decision by id to copy it into a brief, from the item's branch first and then the base. Status (`proposed`, `accepted`, `superseded`) matters to people and judges, not to the state.
@@ -182,7 +184,7 @@ M1 adds judges (T-007, T-008, T-009), per-step model overrides (T-010) and tools
 
 - The five above. A judge's verdict and a tool's output enter the model only as **files on the item's branch** the engine reads like any other; never as state the engine stores (D-005, D-007).
 - A new state is derived, never set: it needs a rule in `Engine.Of` over things already in git or the forge.
-- The run log stays write-only for the engine.
+- The run log stays write-only for the engine; only the report reads it, and never as state.
 
 ### Extension points in the model
 

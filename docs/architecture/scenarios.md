@@ -40,6 +40,7 @@ flowchart LR
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
 | 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012 |
+| 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -245,6 +246,29 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/tools_test.go` `TestTools` "a tool says what it hides: the adapter over the path over the built-in, the first path directory first"
 - `internal/tools/tools_test.go` `TestExpand`
 - `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+
+## 13. The owner reads cost and retries per item
+
+**Trigger.** `bin/factory log`; `bin/factory log --json` (or `bin/factory --json log`) for a script; `bin/factory log --raw` for the lines themselves.
+
+**Steps.**
+
+1. `cmd/factory` dispatches `log` before loading the adapter or building an engine; `runner.Runner.LogPath` finds `<git common dir>/factory/runs.jsonl`, the file every worktree of the clone shares.
+2. `runner.ReadLog` reads one `Entry` per line; a line that is not an entry (a partial line a kill left) is counted and named on stderr, not an error.
+3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, cost, session seconds, and cycle time to the end of the last `ship` that advanced. Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
+4. With `--json` the rows are printed as an indented JSON array, `[]` for none and no totals object; with `--raw` the file is copied to stdout as it is. `--raw` with `--json` is a usage error.
+5. A missing log is an empty log: the header and a zero totals line, `[]`, or nothing for `--raw`, all exit 0. The report never creates the file or its directory.
+
+**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds; an attempt the runner did not log is missing (BUG-003).
+
+**Tests.**
+
+- `cmd/factory/log_test.go` `TestLogReportsPerItem` "T-004 AC-1: factory log prints one row per item with steps, retries, cost, seconds and cycle time"
+- `cmd/factory/log_test.go` `TestLogRaw` "T-004 AC-2: factory log --raw prints the run log unchanged"
+- `cmd/factory/log_test.go` `TestLogJSON` "T-004 AC-3: factory log --json prints the same rows, and no run log prints an empty table or list"
+- `cmd/factory/log_test.go` `TestLogJSON` "--raw with --json is a usage error"
+- `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
+- `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
 
 ## Planned scenarios (not built yet)
 

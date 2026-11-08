@@ -34,7 +34,7 @@ Makefile                build, test, lint, check, skills, roadmap, next-id
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
 | `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `Ctx`, `MaxDecisions` |
 | `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name"}}` renders; the registry (the adapter's override, else a `factory-tool-<name>` on the path, else the built-in; factory's own commands shadow any of them) and its listing; running one for an item, in its worktree or the repository root. An override's placeholders expand only to safe values, else it is refused. No git of its own: the values come from the engine it is handed. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Environ`, `Registry`, `New`, `Listed`, `List`, `Run`, `IDRe`, `PathPrefix`; the built-in `noop` (`noop.go`), overrides (`shell.go`), path tools (`path.go`, `scanPath`) |
-| `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession` |
+| `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log and its report, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession`, `ReadLog`, `Report`, `Totals`, `Row` |
 | `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`). | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
 | `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md). | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `architecture_test.go` |
 
@@ -78,7 +78,7 @@ Dependencies point one way: `adapter`, `items` and `steps` know nothing of the r
 | `factory step <ID> [--step S]` | `runner.Runner.Step` |
 | `factory run [--max N] [--budget USD]` | `runner.Runner.Run` |
 | `factory inception <brief.md>` | `runner.Runner.Inception` |
-| `factory log` | `runner.Runner.LogPath`, printed as is |
+| `factory log [--raw] [--json]` | `runner.ReadLog`, `runner.Report`, `runner.Totals` over `runner.Runner.LogPath`, one row per item (D-013); `--json` (or the global `--json`) prints the rows as a JSON array; `--raw` prints the file as is; no log yet is an empty report |
 | `factory tools [--json]` | `tools.New`, `tools.Registry.List`; the adapter only, no engine |
 | `factory <tool> <ID>` | `tools.New`, `tools.Run`: any name that is none of the above and a tool the registry knows; exactly one argument |
 
@@ -96,13 +96,14 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | Layer | Where | What it proves |
 |---|---|---|
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
-| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory`; each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
-| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
+| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory` (`log_test.go` and `tools_test.go` run the same binary); each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
+| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs, and that the report reads the log the runner wrote; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
+| The run log report | `internal/runner/report_test.go`, `cmd/factory/log_test.go` | The fold over `Entry` values; the real binary's `factory log`, `--raw` and `--json` over a log marshalled from `runner.Entry` in a temp clone's git common dir, and over a fresh clone with none |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
-Not covered yet: the rest of `cmd/factory` end to end beyond its tools (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
+Not covered yet: the rest of `cmd/factory` end to end beyond its tools and `log` (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
 
 ## Tooling
 
@@ -147,6 +148,7 @@ Not covered yet: the rest of `cmd/factory` end to end beyond its tools (T-002), 
 
 ### Known limits
 
-- `cmd/factory`'s tests cover only its tools (`tools_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002).
+- `cmd/factory`'s tests cover only its tools (`tools_test.go`), `log` (`log_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002). Its test files share package `main`: each names its helpers for itself (`log*` in `log_test.go`, `tools*` in `tools_test.go`) so files from parallel branches compile together.
+- An attempt whose engine re-read fails after the session returns before `record`, so the run log and `factory log` miss its cost (BUG-003).
 - The plugin directory is found only from `bin/` in this checkout or `FACTORY_PLUGIN_DIR` (T-005).
 - One module holds the engine and the plugin; an adopting repository installs both from this checkout until T-005.

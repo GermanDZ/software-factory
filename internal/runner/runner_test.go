@@ -81,6 +81,25 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "repo-worktrees", "BUG-1", "x_test.go")); err != nil {
 		t.Errorf("the session did not run in the item's worktree: %v", err)
 	}
+	t.Run("the report folds the log the step wrote", func(t *testing.T) {
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		entries, skipped, err := ReadLog(f)
+		if err != nil || skipped != 0 {
+			t.Fatalf("ReadLog: %d skipped, %v", skipped, err)
+		}
+		rows := Report(entries)
+		if len(rows) != 1 {
+			t.Fatalf("rows %+v, want one for BUG-1", rows)
+		}
+		got := rows[0]
+		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 1.0 || got.Shipped != nil || got.CycleSeconds != nil {
+			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $1.00, not shipped", got)
+		}
+	})
 }
 
 func TestTheAdapterCannotWidenPermissions(t *testing.T) {

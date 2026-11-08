@@ -8,7 +8,7 @@
 //	factory ... step <ID> [--step S]     run one step as a claude -p session
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
-//	factory ... log
+//	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 package main
@@ -18,11 +18,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
@@ -56,7 +59,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log | tools [--json] | <tool> <ID>")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | tools [--json] | <tool> <ID>")
 	}
 	r := &runner.Runner{Root: *repo, PluginDir: pluginDir(), Out: os.Stderr, AllowCommands: allowCmds}
 	if rest[0] == "inception" {
@@ -66,16 +69,7 @@ func run(args []string) error {
 		return r.Inception(rest[1])
 	}
 	if rest[0] == "log" {
-		p, err := r.LogPath()
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		os.Stdout.Write(b)
-		return nil
+		return logCmd(r, *asJSON, rest[1:])
 	}
 	a, err := loadAdapter(*repo, *config)
 	if err != nil {
@@ -273,6 +267,68 @@ func report(list []runner.Result) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t$%.2f\n", r.Item, r.Step, r.From, r.To, out, r.Attempts, r.CostUSD)
 	}
 	fmt.Fprintf(w, "\t\t\t\t\ttotal\t$%.2f\n", total)
+	return w.Flush()
+}
+
+// logCmd prints the run log report (D-013). asJSON is the global --json,
+// parsed before the command; log's own --json is the same flag.
+func logCmd(r *runner.Runner, asJSON bool, args []string) error {
+	const usage = "usage: factory log [--raw] [--json]"
+	lf := flag.NewFlagSet("log", flag.ContinueOnError)
+	raw := lf.Bool("raw", false, "print the run log's JSON lines unchanged")
+	lf.BoolVar(&asJSON, "json", asJSON, "print the rows as a JSON array")
+	if err := lf.Parse(args); err != nil {
+		return err
+	}
+	if lf.NArg() > 0 || (*raw && asJSON) {
+		return errors.New(usage)
+	}
+	p, err := r.LogPath()
+	if err != nil {
+		return err
+	}
+	// A clone that has run no session has no log: that is an empty report.
+	var in io.Reader = strings.NewReader("")
+	f, err := os.Open(p)
+	switch {
+	case err == nil:
+		defer f.Close()
+		in = f
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	if *raw {
+		_, err := io.Copy(os.Stdout, in)
+		return err
+	}
+	entries, skipped, err := runner.ReadLog(in)
+	if err != nil {
+		return err
+	}
+	if skipped > 0 {
+		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
+	}
+	rows := runner.Report(entries)
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rows)
+	}
+	return logReport(rows)
+}
+
+func logReport(rows []runner.Row) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tSECONDS\tCYCLE")
+	for _, r := range rows {
+		cycle := "-"
+		if r.CycleSeconds != nil {
+			cycle = time.Duration(*r.CycleSeconds * float64(time.Second)).Round(time.Minute).String()
+		}
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t$%.2f\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, r.Seconds, cycle)
+	}
+	t := runner.Totals(rows)
+	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t$%.2f\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, t.Seconds)
 	return w.Flush()
 }
 
