@@ -99,3 +99,10 @@ The judge exists and can be run by hand on a `needs-owner` item. The engine stil
 - Stage 1: `go test -count=1 ./internal/brief ./steps ./tools/process` passes. Then `make check`. By hand, `bin/factory brief T-007 --step judge-questions` (on any item with a plan) prints the five cases and the verdict instructions, and `skills/sf-judge-questions/SKILL.md` carries the same text with `$0`.
 - Stage 2: `go test -count=1 ./internal/state ./internal/adapter ./internal/brief ./steps ./tools/process` passes. Then `make check`. By hand, on a scratch branch of this repository: a plan with an open question reads `questioned` in `bin/factory --fetch state <ID>`; a `judgments/questions.md` with `verdict: owner` and `sha: $(git hash-object <plan>)` pushed reads `needs-owner`; an edit to the plan reads `questioned` again. `bin/factory step <ID>` on a `questioned` item starts `sf-judge-questions` on opus.
 - Both stages: `make roadmap` lists every item without error, and the architecture test names the new state, step, skill and field.
+
+## For the build session
+
+Two gotchas found while planning, for stage 1's first commit to add to `docs/gotchas.md`. They are not there yet because the plan phase cannot commit there; see the second one.
+
+- **`git worktree add <dir> -b <branch> origin/main` makes the new branch track `origin/main`.** A bare `git push` then refuses, because the upstream's name differs. Push the first time with `git push -u origin <branch>`.
+- **Before the build, commit only under `items_dir`.** `hasWork` (`internal/state/state.go:401`) counts any commit outside `docs/work-items/` as work. A plan session that also fixes `docs/gotchas.md` turns its item from `planned` into `building` and skips the plan's checks. Put the note in the plan, and have the build add it.
