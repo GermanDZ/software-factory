@@ -279,7 +279,7 @@ func (r *Runner) Inception(input string) error {
 		if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
 			return err
 		}
-		ab, err := gitOut(r.Root, "show", base+":"+adapter.DefaultPath)
+		ab, err := gitOut(r.Root, "show", "refs/remotes/"+base+":"+adapter.DefaultPath)
 		if err != nil {
 			return fmt.Errorf("no %s on %s", adapter.DefaultPath, base)
 		}

@@ -160,7 +160,10 @@ func FromBase(repo string) (*Adapter, error) {
 	}
 	b, err := show(repo, defFull)
 	if err != nil {
-		return nil, ErrNone
+		if _, e := git(repo, "cat-file", "-e", defFull+":"+DefaultPath); e != nil {
+			return nil, ErrNone // the branch holds no adapter
+		}
+		return nil, err // present but unreadable: never fall back to the checkout's
 	}
 	a, err := Parse(b, def+":"+DefaultPath)
 	if err != nil {
