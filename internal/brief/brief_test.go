@@ -113,6 +113,26 @@ func TestBrief(t *testing.T) {
 		}
 	})
 
+	t.Run("BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory", func(t *testing.T) {
+		b, err := Build(e, "T-2", "plan")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-plan" {
+			t.Fatalf("briefed %s, want sf-plan", b.Step.Skill)
+		}
+		text := strings.Join(strings.Fields(b.Text), " ")
+		for _, want := range []string{
+			"- `## For the build session`:",
+			"A trap found while planning goes into the plan's `## For the build session` section, not into a doc",
+			"the plan branch changes nothing outside docs/work-items",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("sf-plan brief lacks %q:\n%s", want, b.Text)
+			}
+		}
+	})
+
 	t.Run("T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill", func(t *testing.T) {
 		st := steps.Step{Step: "x", Skill: "sf-x", Description: "d", Model: "sonnet", Body: "Run {{tool \"claim\"}}."}
 		out, err := st.Render(Ctx(e, "T-2"))

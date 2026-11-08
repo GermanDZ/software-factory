@@ -55,7 +55,7 @@ A decision is `docs/decisions/D-NNN.md`: `# D-NNN — the call in one line`, the
 
 ## 8. What a session leaves behind
 
-Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching [architecture view](architecture/README.md) and its scenario in the same commit. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
+Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. The one exception is before the build. Before the build, a session writes what it learned into the item's plan, under `## For the build session`, and the build session moves it to [`gotchas.md`](gotchas.md) and the docs: a plan branch commits only under the items directory, because `state.hasWork` counts any other commit, a revert included, as build work and the item would read `building` before anything is built. A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching [architecture view](architecture/README.md) and its scenario in the same commit. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
 
 ## 9. What enforces what
 

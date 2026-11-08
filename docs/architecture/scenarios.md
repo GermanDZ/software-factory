@@ -127,11 +127,13 @@ flowchart LR
 
 **Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`.
 
-**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item.
+**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a PR that only files an item is filing; once merged the item is ready"
+- `internal/brief/brief_test.go` `TestBrief` "BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory"
+- `tools/process/process_test.go` `TestProcessDoc` "BUG-005 AC-2: process.md §8 says that before the build what a session learns goes into the item's plan, and the build moves it to gotchas.md"
 
 ## 6. Ship, merge, done
 

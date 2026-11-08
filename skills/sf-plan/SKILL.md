@@ -37,6 +37,13 @@ Write <items_dir>/$0/plan.md with these sections:
 - `## Decisions to record`: draft text for each new decision. Mark defaults you
   chose "(agent's choice)".
 - `## Verification`: the commands and manual checks that show each stage works.
+- `## For the build session`: the traps, gotchas and stale docs you found, for
+  the build to write where they belong. Write `None.` when there are none.
+
+A trap found while planning goes into the plan's `## For the build session`
+section, not into a doc: the plan branch changes nothing outside <items_dir>.
+Any other commit, a revert included, makes the item read building before
+anything is built.
 
 Commit it as `docs($0): plan` and push. Don't build: the next session does.
 
