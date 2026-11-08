@@ -113,6 +113,13 @@ type Engine struct {
 // in-progress on its own branch is seen before it merges, and an
 // uncommitted edit in some checkout changes nothing.
 func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
+	// From here Base is a full refs/remotes/ name, so no tag or local branch
+	// called origin/<branch> can stand in for it in any later git call.
+	full, err := adapter.ResolveBase(root, a.Base)
+	if err != nil {
+		return nil, err
+	}
+	a.Base = full
 	its, broken, err := items.LoadRef(root, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err
@@ -289,7 +296,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	noForge := e.Adapter.Forge == "none"
 	switch {
 	case it.Status == "done" && noForge && e.BaseItems[id].Status != "done":
-		s.Notes = append(s.Notes, "done on its branch, not yet in "+e.Adapter.Base)
+		s.Notes = append(s.Notes, "done on its branch, not yet in "+adapter.Short(e.Adapter.Base))
 	case it.Status == "done" && !open:
 		s.State = Done
 		return s, nil

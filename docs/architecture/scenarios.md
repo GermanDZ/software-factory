@@ -44,22 +44,24 @@ flowchart LR
 
 **Steps.**
 
-1. `cmd/factory` loads the adapter from `origin/main` (else the checkout), fetches with `--fetch`.
-2. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item. A file that does not parse, at the base or on the item's own branch, goes into `Engine.Broken` with its error instead of failing the command.
-3. `Engine.All` derives each item in the adapter's `order`, broken items last; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or whose next step is the owner's.
+1. `cmd/factory` loads the adapter from origin's default branch (`adapter.FromBase`: `refs/remotes/origin/HEAD`, else `origin/main`, then once from the `base` that copy names), else the checkout; `--config` wins over both. The checkout never chooses the ref (D-010). It fetches with `--fetch`.
+2. `state.New` refuses a base git would read as an option or that names no commit (`adapter.CheckRef`).
+3. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item. A file that does not parse, at the base or on the item's own branch, goes into `Engine.Broken` with its error instead of failing the command.
+4. `Engine.All` derives each item in the adapter's `order`, broken items last; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or whose next step is the owner's.
 
-**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`. An item whose file does not parse is `unready`, next owner, with a note naming the file and the error; every other item is derived as if it were not there (BUG-002).
+**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing, the adapter's `base` included. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`. An item whose file does not parse is `unready`, next owner, with a note naming the file and the error; every other item is derived as if it were not there (BUG-002).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates`
 - `internal/state/state_test.go` `TestStates` "next is the first ready item in order"
 - `internal/state/state_test.go` `TestStates` "an uncommitted edit in the checkout changes nothing"
+- `cmd/factory/main_test.go` `TestTheAdapterIsReadFromItsBase`
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-1: factory status lists every other item and the unparsable one as unready with its parse error"
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-2: factory next skips an item that does not parse and returns the next ready one"
 - `cmd/factory/main_test.go` `TestBrokenItem` "an item a branch breaks is unready on that branch; the others are untouched"
 
-**Not proved by a test.** The CLI's other output and flags (T-002).
+**Not proved by a test.** The CLI's other output and flags, beyond where the adapter comes from and an unparsable item (T-002).
 
 ## 2. A session builds an item by hand from its brief
 
@@ -179,11 +181,15 @@ flowchart LR
 
 **Trigger.** `bin/factory --repo ../new inception brief.md`.
 
-**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that `origin/main` holds an adapter and at least one readable item.
+**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that the base holds an adapter and at least one readable item. The base is origin's default branch (`adapter.DefaultBranch`: `refs/remotes/origin/HEAD`, else `main`); the step is told to push there and to write it as the adapter's `base`.
 
 **Guarantees.** Inception is judged like a step: by what the repository holds afterwards, not by the session's report.
 
-**Not proved by a test.** Inception has no test yet; `origin/main` is hardcoded in it (BUG-001).
+**Tests.**
+
+- `internal/runner/runner_test.go` `TestInceptionUsesTheRepositorysDefaultBranch`
+
+**Not proved by a test.** That a real opus session writes a good vision and items; the fake session only pushes an adapter and one item.
 
 ## 11. `factory run` works through the roadmap
 

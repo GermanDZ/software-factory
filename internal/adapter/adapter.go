@@ -4,9 +4,13 @@
 package adapter
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -112,4 +116,126 @@ func (a *Adapter) defaults() {
 	if a.Session.Retries == 0 {
 		a.Session.Retries = 3
 	}
+}
+
+// ErrNone is FromBase's error when origin's default branch holds no adapter.
+var ErrNone = errors.New("no adapter on origin's default branch")
+
+// DefaultBranch is origin's default branch, as the clone recorded it in
+// refs/remotes/origin/HEAD, or main when there is none.
+func DefaultBranch(repo string) string {
+	out, err := git(repo, "symbolic-ref", "refs/remotes/origin/HEAD") // not --short: a tag named origin/main makes it print remotes/origin/main
+	if b := strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/remotes/origin/"); err == nil && b != "" {
+		return b
+	}
+	return "main"
+}
+
+// CheckRef refuses a ref git could read as an option, and one that names
+// no commit in repo. A base comes from a file any branch can change.
+func CheckRef(repo, ref string) error {
+	if ref == "" || strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("base %q is not a ref", ref)
+	}
+	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err != nil {
+		return fmt.Errorf("base %q names no commit", ref)
+	}
+	return nil
+}
+
+// FromBase reads the adapter the remote holds, never one a checkout or an
+// unmerged branch chose: the one on origin's default branch, and when that
+// adapter's base names another ref, the one on that ref. That is one hop,
+// taken from the trusted copy only, and the hop's own base is ignored: the
+// default branch's adapter says what the base is. An adapter on the default
+// branch with no base has that branch as its base. It returns ErrNone when
+// the default branch holds no adapter.
+func FromBase(repo string) (*Adapter, error) {
+	def := "origin/" + DefaultBranch(repo)
+	// Read at the fully qualified remote-tracking ref: a tag or a local branch
+	// named origin/<branch> would shadow the short name.
+	defFull := "refs/remotes/" + def
+	if CheckRef(repo, defFull) != nil {
+		return nil, ErrNone
+	}
+	b, err := show(repo, defFull)
+	if err != nil {
+		if _, e := git(repo, "cat-file", "-e", defFull+":"+DefaultPath); e != nil {
+			return nil, ErrNone // the branch holds no adapter
+		}
+		return nil, err // present but unreadable: never fall back to the checkout's
+	}
+	a, err := Parse(b, def+":"+DefaultPath)
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Base string `yaml:"base"`
+	}
+	if yaml.Unmarshal(b, &raw) == nil && raw.Base == "" {
+		a.Base = def
+	}
+	if a.Base == def {
+		a.Base = defFull
+		return a, nil
+	}
+	full, err := remoteRef(repo, a.Base)
+	if err != nil {
+		return nil, fmt.Errorf("%s:%s: %w", def, DefaultPath, err)
+	}
+	hb, err := show(repo, full)
+	if err != nil {
+		return a, nil // the base holds no adapter of its own; the trusted copy stands
+	}
+	h, err := Parse(hb, a.Base+":"+DefaultPath)
+	if err != nil {
+		return nil, err
+	}
+	h.Base = full
+	return h, nil
+}
+
+// ResolveBase is the one resolution every engine use of Base goes through:
+// the base's fully qualified remote-tracking ref (see remoteRef).
+func ResolveBase(repo, base string) (string, error) { return remoteRef(repo, base) }
+
+// Short is a full remote-tracking ref as people write it: origin/main.
+func Short(ref string) string { return strings.TrimPrefix(ref, "refs/remotes/") }
+
+// remoteRef resolves a base named by the trusted adapter to its full ref
+// name and requires a remote-tracking branch. git resolves a short name
+// like origin/main as refs/<name>, refs/tags/<name>, refs/heads/<name>, then
+// refs/remotes/<name>, so a tag or local branch of that name would otherwise
+// choose which adapter is trusted.
+func remoteRef(repo, ref string) (string, error) {
+	if err := CheckRef(repo, ref); err != nil {
+		return "", err
+	}
+	out, err := git(repo, "rev-parse", "--symbolic-full-name", "--end-of-options", ref)
+	lines := strings.Fields(string(out))
+	full := ""
+	if n := len(lines); n > 0 {
+		full = lines[n-1] // some git versions echo --end-of-options first
+	}
+	if err != nil || !strings.HasPrefix(full, "refs/remotes/") {
+		return "", fmt.Errorf("base %q is not a remote-tracking branch (it resolves to %q); use origin/<branch>", ref, full)
+	}
+	return full, nil
+}
+
+// show is the adapter at ref, which CheckRef has passed.
+func show(repo, ref string) ([]byte, error) {
+	return git(repo, "show", "--end-of-options", ref+":"+DefaultPath)
+}
+
+func git(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
 }
