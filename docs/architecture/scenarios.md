@@ -141,7 +141,7 @@ flowchart LR
 
 **Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
-**Steps.** The ship step merges the base, runs the reviewer and `/code-review`, runs the gate, sets `status: done`, pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step merges the base, then runs `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, runs the gate, sets `status: done`, pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
 **Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
 
@@ -329,6 +329,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 2. `factory brief <ID>` (or `factory step`, or the `sf-judge-tests` skill) briefs a read-only session with `sf-ac-reviewer`'s rubric: the four refutation questions per criterion, the diff checks. It takes `git rev-parse HEAD` first, writes `judgments/tests.md` with `verdict: pass` or `fail`, that sha, and one `- file:line: …` line per finding, and commits only that file without pushing (D-017).
 3. A current `fail` is `refuted`, next `sf-build`; the findings are the state's notes, so the build's brief and `factory status` show them (at most ten, then the file). The build fixes them or answers them with a proposed decision and commits; the new head makes the verdict stale and the item is `built` again, owed to the judge.
 4. A current `pass` is `verified`, next `sf-ship` (scenario 6). Commits that touch only `items_dir` (a plan edit, a gate record, `status: done`) keep the verdict current; a base merge that brings code makes it stale.
+5. The ship session merges the base and runs `factory state <ID>`. On `verified` it carries the verdict's findings into the pull request and does not start `sf-ac-reviewer`; otherwise it starts the reviewer. `/code-review` runs either way.
 
 With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship` and any verdict file is ignored.
 
@@ -340,9 +341,10 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-2: a fail verdict at the head is refuted, next sf-build, with its findings in the notes; a pass is verified, next sf-ship"
 - `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-1: the judge's brief tells the session to write judgments/tests.md with verdict, sha and one line per finding"
 - `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-2: a refuted item is briefed for sf-build with the judge's findings"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-3: the ship brief reads a current tests verdict instead of starting the reviewer"
 - `steps/steps_test.go` `TestTheTestsJudgeCarriesTheReviewersRubric`
 
-**Not proved by a test.** The judge session itself (a session's work). The ship step still starts `sf-ac-reviewer` on a `verified` item until T-009's stage 2 (AC-3) makes it read the verdict instead.
+**Not proved by a test.** The judge session itself and the ship session's choice between the verdict and the reviewer (a session's work).
 
 ## Planned scenarios (not built yet)
 

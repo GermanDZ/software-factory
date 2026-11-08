@@ -376,4 +376,46 @@ func TestTestsJudgeBrief(t *testing.T) {
 			t.Fatalf("step %s from %s, want sf-ship from verified:\n%s", b.Step.Skill, b.State.State, b.Text)
 		}
 	})
+
+	t.Run("T-009 AC-3: the ship brief reads a current tests verdict instead of starting the reviewer", func(t *testing.T) {
+		_, dir := testsFixture(t)
+		e := judge(t, dir, "pass", "no findings")
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-ship" || b.State.State != state.Verified {
+			t.Fatalf("step %s from %s, want sf-ship from verified", b.Step.Skill, b.State.State)
+		}
+		// The check follows the merge of the base, which can make the verdict stale.
+		// The brief's preamble names `factory state T-7` too, so look only after the merge.
+		merge := strings.Index(b.Text, "git merge origin/main")
+		if merge < 0 || !strings.Contains(b.Text[merge:], "`factory state T-7`") {
+			t.Errorf("the ship brief should run `factory state T-7` after merging the base:\n%s", b.Text)
+		}
+		want := []string{
+			"reads `verified`",
+			"`docs/work-items/T-7/judgments/tests.md`",
+			"don't start the sf-ac-reviewer agent",
+			// The other case: no verdict holds for the head.
+			"Otherwise",
+			"start the sf-ac-reviewer agent with the item id",
+			// Code review runs either way.
+			"Either way, run `/code-review`",
+		}
+		for _, w := range want {
+			if !strings.Contains(b.Text, w) {
+				t.Errorf("ship brief lacks %q:\n%s", w, b.Text)
+			}
+		}
+		skill, err := os.ReadFile("../../skills/sf-ship/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range []string{"`factory state $0`", "reads `verified`", "`<items_dir>/$0/judgments/tests.md`", "don't start the sf-ac-reviewer agent", "start the sf-ac-reviewer agent with the item id", "Either way, run `/code-review`"} {
+			if !strings.Contains(string(skill), w) {
+				t.Errorf("skills/sf-ship/SKILL.md lacks %q", w)
+			}
+		}
+	})
 }

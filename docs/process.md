@@ -43,7 +43,7 @@ Before planning or building, read [the architecture](architecture/README.md): th
 
 ## 5. Ship and merge
 
-The ship step merges the base, runs the acceptance reviewer and `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
+The ship step merges the base, reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
 
 ## 6. Decisions
 
