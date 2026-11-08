@@ -338,6 +338,88 @@ func TestClaim(t *testing.T) {
 		}
 	})
 
+	t.Run("a clone that loses the claim race keeps no branch or worktree, and is told who holds the claim", func(t *testing.T) {
+		w, v := claimRepo(t, "", map[string]string{"T-2": claimItem("T-2", "Raced", "pending", "feature")})
+		const b = "feat/T-2-raced"
+		// v's push runs w's claim first, as if w had pushed a moment earlier.
+		hook := "#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\ncd '" + w + "' && '" + bin + "' --offline claim T-2 >/dev/null 2>&1\nexit 0\n"
+		toolsWrite(t, v, ".git/hooks/pre-push", hook, 0o755)
+		_, errs, err := toolsRun(bin, v, "--offline", "claim", "T-2")
+		if err == nil || !strings.Contains(errs, "refused") {
+			t.Fatalf("v's claim after w's: %v %q, want the push refused", err, errs)
+		}
+		if os.Remove(filepath.Join(v, ".git/hooks/pre-push")) != nil {
+			t.Fatal("removing the hook")
+		}
+		if claimGit(v, "rev-parse", "--verify", "-q", "refs/heads/"+b) != "" {
+			t.Errorf("v kept its own %s after the refused push", b)
+		}
+		vwt := filepath.Join(filepath.Dir(v), "v-worktrees", "T-2")
+		if _, err := os.Stat(vwt); err == nil || claimWorktrees(v) != 1 {
+			t.Errorf("v kept a worktree after the refused push: %d", claimWorktrees(v))
+		}
+		if got, want := claimGit(v, "ls-remote", "origin", "refs/heads/"+b), claimGit(w, "rev-parse", b); !strings.HasPrefix(got, want) {
+			t.Errorf("origin's %s is %q, want w's %s", b, got, want)
+		}
+		out, errs, err := toolsRun(bin, v, "--offline", "claim", "T-2")
+		if err != nil || !strings.Contains(out, "claimed: "+b) || !strings.Contains(out, "worktree none") {
+			t.Errorf("v's claim run again: %v\n%s%s", err, out, errs)
+		}
+
+		// A local branch of that name that diverged from origin's is no claim.
+		toolsGit(t, v, "branch", "-q", "-f", "--no-track", b, "origin/main")
+		toolsGit(t, v, "commit", "-q", "--allow-empty", "-m", "elsewhere")
+		toolsGit(t, v, "branch", "-q", "-f", b, "HEAD")
+		if _, errs, err := toolsRun(bin, v, "--offline", "claim", "T-2"); err == nil || !strings.Contains(errs, "diverged") {
+			t.Errorf("claim with a diverged local branch: %v %q", err, errs)
+		}
+	})
+
+	t.Run("claim and done never take the main checkout for the item's worktree, even through a symlink", func(t *testing.T) {
+		w, _ := claimRepo(t, "", map[string]string{
+			"T-3": claimItem("T-3", "Linked", "pending", "feature"),
+			"T-4": claimItem("T-4", "Linked too", "pending", "feature"),
+		})
+		worktrees := filepath.Join(filepath.Dir(w), "w-worktrees")
+		if err := os.MkdirAll(worktrees, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(w, filepath.Join(worktrees, "T-3")); err != nil {
+			t.Fatal(err)
+		}
+		toolsGit(t, w, "switch", "-q", "--detach")
+		before := claimCheckout(w)
+		if _, errs, err := toolsRun(bin, w, "--offline", "claim", "T-3"); err == nil || !strings.Contains(errs, "not a worktree") {
+			t.Errorf("claim through a symlink to the main checkout: %v %q", err, errs)
+		}
+		if after := claimCheckout(w); after != before {
+			t.Errorf("claim touched the main checkout: %q, was %q", after, before)
+		}
+		if claimGit(w, "ls-remote", "origin", "refs/heads/feat/T-3-linked") != "" {
+			t.Error("claim pushed a branch made in the main checkout")
+		}
+		toolsGit(t, w, "switch", "-q", "main")
+
+		// done, with the main checkout on the item's branch.
+		if out, errs, err := toolsRun(bin, w, "--offline", "claim", "T-4"); err != nil {
+			t.Fatalf("factory claim T-4: %v\n%s%s", err, out, errs)
+		}
+		const b4 = "feat/T-4-linked-too"
+		wt4 := filepath.Join(worktrees, "T-4")
+		toolsGit(t, w, "worktree", "remove", wt4)
+		if err := os.Symlink(w, wt4); err != nil {
+			t.Fatal(err)
+		}
+		toolsGit(t, w, "switch", "-q", b4)
+		before = claimCheckout(w)
+		if _, errs, err := toolsRun(bin, w, "--offline", "done", "T-4"); err == nil || !strings.Contains(errs, "not a worktree") {
+			t.Errorf("done through a symlink to the main checkout: %v %q", err, errs)
+		}
+		if after := claimCheckout(w); after != before {
+			t.Errorf("done touched the main checkout: %q, was %q", after, before)
+		}
+	})
+
 	t.Run("a tool's environment names the branch claim would make, or the one that claims the item", func(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "cb.txt")
 		w, _ := claimRepo(t, "tools:\n  envy: 'printf \"%s\\n\" \"$FACTORY_CLAIM_BRANCH\" >> "+out+"'\n", map[string]string{

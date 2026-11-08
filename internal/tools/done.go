@@ -25,12 +25,8 @@ func (done) Run(env Env) error {
 		return err
 	}
 	rel := path.Join(env.Engine.Adapter.ItemsDir, id+".md")
-	out, err := git(wt, "status", "--porcelain", "--", rel)
-	if err != nil {
+	if err := clean(wt, rel); err != nil {
 		return err
-	}
-	if strings.TrimSpace(string(out)) != "" {
-		return fmt.Errorf("%s has uncommitted changes in %s; commit or discard them first", rel, wt)
 	}
 	changed, err := setStatus(filepath.Join(wt, filepath.FromSlash(rel)), "done")
 	if err != nil {

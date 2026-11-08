@@ -8,9 +8,10 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 )
 
-// Worktree is item id's own worktree, at a.WorktreePath(root, id), with
-// root the main worktree. It is reused as it is when it exists. Otherwise
-// it is added from root:
+// Worktree is item id's own worktree, at a.WorktreePath(main, id), where
+// main is the main worktree of the repository root is in, so the runner
+// started from a linked worktree places it where claim does (D-018 §2). It
+// is reused as it is when it exists. Otherwise it is added from main:
 //   - detached at the base when branch is "" (no branch claims the item;
 //     the session claims it there);
 //   - on branch when it exists locally;
@@ -27,6 +28,10 @@ func Worktree(root string, a *adapter.Adapter, id, branch string) (string, error
 	if branch != "" && !safe.MatchString(branch) {
 		return "", fmt.Errorf("branch %q is not a name claim or the runner will hand to git", branch)
 	}
+	root, err := mainWorktree(root)
+	if err != nil {
+		return "", err
+	}
 	path := a.WorktreePath(root, id)
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
@@ -34,16 +39,18 @@ func Worktree(root string, a *adapter.Adapter, id, branch string) (string, error
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	args := []string{"worktree", "add", "--detach", path, a.Base}
+	// "--" before the path: a worktrees setting starting with '-' is a
+	// path, never an option.
+	args := []string{"worktree", "add", "--detach", "--", path, a.Base}
 	if branch != "" {
 		remote := remoteOf(a.Base)
 		switch {
 		case hasRef(root, "refs/heads/"+branch):
-			args = []string{"worktree", "add", path, branch}
+			args = []string{"worktree", "add", "--", path, branch}
 		case remote != "" && hasRef(root, "refs/remotes/"+remote+"/"+branch):
-			args = []string{"worktree", "add", "--track", "-b", branch, path, "refs/remotes/" + remote + "/" + branch}
+			args = []string{"worktree", "add", "--track", "-b", branch, "--", path, "refs/remotes/" + remote + "/" + branch}
 		default:
-			args = []string{"worktree", "add", "--no-track", "-b", branch, path, a.Base}
+			args = []string{"worktree", "add", "--no-track", "-b", branch, "--", path, a.Base}
 		}
 	}
 	if _, err := git(root, args...); err != nil {

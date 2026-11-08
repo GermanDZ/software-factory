@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -52,8 +53,10 @@ func ClaimBranch(it items.Item) (string, error) {
 // (an interrupted claim). Otherwise it makes the branch in the item's
 // worktree (adding the worktree, or switching the runner's detached one
 // onto it), sets status: in-progress, commits that one file as
-// docs(<ID>): claim, and pushes with -u. Only fetch and worktree add run
-// in the main worktree; it is never switched, reset or committed in.
+// docs(<ID>): claim, and pushes with -u; a refused push (another clone
+// claimed first) removes the branch and worktree this run made. Only fetch,
+// worktree add and remove, and branch -D of the branch it made run in the
+// main worktree; it is never switched, reset or committed in.
 func (claim) Run(env Env) error {
 	id := env.Vars.ID
 	a := *env.Engine.Adapter
@@ -61,7 +64,7 @@ func (claim) Run(env Env) error {
 	if remote == "" {
 		return fmt.Errorf("base %s is not a remote-tracking branch; claim pushes to the base's remote", a.Base)
 	}
-	if _, err := git(env.Root, "fetch", "--quiet", remote); err != nil {
+	if _, err := git(env.Root, "fetch", "--quiet", "--prune", remote); err != nil {
 		return err
 	}
 	e, err := state.New(env.Root, &a, nil)
@@ -78,11 +81,17 @@ func (claim) Run(env Env) error {
 		if !safe.MatchString(branch) {
 			return fmt.Errorf("%s is claimed by branch %q, which claim will not hand to git", id, branch)
 		}
-		at := "none"
-		if isDir(wt) {
-			at = wt
+		local, tracking := "refs/heads/"+branch, "refs/remotes/"+remote+"/"+branch
+		if hasRef(env.Root, local) && hasRef(env.Root, tracking) && !ancestor(env.Root, local, tracking) && !ancestor(env.Root, tracking, local) {
+			return fmt.Errorf("%s is claimed on %s, and this clone's %s has diverged from it: another clone holds the claim. Delete the local branch (git branch -D %s) after saving anything on it, then run factory claim %s again", id, remote, branch, branch, id)
 		}
-		if !hasRef(env.Root, "refs/remotes/"+remote+"/"+branch) {
+		at := "none"
+		if onBranch(wt, branch) {
+			at = wt
+		} else if isDir(wt) {
+			at = "none (" + wt + " is not on it)"
+		}
+		if !hasRef(env.Root, tracking) {
 			if _, err := git(env.Root, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 				return fmt.Errorf("%s exists only in this clone and could not be pushed: %w", branch, err)
 			}
@@ -105,29 +114,48 @@ func (claim) Run(env Env) error {
 		return err
 	}
 
+	rel := path.Join(a.ItemsDir, id+".md")
+	// undo puts back what this run made, so a claim that fails, a refused
+	// push above all, leaves no branch or worktree that looks like a claim.
+	var undo func()
 	if isDir(wt) {
 		if err := detachedWorktree(env.Root, wt); err != nil {
+			return err
+		}
+		if err := clean(wt, rel); err != nil {
 			return err
 		}
 		if _, err := git(wt, "switch", "--quiet", "--no-track", "-c", branch, a.Base); err != nil {
 			return err
 		}
-	} else if wt, err = Worktree(env.Root, &a, id, branch); err != nil {
-		return err
+		undo = func() {
+			_, _ = git(wt, "switch", "--quiet", "--detach", a.Base)
+			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
+		}
+	} else {
+		if wt, err = Worktree(env.Root, &a, id, branch); err != nil {
+			return err
+		}
+		undo = func() {
+			_, _ = git(env.Root, "worktree", "remove", "--force", wt)
+			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
+		}
 	}
 
-	rel := path.Join(a.ItemsDir, id+".md")
 	changed, err := setStatus(filepath.Join(wt, filepath.FromSlash(rel)), "in-progress")
 	if err != nil {
+		undo()
 		return err
 	}
 	if changed {
 		if _, err := git(wt, "commit", "--quiet", "-m", "docs("+id+"): claim", "--", rel); err != nil {
+			undo()
 			return err
 		}
 	}
 	if _, err := git(wt, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
-		return fmt.Errorf("pushing %s was refused; another clone may have claimed %s first (fetch, then run factory claim %s again to see who): %w", branch, id, id, err)
+		undo()
+		return fmt.Errorf("pushing %s was refused, so this clone's branch and worktree for it were removed; another clone may have claimed %s first (run factory claim %s again to see who): %w", branch, id, id, err)
 	}
 
 	now := "unknown"
@@ -155,14 +183,21 @@ func detachedWorktree(root, wt string) error {
 	return nil
 }
 
-// registered reports whether wt is a worktree git lists for the repository
-// at root.
+// registered reports whether wt is a linked worktree git lists for the
+// repository at root: never the main worktree (the first entry), and never
+// a symlink, which could lead to it.
 func registered(root, wt string) (bool, error) {
+	if fi, err := os.Lstat(wt); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return false, nil
+	}
 	list, err := worktrees(root)
-	if err != nil {
+	if err != nil || len(list) == 0 {
 		return false, err
 	}
-	for _, p := range list {
+	if samePath(list[0], wt) || samePath(root, wt) {
+		return false, nil
+	}
+	for _, p := range list[1:] {
 		if samePath(p, wt) {
 			return true, nil
 		}
@@ -179,4 +214,33 @@ func samePath(a, b string) bool {
 		return filepath.Clean(a) == filepath.Clean(b)
 	}
 	return ra == rb
+}
+
+// onBranch reports whether the directory wt is a checkout whose HEAD is
+// branch.
+func onBranch(wt, branch string) bool {
+	if !isDir(wt) {
+		return false
+	}
+	out, err := git(wt, "symbolic-ref", "--quiet", "--short", "HEAD")
+	return err == nil && strings.TrimSpace(string(out)) == branch
+}
+
+// ancestor reports whether ref a is an ancestor of (or the same as) ref b.
+func ancestor(dir, a, b string) bool {
+	_, err := git(dir, "merge-base", "--is-ancestor", a, b)
+	return err == nil
+}
+
+// clean refuses when the file rel in wt has changes not committed, so a
+// tool's commit of it holds only the line the tool sets.
+func clean(wt, rel string) error {
+	out, err := git(wt, "status", "--porcelain", "--", rel)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		return fmt.Errorf("%s has uncommitted changes in %s; commit or discard them first", rel, wt)
+	}
+	return nil
 }
