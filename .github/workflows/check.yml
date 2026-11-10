@@ -1,8 +1,9 @@
 name: check
-on:
-  push:
-    branches: [main]
-  pull_request:
+# The gate of record is local: `factory gate` runs make check in the item's
+# worktree and `factory pr` posts it as the factory/gate commit status
+# (D-022 §1). Actions starts no job on this account, so this runs only by
+# hand, for whoever has minutes (a fork, a public mirror).
+on: workflow_dispatch
 jobs:
   check:
     runs-on: ubuntu-latest

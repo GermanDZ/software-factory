@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -53,7 +54,7 @@ func (pr) Run(env Env) error {
 	if out, err := git(wt, "rev-list", "-1", head, "--", ".", ":(exclude)"+a.ItemsDir); err == nil && strings.TrimSpace(string(out)) != "" {
 		ev.SHA = strings.TrimSpace(string(out))
 	}
-	gateText, gateOK := gateSection(env, wt, head)
+	gateText, gateOK, status := gateSection(env, wt, head)
 	body, notChecked := "", []string{}
 	for _, p := range templatePaths {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
@@ -88,6 +89,8 @@ func (pr) Run(env Env) error {
 		Title:  fmt.Sprintf("%s: %s (%s)", typ, ev.Title, id),
 		Body:   body,
 		Draft:  !gateOK || ev.NotPassing() > 0,
+		SHA:    head,
+		Gate:   status,
 	}
 	if err := forge.Prepare(s); err != nil {
 		return err
@@ -107,19 +110,50 @@ func (pr) Run(env Env) error {
 	return err
 }
 
-// gateSection is the Gate section from gate.md at head, and whether the
-// record is a current pass: result pass, and only items_dir changed since
-// its sha (state.Engine.OnlyItemsChangedSince).
-func gateSection(env Env, wt, head string) (string, bool) {
+// GateStatus is the factory/gate commit status pr posts on the pushed
+// sha (D-022 §2, §8): success for a current pass, failure for a current
+// fail, else pending with the reason. Path is gate.md's path when there is
+// a record to link, else empty.
+type GateStatus struct {
+	State, Description, Path string
+}
+
+// statusLimit is GitHub's cap on a status description, in bytes.
+const statusLimit = 140
+
+// cutBytes is s cut to at most n bytes on a rune boundary.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// gateSection is the Gate section from gate.md at head, whether the
+// record is a current pass (result pass, the adapter's own gate command,
+// and only items_dir changed since its sha: state.Engine.OnlyItemsChangedSince),
+// and the factory/gate status that says the same.
+func gateSection(env Env, wt, head string) (string, bool, GateStatus) {
+	text, ok, st := gateRead(env, wt, head)
+	st.Description = cutBytes(st.Description, statusLimit)
+	return text, ok, st
+}
+
+func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 	rel := path.Join(env.Engine.Adapter.ItemsDir, env.Vars.ID, "gate.md")
 	b, err := git(wt, "show", head+":"+rel)
 	if err != nil {
-		return "No gate record (" + rel + "): run factory gate " + env.Vars.ID + ".\n", false
+		return "No gate record (" + rel + "): run factory gate " + env.Vars.ID + ".\n", false,
+			GateStatus{State: "pending", Description: "no gate record: run factory gate " + env.Vars.ID}
 	}
 	var rec GateRecord
 	rest, err := items.Frontmatter(b, &rec)
 	if err != nil {
-		return "The gate record " + rel + " does not parse: " + err.Error() + ".\n", false
+		return "The gate record " + rel + " does not parse: " + err.Error() + ".\n", false,
+			GateStatus{State: "pending", Description: "gate record does not parse", Path: rel}
 	}
 	short := rec.SHA
 	if len(short) > 7 {
@@ -135,11 +169,25 @@ func gateSection(env Env, wt, head string) (string, bool) {
 	}
 	// A record the gate tool did not write for the adapter's own gate
 	// command is shown, never counted as a pass.
-	ours := rec.Tool == "gate" && rec.Command == strings.TrimSpace(env.Engine.Adapter.Commands["gate"])
+	command := strings.TrimSpace(env.Engine.Adapter.Commands["gate"])
+	ours := rec.Tool == "gate" && rec.Command == command
 	if !ours {
 		text += " It is not a gate record for the adapter's gate command."
 	}
-	return text + "\n", current && ours && rec.Result == "pass"
+	st := GateStatus{State: "pending", Path: rel}
+	switch {
+	case !ours:
+		st.Description = "not a record of " + command
+	case !current:
+		st.Description = "stale: the branch changed since " + short
+	case rec.Result == "pass":
+		st.State, st.Description = "success", fmt.Sprintf("%s passed at %s", rec.Command, short)
+	case rec.Result == "fail":
+		st.State, st.Description = "failure", fmt.Sprintf("%s failed (exit %d) at %s", rec.Command, rec.Exit, short)
+	default:
+		st.Description = "result " + rec.Result + " is neither pass nor fail"
+	}
+	return text + "\n", current && ours && rec.Result == "pass", st
 }
 
 var notCheckedRe = regexp.MustCompile(`(?im)^##\s*not checked\s*$`)

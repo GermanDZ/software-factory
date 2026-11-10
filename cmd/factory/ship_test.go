@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The helpers here are prefixed ship*, so they sit beside the other test
@@ -103,8 +108,8 @@ func TestGate(t *testing.T) {
 		if msg := claimGit(w, "log", "-1", "--format=%s", branch); msg != "chore(T-1): gate pass at "+merge[:7] {
 			t.Errorf("the record's commit reads %q", msg)
 		}
-		if files := claimGit(w, "diff", "--name-only", branch+"^", branch); files != "docs/work-items/T-1/gate.md" {
-			t.Errorf("the record's commit touches %q, want only gate.md", files)
+		if files := claimGit(w, "diff", "--name-only", branch+"^", branch); files != "docs/work-items/T-1/gate.log\ndocs/work-items/T-1/gate.md" {
+			t.Errorf("the record's commit touches %q, want only gate.log and gate.md", files)
 		}
 		rec := claimGit(w, "show", branch+":docs/work-items/T-1/gate.md")
 		for _, want := range []string{"tool: gate\n", "command: sh ci/gate.sh\n", "sha: " + merge + "\n", "result: pass\n", "exit: 0\n"} {
@@ -143,6 +148,119 @@ func TestGate(t *testing.T) {
 		}
 		if claimGit(w, "ls-remote", "origin", "refs/heads/"+branch) == claimGit(w, "rev-parse", branch) {
 			t.Errorf("gate pushed %s; pushing is pr's", branch)
+		}
+	})
+
+	t.Run("T-022 AC-2: factory gate commits gate.log beside gate.md with the full output, and gate.md records its sha256, the tree and the host", func(t *testing.T) {
+		w, _, branch := shipRepo(t, shipGateCmd)
+		out, errs, code, _ := shipGate(t, w)
+		if code != 0 {
+			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		merge := claimGit(w, "rev-parse", branch+"^")
+		if files := claimGit(w, "diff", "--name-only", branch+"^", branch); files != "docs/work-items/T-1/gate.log\ndocs/work-items/T-1/gate.md" {
+			t.Errorf("the record's commit touches %q, want exactly gate.log and gate.md", files)
+		}
+		log := shipShow(t, w, branch+":docs/work-items/T-1/gate.log")
+		var want strings.Builder
+		for i := 1; i <= 40; i++ {
+			want.WriteString("line " + strconv.Itoa(i) + "\n")
+		}
+		if string(log) != want.String() {
+			t.Errorf("gate.log is not the gate's full output:\n%s", log)
+		}
+		rec := shipGateRecord(t, w, branch)
+		if sum := sha256.Sum256(log); rec["log_sha256"] != hex.EncodeToString(sum[:]) {
+			t.Errorf("log_sha256 is %q, sha256 of gate.log at the branch is %x", rec["log_sha256"], sum)
+		}
+		if tree := claimGit(w, "rev-parse", merge+"^{tree}"); rec["tree"] != tree {
+			t.Errorf("tree is %q, want %s", rec["tree"], tree)
+		}
+		host, err := exec.Command("uname", "-srm").Output()
+		if err != nil {
+			t.Fatalf("uname -srm: %v", err)
+		}
+		if h := strings.TrimSpace(string(host)); rec["host"] != h {
+			t.Errorf("host is %q, want %q", rec["host"], h)
+		}
+		if rec["log"] != "gate.log" {
+			t.Errorf("log is %q, want gate.log", rec["log"])
+		}
+		if body := claimGit(w, "show", branch+":docs/work-items/T-1/gate.md"); !strings.Contains(body, rec["log_sha256"]) || !strings.Contains(body, "line 40") {
+			t.Errorf("gate.md's body does not name the log's digest or keep the tail:\n%s", body)
+		}
+	})
+
+	t.Run("a gate that prints nothing records an empty log and no lines", func(t *testing.T) {
+		w, _, branch := shipRepo(t, "commands:\n  gate: \"true\"\n")
+		out, errs, code, _ := shipGate(t, w)
+		if code != 0 {
+			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		if log := shipShow(t, w, branch+":docs/work-items/T-1/gate.log"); len(log) != 0 {
+			t.Errorf("gate.log holds %q, want nothing", log)
+		}
+		empty := sha256.Sum256(nil)
+		if rec := shipGateRecord(t, w, branch); rec["log_sha256"] != hex.EncodeToString(empty[:]) {
+			t.Errorf("log_sha256 is %q, want the sha256 of nothing", rec["log_sha256"])
+		}
+		if body := claimGit(w, "show", branch+":docs/work-items/T-1/gate.md"); !strings.Contains(body, "The last 0 lines") {
+			t.Errorf("gate.md does not say it kept no lines:\n%s", body)
+		}
+	})
+
+	t.Run("T-022 AC-3: with SSH signing configured, the gate record's commit passes git verify-commit and gate.md says signed: yes", func(t *testing.T) {
+		if _, err := exec.LookPath("ssh-keygen"); err != nil {
+			t.Skip("ssh-keygen is not on PATH; SSH signing cannot be set up here")
+		}
+		w, _, branch := shipRepo(t, shipGateCmd)
+		dir := t.TempDir()
+		key := filepath.Join(dir, "key")
+		if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "t@example.com", "-f", key).CombinedOutput(); err != nil {
+			t.Fatalf("ssh-keygen: %v\n%s", err, out)
+		}
+		pub, err := os.ReadFile(key + ".pub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		allowed := filepath.Join(dir, "allowed_signers")
+		toolsWrite(t, dir, "allowed_signers", "t@example.com namespaces=\"git\" "+string(pub), 0o644)
+		toolsGit(t, w, "config", "gpg.format", "ssh")
+		toolsGit(t, w, "config", "user.signingkey", key)
+		toolsGit(t, w, "config", "commit.gpgsign", "true")
+		out, errs, code, _ := shipGate(t, w)
+		if code != 0 {
+			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		cmd := exec.Command("git", "-c", "gpg.ssh.allowedSignersFile="+allowed, "verify-commit", branch)
+		cmd.Dir = w
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("git verify-commit %s: %v\n%s", branch, err, out)
+		}
+		if rec := shipGateRecord(t, w, branch); rec["signed"] != "yes" {
+			t.Errorf("signed is %q, want yes", rec["signed"])
+		}
+		if files := claimGit(w, "diff", "--name-only", branch+"^", branch); files != "docs/work-items/T-1/gate.log\ndocs/work-items/T-1/gate.md" {
+			t.Errorf("the record is not one commit of gate.log and gate.md: %q", files)
+		}
+	})
+
+	t.Run("T-022 AC-3: without signing, gate.md says signed: no and the gate still runs and records", func(t *testing.T) {
+		w, _, branch := shipRepo(t, shipGateCmd)
+		toolsGit(t, w, "config", "commit.gpgsign", "false")
+		out, errs, code, pwdFile := shipGate(t, w)
+		if code != 0 {
+			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		if _, err := os.Stat(pwdFile); err != nil {
+			t.Errorf("the gate command did not run")
+		}
+		rec := shipGateRecord(t, w, branch)
+		if rec["signed"] != "no" || rec["result"] != "pass" {
+			t.Errorf("signed %q, result %q; want no and pass", rec["signed"], rec["result"])
+		}
+		if obj := claimGit(w, "cat-file", "commit", branch); strings.Contains(obj, "gpgsig") {
+			t.Errorf("the record's commit carries a signature:\n%s", obj)
 		}
 	})
 
@@ -216,6 +334,33 @@ func TestGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// shipShow is git show's raw bytes for rev:path in dir.
+func shipShow(t *testing.T, dir, obj string) []byte {
+	t.Helper()
+	cmd := exec.Command("git", "show", obj)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git show %s: %v", obj, err)
+	}
+	return out
+}
+
+// shipGateRecord is gate.md's frontmatter at branch, its values as strings.
+func shipGateRecord(t *testing.T, dir, branch string) map[string]string {
+	t.Helper()
+	b := string(shipShow(t, dir, branch+":docs/work-items/T-1/gate.md"))
+	parts := strings.SplitN(b, "---\n", 3)
+	if len(parts) != 3 {
+		t.Fatalf("gate.md has no frontmatter:\n%s", b)
+	}
+	m := map[string]string{}
+	if err := yaml.Unmarshal([]byte(parts[1]), &m); err != nil {
+		t.Fatalf("gate.md's frontmatter: %v\n%s", err, parts[1])
+	}
+	return m
 }
 
 // shipAncestor reports whether a is an ancestor of b in dir.
@@ -485,7 +630,9 @@ func TestEvidence(t *testing.T) {
 
 // shipFakeGH is a gh that logs each call's arguments to $GH_LOG, copies
 // the --body-file it is given to $GH_BODY, answers pr list with [] until
-// pr create has run ($GH_STATE) and with one open pull request after.
+// pr create has run ($GH_STATE) and with one open pull request after,
+// answers repo view with the repository's URL, and exits $GH_API_EXIT
+// (default 0) on api, which posts the commit status.
 const shipFakeGH = `#!/bin/sh
 echo "$*" >> "$GH_LOG"
 sub="$1 $2"
@@ -496,7 +643,9 @@ done
 case "$sub" in
 "pr list") if [ -f "$GH_STATE" ]; then echo '[{"number":7,"url":"https://forge.test/pr/7","isDraft":false}]'; else echo '[]'; fi ;;
 "pr create") touch "$GH_STATE"; echo https://forge.test/pr/7 ;;
+"repo view") echo https://forge.test/o/r ;;
 esac
+if [ "$1" = api ]; then exit ${GH_API_EXIT:-0}; fi
 `
 
 // shipPRRepo is a claimed T-1 whose worktree holds a pull request
@@ -504,7 +653,14 @@ esac
 // factory gate; the base's adapter has the given extra lines.
 func shipPRRepo(t *testing.T, extra string) (w, wt, branch string) {
 	t.Helper()
-	w, _ = claimRepo(t, "commands:\n  gate: \"true\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
+	return shipPRRepoGate(t, "true", extra)
+}
+
+// shipPRRepoGate is shipPRRepo with the given gate command; the gate
+// "false" is recorded red, any other must pass.
+func shipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
+	t.Helper()
+	w, _ = claimRepo(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
 	if out, errs, err := toolsRun(bin, w, "--offline", "claim", "T-1"); err != nil {
 		t.Fatalf("factory claim T-1: %v\n%s%s", err, out, errs)
 	}
@@ -515,10 +671,22 @@ func shipPRRepo(t *testing.T, extra string) (w, wt, branch string) {
 	toolsWrite(t, wt, "docs/work-items/T-1/ship-notes.md", "## Summary\n\nNOTES-MARKER\n\n## Not checked\n\n- the colour of the button\n", 0o644)
 	toolsGit(t, wt, "add", "-A")
 	toolsGit(t, wt, "commit", "-qm", "work")
-	if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
-		t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+	if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); (code != 0) != (gate == "false") {
+		t.Fatalf("factory gate T-1 (%s) exited %d:\n%s%s", gate, code, out, errs)
 	}
 	return w, wt, branch
+}
+
+// shipStatusCalls are the gh api calls in the fake gh's log.
+func shipStatusCalls(t *testing.T, logFile string) []string {
+	t.Helper()
+	var calls []string
+	for _, l := range strings.Split(shipRead(t, logFile), "\n") {
+		if strings.HasPrefix(l, "api ") {
+			calls = append(calls, l)
+		}
+	}
+	return calls
 }
 
 // shipGH is the environment that puts the fake gh first on PATH, and its
@@ -585,12 +753,121 @@ func TestPR(t *testing.T) {
 		}
 	})
 
+	t.Run("T-022 AC-1: factory pr posts factory/gate on the pushed sha: success for a current pass, failure for a current fail, pending saying why when none or stale; run again on a new head it posts for that head", func(t *testing.T) {
+		cases := []struct {
+			name, gate string
+			setup      func(t *testing.T, wt string)
+			want       []string
+			link       bool
+		}{
+			{"a current pass", "true", nil, []string{"-f state=success", "-f description=true passed at "}, true},
+			{"a current fail", "false", nil, []string{"-f state=failure", "-f description=false failed (exit 1) at "}, true},
+			{"no record", "true", func(t *testing.T, wt string) {
+				toolsGit(t, wt, "rm", "-q", "docs/work-items/T-1/gate.md")
+				toolsGit(t, wt, "commit", "-qm", "no record")
+			}, []string{"-f state=pending", "-f description=no gate record: run factory gate T-1"}, false},
+			{"a stale record", "true", func(t *testing.T, wt string) {
+				toolsWrite(t, wt, "code.txt", "after the gate\n", 0o644)
+				toolsGit(t, wt, "add", "-A")
+				toolsGit(t, wt, "commit", "-qm", "code after the gate")
+			}, []string{"-f state=pending", "-f description=stale: the branch changed since "}, true},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				w, wt, branch := shipPRRepoGate(t, c.gate, "")
+				gateSHA := claimGit(wt, "rev-parse", "HEAD^")
+				if c.setup != nil {
+					c.setup(t, wt)
+				}
+				env, logFile, _ := shipGH(t)
+				out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
+				if code != 0 {
+					t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+				}
+				head := claimGit(wt, "rev-parse", "HEAD")
+				if remote := strings.Fields(claimGit(w, "ls-remote", "origin", "refs/heads/"+branch)); len(remote) == 0 || remote[0] != head {
+					t.Fatalf("origin's %s is %v, want %s", branch, remote, head)
+				}
+				calls := shipStatusCalls(t, logFile)
+				if len(calls) != 1 {
+					t.Fatalf("gh api ran %d times, want once:\n%s", len(calls), shipRead(t, logFile))
+				}
+				want := append([]string{"api --method POST repos/{owner}/{repo}/statuses/" + head + " ", "-f context=factory/gate"}, c.want...)
+				if c.name != "no record" {
+					want = append(want, gateSHA[:7])
+				}
+				for _, w := range want {
+					if !strings.Contains(calls[0], w) {
+						t.Errorf("the status call lacks %q:\n%s", w, calls[0])
+					}
+				}
+				link := "-f target_url=https://forge.test/o/r/blob/" + head + "/docs/work-items/T-1/gate.md"
+				if got := strings.Contains(calls[0], link); got != c.link {
+					t.Errorf("target_url to gate.md at the head present %v, want %v:\n%s", got, c.link, calls[0])
+				}
+				if !c.link && strings.Contains(calls[0], "target_url") {
+					t.Errorf("a status with no record links somewhere:\n%s", calls[0])
+				}
+				if c.name != "a current pass" {
+					return
+				}
+				toolsWrite(t, wt, "docs/work-items/T-1/later.md", "items only\n", 0o644)
+				toolsGit(t, wt, "add", "-A")
+				toolsGit(t, wt, "commit", "-qm", "items only")
+				next := claimGit(wt, "rev-parse", "HEAD")
+				if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+					t.Fatalf("second factory pr exited %d:\n%s%s", code, out, errs)
+				}
+				calls = shipStatusCalls(t, logFile)
+				if len(calls) != 2 || !strings.Contains(calls[1], "statuses/"+next+" ") || !strings.Contains(calls[1], "-f state=success") {
+					t.Errorf("the second run did not post success on the new head %s:\n%s", next, strings.Join(calls, "\n"))
+				}
+			})
+		}
+	})
+
+	t.Run("a refused status post exits 1 with the pull request in place", func(t *testing.T) {
+		w, _, _ := shipPRRepo(t, "")
+		env, logFile, _ := shipGH(t)
+		out, errs, code := shipRun(t, w, append(env, "GH_API_EXIT=1"), "--offline", "pr", "T-1")
+		if code != 1 {
+			t.Errorf("factory pr exited %d with the status refused, want 1:\n%s%s", code, out, errs)
+		}
+		if !strings.Contains(shipRead(t, logFile), "pr create") {
+			t.Errorf("the pull request was not created before the status:\n%s", shipRead(t, logFile))
+		}
+		if !strings.Contains(errs, "factory/gate") {
+			t.Errorf("the error does not name factory/gate:\n%s", errs)
+		}
+	})
+
+	t.Run("a long description is cut to 140 bytes", func(t *testing.T) {
+		long := "echo " + strings.Repeat("é", 100)
+		w, _, _ := shipPRRepoGate(t, long, "")
+		env, logFile, _ := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		calls := shipStatusCalls(t, logFile)
+		if len(calls) != 1 {
+			t.Fatalf("gh api ran %d times", len(calls))
+		}
+		_, rest, _ := strings.Cut(calls[0], "-f description=")
+		desc, _, _ := strings.Cut(rest, " -f target_url=")
+		if len(desc) > 140 || !utf8.ValidString(desc) || !strings.HasPrefix(desc, "echo é") {
+			t.Errorf("the description is %d bytes, valid UTF-8 %v: %q", len(desc), utf8.ValidString(desc), desc)
+		}
+	})
+
 	t.Run("T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit", func(t *testing.T) {
 		w, wt, branch := shipPRRepo(t, "forge: none\n")
-		env := []string{"PATH=/usr/bin:/bin"} // no gh
+		env, logFile, _ := shipGH(t)
 		out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
 		if code != 0 {
 			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if _, err := os.Stat(logFile); err == nil {
+			t.Errorf("forge none ran gh (it posts no status):\n%s", shipRead(t, logFile))
 		}
 		head := claimGit(wt, "rev-parse", "HEAD")
 		if msg := claimGit(wt, "log", "-1", "--format=%s"); msg != "chore(T-1): shipped record" {
@@ -658,4 +935,25 @@ func TestShipRecordsRefuseSymlinks(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(outside, "gate.md")); err == nil {
 		t.Errorf("gate wrote through the symlink")
 	}
+
+	t.Run("gate.log a symlink: refused before gate.md is written", func(t *testing.T) {
+		w, wt, _ := shipRepo(t, shipGateCmd)
+		outside := filepath.Join(t.TempDir(), "outside.log")
+		toolsWrite(t, wt, "docs/work-items/T-1/keep.md", "keep\n", 0o644)
+		if err := os.Symlink(outside, filepath.Join(wt, "docs/work-items/T-1/gate.log")); err != nil {
+			t.Fatal(err)
+		}
+		toolsGit(t, wt, "add", "-A")
+		toolsGit(t, wt, "commit", "-qm", "a symlinked gate.log")
+		out, errs, code, _ := shipGate(t, w)
+		if code != 1 || !strings.Contains(errs, "symlink") {
+			t.Errorf("exit %d, want a refusal naming the symlink:\n%s%s", code, out, errs)
+		}
+		if _, err := os.Lstat(outside); err == nil {
+			t.Errorf("gate wrote through the gate.log symlink")
+		}
+		if _, err := os.Stat(filepath.Join(wt, "docs/work-items/T-1/gate.md")); err == nil {
+			t.Errorf("gate.md was written though gate.log is refused")
+		}
+	})
 }

@@ -106,37 +106,93 @@ func toplevel(dir string) (string, error) {
 // path alone with msg when its content changed; it reports whether it
 // committed. Nothing else staged or changed in dir goes into the commit.
 func commitFile(dir, rel string, body []byte, msg string) (bool, error) {
-	p := filepath.Join(dir, filepath.FromSlash(rel))
-	// Never write through a symlink a branch committed: every component
-	// of rel below dir must be a real directory or file, or not exist yet.
-	cur := dir
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if part == "" || part == "." || part == ".." {
-			return false, fmt.Errorf("%q is not a path a tool writes", rel)
+	return commitFiles(dir, []fileBody{{rel, body}}, msg)
+}
+
+// fileBody is one file a tool commits: its slash path below the checkout
+// and its content.
+type fileBody struct {
+	Rel  string
+	Body []byte
+}
+
+// commitFiles writes each file under dir, a checkout, and commits those
+// paths alone in one commit with msg when any of them changed; it reports
+// whether it committed. Nothing else staged or changed in dir goes into
+// the commit. The commit is a plain git commit, so it honours the
+// operator's commit.gpgsign and user.signingkey.
+func commitFiles(dir string, files []fileBody, msg string) (bool, error) {
+	changed := false
+	rels := make([]string, 0, len(files))
+	for _, f := range files {
+		if err := noSymlinkBelow(dir, f.Rel); err != nil {
+			return false, err
 		}
-		cur = filepath.Join(cur, part)
-		if fi, err := os.Lstat(cur); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			return false, fmt.Errorf("%s is a symlink; a tool writes no file through one", cur)
+		rels = append(rels, f.Rel)
+		p := filepath.Join(dir, filepath.FromSlash(f.Rel))
+		if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, f.Body) {
+			if out, err := git(dir, "status", "--porcelain", "--", f.Rel); err == nil && len(bytes.TrimSpace(out)) == 0 {
+				continue
+			}
+		}
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f.Rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(p, f.Body, 0o644); err != nil {
+			return false, err
 		}
 	}
-	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, body) {
-		if out, err := git(dir, "status", "--porcelain", "--", rel); err == nil && len(bytes.TrimSpace(out)) == 0 {
-			return false, nil
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if _, err := git(dir, append([]string{"add", "--"}, rels...)...); err != nil {
 		return false, err
 	}
-	if err := os.WriteFile(p, body, 0o644); err != nil {
-		return false, err
-	}
-	if _, err := git(dir, "add", "--", rel); err != nil {
-		return false, err
-	}
-	if _, err := git(dir, "commit", "--quiet", "-m", msg, "--", rel); err != nil {
+	if _, err := git(dir, append([]string{"commit", "--quiet", "-m", msg, "--"}, rels...)...); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// noSymlinkBelow refuses rel when a component of it below dir is a
+// symlink: a tool never writes through a symlink a branch committed.
+// Every component must be a real directory or file, or not exist yet.
+func noSymlinkBelow(dir, rel string) error {
+	cur := dir
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." || part == ".." {
+			return fmt.Errorf("%q is not a path a tool writes", rel)
+		}
+		cur = filepath.Join(cur, part)
+		if fi, err := os.Lstat(cur); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink; a tool writes no file through one", cur)
+		}
+	}
+	return nil
+}
+
+// signedCommit reports whether the commit rev in dir carries a signature:
+// a gpgsig or gpgsig-sha256 header in the commit object. It says nothing
+// about whether the signature verifies, which is the reader's to check
+// with their own allowed signers (D-022).
+func signedCommit(dir, rev string) (bool, error) {
+	out, err := git(dir, "cat-file", "commit", rev)
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if line == "" {
+			break
+		}
+		if strings.HasPrefix(line, "gpgsig ") || strings.HasPrefix(line, "gpgsig-sha256 ") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // dirtyTracked refuses when a tracked file in dir has a change not

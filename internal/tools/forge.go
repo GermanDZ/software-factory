@@ -11,10 +11,13 @@ import (
 )
 
 // Shipment is what pr hands a forge: the branch, the base's short branch,
-// the title for a new pull request, the body, and whether it is a draft.
+// the title for a new pull request, the body, whether it is a draft, the
+// head it pushes and the factory/gate status to post on it (D-022 §8).
 type Shipment struct {
 	Branch, Base, Title, Body string
 	Draft                     bool
+	SHA                       string
+	Gate                      GateStatus
 }
 
 // Forge is the write side of where pull requests live (D-021 §6): Prepare
@@ -65,7 +68,48 @@ type ghPR struct {
 
 func (github) Prepare(Shipment) error { return nil }
 
+// Publish opens or updates the pull request, then posts the factory/gate
+// status on the pushed sha. A refused post is an error after the pull
+// request is in place.
 func (g github) Publish(s Shipment) (string, error) {
+	where, err := g.publishPR(s)
+	if err != nil {
+		return where, err
+	}
+	if err := g.postStatus(s); err != nil {
+		return where, fmt.Errorf("the pull request is in place (%s), but posting the factory/gate status on %s failed: %w", where, short7(s.SHA), err)
+	}
+	return where, nil
+}
+
+// postStatus posts factory/gate on s.SHA with gh api, its target_url gate.md
+// at that sha on the repository gh names.
+func (g github) postStatus(s Shipment) error {
+	args := []string{"api", "--method", "POST", "repos/{owner}/{repo}/statuses/" + s.SHA,
+		"-f", "state=" + s.Gate.State, "-f", "context=factory/gate", "-f", "description=" + s.Gate.Description}
+	if s.Gate.Path != "" {
+		out, err := g.gh("repo", "view", "--json", "url", "--jq", ".url")
+		if err != nil {
+			return err
+		}
+		url := strings.TrimSpace(string(out))
+		if url == "" {
+			return fmt.Errorf("gh repo view gave no repository URL")
+		}
+		args = append(args, "-f", "target_url="+url+"/blob/"+s.SHA+"/"+s.Gate.Path)
+	}
+	_, err := g.gh(args...)
+	return err
+}
+
+func short7(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func (g github) publishPR(s Shipment) (string, error) {
 	f, err := os.CreateTemp("", "factory-pr-*.md")
 	if err != nil {
 		return "", err
