@@ -359,17 +359,40 @@ func logCmd(r *runner.Runner, o logOpts) error {
 
 func logReport(rows []runner.Row) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tSECONDS\tCYCLE")
+	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
+	partial := false
 	for _, r := range rows {
 		cycle := "-"
 		if r.CycleSeconds != nil {
 			cycle = time.Duration(*r.CycleSeconds * float64(time.Second)).Round(time.Minute).String()
 		}
-		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t$%.2f\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, r.Seconds, cycle)
+		partial = partial || (r.Tokens != nil && r.Untokened > 0)
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t$%.2f\t%s\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, tokenCols(r), r.Seconds, cycle)
 	}
 	t := runner.Totals(rows)
-	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t$%.2f\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, t.Seconds)
-	return w.Flush()
+	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t$%.2f\t%s\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, tokenCols(t), t.Seconds)
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if partial {
+		fmt.Println("* the sum leaves out sessions logged before tokens were recorded, or that reported none")
+	}
+	return nil
+}
+
+// tokenCols is a row's IN (input and cache creation: what the model read
+// uncached), CACHED and OUT, in thousands; dashes when no entry has tokens
+// and a trailing * when some do not (D-026 §4).
+func tokenCols(r runner.Row) string {
+	if r.Tokens == nil {
+		return "-\t-\t-"
+	}
+	mark := ""
+	if r.Untokened > 0 {
+		mark = "*"
+	}
+	k := func(n int64) string { return fmt.Sprintf("%.1fk%s", float64(n)/1000, mark) }
+	return k(r.Tokens.Input+r.Tokens.CacheCreation) + "\t" + k(r.Tokens.CacheRead) + "\t" + k(r.Tokens.Output)
 }
 
 // outcomesCmd prints each done item's pull request and the fixes after its
