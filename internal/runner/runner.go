@@ -45,14 +45,66 @@ type Runner struct {
 }
 
 // Session is what one claude -p call reported.
+//
+// On a resumed session total_cost_usd and every modelUsage count are
+// cumulative over the whole session, while usage counts only the latest
+// invocation and leaves out subagents and other models; the modelUsage
+// costs sum to total_cost_usd (checked against real outputs, T-020's plan).
+// So tokens are summed over ModelUsage, and an attempt's are what the
+// session added since the previous attempt (D-026).
 type Session struct {
-	ID       string  `json:"session_id"`
-	Cost     float64 `json:"total_cost_usd"`
-	Turns    int     `json:"num_turns"`
-	Duration int     `json:"duration_ms"`
-	IsError  bool    `json:"is_error"`
-	Result   string  `json:"result"`
-	Subtype  string  `json:"subtype"`
+	ID         string                `json:"session_id"`
+	Cost       float64               `json:"total_cost_usd"`
+	Turns      int                   `json:"num_turns"`
+	Duration   int                   `json:"duration_ms"`
+	IsError    bool                  `json:"is_error"`
+	Result     string                `json:"result"`
+	Subtype    string                `json:"subtype"`
+	ModelUsage map[string]ModelUsage `json:"modelUsage"`
+}
+
+// ModelUsage is one model's counts in a session's modelUsage.
+type ModelUsage struct {
+	InputTokens              int64 `json:"inputTokens"`
+	OutputTokens             int64 `json:"outputTokens"`
+	CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
+	CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
+}
+
+// Tokens are the tokens one attempt used, over every model of the session.
+type Tokens struct {
+	Input         int64 `json:"input"`
+	Output        int64 `json:"output"`
+	CacheRead     int64 `json:"cache_read"`
+	CacheCreation int64 `json:"cache_creation"`
+}
+
+// tokens sums the session's modelUsage; nil when it reported none.
+func (s *Session) tokens() *Tokens {
+	if s == nil || len(s.ModelUsage) == 0 {
+		return nil
+	}
+	var t Tokens
+	for _, u := range s.ModelUsage {
+		t.Input += u.InputTokens
+		t.Output += u.OutputTokens
+		t.CacheRead += u.CacheReadInputTokens
+		t.CacheCreation += u.CacheCreationInputTokens
+	}
+	return &t
+}
+
+// attemptTokens is what an attempt added: the session's cumulative sums
+// minus the previous attempt's. If any count went down the CLI reported
+// the invocation alone, and the sums are taken as they are (D-026 §2).
+func attemptTokens(now Tokens, prev *Tokens) Tokens {
+	if prev == nil {
+		return now
+	}
+	if now.Input < prev.Input || now.Output < prev.Output || now.CacheRead < prev.CacheRead || now.CacheCreation < prev.CacheCreation {
+		return now
+	}
+	return Tokens{now.Input - prev.Input, now.Output - prev.Output, now.CacheRead - prev.CacheRead, now.CacheCreation - prev.CacheCreation}
 }
 
 // Entry is one line of the run log.
@@ -72,6 +124,12 @@ type Entry struct {
 	Missing  []string  `json:"missing,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Worktree string    `json:"worktree,omitempty"`
+	// Tokens: what the session reported for this attempt; nil for an entry
+	// written before T-020 or a session that printed no modelUsage.
+	Tokens *Tokens `json:"tokens,omitempty"`
+	// BriefBytes: the size of the brief the session started from (the
+	// prompt, for inception), on every attempt of the step.
+	BriefBytes *int `json:"brief_bytes,omitempty"`
 }
 
 // Result is how one step ended.
@@ -110,17 +168,23 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	}
 	res := &Result{Item: id, Step: st.Step, From: b.State.State}
 	prompt := b.Text
+	briefBytes := len(b.Text)
 	sessionID := ""
+	var sessionTokens *Tokens // the session's cumulative sums so far
 	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, b.State.State, attempt, wt)
 		start := time.Now()
 		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
 		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model,
-			From: string(b.State.State), Seconds: time.Since(start).Seconds(), Worktree: wt}
+			From: string(b.State.State), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if sess != nil {
 			sessionID = sess.ID
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 			res.CostUSD += sess.Cost
+			if now := sess.tokens(); now != nil {
+				t := attemptTokens(*now, sessionTokens)
+				entry.Tokens, sessionTokens = &t, now
+			}
 		}
 		res.Attempts = attempt
 		if runErr != nil {
@@ -293,9 +357,11 @@ func (r *Runner) Inception(input string) error {
 	start := time.Now()
 	r.logf("inception in %s", r.Root)
 	sess, runErr := r.claude(a, r.Root, st, b.String(), "", "inception")
-	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Seconds: time.Since(start).Seconds()}
+	promptBytes := b.Len()
+	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
 		entry.Error = runErr.Error()

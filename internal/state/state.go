@@ -310,6 +310,22 @@ func (e *Engine) Show(ref, path string) ([]byte, bool) {
 	return b, err == nil
 }
 
+// FileSize is the size of path as ref holds it, when it is a file there;
+// false for a directory or a missing path. Show cannot tell them apart:
+// git show ref:dir prints a listing.
+func (e *Engine) FileSize(ref, path string) (int64, bool) {
+	obj := ref + ":" + path
+	if t, err := git(e.Root, "cat-file", "-t", obj); err != nil || strings.TrimSpace(string(t)) != "blob" {
+		return 0, false
+	}
+	b, err := git(e.Root, "cat-file", "-s", obj)
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	return n, err == nil
+}
+
 // Of derives one item's state.
 func (e *Engine) Of(id string) (s State, err error) {
 	if perr, ok := e.Broken[id]; ok {

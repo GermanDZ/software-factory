@@ -46,6 +46,7 @@ classDiagram
       item, step, attempt
       from, reached, outcome
       cost_usd, session
+      tokens, brief_bytes
     }
     class Decision {
       D-NNN, status
@@ -136,7 +137,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `source` | Where the text came from (lineage). |
 | `judgment` | 3 to 8 bullets of what good looks like, for the session and the reviewer; never graded by the engine. |
 
-**A brief** (`brief.Brief`) is the step's body rendered with `steps.Ctx`, built by `brief.Ctx` (the item id, base, items dir, the adapter's commands through `{{cmd "name"}}`, the engine's tools through `{{tool "name"}}`, the merge sentence, the forge), followed by where the item stands, the judgment bullets, the `read_first` list, the commands, and, as `reads` asks, the item and plan as the item's ref holds them, the items they cite, and the decisions they cite (first mention first, up to `brief.MaxDecisions` in full). A brief is read from git, so two sessions asking get the same text.
+**A brief** (`brief.Brief`) is the step's body rendered with `steps.Ctx`, built by `brief.Ctx` (the item id, base, items dir, the adapter's commands through `{{cmd "name"}}`, the engine's tools through `{{tool "name"}}`, the merge sentence, the forge), followed by where the item stands, the judgment bullets, the `read_first` list, the commands, and, as `reads` asks, the item and plan as the item's ref holds them, the items they cite, and the decisions they cite (first mention first, up to `brief.MaxDecisions` in full). A brief is read from git, so two sessions asking get the same text. It is measured as it is written: `Brief.Parts` (`brief.Part`, name and bytes) tile the text in order, `head`, `step`, `read_first`, `commands`, `item`, `plan`, `items`, `decisions` (the heading and the "Also cited" line) and one `decision D-NNN` per decision copied in, a part the step does not read being absent; `Brief.ReadFirst` (`brief.File`) sizes each `read_first` path at the item's ref with `Engine.FileSize`, `null` with a note for a directory or a missing path, never an error (D-026 §5). `factory brief --json` prints both and `bytes`.
 
 **A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0`, commands are named in prose and a tool is always `factory <name> $0` (or `factory <name> <args>` when the call has arguments), since a skill run by hand has no adapter in hand; `factory` runs the repository's override.
 
@@ -166,9 +167,9 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## The run log
 
-`runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `sent back`, `retry`, `stuck`), `missing`, `error`, `worktree`. On an item's line, `reached` is empty when the fresh engine could not read the item after the session; that attempt is `stuck` and `error` holds the engine's error (BUG-003). Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
+`runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `sent back`, `retry`, `stuck`), `missing`, `error`, `worktree`, `tokens` and `brief_bytes`. `tokens` (`runner.Tokens`: `input`, `output`, `cache_read`, `cache_creation`) are the session's `modelUsage` summed over every model, minus what the same session had reported on the previous attempt, since `claude -p` reports them cumulatively across `--resume`; `brief_bytes` is the size of the brief the step started from, on every attempt (inception's prompt on its line). Both are absent, not zero, on an entry written before T-020 or from a session that printed no `modelUsage` (D-026). On an item's line, `reached` is empty when the fresh engine could not read the item after the session; that attempt is `stuck` and `error` holds the engine's error (BUG-003). Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
 
-Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Totals`, D-013), which `factory log` prints: a `runner.Row` per item with steps run (entries with `attempt` 1), first (steps whose attempt 1 `advanced` or was `sent back`), retries (entries with `attempt` above 1), cost, session seconds, and cycle time from the item's first session to the end of its last `ship` that `advanced`. Inception's `item: "-"` is a row like any other. The fold depends on no line order.
+Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Totals`, D-013), which `factory log` prints: a `runner.Row` per item with steps run (entries with `attempt` 1), first (steps whose attempt 1 `advanced` or was `sent back`), retries (entries with `attempt` above 1), cost, tokens (`Row.Tokens`, summed over the entries that have them, nil when none has; `Row.Untokened` counts the others), session seconds, and cycle time from the item's first session to the end of its last `ship` that `advanced`. Inception's `item: "-"` is a row like any other. The fold depends on no line order.
 
 ## Decisions
 
@@ -199,7 +200,7 @@ M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), per-step mode
 | A state (a judge's `fail` or `owner` route, for example) | A constant, `state.Names()`, `nextStep`, a case in `Engine.Of` in the right precedence, this view's table, design.md's graph, `state_test.go` |
 | A verdict (D-005) | `<items_dir>/<ID>/judgments/<judge>.md` with `verdict` and `sha`; read with `Engine.Verdict` (on `Engine.Show`, like the plan), and the judge's name added to `adapter.KnownJudges` so `judges` defaults to it. A sha pinned to a commit is current through `Engine.OnlyItemsChangedSince`; findings reach the next session as notes through `Verdict.Findings` |
 | A step or judge | `steps/<name>.md` with `from`, `to`, `reads`, `model`, `effort`, `judgment` |
-| A part of the brief | A new `reads` key and a block in `brief.Build` guarded by `wants` |
+| A part of the brief | A new `reads` key and a block in `brief.Build` guarded by `wants`, closed with `mark(name)` so `Brief.Parts` measures it |
 | An adapter field | `adapter.Adapter`, `defaults()`, the table above, `examples/*.yml`, the inception step |
 | A work-item field | `items.Item`, the table above, [process.md §1](../process.md#1-work-items), `_TEMPLATE.md`, `TestWorkItemsAreWellFormed` |
 | A forge | `state.PRLookup` and its choice in `cmd/factory` for reading, and `outcome.Forge` for the merged pull requests `log --outcomes` reads; `tools.Forge` and `forgeFor` for `factory pr` writing (see the [development view](development-view.md#for-the-next-milestones)) |

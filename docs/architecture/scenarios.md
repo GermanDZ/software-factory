@@ -33,7 +33,7 @@ flowchart LR
 | # | Scenario | Main packages | Decisions |
 |---|---|---|---|
 | 1 | The owner asks what is in flight and what is next | `state`, `items`, `cmd/factory` | D-001 |
-| 2 | A session builds an item by hand from its brief | `brief`, `steps`, `state` | D-001, D-002 |
+| 2 | A session builds an item by hand from its brief | `brief`, `steps`, `state` | D-001, D-002, D-026 |
 | 3 | `factory step`: a session falls short, is resumed, advances | `runner`, `state`, `brief` | D-003 |
 | 4 | A build is committed but not pushed yet | `state` | D-001 |
 | 5 | An item is filed through a pull request | `state`, `tools` (claim) | D-001, D-020 |
@@ -44,7 +44,7 @@ flowchart LR
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
 | 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012, D-018 |
-| 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
+| 13 | The owner reads cost, tokens and retries per item | `runner` (report), `cmd/factory` | D-003, D-013, D-026 |
 | 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 | 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
@@ -90,7 +90,7 @@ flowchart LR
 **Steps.**
 
 1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name" args…}}` as `factory <name> <args>` (or `factory <name> <ID>`), or as the adapter's override, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1` (`tools.Render`; otherwise the override's line is shown beside factory's command). The plan and build steps claim the item with `factory claim <ID>`; they no longer spell out the branch, status, commit and push.
-2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite.
+2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite. Each block is measured as it is written (`brief.Part`), and each `read_first` path is sized at the item's ref; `factory brief --json` prints `bytes`, `parts` and `read_first` beside the text, which is the same byte for byte (D-026 §5).
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
 **Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command when that line runs on its own, so a session's permission check sees what runs; one that needs what only `factory` sets shows `factory <name> …` with the line beside it; the skill always shows `factory <name> $0` or `factory <name> <args>`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
@@ -106,6 +106,7 @@ flowchart LR
 - `internal/tools/tools_test.go` `TestExpand`
 - `internal/tools/tools_test.go` `TestRender`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
+- `cmd/factory/brief_test.go` `TestBriefSizes` "T-020 AC-2: factory brief <ID> --json reports the size in bytes of each part of the brief (the step, the item, the plan, each cited decision, the list of files to read first) and of each file that list names"
 - `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-3: factory brief --offline on a done item exits non-zero and says on stderr that no step is owed."
 
 ## 3. `factory step`: a session falls short, is resumed, advances
@@ -296,7 +297,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
 - `internal/brief/brief_test.go` `TestBrief` "T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push"
 
-## 13. The owner reads cost and retries per item
+## 13. The owner reads cost, tokens and retries per item
 
 **Trigger.** `bin/factory log`; `bin/factory log --json` (or `bin/factory --json log`) for a script; `bin/factory log --raw` for the lines themselves.
 
@@ -304,7 +305,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 1. `cmd/factory` dispatches `log` before loading the adapter or building an engine; `runner.Runner.LogPath` finds `<git common dir>/factory/runs.jsonl`, the file every worktree of the clone shares.
 2. `runner.ReadLog` reads one `Entry` per line; a line that is not an entry (a partial line a kill left) is counted and named on stderr, not an error.
-3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, cost, session seconds, and cycle time to the end of the last `ship` that advanced. Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
+3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, cost, tokens (summed over the entries that have them, the rest counted as `untokened`), session seconds, and cycle time to the end of the last `ship` that advanced. The table shows tokens beside cost as `IN` (input and cache creation), `CACHED` and `OUT` in thousands; a row with no tokens reads `-`, never `0`, and a row only some of whose entries have them carries a `*`, explained under the table (D-026 §4). Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
 4. With `--json` the rows are printed as an indented JSON array, `[]` for none and no totals object; with `--raw` the file is copied to stdout as it is. `--raw` with `--json` is a usage error.
 5. A missing log is an empty log: the header and a zero totals line, `[]`, or nothing for `--raw`, all exit 0. The report never creates the file or its directory.
 
@@ -319,6 +320,9 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
 - `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge` "BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error"
 - `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
+- `internal/runner/report_test.go` `TestReportTokens`
+- `cmd/factory/logtokens_test.go` `TestLogTokens` "T-020 AC-3: factory log shows tokens per item and in total beside cost, and an entry written before this change reads as a dash, not as zero"
+- `internal/runner/tokens_test.go` `TestTheRunLogRecordsTokensAndBriefBytes` "T-020 AC-1: every run log entry of a session records the input, output and cache-read tokens the session reported and the brief's size in bytes"
 
 ## 14. An installed `factory` finds the installed plugin
 
@@ -470,7 +474,6 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
-| The run log records tokens and the brief's size by part | `runner.Entry`, `factory brief --json`, `factory log` | T-020 | D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
 | A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
 | A repository's smoke command runs at the gate and its result is in the pull request | The adapter's `commands`; `gate` and `pr` | T-018 | D-019 |

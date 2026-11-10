@@ -134,11 +134,11 @@ func TestLogReportsPerItem(t *testing.T) {
 			got = append(got, strings.Fields(l))
 		}
 		want := [][]string{
-			{"ITEM", "STEPS", "FIRST", "RETRIES", "COST", "SECONDS", "CYCLE"},
-			{"-", "1", "1", "0", "$3.00", "1800", "-"},
-			{"T-1", "4", "3", "1", "$4.90", "2641", "50h12m0s"},
-			{"BUG-2", "2", "0", "2", "$1.00", "360", "-"},
-			{"total", "7", "4/7", "3", "$8.90", "4801"},
+			{"ITEM", "STEPS", "FIRST", "RETRIES", "COST", "IN", "CACHED", "OUT", "SECONDS", "CYCLE"},
+			{"-", "1", "1", "0", "$3.00", "-", "-", "-", "1800", "-"},
+			{"T-1", "4", "3", "1", "$4.90", "-", "-", "-", "2641", "50h12m0s"},
+			{"BUG-2", "2", "0", "2", "$1.00", "-", "-", "-", "360", "-"},
+			{"total", "7", "4/7", "3", "$8.90", "-", "-", "-", "4801"},
 		}
 		if len(got) != len(want) {
 			t.Fatalf("factory log printed %d lines, want %d:\n%s", len(got), len(want), out)
@@ -237,7 +237,7 @@ func TestLogJSON(t *testing.T) {
 			if r.CycleSeconds != nil {
 				cyc = time.Duration(*r.CycleSeconds * float64(time.Second)).Round(time.Minute).String()
 			}
-			fromJSON := fmt.Sprintf("%s %d %d %d $%.2f %.0f %s", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, r.Seconds, cyc)
+			fromJSON := fmt.Sprintf("%s %d %d %d $%.2f - - - %.0f %s", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, r.Seconds, cyc) // the sample has no tokens
 			if fromTable := strings.Join(strings.Fields(lines[i+1]), " "); fromTable != fromJSON {
 				t.Errorf("table row %q, JSON row %q", fromTable, fromJSON)
 			}
@@ -253,7 +253,7 @@ func TestLogJSON(t *testing.T) {
 			}
 			if args == "log" {
 				got := strings.Split(strings.TrimSpace(out), "\n")
-				wantTable := []string{"ITEM STEPS FIRST RETRIES COST SECONDS CYCLE", "total 0 0/0 0 $0.00 0"}
+				wantTable := []string{"ITEM STEPS FIRST RETRIES COST IN CACHED OUT SECONDS CYCLE", "total 0 0/0 0 $0.00 - - - 0"}
 				if len(got) != len(wantTable) || strings.Join(strings.Fields(got[0]), " ") != wantTable[0] ||
 					strings.Join(strings.Fields(got[1]), " ") != wantTable[1] {
 					t.Errorf("factory log with no run log printed\n%s\nwant the header and a zero totals line", out)

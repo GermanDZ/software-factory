@@ -28,6 +28,22 @@ type Row struct {
 	Shipped *time.Time `json:"shipped"`
 	// CycleSeconds runs from Start to Shipped; nil until shipped.
 	CycleSeconds *float64 `json:"cycle_seconds"`
+	// Tokens sums the entries that have tokens; nil when none has, so an
+	// item whose entries all predate T-020 reads as no count, not zero.
+	Tokens *Tokens `json:"tokens"`
+	// Untokened counts the entries with no tokens (D-026 §4).
+	Untokened int `json:"untokened,omitempty"`
+}
+
+// addTokens sums u into t, starting t when it is nil.
+func addTokens(t **Tokens, u Tokens) {
+	if *t == nil {
+		*t = &Tokens{}
+	}
+	(*t).Input += u.Input
+	(*t).Output += u.Output
+	(*t).CacheRead += u.CacheRead
+	(*t).CacheCreation += u.CacheCreation
 }
 
 // ReadLog reads run log lines. A line that is not an Entry with an item (a
@@ -74,6 +90,11 @@ func Report(entries []Entry) []Row {
 		}
 		row.CostUSD += e.CostUSD
 		row.Seconds += e.Seconds
+		if e.Tokens != nil {
+			addTokens(&row.Tokens, *e.Tokens)
+		} else {
+			row.Untokened++
+		}
 		if e.Time.Before(row.Start) {
 			row.Start = e.Time
 		}
@@ -101,7 +122,7 @@ func Report(entries []Entry) []Row {
 	return rows
 }
 
-// Totals sums the rows' counts, cost and seconds into a row named "total".
+// Totals sums the rows' counts, cost, seconds and tokens into a row named "total".
 func Totals(rows []Row) Row {
 	t := Row{Item: "total"}
 	for _, r := range rows {
@@ -110,6 +131,10 @@ func Totals(rows []Row) Row {
 		t.Retries += r.Retries
 		t.CostUSD += r.CostUSD
 		t.Seconds += r.Seconds
+		if r.Tokens != nil {
+			addTokens(&t.Tokens, *r.Tokens)
+		}
+		t.Untokened += r.Untokened
 	}
 	return t
 }

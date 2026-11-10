@@ -71,3 +71,26 @@ func TestReport(t *testing.T) {
 		}
 	})
 }
+
+func TestReportTokens(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	entries := []Entry{
+		{Time: t0, Item: "T-1", Step: "plan", Attempt: 1, Tokens: &Tokens{Input: 1, Output: 2, CacheRead: 3, CacheCreation: 4}},
+		{Time: t0.Add(time.Hour), Item: "T-1", Step: "build", Attempt: 1},
+		{Time: t0.Add(2 * time.Hour), Item: "T-1", Step: "build", Attempt: 2, Tokens: &Tokens{Input: 10, Output: 20, CacheRead: 30, CacheCreation: 40}},
+		{Time: t0, Item: "T-2", Step: "build", Attempt: 1},
+	}
+	want := Report(entries)
+	if got := Report([]Entry{entries[2], entries[3], entries[1], entries[0]}); !reflect.DeepEqual(got, want) {
+		t.Errorf("shuffled lines fold to\n%+v\nwant\n%+v", got, want)
+	}
+	if r := want[0]; r.Item != "T-1" || r.Tokens == nil || *r.Tokens != (Tokens{11, 22, 33, 44}) || r.Untokened != 1 {
+		t.Errorf("T-1 %+v tokens %v", r, r.Tokens)
+	}
+	if r := want[1]; r.Tokens != nil || r.Untokened != 1 {
+		t.Errorf("T-2 %+v, want no tokens", r)
+	}
+	if tot := Totals(want); tot.Tokens == nil || *tot.Tokens != (Tokens{11, 22, 33, 44}) || tot.Untokened != 2 {
+		t.Errorf("totals %+v", tot)
+	}
+}
