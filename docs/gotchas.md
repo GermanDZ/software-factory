@@ -25,6 +25,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **An adapter cannot state a zero or an empty `order`.** `defaults()` treats `session.retries: 0`, `order: []` and an empty string as unset and fills the default (3 retries, `[priority, id]`); only `skip_plan_kinds` and `judges` are checked against nil, so only they keep an explicit `[]` (`internal/adapter/adapter_test.go`, T-001).
 
+- **A test that passes `--config` with the same adapter the fixture commits proves nothing about `--config`.** The engine reads the base's adapter when `--config` is absent, so every assertion passes either way. Make the `--config` adapter differ in a field the output shows (`cmd/factory/cli_test.go` sets `skip_plan_kinds: [feature]`, so a feature's next step reads `sf-build`).
+
 - **`-trimpath` drops `-ldflags` from the build info.** `cmd/go` records `-ldflags` only when `-trimpath` is off (`cmd/go/internal/load/pkg.go`), so `go version -m dist/factory_*` shows no `main.version`. The version is still there: run the binary, or look for the string in it (`cmd/factory/dist_test.go`).
 - **Go embeds no VCS information when building in a git worktree.** `cmd/go` finds the git root only where `.git` is a directory (`cmd/go/internal/vcs/vcs.go`, `isDir: true`), and a worktree's `.git` is a file. So `make build` in `../software-factory-worktrees/<ID>` gives a binary whose module version is `(devel)` and whose `factory version` prints `dev`, while the same build in the main checkout or in CI prints a pseudo-version. A test that needs a stamped build makes its own repository (`verModule` in `cmd/factory/version_test.go`).
 

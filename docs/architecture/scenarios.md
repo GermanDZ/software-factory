@@ -73,8 +73,13 @@ flowchart LR
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-1: factory status lists every other item and the unparsable one as unready with its parse error"
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-2: factory next skips an item that does not parse and returns the next ready one"
 - `cmd/factory/main_test.go` `TestBrokenItem` "an item a branch breaks is unready on that branch; the others are untouched"
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-1: factory status --offline on a fixture with one claimed and one ready item prints one row, for the claimed item, with its state and next step; --all adds the ready one."
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-2: factory next --offline prints the ready item's bare id and nothing else on stdout."
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "factory next with no ready item exits non-zero and prints nothing on stdout"
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-4: factory state --offline --json prints an object whose id, state, next and branch fields match the fixture."
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "factory state on an unknown id or with no id exits non-zero with the reason on stderr"
 
-**Not proved by a test.** The CLI's other output and flags, beyond where the adapter comes from and an unparsable item (T-002).
+**Not proved by a test.** `--fetch` (it needs a remote that moves).
 
 ## 2. A session builds an item by hand from its brief
 
@@ -97,6 +102,7 @@ flowchart LR
 - `internal/brief/brief_test.go` `TestBrief` "an adapter's tool override renders as its own command, expanded"
 - `internal/tools/tools_test.go` `TestExpand`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-3: factory brief --offline on a done item exits non-zero and says on stderr that no step is owed."
 
 ## 3. `factory step`: a session falls short, is resumed, advances
 
