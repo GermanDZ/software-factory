@@ -9,7 +9,7 @@
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
-//	factory ... log --outcomes           each done item's pull request and the fixes after its merge (D-025)
+//	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025)
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
@@ -63,7 +63,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] [--outcomes] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())
@@ -139,7 +139,7 @@ func run(args []string) error {
 		if !*offline && a.Forge == "github" {
 			forge = outcome.GitHub(*repo)
 		}
-		return outcomesCmd(e, forge)
+		return outcomesCmd(e, forge, lo.json)
 	case "step":
 		sf := flag.NewFlagSet("step", flag.ContinueOnError)
 		step := sf.String("step", "", "the step to run (default: the item's next)")
@@ -302,7 +302,7 @@ func report(list []runner.Result) error {
 type logOpts struct{ raw, json, outcomes bool }
 
 func parseLog(asJSON bool, args []string) (logOpts, error) {
-	const usage = "usage: factory log [--raw] [--json] | log --outcomes"
+	const usage = "usage: factory log [--raw] [--json] | log --outcomes [--json]"
 	o := logOpts{json: asJSON}
 	lf := flag.NewFlagSet("log", flag.ContinueOnError)
 	lf.BoolVar(&o.raw, "raw", false, "print the run log's JSON lines unchanged")
@@ -311,9 +311,7 @@ func parseLog(asJSON bool, args []string) (logOpts, error) {
 	if err := lf.Parse(args); err != nil {
 		return o, err
 	}
-	// --json with --outcomes waits for the totals (T-019 stage 2), so no
-	// shape is printed that the next stage changes.
-	if lf.NArg() > 0 || (o.raw && o.json) || (o.outcomes && (o.raw || o.json)) {
+	if lf.NArg() > 0 || (o.raw && o.json) || (o.outcomes && o.raw) {
 		return o, errors.New(usage)
 	}
 	return o, nil
@@ -373,7 +371,7 @@ func logReport(rows []runner.Row) error {
 // outcomesCmd prints each done item's pull request and the fixes after its
 // merge (D-025). A forge that fails is a note and dashes, never an error:
 // the half read from git is still worth printing.
-func outcomesCmd(e *state.Engine, forge outcome.Forge) error {
+func outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
 	var merged []outcome.PR
 	if forge != nil {
 		prs, err := forge()
@@ -386,10 +384,23 @@ func outcomesCmd(e *state.Engine, forge outcome.Forge) error {
 	if err != nil {
 		return err
 	}
+	totals := outcome.Sum(rows)
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(struct {
+			Rows   []outcome.Row  `json:"rows"`
+			Totals outcome.Totals `json:"totals"`
+			Note   string         `json:"note"`
+		}{rows, totals, outcome.Note})
+	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tREWORKED")
+	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
 	for _, r := range rows {
-		pr, hours, after, rw := "-", "-", "-", "-"
+		pr, hours, after, tests, rw := "-", "-", "-", "-", "-"
+		if r.TestsPassed {
+			tests = "pass"
+		}
 		if r.PR != nil {
 			pr = fmt.Sprintf("#%d", *r.PR)
 		}
@@ -406,13 +417,25 @@ func outcomesCmd(e *state.Engine, forge outcome.Forge) error {
 				rw += fmt.Sprintf(" (+%d more)", n)
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, rw)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, tests, rw)
 	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
+	mao := "-"
+	if totals.MergedAsOpened != nil {
+		mao = splitLine(*totals.MergedAsOpened)
+	}
+	fmt.Println("merged as opened  " + mao)
+	fmt.Println("reworked  " + splitLine(totals.Reworked))
 	fmt.Println(outcome.Note)
 	return nil
+}
+
+// splitLine is "n/m  (tests passed n/m, not passed n/m)".
+func splitLine(s outcome.Split) string {
+	c := func(c outcome.Count) string { return fmt.Sprintf("%d/%d", c.N, c.Of) }
+	return fmt.Sprintf("%s  (tests passed %s, not passed %s)", c(s.All), c(s.TestsPassed), c(s.NotPassed))
 }
 
 func printTools(asJSON bool, list []tools.Listed) error {

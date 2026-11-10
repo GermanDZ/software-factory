@@ -111,6 +111,61 @@ type Row struct {
 	// Reworked are the fix commits after Merge that name the item, oldest
 	// first; empty when none.
 	Reworked []Fix `json:"reworked"`
+	// TestsPassed: the item's tests verdict at Merge reads pass, current
+	// at the merged head or not (D-025 §5).
+	TestsPassed bool `json:"tests_passed"`
+}
+
+// Count is n of so many rows.
+type Count struct {
+	N  int `json:"n"`
+	Of int `json:"of"`
+}
+
+// Split is a count over all rows, and over those the tests judge passed
+// and those it did not.
+type Split struct {
+	All         Count `json:"all"`
+	TestsPassed Count `json:"tests_passed"`
+	NotPassed   Count `json:"not_passed"`
+}
+
+func (s *Split) add(passed, hit bool) {
+	part := &s.NotPassed
+	if passed {
+		part = &s.TestsPassed
+	}
+	for _, c := range []*Count{&s.All, part} {
+		c.Of++
+		if hit {
+			c.N++
+		}
+	}
+}
+
+// Totals are the measures over the rows (D-019 §3). MergedAsOpened counts
+// rows with a pull request and no commit after it opened, over rows with a
+// pull request; nil when no row has one (offline). Reworked counts rows
+// with a fix after the merge, over all rows.
+type Totals struct {
+	MergedAsOpened *Split `json:"merged_as_opened"`
+	Reworked       Split  `json:"reworked"`
+}
+
+// Sum is the totals of rows.
+func Sum(rows []Row) Totals {
+	var t Totals
+	var mao Split
+	for _, r := range rows {
+		if r.PR != nil && r.After != nil {
+			mao.add(r.TestsPassed, *r.After == 0)
+		}
+		t.Reworked.add(r.TestsPassed, len(r.Reworked) > 0)
+	}
+	if mao.All.Of > 0 {
+		t.MergedAsOpened = &mao
+	}
+	return t
 }
 
 var fixTypeRe = regexp.MustCompile(`^fix(\([^)]*\))?!?:`)
@@ -166,6 +221,10 @@ func Rows(e *state.Engine, merged []PR) ([]Row, error) {
 		if r.Reworked, err = reworked(e.Root, base, m, id); err != nil {
 			return nil, err
 		}
+		// At the merge, whose tree is the merged branch's, so it is read
+		// offline too; a broken file counts as none, as Verdict says.
+		v, ok := e.Verdict(m, id, "tests")
+		r.TestsPassed = ok && strings.ToLower(strings.TrimSpace(v.Verdict)) == "pass"
 		rows = append(rows, r)
 	}
 	sort.Slice(rows, func(i, j int) bool {
