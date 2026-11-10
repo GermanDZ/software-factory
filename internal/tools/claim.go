@@ -53,7 +53,8 @@ func ClaimBranch(it items.Item) (string, error) {
 // (an interrupted claim). Otherwise it makes the branch in the item's
 // worktree (adding the worktree, or switching the runner's detached one
 // onto it), sets status: in-progress, commits that one file as
-// docs(<ID>): claim, and pushes with -u; a refused push (another clone
+// docs(<ID>): claim (an empty commit when the status already says so), and
+// pushes with -u; a refused push (another clone
 // claimed first) removes the branch and worktree this run made. Only fetch,
 // worktree add and remove, and branch -D of the branch it made run in the
 // main worktree; it is never switched, reset or committed in.
@@ -156,11 +157,15 @@ func (claim) Run(env Env) error {
 		undo()
 		return err
 	}
-	if changed {
-		if _, err := git(wt, "commit", "--quiet", "-m", "docs("+id+"): claim", "--", rel); err != nil {
-			undo()
-			return err
-		}
+	// The claim always holds a commit the base does not: a branch the base
+	// has moved past reads as merged and claims nothing (D-020).
+	commit := []string{"commit", "--quiet", "-m", "docs(" + id + "): claim", "--", rel}
+	if !changed {
+		commit = []string{"commit", "--quiet", "--allow-empty", "-m", "docs(" + id + "): claim"}
+	}
+	if _, err := git(wt, commit...); err != nil {
+		undo()
+		return err
 	}
 	if _, err := git(wt, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 		undo()

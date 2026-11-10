@@ -448,6 +448,30 @@ func TestClaim(t *testing.T) {
 		}
 	})
 
+	t.Run("an item the base already says is in-progress is claimed with a commit of its own, so the base moving on does not release it (D-020)", func(t *testing.T) {
+		w, _ := claimRepo(t, "", map[string]string{
+			"T-1": claimItem("T-1", "Already going", "in-progress", "feature"),
+		})
+		main := claimGit(w, "rev-parse", "origin/main")
+		if out, errs, err := toolsRun(bin, w, "--offline", "claim", "T-1"); err != nil {
+			t.Fatalf("factory claim T-1: %v\n%s%s", err, out, errs)
+		}
+		const b1 = "feat/T-1-already-going"
+		sha := strings.Fields(claimGit(w, "ls-remote", "origin", "refs/heads/"+b1) + " none")[0]
+		if n := claimGit(w, "rev-list", "--count", main+".."+sha); n != "1" {
+			t.Fatalf("the claim is %q commits beyond main, want 1", n)
+		}
+		if msg := claimGit(w, "log", "-1", "--format=%s", sha); msg != "docs(T-1): claim" {
+			t.Errorf("the claim commit reads %q", msg)
+		}
+		// Another change merges; the claim still holds.
+		toolsGit(t, w, "push", "-q", "origin", claimGit(w, "commit-tree", "-p", "origin/main", "-m", "other", "origin/main^{tree}")+":refs/heads/main")
+		toolsGit(t, w, "fetch", "-q", "origin")
+		if got := states(t, factory(t, w, "--json", "state", "T-1"))["T-1"]; got.State != "claimed" {
+			t.Errorf("after the base moved on T-1 is %+v, want claimed", got)
+		}
+	})
+
 	t.Run("a tool's environment names the branch claim would make, or the one that claims the item", func(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "cb.txt")
 		w, _ := claimRepo(t, "tools:\n  envy: 'printf \"%s\\n\" \"$FACTORY_CLAIM_BRANCH\" >> "+out+"'\n", map[string]string{
