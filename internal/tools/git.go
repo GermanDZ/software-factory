@@ -3,7 +3,9 @@ package tools
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -92,4 +94,43 @@ func toplevel(dir string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// commitFile writes body to rel under dir, a checkout, and commits that
+// path alone with msg when its content changed; it reports whether it
+// committed. Nothing else staged or changed in dir goes into the commit.
+func commitFile(dir, rel string, body []byte, msg string) (bool, error) {
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, body) {
+		if out, err := git(dir, "status", "--porcelain", "--", rel); err == nil && len(bytes.TrimSpace(out)) == 0 {
+			return false, nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(p, body, 0o644); err != nil {
+		return false, err
+	}
+	if _, err := git(dir, "add", "--", rel); err != nil {
+		return false, err
+	}
+	if _, err := git(dir, "commit", "--quiet", "-m", msg, "--", rel); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// dirtyTracked refuses when a tracked file in dir has a change not
+// committed, so what a tool runs and records is a commit. Untracked files
+// are not checked.
+func dirtyTracked(dir string) error {
+	out, err := git(dir, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return err
+	}
+	if s := strings.TrimSpace(string(out)); s != "" {
+		return fmt.Errorf("%s has uncommitted changes; commit or discard them first:\n%s", dir, s)
+	}
+	return nil
 }
