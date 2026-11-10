@@ -12,16 +12,27 @@ The brief names the work item. The repository's adapter, `.claude/factory.yml`,
 gives `items_dir` (default docs/work-items), `base` (default origin/main) and
 its `test` command. The diff is `git diff <base>...HEAD`.
 
+Run `factory evidence <ID>` first and read its `On base` column: each
+criterion's tests run again on the base's code with the branch's tests laid
+over it. It answers what reading cannot; reason only about what it does not
+show.
+
 For each AC-n of the item, try to refute it:
 
-1. Find the test whose declaration names "<ID> AC-n". A name that appears only
+1. Read its `On base` result in the evidence table. A test green on the base
+   passes without the change: report it as a finding unless the criterion
+   describes behaviour the base already had. A red that reads `does not build`
+   is weaker than a failed assertion: ask whether the assertion itself would
+   fail.
+2. Find the test whose declaration names "<ID> AC-n". A name that appears only
    in a comment doesn't count, and AC-1 is not AC-10.
-2. Does the test reach the system: a request, a persisted record, a real file,
+3. Does the test reach the system: a request, a persisted record, a real file,
    the real binary?
-3. Does its assertion match output the code produced, or a value the test
+4. Does its assertion match output the code produced, or a value the test
    handed it (a fixture value, an echoed parameter, a constant copied from the
    code)? Would it still pass with the feature's branch or template deleted?
-4. Run it with the adapter's `test` command and report its result line.
+   Where the `On base` column shows it, that is the answer.
+5. Run it with the adapter's `test` command and report its result line.
 
 Then check the diff for:
 

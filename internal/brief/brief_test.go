@@ -467,6 +467,37 @@ func judge(t *testing.T, dir, verdict, finding string) *state.Engine {
 }
 
 func TestTestsJudgeBrief(t *testing.T) {
+	t.Run("T-017 AC-4: the judge's brief tells it to read the evidence table's On base column first and to report a test green on the base as a finding unless the criterion describes behaviour the base already had", func(t *testing.T) {
+		e, _ := testsFixture(t)
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		flat := strings.Join(strings.Fields(b.Text), " ") // the step wraps its lines
+		for _, w := range []string{
+			"`factory evidence T-7`",
+			"`On base`",
+			"green on the base",
+			"unless the criterion describes behaviour the base already had",
+			"does not build",
+		} {
+			if !strings.Contains(flat, w) {
+				t.Errorf("judge's brief lacks %q:\n%s", w, b.Text)
+			}
+		}
+		col, find := strings.Index(b.Text, "`On base`"), strings.Index(b.Text, "Find the test whose declaration names")
+		if col < 0 || find < 0 || col > find {
+			t.Errorf("the On base column (at %d) is not read before the test is found (at %d)", col, find)
+		}
+		skill, err := os.ReadFile("../../skills/sf-judge-tests/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(skill), "`factory evidence $0`") {
+			t.Errorf("skills/sf-judge-tests/SKILL.md lacks `factory evidence $0`")
+		}
+	})
+
 	t.Run("T-009 AC-1: the judge's brief tells the session to write judgments/tests.md with verdict, sha and one line per finding", func(t *testing.T) {
 		e, _ := testsFixture(t)
 		b, err := Build(e, "T-7", "")
