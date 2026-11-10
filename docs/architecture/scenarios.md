@@ -35,7 +35,7 @@ flowchart LR
 | 2 | A session builds an item by hand from its brief | `brief`, `steps`, `state` | D-001, D-002 |
 | 3 | `factory step`: a session falls short, is resumed, advances | `runner`, `state`, `brief` | D-003 |
 | 4 | A build is committed but not pushed yet | `state` | D-001 |
-| 5 | An item is filed through a pull request | `state` | D-001 |
+| 5 | An item is filed through a pull request | `state`, `tools` (claim) | D-001, D-020 |
 | 6 | Ship, merge, done | `state`, `steps` (ship) | D-001, D-004 |
 | 7 | A plan leaves owner questions; the questions judge decides which reach the owner | `state`, `adapter`, `brief`, `steps` (judge-questions) | D-005, D-011 |
 | 8 | An adapter tries to widen what sessions may do | `runner`, `adapter` | D-003 |
@@ -142,13 +142,18 @@ flowchart LR
 
 **Trigger.** A session writes `docs/work-items/T-9.md` on its own branch and opens a pull request with nothing else.
 
-**Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`.
+**Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`; offline, git says the same, since the base holds the branch's head and has moved past it. When a build branch for the item exists, a merged filing branch that sorts before it is skipped and the build branch is read (BUG-006).
 
-**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
+**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item, and neither does a branch the base already holds, online or offline. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a PR that only files an item is filing; once merged the item is ready"
+- `internal/state/state_test.go` `TestBranchChoice` "BUG-006 AC-1: a merged filing branch does not hide the unmerged branch building the item"
+- `internal/state/state_test.go` `TestBranchChoice` "BUG-006 AC-2: with only a merged branch named after it, the item is read from the base"
+- `internal/state/state_test.go` `TestBranchChoice` "of two unmerged branches the one with work is read, and the note names the other"
+- `internal/state/state_test.go` `TestBranchChoice` "a branch at the base's tip still claims, as an interrupted claim with no commit yet does (D-020)"
+- `cmd/factory/claim_test.go` `TestClaim` "an item the base already says is in-progress is claimed with a commit of its own, so the base moving on does not release it (D-020)"
 - `internal/brief/brief_test.go` `TestBrief` "BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory"
 - `tools/process/process_test.go` `TestProcessDoc` "BUG-005 AC-2: process.md §8 says that before the build what a session learns goes into the item's plan, and the build moves it to gotchas.md"
 

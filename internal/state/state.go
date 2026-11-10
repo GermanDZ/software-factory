@@ -112,6 +112,8 @@ type Engine struct {
 	Broken   items.Broken
 	LookupPR PRLookup
 	branches []string
+	// mergedCache memoises merged: whether the base holds a branch's head.
+	mergedCache map[string]bool
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -199,40 +201,88 @@ func (e *Engine) overlayBranches() {
 	}
 }
 
-// branchFor finds the item's branch: a remote one (the claim) before a
-// local one, unless the local branch of the same name is strictly ahead of
-// it: a session that built and committed but hasn't pushed yet has moved
-// the item on. A branch belongs to an item when the id is a whole segment:
-// feat/T-15-x is T-15's, not T-156's.
+// branchFor finds the item's branch; see claim.
 func (e *Engine) branchFor(id string) (ref, name string) {
+	ref, name, _ = e.claim(id)
+	return ref, name
+}
+
+// claim finds the item's branch: a remote one (the claim) before a local
+// one, unless the local branch of the same name is strictly ahead of it: a
+// session that built and committed but hasn't pushed yet has moved the item
+// on. A branch belongs to an item when the id is a whole segment:
+// feat/T-15-x is T-15's, not T-156's. A branch the base has merged and moved
+// past claims nothing: everything it had is on the base, so a merged filing
+// branch neither hides the branch building the item nor keeps it claimed
+// offline (BUG-006). Of several branches still unmerged, the first in name
+// order with commits outside items_dir is read, else the first; others are
+// the rest, for the item's notes.
+func (e *Engine) claim(id string) (ref, name string, others []string) {
 	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
-	base := e.Adapter.Base
-	var local, remote string
+	var locals, remotes []string
 	for _, b := range e.branches {
-		short := b
-		isRemote := strings.HasPrefix(b, "origin/")
-		if isRemote {
-			short = strings.TrimPrefix(b, "origin/")
-		}
-		if b == base || short == "main" || short == "master" || !re.MatchString(short) {
+		short, isRemote := strings.CutPrefix(b, "origin/")
+		if b == e.Adapter.Base || short == "main" || short == "master" || !re.MatchString(short) || e.merged(b) {
 			continue
 		}
-		if isRemote && remote == "" {
-			remote = b
-		}
-		if !isRemote && local == "" {
-			local = b
+		if isRemote {
+			remotes = append(remotes, b)
+		} else {
+			locals = append(locals, b)
 		}
 	}
-	switch {
-	case remote != "" && local == strings.TrimPrefix(remote, "origin/") && e.ahead(local, remote):
-		return local, local
-	case remote != "":
-		return remote, strings.TrimPrefix(remote, "origin/")
-	case local != "":
-		return local, local
+	if len(remotes) > 0 {
+		remote, rest := e.preferWork(remotes)
+		short := strings.TrimPrefix(remote, "origin/")
+		if slices.Contains(locals, short) && e.ahead(short, remote) {
+			return short, short, rest
+		}
+		return remote, short, rest
 	}
-	return "", ""
+	if len(locals) > 0 {
+		local, rest := e.preferWork(locals)
+		return local, local, rest
+	}
+	return "", "", nil
+}
+
+// preferWork picks, from branches in name order, the first with work, else
+// the first, and returns the others.
+func (e *Engine) preferWork(branches []string) (string, []string) {
+	pick := 0
+	if len(branches) > 1 {
+		for i, b := range branches {
+			if e.hasWork(b) {
+				pick = i
+				break
+			}
+		}
+	}
+	rest := slices.Delete(slices.Clone(branches), pick, pick+1)
+	return branches[pick], rest
+}
+
+// merged: the base holds the branch's head and has moved past it. A branch
+// at the base's tip itself still claims: refs alone cannot tell it from a
+// claim that has no commit yet (an interrupted claim), so it is read as one
+// (D-020). Memoised per engine, since every item's state asks about every
+// branch named after it.
+func (e *Engine) merged(branch string) bool {
+	if m, ok := e.mergedCache[branch]; ok {
+		return m
+	}
+	m := false
+	if out, err := git(e.Root, "rev-parse", branch+"^{commit}", e.Adapter.Base+"^{commit}"); err == nil {
+		if shas := strings.Fields(string(out)); len(shas) == 2 && shas[0] != shas[1] {
+			_, err := git(e.Root, "merge-base", "--is-ancestor", shas[0], shas[1])
+			m = err == nil
+		}
+	}
+	if e.mergedCache == nil {
+		e.mergedCache = map[string]bool{}
+	}
+	e.mergedCache[branch] = m
+	return m
 }
 
 // ahead: local holds every commit of remote and at least one more.
@@ -276,7 +326,10 @@ func (e *Engine) Of(id string) (s State, err error) {
 	s = State{ID: id, Title: it.Title, Priority: it.Priority}
 	defer func() { s.Next = e.next(it, s.State) }()
 
-	ref, name := e.branchFor(id)
+	ref, name, others := e.claim(id)
+	if len(others) > 0 {
+		s.Notes = append(s.Notes, "also named after it, not read: "+strings.Join(others, ", "))
+	}
 	var pr *PR
 	if ref != "" && e.LookupPR != nil {
 		if pr, err = e.LookupPR(name); err != nil {

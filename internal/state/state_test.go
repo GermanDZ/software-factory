@@ -215,6 +215,118 @@ func TestStates(t *testing.T) {
 	})
 }
 
+// mergeToMain merges branch into main with a merge commit and pushes main,
+// as the forge does when the owner merges a pull request.
+func (r *repo) mergeToMain(branch string) {
+	r.t.Helper()
+	r.git("switch", "-q", "main")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge "+branch, branch)
+	r.git("push", "-q", "origin", "main")
+}
+
+func TestBranchChoice(t *testing.T) {
+	r := newRepo(t)
+	r.write("docs/work-items/T-1.md", item("T-1", "done", "feature", "", "AC-1"))
+	r.commit("items")
+	r.git("push", "-q", "origin", "main")
+
+	// file pushes a filing branch for id and merges it, as a filing pull
+	// request does.
+	file := func(id string) {
+		t.Helper()
+		r.git("switch", "-q", "-c", "docs/"+id+"-file", "main")
+		r.write("docs/work-items/"+id+".md", item(id, "pending", "bug", "", "AC-1"))
+		r.commit("file " + id)
+		r.git("push", "-q", "-u", "origin", "docs/"+id+"-file")
+		r.mergeToMain("docs/" + id + "-file")
+	}
+	// build claims id on branch and names its criterion in a test there.
+	build := func(id, branch, testFile string) {
+		t.Helper()
+		r.git("switch", "-q", "-c", branch, "main")
+		r.write("docs/work-items/"+id+".md", item(id, "in-progress", "bug", "", "AC-1"))
+		r.commit("claim " + id)
+		r.write(testFile, "package x\n// t.Run(\""+id+" AC-1: fixed\")\n")
+		r.commit("build " + id)
+		r.git("push", "-q", "-u", "origin", branch)
+		r.git("switch", "-q", "main")
+	}
+
+	t.Run("BUG-006 AC-1: a merged filing branch does not hide the unmerged branch building the item", func(t *testing.T) {
+		file("BUG-1")
+		build("BUG-1", "fix/BUG-1-x", "bug1_test.go")
+		// docs/BUG-1-file sorts before fix/BUG-1-x; offline nothing says it merged
+		// but git, and online its pull request is merged.
+		offline := r.state(r.engine(nil), "BUG-1")
+		online := r.state(r.engine(map[string]PR{"docs/BUG-1-file": {State: "MERGED", URL: "u1"}}), "BUG-1")
+		for name, got := range map[string]State{"offline": offline, "online": online} {
+			if got.State != Built || got.Branch != "fix/BUG-1-x" {
+				t.Errorf("%s: %+v, want built on fix/BUG-1-x", name, got)
+			}
+		}
+		if ref, name := r.engine(nil).Ref("BUG-1"); ref != "origin/fix/BUG-1-x" || name != "fix/BUG-1-x" {
+			t.Errorf("Ref = %q, %q", ref, name)
+		}
+	})
+
+	t.Run("BUG-006 AC-2: with only a merged branch named after it, the item is read from the base", func(t *testing.T) {
+		file("BUG-2")
+		got := r.state(r.engine(nil), "BUG-2")
+		if got.State != Ready || got.Branch != "" || got.Next != "sf-build" {
+			t.Fatalf("offline: %+v, want ready from the base with no branch", got)
+		}
+		e := r.engine(nil)
+		if ref, name := e.Ref("BUG-2"); ref != e.Adapter.Base || name != "" {
+			t.Errorf("Ref = %q, %q, want the base %q", ref, name, e.Adapter.Base)
+		}
+		// The clone's own docs/BUG-2-file, left behind after the merge, claims
+		// nothing either: the remote one is gone and the local one is merged.
+		r.git("push", "-q", "origin", "--delete", "docs/BUG-2-file")
+		r.git("fetch", "-q", "--prune", "origin")
+		if r.out("rev-parse", "--verify", "-q", "refs/heads/docs/BUG-2-file") == "" {
+			t.Fatal("the local filing branch is gone; the case is not set up")
+		}
+		if got := r.state(r.engine(nil), "BUG-2"); got.State != Ready || got.Branch != "" {
+			t.Errorf("merged local branch: %+v", got)
+		}
+	})
+
+	t.Run("a branch at the base's tip still claims, as an interrupted claim with no commit yet does (D-020)", func(t *testing.T) {
+		r.write("docs/work-items/BUG-4.md", item("BUG-4", "pending", "bug", "", "AC-1"))
+		r.commit("file BUG-4")
+		r.git("push", "-q", "origin", "main")
+		r.git("branch", "-q", "fix/BUG-4-started", "main")
+		if got := r.state(r.engine(nil), "BUG-4"); got.State != Claimed || got.Branch != "fix/BUG-4-started" {
+			t.Fatalf("branch at the tip: %+v, want claimed", got)
+		}
+		// Once the base moves past it, the same branch is merged history.
+		r.write("README.md", "y\n")
+		r.commit("move on")
+		r.git("push", "-q", "origin", "main")
+		if got := r.state(r.engine(nil), "BUG-4"); got.State != Ready || got.Branch != "" {
+			t.Errorf("branch the base moved past: %+v, want ready", got)
+		}
+	})
+
+	t.Run("of two unmerged branches the one with work is read, and the note names the other", func(t *testing.T) {
+		file("BUG-3")
+		// chore/BUG-3-a sorts first and only claims; fix/BUG-3-b has the work.
+		r.git("switch", "-q", "-c", "chore/BUG-3-a", "main")
+		r.write("docs/work-items/BUG-3.md", item("BUG-3", "in-progress", "bug", "", "AC-1"))
+		r.commit("claim BUG-3")
+		r.git("push", "-q", "-u", "origin", "chore/BUG-3-a")
+		r.git("switch", "-q", "main")
+		build("BUG-3", "fix/BUG-3-b", "bug3_test.go")
+		got := r.state(r.engine(nil), "BUG-3")
+		if got.State != Built || got.Branch != "fix/BUG-3-b" {
+			t.Fatalf("%+v, want built on fix/BUG-3-b", got)
+		}
+		if !hasNote(got, "chore/BUG-3-a") {
+			t.Errorf("notes %q do not name the other branch", got.Notes)
+		}
+	})
+}
+
 // out runs git in the clone and returns its trimmed output.
 func (r *repo) out(args ...string) string {
 	r.t.Helper()
