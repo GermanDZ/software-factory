@@ -49,7 +49,7 @@ write application code; the first work item does that.
 4. **Adapter**, `.claude/factory.yml`:
    ```yaml
    items_dir: docs/work-items
-   base: origin/main
+   base: origin/{{.BaseBranch}}
    test_globs: [<the pathspecs your stack's test files match>]
    order: [milestone, priority, id]
    skip_plan_kinds: [bug, chore]

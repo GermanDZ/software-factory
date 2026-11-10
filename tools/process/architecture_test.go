@@ -45,6 +45,15 @@ func TestDevelopmentViewNamesEveryPackage(t *testing.T) {
 			if d.IsDir() && p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "bin" || d.Name() == "dist" || d.Name() == "testdata") {
 				return filepath.SkipDir
 			}
+			// A directory with its own go.mod or .git (a nested module or a clone, such as a
+			// benchmark's) is not part of this module; `go ./...` skips it too.
+			if d.IsDir() && p != root {
+				for _, marker := range []string{"go.mod", ".git"} {
+					if _, err := os.Stat(filepath.Join(p, marker)); err == nil {
+						return filepath.SkipDir
+					}
+				}
+			}
 			if !d.IsDir() && strings.HasSuffix(p, ".go") {
 				rel, _ := filepath.Rel(root, filepath.Dir(p))
 				pkgs[filepath.ToSlash(rel)] = true

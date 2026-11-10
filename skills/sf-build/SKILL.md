@@ -16,13 +16,19 @@ in, plus the item, its plan and the decisions it cites.
 
 Build $0 on its branch, in its own worktree. The plan is
 <items_dir>/$0/plan.md; for a bug or chore with no plan, the item is the
-spec. If no branch claims the item yet, claim it first: a branch
-`<type>/$0-<slug>` from <base>, `status: in-progress` in its work item,
-pushed.
+spec. Claim it first: `factory claim $0`. It makes the branch, the worktree and
+the pushed claim, or says which branch already claims it and changes nothing.
+Work in the worktree it names.
 
 The stage is the one named, or else the first stage in the plan whose criteria
 no test names yet. For a bug, state the cause in two sentences with file:line
 before changing code.
+
+If the item is refuted, the tests judge's findings, in the notes above or in
+<items_dir>/$0/judgments/tests.md, are the stage: fix each one, or answer
+it with a proposed decision. Delete <items_dir>/$0/judgments/tests.md in
+the same commit: a fix inside <items_dir> alone leaves the verdict current, and
+the deleted verdict sends the item back to the judge.
 
 For each AC-n in the stage, write the test named "$0 AC-n: …" first, watch
 it fail, then make it pass. The name goes in the test's declaration; a comment
@@ -35,8 +41,11 @@ progress or offer to carry on. Stop early only for an owner question the plan
 doesn't answer or a check you can't make green, and say which. Don't start the
 next stage.
 
-Update the docs the change affects. Commit as `type(scope): description` naming
-$0. Don't push; the ship step pushes after the gate.
+Update the docs the change affects, and write what the plan's `## For the build
+session` section holds where it belongs. A decision the plan drafted is written in
+the stage that makes it true: take its id with `factory next-id D` right
+before writing it. Commit as `type(scope): description` naming $0. Don't
+push; the ship step pushes after the gate.
 
 Done means you ran the adapter's `test` command on what you touched and the adapter's `fast` command, and
 read their output. If a check can't run here, say which and why instead of

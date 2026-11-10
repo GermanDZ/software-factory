@@ -1,0 +1,153 @@
+package adapter
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestParse(t *testing.T) {
+	t.Run("T-001 AC-1: an adapter that names only commands gets every default", func(t *testing.T) {
+		a, err := Parse([]byte("commands:\n  gate: make check\n"), "factory.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			field string
+			got   any
+			want  any
+		}{
+			{"items_dir", a.ItemsDir, "docs/work-items"},
+			{"base", a.Base, "origin/main"},
+			{"order", a.Order, []string{"priority", "id"}},
+			{"skip_plan_kinds", a.SkipPlanKinds, []string{"bug", "chore"}},
+			{"judges", a.Judges, []string{"questions", "tests"}},
+			{"merge", a.Merge, "owner"},
+			{"forge", a.Forge, "github"},
+			{"session.permission_mode", a.Session.PermissionMode, "auto"},
+			{"session.retries", a.Session.Retries, 3},
+			{"commands", a.Commands, map[string]string{"gate": "make check"}},
+			{"test_globs", a.TestGlobs, []string(nil)},
+			{"tools", a.Tools, map[string]string(nil)},
+			{"decisions", a.Decisions, ""},
+			{"read_first", a.ReadFirst, []string(nil)},
+			{"session.allowed_tools", a.Session.AllowedTools, []string(nil)},
+			{"session.max_budget_usd", a.Session.MaxBudgetUSD, 0.0},
+			{"session.worktrees", a.Session.Worktrees, ""},
+		} {
+			if !reflect.DeepEqual(c.got, c.want) {
+				t.Errorf("%s = %#v, want %#v", c.field, c.got, c.want)
+			}
+		}
+	})
+
+	t.Run("an empty order and zero retries are not values: they get the defaults", func(t *testing.T) {
+		a, err := Parse([]byte("order: []\nsession:\n  retries: 0\n"), "factory.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(a.Order, []string{"priority", "id"}) || a.Session.Retries != 3 {
+			t.Errorf("order %v, retries %d", a.Order, a.Session.Retries)
+		}
+	})
+
+	t.Run("a value the adapter states is kept, an empty skip_plan_kinds or judges included", func(t *testing.T) {
+		a, err := Parse([]byte(`items_dir: items
+base: origin/trunk
+order: [milestone, id]
+skip_plan_kinds: []
+judges: []
+merge: self
+forge: none
+session:
+  permission_mode: acceptEdits
+  retries: 5
+`), "factory.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			field string
+			got   any
+			want  any
+		}{
+			{"items_dir", a.ItemsDir, "items"},
+			{"base", a.Base, "origin/trunk"},
+			{"order", a.Order, []string{"milestone", "id"}},
+			{"skip_plan_kinds", a.SkipPlanKinds, []string{}},
+			{"judges", a.Judges, []string{}},
+			{"merge", a.Merge, "self"},
+			{"forge", a.Forge, "none"},
+			{"session.permission_mode", a.Session.PermissionMode, "acceptEdits"},
+			{"session.retries", a.Session.Retries, 5},
+		} {
+			if !reflect.DeepEqual(c.got, c.want) {
+				t.Errorf("%s = %#v, want %#v", c.field, c.got, c.want)
+			}
+		}
+		if a.Runs("questions") {
+			t.Error("judges: [] still runs the questions judge")
+		}
+	})
+
+	t.Run("the defaults are the adapter's own: filling one adapter changes no other", func(t *testing.T) {
+		known := slices.Clone(KnownJudges)
+		t.Cleanup(func() { KnownJudges = known })
+		a, err := Parse(nil, "a.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Judges[0], a.Order[0], a.SkipPlanKinds[0] = "x", "x", "x"
+		b, err := Parse(nil, "b.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Judges[0] != "questions" || b.Order[0] != "priority" || b.SkipPlanKinds[0] != "bug" {
+			t.Errorf("a second adapter's defaults are %v %v %v", b.Judges, b.Order, b.SkipPlanKinds)
+		}
+		if KnownJudges[0] != "questions" {
+			t.Errorf("KnownJudges = %v", KnownJudges)
+		}
+	})
+
+	t.Run("YAML that does not parse is an error naming the file", func(t *testing.T) {
+		_, err := Parse([]byte("order: [priority\n"), "repo/.claude/factory.yml")
+		if err == nil || !strings.HasPrefix(err.Error(), "repo/.claude/factory.yml: ") {
+			t.Errorf("err = %v, want one naming the file", err)
+		}
+	})
+}
+
+func TestLoad(t *testing.T) {
+	t.Run("an adapter read from a file gets the defaults", func(t *testing.T) {
+		root := t.TempDir()
+		p := filepath.Join(root, DefaultPath)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("merge: self\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		a, err := Resolve(root, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Merge != "self" || a.ItemsDir != "docs/work-items" {
+			t.Errorf("merge %q, items_dir %q", a.Merge, a.ItemsDir)
+		}
+	})
+
+	t.Run("a file that cannot be read is reported with its path", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "nope.yml")
+		if _, err := Load(missing); err == nil || !strings.Contains(err.Error(), missing) {
+			t.Errorf("err = %v, want one naming %s", err, missing)
+		}
+		dir := t.TempDir() // a directory: present but not a readable file
+		if _, err := Resolve(t.TempDir(), dir); err == nil || !strings.Contains(err.Error(), dir) {
+			t.Errorf("err = %v, want one naming %s", err, dir)
+		}
+	})
+}

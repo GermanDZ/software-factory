@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,9 +38,12 @@ esac
 echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done, all good"}'
 `
 
-func TestStepResumesUntilTheStateIsReached(t *testing.T) {
-	root := t.TempDir()
-	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
+// bugRepo is a clone with one pending bug, BUG-1, pushed to origin/main.
+func bugRepo(t *testing.T) (root, dir string) {
+	t.Helper()
+	root = t.TempDir()
+	up := filepath.Join(root, "o.git")
+	dir = filepath.Join(root, "repo")
 	sh(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
 	sh(t, root, "git", "clone", "-q", up, dir)
 	sh(t, dir, "git", "config", "user.email", "t@example.com")
@@ -53,7 +57,11 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	sh(t, dir, "git", "add", "-A")
 	sh(t, dir, "git", "commit", "-qm", "init")
 	sh(t, dir, "git", "push", "-q", "origin", "main")
+	return root, dir
+}
 
+func TestStepResumesUntilTheStateIsReached(t *testing.T) {
+	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
 	if err := os.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
 		t.Fatal(err)
@@ -80,6 +88,135 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "repo-worktrees", "BUG-1", "x_test.go")); err != nil {
 		t.Errorf("the session did not run in the item's worktree: %v", err)
+	}
+	t.Run("the report folds the log the step wrote", func(t *testing.T) {
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		entries, skipped, err := ReadLog(f)
+		if err != nil || skipped != 0 {
+			t.Fatalf("ReadLog: %d skipped, %v", skipped, err)
+		}
+		rows := Report(entries)
+		if len(rows) != 1 {
+			t.Fatalf("rows %+v, want one for BUG-1", rows)
+		}
+		got := rows[0]
+		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 1.0 || got.Shipped != nil || got.CycleSeconds != nil {
+			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $1.00, not shipped", got)
+		}
+	})
+}
+
+// A fake claude that changes nothing and reports one session, in error
+// when FAKE_IS_ERROR is set.
+const fakeSession = `#!/bin/sh
+cat > /dev/null
+if [ -n "$FAKE_IS_ERROR" ]; then
+  echo '{"session_id":"s9","total_cost_usd":0.75,"num_turns":4,"is_error":true,"subtype":"error_max_turns","result":"ran out of turns"}'
+else
+  echo '{"session_id":"s9","total_cost_usd":0.75,"num_turns":4,"is_error":false,"result":"done"}'
+fi
+`
+
+func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
+	t.Run("BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error", func(t *testing.T) {
+		cases := []struct {
+			name, isError string
+			after         func(dir string, a *adapter.Adapter) (*state.Engine, error)
+			want          []string // in the logged error
+		}{
+			{"the engine cannot be rebuilt", "",
+				func(string, *adapter.Adapter) (*state.Engine, error) {
+					return nil, errors.New("git fetch: network is down")
+				},
+				[]string{"network is down"}},
+			{"the item cannot be read, after a session that ended in error", "1",
+				func(dir string, a *adapter.Adapter) (*state.Engine, error) {
+					other := *a
+					other.ItemsDir = "elsewhere" // a fresh engine that holds no BUG-1
+					return state.New(dir, &other, nil)
+				},
+				[]string{"session ended in error (error_max_turns): ran out of turns", "no work item BUG-1 in elsewhere"}},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				root, dir := bugRepo(t)
+				fake := filepath.Join(root, "claude")
+				if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("FAKE_IS_ERROR", c.isError)
+				a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
+				a.Defaults()
+				calls := 0
+				r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+					if calls++; calls == 1 {
+						return state.New(dir, a, nil)
+					}
+					return c.after(dir, a)
+				}}
+
+				res, err := r.Step("BUG-1", "")
+				if err == nil || !strings.Contains(err.Error(), c.want[len(c.want)-1]) {
+					t.Fatalf("Step returned %v, want the engine's error", err)
+				}
+				if res == nil || res.Attempts != 1 || res.CostUSD != 0.75 || res.Advanced {
+					t.Fatalf("result %+v, want one attempt costing $0.75", res)
+				}
+
+				p, _ := r.LogPath()
+				f, err := os.Open(p)
+				if err != nil {
+					t.Fatalf("no run log: %v", err)
+				}
+				defer f.Close()
+				entries, skipped, err := ReadLog(f)
+				if err != nil || skipped != 0 || len(entries) != 1 {
+					t.Fatalf("run log: %d entries, %d skipped, %v; want the one attempt", len(entries), skipped, err)
+				}
+				got := entries[0]
+				if got.Item != "BUG-1" || got.Step != "build" || got.Attempt != 1 || got.From != "ready" ||
+					got.Session != "s9" || got.Turns != 4 || got.CostUSD != 0.75 || got.Outcome != "stuck" || got.Reached != "" {
+					t.Errorf("entry %+v, want BUG-1 build attempt 1 from ready, session s9, 4 turns, $0.75, stuck, nothing reached", got)
+				}
+				for _, w := range c.want {
+					if !strings.Contains(got.Error, w) {
+						t.Errorf("logged error %q lacks %q", got.Error, w)
+					}
+				}
+				if rows := Report(entries); len(rows) != 1 || rows[0].Steps != 1 || rows[0].CostUSD != 0.75 {
+					t.Errorf("report %+v, want BUG-1 with one step and $0.75", rows)
+				}
+			})
+		}
+	})
+}
+
+func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
+	root, dir := bugRepo(t)
+	fake := filepath.Join(root, "claude")
+	if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_IS_ERROR", "")
+	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
+	a.Defaults()
+	calls := 0
+	r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+		if calls++; calls <= 2 { // Run's pick and Step's brief
+			return state.New(dir, a, nil)
+		}
+		return nil, errors.New("git fetch: network is down")
+	}}
+	out, err := r.Run(5, 0)
+	if err == nil || !strings.Contains(err.Error(), "network is down") {
+		t.Fatalf("Run returned %v, want the engine's error", err)
+	}
+	if len(out) != 1 || out[0].Item != "BUG-1" || out[0].CostUSD != 0.75 {
+		t.Errorf("results %+v, want BUG-1's failed step with its $0.75", out)
 	}
 }
 
@@ -109,4 +246,102 @@ func TestAWorktreeIsOnlyMadeForAnItemID(t *testing.T) {
 	if _, err := r.worktree(&state.Engine{Adapter: a}, "../../etc"); err == nil {
 		t.Error("a path was accepted as an id")
 	}
+}
+
+// A fake inception session: it keeps the prompt, writes the adapter with
+// the base the prompt gives and one item, and pushes where the prompt says
+// (or to $FAKE_PUSH, to play a session that pushes elsewhere).
+const fakeInception = `#!/bin/sh
+cat > ../prompt.md
+target=$(grep -o 'HEAD:[A-Za-z0-9._/-]*' ../prompt.md | head -1 | sed 's/^HEAD://')
+[ -n "$FAKE_PUSH" ] && target=$FAKE_PUSH
+mkdir -p .claude docs/work-items
+{ echo 'items_dir: docs/work-items'; grep -o 'base: origin/[A-Za-z0-9._/-]*' ../prompt.md | head -1; } > .claude/factory.yml
+cat > docs/work-items/T-001.md <<'ITEM'
+---
+id: T-001
+title: the skeleton
+status: pending
+kind: chore
+priority: high
+milestone: M1
+---
+ITEM
+git add -A && git commit -qm "docs: inception from the stakeholder brief" && git push -q origin HEAD:"$target"
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+
+// newRepo is a clone of a remote whose default branch is branch, with one
+// commit on it, and the fake inception session beside it.
+func newRepo(t *testing.T, branch string) (dir, fake, prompt string) {
+	t.Helper()
+	root := t.TempDir()
+	up, seed := filepath.Join(root, "o.git"), filepath.Join(root, "seed")
+	dir = filepath.Join(root, "repo")
+	sh(t, root, "git", "init", "-q", "--bare", "-b", branch, up)
+	sh(t, root, "git", "init", "-q", "-b", branch, seed)
+	sh(t, seed, "git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+	sh(t, seed, "git", "push", "-q", up, branch)
+	sh(t, root, "git", "clone", "-q", up, dir) // records origin/HEAD -> origin/<branch>
+	sh(t, dir, "git", "config", "user.email", "t@example.com")
+	sh(t, dir, "git", "config", "user.name", "t")
+	fake = filepath.Join(root, "claude")
+	if err := os.WriteFile(fake, []byte(fakeInception), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	brief := filepath.Join(root, "brief.md")
+	if err := os.WriteFile(brief, []byte("A tool for tea shops."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir, fake, filepath.Join(root, "prompt.md")
+}
+
+func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
+	read := func(t *testing.T, p string) string {
+		t.Helper()
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	t.Run("BUG-001 AC-2: factory inception on a repository whose default branch is not main renders the push target and checks for the adapter and items on that branch", func(t *testing.T) {
+		dir, fake, prompt := newRepo(t, "trunk")
+		r := &Runner{Root: dir, Claude: fake}
+		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
+			t.Fatalf("inception: %v", err)
+		}
+		p := read(t, prompt)
+		for _, want := range []string{"git push origin HEAD:trunk", "base: origin/trunk", "A tool for tea shops."} {
+			if !strings.Contains(p, want) {
+				t.Errorf("the prompt lacks %q:\n%s", want, p)
+			}
+		}
+		if out, err := gitOut(dir, "show", "origin/trunk:.claude/factory.yml"); err != nil || !strings.Contains(string(out), "base: origin/trunk") {
+			t.Errorf("origin/trunk's adapter: %q, %v", out, err)
+		}
+	})
+
+	t.Run("a session that pushes to another branch leaves inception stuck", func(t *testing.T) {
+		dir, fake, _ := newRepo(t, "trunk")
+		t.Setenv("FAKE_PUSH", "main")
+		r := &Runner{Root: dir, Claude: fake}
+		err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md"))
+		if err == nil || !strings.Contains(err.Error(), "origin/trunk") {
+			t.Fatalf("inception returned %v, want it stuck on origin/trunk", err)
+		}
+	})
+
+	t.Run("a repository with no origin/HEAD is taken to be on main", func(t *testing.T) {
+		dir, fake, prompt := newRepo(t, "main")
+		sh(t, dir, "git", "remote", "set-head", "origin", "-d")
+		r := &Runner{Root: dir, Claude: fake}
+		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
+			t.Fatalf("inception: %v", err)
+		}
+		if p := read(t, prompt); !strings.Contains(p, "git push origin HEAD:main") || !strings.Contains(p, "base: origin/main") {
+			t.Errorf("the prompt does not push to main:\n%s", p)
+		}
+	})
 }

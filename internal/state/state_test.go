@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -209,6 +211,300 @@ func TestStates(t *testing.T) {
 		r.write("docs/work-items/T-4.md", item("T-4", "done", "feature", "", "AC-1"))
 		if got := r.state(r.engine(nil), "T-4").State; got != Unready {
 			t.Fatalf("read the working tree: %s", got)
+		}
+	})
+}
+
+// out runs git in the clone and returns its trimmed output.
+func (r *repo) out(args ...string) string {
+	r.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = r.dir
+	b, err := cmd.Output()
+	if err != nil {
+		r.t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// parsed builds the engine with an adapter read by the real parser, so the
+// defaults (judges: unset means every known judge) are the ones a repository gets.
+func (r *repo) parsed(yml string) *Engine {
+	r.t.Helper()
+	a, err := adapter.Parse([]byte("items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+yml), "factory.yml")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	e, err := New(r.dir, a, nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return e
+}
+
+func verdict(v, sha string) string {
+	return "---\njudge: questions\nverdict: " + v + "\nsha: " + sha + "\n---\n\n## Kept for the owner\n\n- Which way?\n"
+}
+
+func hasNote(s State, part string) bool {
+	return slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, part) })
+}
+
+const (
+	openPlan   = "# plan\n\n## Owner questions\n\n1. Which way? Recommendation: left.\n\n## Answers taken\n\nNone.\n\n## Stages\n"
+	closedPlan = "# plan\n\n## Owner questions\n\nNone.\n\n## Answers taken\n\n- Which way: left (D-1, agent's choice).\n\n## Stages\n"
+	planPath   = "docs/work-items/T-7/plan.md"
+	judgedPath = "docs/work-items/T-7/judgments/questions.md"
+)
+
+func TestQuestionsJudge(t *testing.T) {
+	setup := func(t *testing.T) *repo {
+		r := newRepo(t)
+		r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
+		r.commit("file")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "-c", "feat/T-7-judged")
+		r.write("docs/work-items/T-7.md", item("T-7", "in-progress", "feature", "", "AC-1"))
+		r.write(planPath, openPlan)
+		r.commit("plan")
+		r.git("push", "-q", "-u", "origin", "feat/T-7-judged")
+		return r
+	}
+	push := func(r *repo, path, body string) {
+		r.write(path, body)
+		r.commit("edit " + path)
+		r.git("push", "-q")
+	}
+
+	t.Run("T-007 AC-1: open owner questions with no questions verdict at the plan's sha go to the questions judge", func(t *testing.T) {
+		r := setup(t)
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != Questioned || s.Next != "sf-judge-questions" || !hasNote(s, "no questions verdict") {
+			t.Fatalf("plan with questions, no verdict: %+v", s)
+		}
+
+		// A verdict at an older blob of the plan is stale: it counts as none.
+		old := r.out("hash-object", planPath)
+		push(r, planPath, openPlan+"\n1. AC-1, with the edge case.\n")
+		push(r, judgedPath, verdict("owner", old))
+		if s := r.state(r.parsed(""), "T-7"); s.State != Questioned || s.Next != "sf-judge-questions" || !hasNote(s, "stale") {
+			t.Fatalf("stale owner verdict: %+v", s)
+		}
+
+		// A sha too short to pin anything, a verdict the questions judge
+		// never writes, and a file that does not parse all count as none and
+		// never fail the engine.
+		cur := r.out("hash-object", planPath)
+		for _, body := range []string{verdict("owner", cur[:6]), verdict("fail", cur), "---\nverdict: [owner\n---\n", "no frontmatter\n"} {
+			push(r, judgedPath, body)
+			if s := r.state(r.parsed(""), "T-7"); s.State != Questioned {
+				t.Fatalf("verdict %q: %+v", body, s)
+			}
+		}
+
+		// judges: [] runs no judge: open questions go to the owner as before.
+		if s := r.state(r.parsed("judges: []\n"), "T-7"); s.State != NeedsOwner || s.Next != "owner" {
+			t.Fatalf("judges: []: %+v", s)
+		}
+		// A list without questions is the same.
+		if s := r.state(r.parsed("judges: [spec]\n"), "T-7"); s.State != NeedsOwner {
+			t.Fatalf("judges: [spec]: %+v", s)
+		}
+
+		// With no branch, a plan on the base with questions is judged too.
+		r.git("switch", "-q", "main")
+		r.write("docs/work-items/T-8.md", item("T-8", "pending", "feature", "", "AC-1"))
+		r.write("docs/work-items/T-8/plan.md", openPlan)
+		r.commit("T-8 planned through a filing PR")
+		r.git("push", "-q", "origin", "main")
+		if s := r.state(r.parsed(""), "T-8"); s.State != Questioned || s.Next != "sf-judge-questions" || s.Branch != "" {
+			t.Fatalf("plan on the base with questions: %+v", s)
+		}
+	})
+
+	t.Run("T-007 AC-3: an owner verdict at the plan's sha is needs-owner; a pass with no open questions is planned", func(t *testing.T) {
+		r := setup(t)
+		push(r, judgedPath, verdict("owner", r.out("hash-object", planPath)))
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != NeedsOwner || s.Next != "owner" || !hasNote(s, "kept questions for the owner") {
+			t.Fatalf("current owner verdict: %+v", s)
+		}
+		// The engine reads the sha as a prefix of the plan's blob.
+		push(r, judgedPath, verdict("owner", r.out("hash-object", planPath)[:7]))
+		if s := r.state(r.parsed(""), "T-7"); s.State != NeedsOwner {
+			t.Fatalf("owner verdict with a short sha: %+v", s)
+		}
+
+		// A current pass while questions are still open: the judge did not
+		// finish, and it is owed again.
+		push(r, judgedPath, verdict("pass", r.out("hash-object", planPath)))
+		if s := r.state(r.parsed(""), "T-7"); s.State != Questioned {
+			t.Fatalf("pass with open questions: %+v", s)
+		}
+
+		// The judge answers the question, moves it to Answers taken and
+		// passes at the plan's new blob.
+		r.write(planPath, closedPlan)
+		r.write(judgedPath, verdict("pass", r.out("hash-object", planPath)))
+		r.commit("questions judged")
+		r.git("push", "-q")
+		e := r.parsed("")
+		if s := r.state(e, "T-7"); s.State != Planned || s.Next != "sf-build" {
+			t.Fatalf("pass, no open questions: %+v", s)
+		}
+		v, ok := e.Verdict("origin/feat/T-7-judged", "T-7", "questions")
+		if !ok || v.Judge != "questions" || v.Verdict != "pass" || !strings.Contains(v.Body, "Kept for the owner") {
+			t.Fatalf("Verdict read back: %+v, %v", v, ok)
+		}
+	})
+}
+
+const testsPath = "docs/work-items/T-7/judgments/tests.md"
+
+func testsVerdict(v, sha string, findings ...string) string {
+	s := "---\njudge: tests\nverdict: " + v + "\nsha: " + sha + "\n---\n\n## Findings\n\n"
+	if len(findings) == 0 {
+		return s + "- no findings\n"
+	}
+	for _, f := range findings {
+		s += "- " + f + "\n"
+	}
+	return s
+}
+
+// builtRepo: T-7 filed on the base, claimed and planned on its pushed branch,
+// and built locally (not pushed, as the build step leaves it): code and a
+// test naming its one criterion.
+func builtRepo(t *testing.T) *repo {
+	t.Helper()
+	r := newRepo(t)
+	r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
+	r.commit("file")
+	r.git("push", "-q", "origin", "main")
+	r.git("switch", "-q", "-c", "feat/T-7-tested")
+	r.write("docs/work-items/T-7.md", item("T-7", "in-progress", "feature", "", "AC-1"))
+	r.write(planPath, closedPlan)
+	r.commit("plan")
+	r.git("push", "-q", "-u", "origin", "feat/T-7-tested")
+	r.write("x.go", "package x\n\nfunc X() int { return 1 }\n")
+	r.write("x_test.go", "package x\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {\n\tt.Run(\"T-7 AC-1: X is one\", func(t *testing.T) {})\n}\n")
+	r.commit("build")
+	return r
+}
+
+func TestTestsJudge(t *testing.T) {
+	// judge commits only the verdict file, as the judge step does.
+	judge := func(r *repo, body string) {
+		r.write(testsPath, body)
+		r.git("add", testsPath)
+		r.git("commit", "-qm", "docs(T-7): tests judged")
+	}
+
+	t.Run("T-009 AC-1: a built item with no tests verdict at the branch's head is next-stepped to the tests judge", func(t *testing.T) {
+		r := builtRepo(t)
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, "no tests verdict at the branch's head") || s.Branch != "feat/T-7-tested" {
+			t.Fatalf("built, no verdict: %+v", s)
+		}
+
+		// A verdict at an older commit, with different code since, is stale.
+		old := r.out("rev-parse", "HEAD")
+		r.write("x.go", "package x\n\nfunc X() int { return 2 }\n")
+		r.commit("fix X")
+		judge(r, testsVerdict("pass", old))
+		if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, "stale") || !hasNote(s, old[:7]) {
+			t.Fatalf("stale pass: %+v", s)
+		}
+
+		// A sha too short to pin anything, a verdict the tests judge never
+		// writes, a sha that is not a commit, a file that does not parse and
+		// one with no frontmatter all count as none and never fail the engine.
+		head := r.out("rev-parse", "HEAD")
+		for _, c := range []struct{ body, note string }{
+			{testsVerdict("pass", head[:6]), "not 7 to 64 hex digits"},
+			{testsVerdict("owner", head), "not pass or fail"},
+			{testsVerdict("pass", "-"+head[:7]), "not 7 to 64 hex digits"},
+			{testsVerdict("pass", strings.Repeat("a", 40)), "names no commit"},
+			{"---\nverdict: [pass\n---\n", "no tests verdict"},
+			{"no frontmatter\n", "no tests verdict"},
+		} {
+			judge(r, c.body)
+			if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, c.note) {
+				t.Fatalf("verdict %q, want a note with %q: %+v", c.body, c.note, s)
+			}
+		}
+
+		// judges: [] runs no judge, and a list without tests is the same:
+		// built goes to ship as before, whatever verdict file is there.
+		judge(r, testsVerdict("fail", r.out("rev-parse", "HEAD"), "x_test.go:6: asserts nothing; assert X()"))
+		for _, yml := range []string{"judges: []\n", "judges: [questions]\n"} {
+			if s := r.state(r.parsed(yml), "T-7"); s.State != Built || s.Next != "sf-ship" {
+				t.Fatalf("%s: %+v", strings.TrimSpace(yml), s)
+			}
+		}
+	})
+
+	t.Run("T-009 AC-2: a fail verdict at the head is refuted, next sf-build, with its findings in the notes; a pass is verified, next sf-ship", func(t *testing.T) {
+		r := builtRepo(t)
+		finding := "x_test.go:6: the subtest asserts nothing; call X() and compare with 1"
+		judge(r, testsVerdict("fail", r.out("rev-parse", "HEAD"), finding, "x.go:3: X is untested at zero; add a case"))
+		e := r.parsed("")
+		s := r.state(e, "T-7")
+		if s.State != Refuted || s.Next != "sf-build" || !hasNote(s, "the tests judge refuted the branch") || !slices.Contains(s.Notes, finding) {
+			t.Fatalf("current fail: %+v", s)
+		}
+		v, ok := e.Verdict("feat/T-7-tested", "T-7", "tests")
+		if !ok || v.Judge != "tests" || v.Verdict != "fail" || !slices.Equal(v.Findings(), []string{finding, "x.go:3: X is untested at zero; add a case"}) {
+			t.Fatalf("Verdict read back: %+v, %v, findings %q", v, ok, v.Findings())
+		}
+
+		// A commit that touches only items_dir keeps the verdict current.
+		r.write(planPath, closedPlan+"\n1. AC-1, again.\n")
+		r.commit("docs(T-7): plan edit")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Refuted {
+			t.Fatalf("after a plan edit: %+v", s)
+		}
+		// Any other change makes it stale: the judge is owed again.
+		r.write("x.go", "package x\n\nfunc X() int { return 1 } // fixed\n")
+		r.commit("fix(x): answer the findings (T-7)")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, "stale") {
+			t.Fatalf("after a code change: %+v", s)
+		}
+
+		// A pass at the new head, by a 7-digit prefix, is verified.
+		judge(r, testsVerdict("pass", r.out("rev-parse", "HEAD")[:7]))
+		if s := r.state(r.parsed(""), "T-7"); s.State != Verified || s.Next != "sf-ship" || !hasNote(s, "the tests judge passed the branch") {
+			t.Fatalf("current pass: %+v", s)
+		}
+
+		// Eleven findings give ten notes and one naming the file for the rest.
+		var many []string
+		for i := range 11 {
+			many = append(many, "x.go:"+strconv.Itoa(i+1)+": finding "+strconv.Itoa(i+1))
+		}
+		judge(r, testsVerdict("fail", r.out("rev-parse", "HEAD"), many...))
+		s = r.state(r.parsed(""), "T-7")
+		if s.State != Refuted || !slices.Contains(s.Notes, many[9]) || slices.Contains(s.Notes, many[10]) || !hasNote(s, "1 more finding in "+testsPath) {
+			t.Fatalf("eleven findings: %+v", s)
+		}
+
+		// A fail with no `- ` lines points at the file.
+		judge(r, "---\njudge: tests\nverdict: fail\nsha: "+r.out("rev-parse", "HEAD")+"\n---\n\n1. x.go:3: a numbered finding\n")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Refuted || !hasNote(s, "its findings are in "+testsPath) {
+			t.Fatalf("fail with no finding lines: %+v", s)
+		}
+
+		// A fix inside items_dir alone keeps the verdict current, so the build
+		// deletes the verdict with it: the item is built again, owed to the judge.
+		r.write(planPath, closedPlan+"\n1. AC-1, every fact with file:line.\n")
+		r.commit("docs(T-7): answer a plan finding")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Refuted {
+			t.Fatalf("after a fix inside items_dir: %+v", s)
+		}
+		r.git("rm", "-q", testsPath)
+		r.commit("fix(T-7): answer the findings")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" {
+			t.Fatalf("after deleting the verdict: %+v", s)
 		}
 	})
 }

@@ -7,14 +7,16 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | Process | Started by | Lives for | Talks to |
 |---|---|---|---|
 | `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline` |
-| `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log |
+| `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log; first, the plugin's location (`pluginDir`, D-014) |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
-| `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of `origin/main` |
-| `factory log` | the owner | one command | the run log file |
+| `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
+| `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
+| `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
+| `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing. The built-in `new` reads the item template from the base with `git show` and writes one new file into the checkout `factory` runs in; it never commits. The built-in `claim` runs `git fetch` on the base's remote and `git worktree add` in the main worktree, and everything else (`switch`, `commit`, `push -u`) in the item's worktree |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
-Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim, an id is taken by `make next-id` reading every branch, and each item has its own worktree. Parallel steps inside one run are T-006.
+Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim (`factory claim` names it from the item, so a second clone pushing the same claim is refused), an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. Parallel steps inside one run are T-006.
 
 ## Reading the state
 
@@ -27,8 +29,13 @@ sequenceDiagram
     participant E as state.Engine
     participant G as git
     participant F as gh (forge)
-    CLI->>G: git show origin/main:.claude/factory.yml
-    G-->>CLI: adapter (else the checkout's file)
+    CLI->>A: FromBase
+    A->>G: symbolic-ref refs/remotes/origin/HEAD (else origin/main)
+    A->>G: rev-parse --verify; show --end-of-options <default>:.claude/factory.yml
+    opt its base names another ref
+        A->>G: show --end-of-options <base>:.claude/factory.yml (once)
+    end
+    A-->>CLI: adapter (else the checkout's file)
     opt --fetch
         CLI->>G: git fetch --prune origin
     end
@@ -50,7 +57,7 @@ sequenceDiagram
 
 ## One step
 
-`factory step T-7` (`runner.Step`):
+`factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run` and `inception` do the same.
 
 ```mermaid
 sequenceDiagram
@@ -60,7 +67,7 @@ sequenceDiagram
     participant C as claude -p
     participant L as .git/factory
     R->>E: Of(T-7), brief.Build
-    R->>W: reuse, or git worktree add (branch, or detached at base)
+    R->>W: tools.Worktree: reuse, or git worktree add (branch, or detached at base; factory claim switches it onto the branch)
     loop attempt 1 .. retries+1
         R->>R: checkSession(adapter.session, --allow-cmd)
         R->>C: brief on stdin (attempt 1) or retryPrompt (--resume)
@@ -68,7 +75,10 @@ sequenceDiagram
         C-->>R: JSON result (session id, cost, turns)
         R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
         R->>E: New + Of(T-7)
-        alt state in step.to
+        alt the engine or Of fails
+            R->>L: runs.jsonl outcome stuck, error, nothing reached
+            Note over R: the step returns the error (BUG-003)
+        else state in step.to
             R->>L: runs.jsonl outcome advanced
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
@@ -87,7 +97,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 ## Inception
 
-`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that `origin/main` holds `.claude/factory.yml` and at least one work item the engine can read. There is no retry: a failed inception is stuck, logged, and returned as an error.
+`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`adapter.DefaultBranch`: `git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
 
 ## Failure and recovery
 
@@ -95,12 +105,17 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 |---|---|---|
 | `factory` killed at any point | Nothing was stored, so nothing is half-written. A session may have committed. | Run the command again; the state is re-derived from what the session left. |
 | `claude` exits with an error or prints no JSON | The attempt is logged with `error`. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
+| The fresh engine cannot be built, or cannot read the item, after a session | The attempt is logged `stuck` with its session, turns and cost, `reached` empty, and the engine's error (after the session's own, if any) in `error`; then `factory step` fails with `reading <ID> after the session: …`, and `factory run` stops, its table still showing that step and its cost (BUG-003). | Fix the cause (a fetch, a work item gone from the base), then run `factory step` again; the state is re-derived from what the session left. |
 | The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
-| One work item has broken frontmatter | Every command fails (BUG-002). | Fix the file on the base or the branch. |
-| The worktree already exists on another branch | It is reused as it is. | Remove it (`git worktree remove`) and run again. |
+| One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
+| No plugin is found for `step`, `run` or `inception` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |
+| The worktree already exists on another branch | The runner reuses it as it is; `factory claim` refuses to switch it and says which branch it is on. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
-| Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. | Take ids with `make next-id` right before writing (gotchas.md). |
+| A run log line is partial or not an entry (a kill mid-write) | `factory log` skips it and says `factory: skipped N unreadable lines in <path>` on stderr; exit 0. `--raw` prints it as it is. | Nothing; the next attempt appends a whole line. |
+| No run log yet (a fresh clone, or no session run) | `factory log` prints the header and a zero totals line, `--json` prints `[]`, `--raw` prints nothing; exit 0. Any other error opening the log is an error. | Nothing; the first session writes it. |
+| A tool fails, or is refused (an id that is not one, an unknown item, an override whose `{branch}` has no branch or a value outside the safe set) | `factory: tool <name>: …`, exit 1. A refusal runs nothing; a failing override's exit code is the error. Nothing is stored by the engine. | Fix the cause, or read the value from `$FACTORY_BRANCH` and the like in the override (D-012); run it again. |
+| Two sessions take the same id | Both branches exist; the later push conflicts or two items share an id. `factory next-id` sees an id once it is pushed, on any local branch, or on disk in any worktree of the clone; two clones asking before either pushes still get the same one. | Take ids with `factory next-id` right before writing, and push soon after (gotchas.md). |
 
 Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A step that ends stuck is reported in the table (`RESULT stuck`) and still exits 0, since stuck is an outcome, not an error.
 
@@ -113,6 +128,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 - **The engine runs no repository command.** The state function never runs a test, linter or gate; sessions and (planned) tools do, and the engine reads what they leave (D-001, D-007).
 - **One session per item at a time, in its own worktree.** Two sessions never share a worktree.
 - **Optional.** Any skill runs by hand in Claude Code, and a fix in an outage may skip the factory entirely; the engine reads the result the same way.
+- **The run log is append-only.** `runner.record` writes one `O_APPEND` line per attempt, before `Step` returns by any path once a session has run, an engine error included (BUG-003); `factory log` (`runner.ReadLog`, `runner.Report`) is its only reader, recomputes the report every time, and depends on no line order (D-013).
 - **Bounded.** Every loop has a bound: `retries` per step, `--max` and `--budget` per run, `max_budget_usd` per session.
 
 ### Where new runtime pieces plug in
@@ -120,14 +136,13 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | To add | Plug in at |
 |---|---|
 | Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
-| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path |
-| Parallel steps in one run (T-006) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
+| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017) |
+| Parallel steps in one run (T-006, parked by D-019: the platform runs sessions in parallel) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
 | Per-step model overrides (T-010) | Where `claude` builds `--model` and `--effort`, from the adapter |
-| `factory log` reporting (T-004) | A reader of `runs.jsonl`; the file stays append-only |
 
 ### Known limits
 
 - `status` asks the forge once per item with a branch; many open branches mean many `gh` calls.
 - `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped.
-- Sessions are found by the plugin only when the binary is `bin/factory` in this checkout or `FACTORY_PLUGIN_DIR` is set (T-005).
+- The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item.

@@ -119,6 +119,10 @@ type Ctx struct {
 	BaseBranch string
 	// Input is a project step's input file (the stakeholder brief).
 	Input string
+	// Tool gives the command that runs one of the engine's tools, for
+	// {{tool "name" args…}} (D-007, D-018 §7). Nil means
+	// `factory <name> <args>`, or `factory <name> <ID>` with none.
+	Tool func(name string, args ...string) string
 }
 
 // Render fills the step's body.
@@ -126,6 +130,12 @@ func (s Step) Render(c Ctx) (string, error) {
 	t, err := template.New(s.Step).Option("missingkey=error").Funcs(template.FuncMap{
 		"cmd":   c.Cmd,
 		"merge": func() string { return c.Merge },
+		"tool": func(name string, args ...string) string {
+			if c.Tool != nil {
+				return c.Tool(name, args...)
+			}
+			return factoryTool(name, c.ID, args)
+		},
 	}).Parse(s.Body)
 	if err != nil {
 		return "", err
@@ -150,6 +160,18 @@ var SkillCtx = Ctx{
 	Forge:      "github",
 	BaseBranch: "main",
 	Input:      "$ARGUMENTS",
+	// A skill run by hand has no adapter: it names the factory's own tool,
+	// which runs the repository's override if it has one.
+	Tool: func(name string, args ...string) string { return factoryTool(name, "$0", args) },
+}
+
+// factoryTool is `factory <name> <args>`, or `factory <name> <id>` with no
+// arguments.
+func factoryTool(name, id string, args []string) string {
+	if len(args) == 0 {
+		args = []string{id}
+	}
+	return "`factory " + name + " " + strings.Join(args, " ") + "`"
 }
 
 // SkillFile is the SKILL.md generated from the step.
