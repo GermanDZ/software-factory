@@ -345,3 +345,115 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 		}
 	})
 }
+
+// A fake claude for BUG-008: a ship session commits a fix outside
+// items_dir and ends there; a tests judge session passes the head.
+const fakeShipFix = `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-ship "*)
+  echo "fix $(date +%s%N)" >> fix.go
+  git add -A && git commit -qm "fix(x): BUG-1 what the review found" ;;
+"# sf-judge-tests "*)
+  sha=$(git rev-parse HEAD)
+  mkdir -p docs/work-items/BUG-1/judgments
+  printf -- '---\njudge: tests\nverdict: pass\nsha: %s\n---\n' "$sha" > docs/work-items/BUG-1/judgments/tests.md
+  git add -A && git commit -qm "docs(BUG-1): tests judged" ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+
+// verifiedRepo is bugRepo with BUG-1 claimed, a test naming AC-1 and a
+// passing tests verdict at the work, pushed: it reads verified.
+func verifiedRepo(t *testing.T) (root, dir string) {
+	t.Helper()
+	root, dir = bugRepo(t)
+	sh(t, dir, "git", "switch", "-q", "-c", "fix/BUG-1-thing")
+	sh(t, dir, "sed", "-i.bak", "s/status: pending/status: in-progress/", "docs/work-items/BUG-1.md")
+	sh(t, dir, "rm", "docs/work-items/BUG-1.md.bak")
+	if err := os.WriteFile(filepath.Join(dir, "x_test.go"), []byte("package x\n// t.Run(\"BUG-1 AC-1: fixed\")\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, dir, "git", "add", "-A")
+	sh(t, dir, "git", "commit", "-qm", "fix(x): BUG-1")
+	sha, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs/work-items/BUG-1/judgments"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-1/judgments/tests.md"), []byte("---\njudge: tests\nverdict: pass\nsha: "+strings.TrimSpace(string(sha))+"\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, dir, "git", "add", "-A")
+	sh(t, dir, "git", "commit", "-qm", "docs(BUG-1): tests judged")
+	sh(t, dir, "git", "push", "-q", "-u", "origin", "fix/BUG-1-thing")
+	sh(t, dir, "git", "switch", "-q", "--detach", "main")
+	return root, dir
+}
+
+func TestASessionThatSendsTheItemBack(t *testing.T) {
+	t.Run("BUG-008 AC-3: factory run runs the tests judge after a ship session that commits a fix and ends at built, rather than retrying the ship", func(t *testing.T) {
+		root, dir := verifiedRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeShipFix), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Judges: []string{"tests"}}
+		a.Defaults()
+		eng := func() (*state.Engine, error) { return state.New(dir, a, nil) }
+		if e, _ := eng(); e != nil {
+			if s, err := e.Of("BUG-1"); err != nil || s.State != state.Verified {
+				t.Fatalf("the fixture reads %v (%v), want verified", s.State, err)
+			}
+		}
+		r := &Runner{Root: dir, Claude: fake, Engine: eng}
+		got, err := r.Run(2, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("results %+v, want the ship then the judge", got)
+		}
+		if s := got[0]; s.Step != "ship" || s.From != state.Verified || s.To != state.Built || !s.Advanced || !s.SentBack || s.Attempts != 1 {
+			t.Errorf("the ship %+v, want sent back from verified to built on its one attempt", s)
+		}
+		if j := got[1]; j.Item != "BUG-1" || j.Step != "judge-tests" || j.From != state.Built || j.To != state.Verified || !j.Advanced {
+			t.Errorf("then %+v, want the tests judge on BUG-1 from built to verified", j)
+		}
+		p, _ := r.LogPath()
+		log, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, _ := os.Open(p)
+		defer f.Close()
+		entries, _, _ := ReadLog(f)
+		if len(entries) != 2 || entries[0].Outcome != "sent back" {
+			t.Errorf("run log, want the ship's line to read sent back:\n%s", log)
+		}
+		if rows := Report(entries); len(rows) != 1 || rows[0].Shipped != nil {
+			t.Errorf("report %+v: a ship sent back is not a ship", rows)
+		}
+	})
+
+	t.Run("BUG-008 AC-3: a ship that starts at built and ends there is retried, not sent back", func(t *testing.T) {
+		root, dir := verifiedRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeShipFix), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Judges: []string{}}
+		a.Defaults()
+		a.Session.Retries = 1
+		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+		res, err := r.Step("BUG-1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Step != "ship" || res.From != state.Built || res.Advanced || res.SentBack || res.Attempts != 2 {
+			t.Errorf("result %+v, want ship from built retried once and stuck", res)
+		}
+	})
+}

@@ -69,8 +69,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s %s: %s\n\n", st.Skill, id, s.Title)
-	fmt.Fprintf(&b, "You are one session doing one step. When you finish, `factory state %s` must read %s; the engine checks that from the repository, not from your report.\n\n",
-		id, orList(st.To))
+	back := ""
+	if len(st.Back) > 0 {
+		back = ", or " + orList(st.Back) + " when the step below sends it back"
+	}
+	fmt.Fprintf(&b, "You are one session doing one step. When you finish, `factory state %s` must read %s%s; the engine checks that from the repository, not from your report.\n\n",
+		id, orList(st.To), back)
 
 	b.WriteString("## Where the item stands\n\n")
 	fmt.Fprintf(&b, "- State: %s", s.State)

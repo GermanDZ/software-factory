@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -55,6 +56,7 @@ func (pr) Run(env Env) error {
 		ev.SHA = strings.TrimSpace(string(out))
 	}
 	gateText, gateOK, status := gateSection(env, wt, head)
+	testsText, testsOK, testsLine := testsSection(env, wt, head, ev.SHA)
 	body, notChecked := "", []string{}
 	for _, p := range templatePaths {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
@@ -78,9 +80,12 @@ func (pr) Run(env Env) error {
 	if !gateOK {
 		mine = append(mine, "- The gate: not a current pass (see Gate)")
 	}
+	if !testsOK {
+		mine = append(mine, "- The tests judge: "+testsLine)
+	}
 	mine = append(mine, "- CI on the forge: not read by the factory")
 	notChecked = append(mine, notChecked...)
-	body += "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+	body += "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
 
 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
 	s := Shipment{
@@ -88,7 +93,7 @@ func (pr) Run(env Env) error {
 		Base:   strings.TrimPrefix(adapter.Short(a.Base), remote+"/"),
 		Title:  fmt.Sprintf("%s: %s (%s)", typ, ev.Title, id),
 		Body:   body,
-		Draft:  !gateOK || ev.NotPassing() > 0,
+		Draft:  !gateOK || !testsOK || ev.NotPassing() > 0,
 		SHA:    head,
 		Gate:   status,
 	}
@@ -104,7 +109,7 @@ func (pr) Run(env Env) error {
 	}
 	state := "ready"
 	if s.Draft {
-		state = "draft: the gate or a criterion is not green; see Not checked"
+		state = "draft: the gate, the tests judge or a criterion is not green; see Not checked"
 	}
 	_, err = fmt.Fprintf(env.Stdout, "pr: pushed %s; %s (%s)\n", s.Branch, where, state)
 	return err
@@ -188,6 +193,73 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 		st.Description = "result " + rec.Result + " is neither pass nor fail"
 	}
 	return text + "\n", current && ours && rec.Result == "pass", st
+}
+
+// maxUnjudged caps the commits a stale verdict's Not checked line names.
+const maxUnjudged = 10
+
+// testsSection is the Tests judge section, whether a passing tests verdict
+// is current at head, and, when not, the Not checked line saying why
+// (BUG-008). The head is named by code, its last commit outside
+// items_dir, as the evidence table is, so a record committed after it
+// leaves the body as it was. It reads the verdict as Engine.tested does: Engine.Verdict,
+// and current when only items_dir changed since its sha
+// (Engine.OnlyItemsChangedSince, D-017 §1). With the adapter's judges not
+// naming tests no verdict is read and it counts as ok, as for the state.
+// Like the gate record, it only makes the pull request a draft; pr never
+// refuses for it (D-001, D-021 §4).
+func testsSection(env Env, wt, head, code string) (text string, ok bool, line string) {
+	e, id := env.Engine, env.Vars.ID
+	if !e.Adapter.Runs("tests") {
+		return "The adapter's judges do not name tests: no verdict is read.\n", true, ""
+	}
+	rel := path.Join(e.Adapter.ItemsDir, id, "judgments", "tests.md")
+	short := func(s string) string {
+		if len(s) > 7 {
+			return s[:7]
+		}
+		return s
+	}
+	h := "the pushed head (its code at " + short(code) + ")"
+	v, found := e.Verdict(head, id, "tests")
+	sha := strings.ToLower(strings.TrimSpace(v.SHA))
+	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+	switch {
+	case !found:
+		why := "no tests verdict (" + rel + ") at " + h
+		if v.Note != "" {
+			why += ": " + v.Note
+		}
+		return "No tests verdict covers " + h + ": " + why + ".\n", false, why + "; the judge has not seen this branch"
+	case !e.IsCommit(sha):
+		why := "the tests verdict's sha " + strconv.Quote(cell(v.SHA)) + " names no commit, so it counts as none"
+		return "No tests verdict covers " + h + ": " + why + ".\n", false, why
+	case !e.OnlyItemsChangedSince(sha, head):
+		var commits []string
+		if out, err := git(wt, "log", "--format=%h %s", "--abbrev=7", sha+".."+head, "--", ".", ":(exclude)"+e.Adapter.ItemsDir); err == nil {
+			commits = strings.Split(strings.TrimSpace(string(out)), "\n")
+			if len(commits) == 1 && commits[0] == "" {
+				commits = nil
+			}
+		}
+		named := "the branch changed outside " + e.Adapter.ItemsDir
+		if n := len(commits); n > 0 {
+			if n > maxUnjudged {
+				commits = append(commits[:maxUnjudged], fmt.Sprintf("and %d more", n-maxUnjudged))
+			}
+			named = "commits outside " + e.Adapter.ItemsDir + " the judge never saw: " + strings.Join(commits, "; ")
+		}
+		text = fmt.Sprintf("%s at %s (%s). It does not cover %s: %s.\n", rel, cell(short(sha)), cell(verdict), h, named)
+		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
+	}
+	text = fmt.Sprintf("%s at %s: %s. It covers %s: only %s changed since.\n", rel, short(sha), cell(verdict), h, e.Adapter.ItemsDir)
+	if verdict == "pass" {
+		return text, true, ""
+	}
+	if verdict == "fail" {
+		return text, false, "the tests judge failed the branch at " + short(sha) + " (see " + rel + ")"
+	}
+	return text, false, "the tests verdict at " + short(sha) + " is " + cell(verdict) + ", neither pass nor fail"
 }
 
 var notCheckedRe = regexp.MustCompile(`(?im)^##\s*not checked\s*$`)

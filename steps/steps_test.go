@@ -55,7 +55,7 @@ func TestStepsMatchTheGraph(t *testing.T) {
 			continue
 		}
 		skills = append(skills, s.Skill)
-		for _, n := range append(slices.Clone(s.From), s.To...) {
+		for _, n := range append(append(slices.Clone(s.From), s.To...), s.Back...) {
 			if !slices.Contains(state.Names(), state.Name(n)) {
 				t.Errorf("steps/%s.md: %q is not a state", s.Step, n)
 			}
@@ -84,6 +84,35 @@ func TestRenderFillsTheRepositorysCommands(t *testing.T) {
 			t.Errorf("rendered ship step lacks %q:\n%s", want, out)
 		}
 	}
+}
+
+func TestTheShipStepSendsAnUnjudgedFixBack(t *testing.T) {
+	t.Run("BUG-008 AC-3: the rendered ship step tells the session that a fix outside items_dir sends the branch back to the tests judge before factory pr, and the step may end at built", func(t *testing.T) {
+		s, err := Get("sf-ship")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(s.Back, []string{"built"}) || slices.Contains(s.To, "built") {
+			t.Errorf("the ship step's back is %v and to %v: want back [built], built not in to", s.Back, s.To)
+		}
+		out, err := s.Render(Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items", Forge: "github",
+			Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "Merge it.",
+			Tool: func(n string, args ...string) string { return "`factory " + n + " T-7`" }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fix := strings.Index(out, "A fix outside `docs/work-items` sends the branch back to the tests\n   judge")
+		end := strings.Index(out[max(fix, 0):], "end the session before `factory evidence T-7` and `factory pr T-7`")
+		run := strings.LastIndex(out, "Run `factory pr T-7`")
+		if fix < 0 || end < 0 || run < fix+end {
+			t.Errorf("the ship step does not send a fix outside items_dir back to the judge before factory pr:\n%s", out)
+		}
+		for _, want := range []string{"reads `built`, the factory runs sf-judge-tests", "Don't write a\n   tests verdict yourself"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("rendered ship step lacks %q:\n%s", want, out)
+			}
+		}
+	})
 }
 
 // The tests judge carries sf-ac-reviewer's rubric in its own body: a step

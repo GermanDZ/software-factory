@@ -270,7 +270,10 @@ func report(list []runner.Result) error {
 	total := 0.0
 	for _, r := range list {
 		out := "stuck"
-		if r.Advanced {
+		switch {
+		case r.SentBack:
+			out = "sent back"
+		case r.Advanced:
 			out = "advanced"
 		}
 		total += r.CostUSD
