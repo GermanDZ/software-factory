@@ -1,6 +1,6 @@
 # Physical view
 
-Where the factory runs, on what, and what it touches. Everything runs on the owner's machine, from a checkout; the only remote pieces are the git remote, the forge's API through `gh`, the Claude API through `claude`, and CI.
+Where the factory runs, on what, and what it touches. Everything runs on the owner's machine, from a checkout; the only remote pieces are the git remote, the forge's API through `gh`, the Claude API through `claude`, and GitHub Actions for releases (and `check.yml` when run by hand). The gate of record is local: `factory gate` runs `make check` on this machine and `factory pr` registers it on GitHub as the `factory/gate` commit status (D-022).
 
 ## Deployment at a glance
 
@@ -21,7 +21,7 @@ flowchart LR
     end
     ORIGIN[("origin<br/>GitHub, or a plain git remote")]
     API["Claude API"]
-    CI["GitHub Actions<br/>make check; on a v* tag, make dist and a release"]
+    CI["GitHub Actions<br/>on a v* tag, make dist and a release;<br/>check.yml by hand only"]
 
     FCO -- "factory --repo" --> MAIN
     FCO -- "finds" --> PLG
@@ -50,7 +50,7 @@ flowchart LR
 | Path tools | `factory-tool-<name>` executables in an absolute `PATH` directory | The operator's choice, like `--allow-cmd`: picked up by `factory tools` and `factory <name> <ID>` with no adapter change; run as `<file> <args>` (`<file> <ID>` for a tool that takes an item), no shell. The adapter's override of the same name wins; factory's own commands win over both (D-012). |
 | `claude` | `PATH` (`Runner.Claude`) | Headless sessions, `--output-format json`. Cost is charged to the owner's account; `session.max_budget_usd` and `run --budget` bound it. |
 | The remote | `origin`, GitHub here | Branches are claims; the adapter's `base` (`origin/main` here) is the ref the engine and the adapter are read from. |
-| CI | `.github/workflows/check.yml`, `ubuntu-latest`, Go from `go.mod` | `make check` on pushes to `main` and on pull requests; full history fetched, git identity set for the tests' temp repositories. |
+| CI | `factory gate` on the owner's machine; `.github/workflows/check.yml` (`ubuntu-latest`, Go from `go.mod`) on `workflow_dispatch` only | The gate of record is local: `factory gate` runs `make check` in the item's worktree and commits `gate.md` and `gate.log`, signed when the operator's git signs; `factory pr` posts it as the `factory/gate` commit status. Actions starts no job on this account (billing), so `check.yml` runs only by hand: full history fetched, git identity set for the tests' temp repositories (D-022). |
 | Releases | `.github/workflows/release.yml` on a pushed `v*` tag; GitHub releases of `GermanDZ/software-factory` | Refuses a tag that is not `v` plus `.claude-plugin/plugin.json`'s `version`; then `make check`, `make dist VERSION=<tag>`, and `gh release create` with `factory_darwin_arm64` and `factory_linux_amd64`. Only the owner pushes the tag (D-015). Actions pinned to commit SHAs. |
 
 ## Trust boundaries

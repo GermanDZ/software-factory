@@ -43,7 +43,7 @@ Before planning or building, read [the architecture](architecture/README.md): th
 
 ## 5. Ship and merge
 
-The ship step runs the factory's tools for the mechanics and keeps the judgment for the session (D-021). `factory gate <ID>` merges the base and runs `make check` in the item's worktree, committing the result to `<ID>/gate.md`. The session reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, fixes what they found (running the gate again), and writes what it left, with the reason, under `## Not checked` in `<ID>/ship-notes.md`. `factory evidence <ID>` prints the evidence table (one row per `AC-n`, the test by file:line, its result at the head); `factory pr <ID>` pushes and opens or updates the pull request with that table, the gate record and Not checked, as a draft while anything is red. The owner merges (`merge: owner`, D-004). A draft is not ready: say so.
+The ship step runs the factory's tools for the mechanics and keeps the judgment for the session (D-021). `factory gate <ID>` merges the base and runs `make check` in the item's worktree, committing the result to `<ID>/gate.md`. The session reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, fixes what they found (running the gate again), and writes what it left, with the reason, under `## Not checked` in `<ID>/ship-notes.md`. `factory evidence <ID>` prints the evidence table (one row per `AC-n`, the test by file:line, its result at the head); `factory pr <ID>` pushes and opens or updates the pull request with that table, the gate record and Not checked, as a draft while anything is red, then posts the `factory/gate` commit status on the sha it pushed, from `factory gate`'s record: `success` or `failure` for a current record, `pending` with the reason when there is none or it is stale. That status, `factory/gate`, posted by `factory pr` from `factory gate`'s record, is the check a pull request carries (D-022); GitHub Actions does not run on pull requests. The owner reads it, and can check the record from the branch (`gate.log`'s sha256, the tree, the signed commit), before merging (`merge: owner`, D-004). The status informs the merge; nothing requires it. A draft is not ready: say so.
 
 ## 6. Decisions
 
@@ -64,6 +64,7 @@ Everything a session learns goes into files before it ends: a trap into [`gotcha
 | Items parse; id equals file name; done items' criteria are named by tests | `tools/process/conformance_test.go` (`make check`) |
 | The architecture views name every package, state, step and field, quote real tests, and link to real files | `tools/process/architecture_test.go` (`make check`) |
 | Skills match steps; steps match the graph | `steps/steps_test.go` |
-| Format, vet, tests, build | `make check`, and CI on every push and pull request |
+| Format, vet, tests, build | `make check`, run by `factory gate` in the item's worktree; `factory/gate`, posted by `factory pr` from that record, is the check a pull request carries (`.github/workflows/check.yml` runs only on `workflow_dispatch`, D-022) |
+| The gate record's log and signature | `gate.md`'s `log_sha256`, `tree` and `signed`, checked by whoever reads the branch |
 | State and next step | `bin/factory status`, read from git |
 | Merge | the owner |

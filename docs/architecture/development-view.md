@@ -21,7 +21,7 @@ tools/process/          this repository's own conformance tests (not part of the
 docs/                   vision, design, process, architecture, decisions, work items, gotchas
 .claude/factory.yml     this repository's own adapter (D-004)
 Makefile                build, test, lint, check, skills, roadmap, next-id, dist
-.github/workflows/      check.yml: make check on every push to main and every pull request;
+.github/workflows/      check.yml: make check, on workflow_dispatch only (the gate of record is factory gate, D-022);
                         release.yml: make dist and a GitHub release on a v* tag (D-015)
 ```
 
@@ -132,7 +132,7 @@ Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fet
 | `make build` | `go build -o bin/factory ./cmd/factory` |
 | `make test` | `go test -count=1 ./...` |
 | `make lint` | `gofmt -l` must be empty; `go vet ./...` |
-| `make check` | lint, test, build; CI runs it (`.github/workflows/check.yml`, Go from `go.mod`) |
+| `make check` | lint, test, build; `factory gate` runs it as the gate of record, posted by `factory pr` as `factory/gate` (`.github/workflows/check.yml` runs it on `workflow_dispatch` only, D-022) |
 | `make skills` | regenerate `skills/` from `steps/`, then check |
 | `make roadmap` | `bin/factory --fetch --offline status --all` |
 | `make status` | `bin/factory --fetch status` |
