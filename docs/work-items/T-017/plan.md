@@ -2,10 +2,11 @@
 
 ## Owner questions
 
-None. Nothing here changes scope, safety or privacy (D-005): the column reports and gates nothing (D-001), runs only the repository's own `commands.test` with the same safe-path rule as today (D-012 §2, D-021 §3), and every other call is a default below marked "(agent's choice)".
+None.
 
 ## Answers taken
 
+- No owner question: nothing here changes scope, safety or privacy (D-005): the column reports and gates nothing (D-001), runs only the repository's own `commands.test` with the same safe-path rule as today (D-012 §2, D-021 §3), and every other call is a default below marked "(agent's choice)".
 - The tool reports and never gates; the engine derives no state from the column (D-001 §3, D-007 §1, D-019 §4, and the item's Scope).
 - Tests run per distinct expanded `commands.test` line, never one test picked inside a file and never by parsing output (D-021 §3). The base run keeps that granularity.
 - Placeholders in `commands.test` are `{paths}` and `{packages}` only, never spliced when unsafe (D-012 §2, D-021 §3). The base run reuses `expandTest` as is.
