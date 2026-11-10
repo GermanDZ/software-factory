@@ -58,7 +58,7 @@ func fixture(t *testing.T, decisions string) *state.Engine {
 
 	a := &adapter.Adapter{ItemsDir: "docs/work-items", Base: "origin/main", TestGlobs: []string{"*_test.go"},
 		Order: []string{"priority", "id"}, SkipPlanKinds: []string{"bug", "chore"}, Merge: "owner",
-		Decisions: decisions, ReadFirst: []string{"CLAUDE.md"},
+		Decisions: decisions, ReadFirst: adapter.ReadList{"all": {"CLAUDE.md"}},
 		Commands: map[string]string{"gate": "make check", "test": "go test {packages}"}}
 	e, err := state.New(dir, a, nil)
 	if err != nil {
@@ -339,7 +339,7 @@ func questionsFixture(t *testing.T) *state.Engine {
 
 	a := &adapter.Adapter{ItemsDir: "docs/work-items", Base: "origin/main", TestGlobs: []string{"*_test.go"},
 		Order: []string{"priority", "id"}, SkipPlanKinds: []string{"bug", "chore"}, Merge: "owner",
-		Decisions: "docs/decisions", ReadFirst: []string{"CLAUDE.md"},
+		Decisions: "docs/decisions", ReadFirst: adapter.ReadList{"all": {"CLAUDE.md"}},
 		Commands: map[string]string{"gate": "make check"}, Judges: []string{"questions"}}
 	e, err := state.New(dir, a, nil)
 	if err != nil {
@@ -613,4 +613,23 @@ func TestTestsJudgeBrief(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestHeading(t *testing.T) {
+	doc := []byte("# Top\n\n## One ##\n\none\n\n~~~~\n## fenced\n~~~\n## still fenced\n~~~~\n\n## Two\n\ntwo\n")
+	for _, c := range []struct {
+		frag, want string
+		ok         bool
+	}{
+		{"one", "## One ##\n\none\n\n~~~~\n## fenced\n~~~\n## still fenced\n~~~~", true},
+		{"Two", "## Two\n\ntwo", true},
+		{"top", strings.TrimSpace(string(doc)), true},
+		{"fenced", "", false},
+		{"three", "", false},
+	} {
+		got, ok := Heading(doc, c.frag)
+		if ok != c.ok || got != c.want {
+			t.Errorf("Heading(%q) = %q, %v; want %q, %v", c.frag, got, ok, c.want, c.ok)
+		}
+	}
 }

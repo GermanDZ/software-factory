@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
@@ -31,12 +32,13 @@ type Brief struct {
 	// Parts tile Text in order: their Bytes sum to len(Text). A part the
 	// step does not read is absent (D-026 §5).
 	Parts []Part
-	// ReadFirst sizes each path the read_first part lists, at the item's ref.
+	// ReadFirst sizes each entry the read_first part lists, at the item's
+	// ref: a whole file, or the section a path#heading entry names.
 	ReadFirst []File
 }
 
 // Part is one block of a brief and its size: head, step, read_first,
-// commands, item, plan, items, decisions, or "decision D-NNN".
+// "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
 type Part struct {
 	Name  string `json:"name"`
 	Bytes int    `json:"bytes"`
@@ -138,14 +140,28 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 
 	mark("step")
 	readFirst := []File{}
-	if wants(st, "read_first") && len(a.ReadFirst) > 0 {
-		b.WriteString("\n## Read first\n\nThe repository's rules; read them before changing anything.\n\n")
-		for _, p := range a.ReadFirst {
-			fmt.Fprintf(&b, "- `%s`\n", p)
-			readFirst = append(readFirst, fileAt(e, ref, p))
+	var sections []sectionAt
+	if entries := a.ReadFirst.For(st.Step); wants(st, "read_first") && len(entries) > 0 {
+		b.WriteString("\n## Read first\n\nThe repository's rules; read them before changing anything. A `path#heading` entry is that section only, copied below.\n\n")
+		for _, p := range entries {
+			f, sec := entryAt(e, ref, p)
+			readFirst = append(readFirst, f)
+			switch {
+			case sec != "":
+				fmt.Fprintf(&b, "- `%s` (below)\n", p)
+				sections = append(sections, sectionAt{p, sec})
+			case f.Bytes == nil && strings.Contains(p, "#"):
+				fmt.Fprintf(&b, "- `%s` (%s)\n", p, f.Note)
+			default:
+				fmt.Fprintf(&b, "- `%s`\n", p)
+			}
 		}
 	}
 	mark("read_first")
+	for _, sec := range sections {
+		fmt.Fprintf(&b, "\n### `%s`\n\n%s\n", sec.entry, fence([]byte(sec.text)))
+		mark("section " + sec.entry)
+	}
 
 	if len(a.Commands) > 0 {
 		b.WriteString("\n## Commands\n\n")
@@ -244,6 +260,96 @@ func merge(parts []Part) []Part {
 		out = append(out, p)
 	}
 	return out
+}
+
+// sectionAt is a read_first section the brief inlines.
+type sectionAt struct{ entry, text string }
+
+// entryAt resolves a read_first entry at ref: a path is sized as a whole
+// file; path#heading is that section, returned with its size. A missing
+// file or heading is a note, never an error (D-001, D-027 §4).
+func entryAt(e *state.Engine, ref, entry string) (File, string) {
+	path, frag, ok := strings.Cut(entry, "#")
+	if !ok {
+		return fileAt(e, ref, entry), ""
+	}
+	f := File{Path: entry}
+	doc, found := e.Show(ref, path)
+	if !found {
+		f.Note = "missing: no file " + path + " at " + adapter.Short(ref)
+		return f, ""
+	}
+	sec, found := Heading(doc, frag)
+	if !found {
+		f.Note = "missing: no heading " + frag + " in " + path + " at " + adapter.Short(ref)
+		return f, ""
+	}
+	n := int64(len(sec))
+	f.Bytes = &n
+	return f, sec
+}
+
+var headingRe = regexp.MustCompile(`^(#{1,6})[ \t]+(.*?)[ \t#]*$`)
+
+// Heading is the section of a markdown doc under the heading frag names,
+// by its text or its GitHub anchor slug, case-insensitively: from the
+// heading to the next heading of the same or a higher level, outside fenced
+// code (D-027 §2).
+func Heading(doc []byte, frag string) (string, bool) {
+	lines := strings.SplitAfter(string(doc), "\n")
+	start, level := -1, 0
+	inFence := ""
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if inFence != "" {
+			if strings.HasPrefix(t, inFence) && strings.Trim(t, inFence[:1]) == "" {
+				inFence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			inFence = t[:3]
+			for _, c := range t[3:] {
+				if c != rune(inFence[0]) {
+					break
+				}
+				inFence += inFence[:1]
+			}
+			continue
+		}
+		m := headingRe.FindStringSubmatch(strings.TrimRight(l, "\r\n"))
+		if m == nil {
+			continue
+		}
+		if start >= 0 {
+			if len(m[1]) <= level {
+				return strings.TrimRight(strings.Join(lines[start:i], ""), " \t\r\n"), true
+			}
+			continue
+		}
+		if strings.EqualFold(m[2], frag) || slug(m[2]) == strings.ToLower(frag) {
+			start, level = i, len(m[1])
+		}
+	}
+	if start < 0 {
+		return "", false
+	}
+	return strings.TrimRight(strings.Join(lines[start:], ""), " \t\r\n"), true
+}
+
+// slug is a heading's anchor as GitHub writes it: lower case, punctuation
+// dropped, spaces as hyphens.
+func slug(heading string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(heading) {
+		switch {
+		case r == ' ':
+			b.WriteRune('-')
+		case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // fileAt sizes a read_first path at ref.
