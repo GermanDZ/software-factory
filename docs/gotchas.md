@@ -34,6 +34,14 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 - **`-trimpath` drops `-ldflags` from the build info.** `cmd/go` records `-ldflags` only when `-trimpath` is off (`cmd/go/internal/load/pkg.go`), so `go version -m dist/factory_*` shows no `main.version`. The version is still there: run the binary, or look for the string in it (`cmd/factory/dist_test.go`).
 - **Go embeds no VCS information when building in a git worktree.** `cmd/go` finds the git root only where `.git` is a directory (`cmd/go/internal/vcs/vcs.go`, `isDir: true`), and a worktree's `.git` is a file. So `make build` in `../software-factory-worktrees/<ID>` gives a binary whose module version is `(devel)` and whose `factory version` prints `dev`, while the same build in the main checkout or in CI prints a pseudo-version. A test that needs a stamped build makes its own repository (`verModule` in `cmd/factory/version_test.go`).
 
+## Reading the forge
+
+- **Don't find an item's pull request by branch name.** Rework branches carry the reworked item's id (`fix/T-001-judges-default`, PR 17), and so do filing branches (`docs/BUG-008-file`). `log --outcomes` matches on the merge commit: the first first-parent commit of the base at which the item reads `status: done` (D-025).
+- **`gh pr list --json commits` fails from 50 pull requests on.** It asks for each commit's authors too, and pages 100 at a time, so GitHub refuses the query ("requesting up to 1,000,000 possible nodes"); `--limit 49` is the most it takes, and its default limit is 30. `outcome.GitHub` runs its own `gh api graphql --paginate` query with no authors, reshaped by `--jq` into one object per pull request. Its `commits(first: 100)` caps each pull request: one with more under-counts.
+- **A tests verdict is stale at most merged heads**, because `factory gate` merges the base after the judge. Whether the judge passed an item is read from the verdict file at the merge, not from `tested`'s currency rule (D-025 §5).
+- **`git log --first-parent -- <path>` on a merge commit diffs against the first parent**, which is what makes the merge, not the branch's `docs(<ID>): done`, the first done commit. Under fast-forward merges the chain runs through the branch, so a `fix` on the branch after its done commit counts as rework (logical view, Known limits).
+- **`log --outcomes`' fake `gh` must answer `api graphql` itself** and fail on anything else: a fake that answers nothing with exit 0 lets the test pass on dashes.
+
 ## Steps and skills
 
 - **Never edit `skills/*/SKILL.md`.** They are generated; `go test ./steps` fails until you run `go test ./steps -update` after editing `steps/*.md`.

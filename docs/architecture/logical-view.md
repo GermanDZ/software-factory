@@ -202,7 +202,7 @@ M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), per-step mode
 | A part of the brief | A new `reads` key and a block in `brief.Build` guarded by `wants` |
 | An adapter field | `adapter.Adapter`, `defaults()`, the table above, `examples/*.yml`, the inception step |
 | A work-item field | `items.Item`, the table above, [process.md §1](../process.md#1-work-items), `_TEMPLATE.md`, `TestWorkItemsAreWellFormed` |
-| A forge | `state.PRLookup` and its choice in `cmd/factory` for reading; `tools.Forge` and `forgeFor` for `factory pr` writing (see the [development view](development-view.md#for-the-next-milestones)) |
+| A forge | `state.PRLookup` and its choice in `cmd/factory` for reading, and `outcome.Forge` for the merged pull requests `log --outcomes` reads; `tools.Forge` and `forgeFor` for `factory pr` writing (see the [development view](development-view.md#for-the-next-milestones)) |
 
 ### Known limits
 
@@ -210,5 +210,6 @@ M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), per-step mode
 - `status: in-progress` with no branch reads `ready` with a note; status is not a claim.
 - A plan has no structure the engine reads beyond its owner questions.
 - A `questioned` item with no branch (a plan merged through a filing pull request) is not picked by `factory run`, which takes only items with a branch; brief or step it by id.
+- `log --outcomes` takes an item's merge as the first first-parent commit of the base at which its file reads `status: done`. Under a merge commit that is the merge; under fast-forward merges (`forge: none`) the first-parent chain runs through the branch, so it is the branch's own `docs(<ID>): done` commit, and a `fix` on the branch after it counts as rework (D-025).
 - A branch merged by squash or rebase is not held by the base, so it still claims the item offline until it is deleted; online its merged pull request releases it. One merged by fast-forward claims until the base moves on (D-020).
 - A plan the owner answers only in part is `questioned` again, and the judge runs once more (one session).
