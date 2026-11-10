@@ -395,10 +395,10 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 **Steps.**
 
 1. `factory gate <ID>` (`internal/tools/gate.go`) checks the item's worktree as `done` does (`itemWorktree`) and that no tracked file there is modified, and that the adapter has `commands.gate`. It fetches the base's remote and merges the base's full ref with `--no-edit`; a conflict is aborted and named, and nothing is recorded. It runs the gate command with `/bin/sh -c` in the worktree and commits `<items_dir>/<ID>/gate.md` (`tool`, `command`, `sha` the merged head, `result`, `exit`, the last 30 lines), exiting 1 when the command failed.
-2. `factory evidence <ID>` (`internal/tools/evidence.go`) checks the same, reads the item at the worktree's `HEAD`, finds each criterion's tests with `git grep` of `state.CriterionPattern` over `test_globs` (the names `built` counts), runs `commands.test` once per distinct line with `{paths}` or `{packages}` filled, and prints one row per `AC-n`: `file:line`s or `none`, and `pass`, `fail`, `none` or `not run (…)`. It exits 1 when a row is not `pass`.
+2. `factory evidence <ID>` (`internal/tools/evidence.go`) checks the same, reads the item at the worktree's `HEAD`, finds each criterion's tests with `git grep` of `state.CriterionPattern` over `test_globs` (the names `built` counts), runs `commands.test` once per distinct line with `{paths}` or `{packages}` filled, and prints one row per `AC-n`: `file:line`s or `none`, and `pass`, `fail`, `none` or `not run (…)`. Then (`internal/tools/onbase.go`) it makes a detached scratch worktree in the temporary directory at `git merge-base HEAD <base>`, checks out over it every file at `HEAD` matching `test_globs` (listed with `git ls-files`), runs the same lines there and fills the `On base` column: `green`, `red (fails)` or `red (does not build)` (a failed line is run again as `commands.test_build` when the adapter has it), else `red (fails or does not build)`; a row the head could not run keeps its word. Under the table it lists the criteria green on the base as passing without the change, and the column's limits. It exits 1 when a row's head result is not `pass`; the base column never changes the exit.
 3. `factory pr <ID>` (`internal/tools/pr.go`, `forge.go`) builds the body from the template, `ship-notes.md`, the evidence, `gate.md` (current by `OnlyItemsChangedSince`) and Not checked, then through `tools.Forge`: with `github` it pushes and creates or edits the branch's open pull request with `gh` (a draft while anything is not green); with `none` it commits `shipped.md` when it changed and pushes.
 
-**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir`, so a current tests verdict stays current. The tools report the repository's own result; they grade nothing, and read no CI; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted.
+**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir`, so a current tests verdict stays current. The tools report the repository's own result; they grade nothing, and read no CI; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. The scratch worktree is removed (`git worktree remove --force`, then `prune`) on every path out, a failing test included; the item's worktree, branch and index are never touched. `pr` never refuses for a red result: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted.
 
 **Tests.**
 
@@ -406,12 +406,15 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `cmd/factory/ship_test.go` `TestGate` "a failing gate is recorded as fail with its exit, committed, and exits 1"
 - `cmd/factory/ship_test.go` `TestEvidence` "T-013 AC-2: factory evidence prints one row per AC-n with the test by file:line, or none, and the test command's result at the head"
 - `cmd/factory/ship_test.go` `TestEvidence` "a test path outside the safe set is not run"
+- `cmd/factory/ship_test.go` `TestEvidence` "T-017 AC-1: factory evidence has an On base column per AC-n, red when the test fails or does not build on the base with the branch's tests laid over it, green when it passes"
+- `cmd/factory/ship_test.go` `TestEvidence` "T-017 AC-2: a criterion green on the base is listed under the table as passing without the change, and evidence exits 0"
+- `cmd/factory/ship_test.go` `TestEvidence` "T-017 AC-3: the scratch worktree is removed and the item's worktree, branch and index are as they were"
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates"
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit"
 - `cmd/factory/ship_test.go` `TestPR` "a stale gate record opens a draft and says so"
 - `internal/brief/brief_test.go` `TestBrief` "T-013 AC-4: the ship brief calls gate, evidence and pr as tools and keeps only the review, the fixes and the merge rule"
 
-**Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes.
+**Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes; a killed `evidence` leaving its scratch worktree registered (`git worktree prune` clears it once the directory is gone).
 
 ## Planned scenarios (not built yet)
 
@@ -422,7 +425,6 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
-| The evidence table says whether each criterion's test fails on the base's code | `evidence` runs the naming tests in a scratch worktree at the base | T-017 | D-019 |
 | The owner sees time to merge, commits after opening and fixes after the merge, split by the tests verdict | A report derived from the forge and the base's log | T-019 | D-019 |
 | The run log records tokens and the brief's size by part | `runner.Entry`, `factory brief --json`, `factory log` | T-020 | D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |

@@ -12,6 +12,7 @@ commands:
   gate: make check
   fast: make lint test
   test: go test -count=1 {packages}
+  test_build: go test -count=1 -vet=off -run '^$' {packages}
   lint: make lint
   skills: make skills
   next_id: make next-id P={prefix}

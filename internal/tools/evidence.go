@@ -15,9 +15,11 @@ import (
 
 // evidence is the built-in evidence <ID> (D-007 §1, D-021 §3): one row per
 // AC-n of the item as its branch's head holds it, the tests that name it by
-// file:line, and the result of the adapter's test command run on them. It
-// prints the table; it records nothing and grades nothing. It exits 1 when
-// a row is not pass, after the whole table.
+// file:line, the result of the adapter's test command run on them, and the
+// result of the same lines on the base's code with the branch's tests laid
+// over it (On base, T-017). It prints the table; it records nothing and
+// grades nothing. It exits 1 when a row's head result is not pass, after
+// the whole table; the On base column never changes that.
 type evidence struct{}
 
 func (evidence) Name() string   { return "evidence" }
@@ -49,15 +51,21 @@ type Evidence struct {
 	ID, SHA, Command string
 	Title            string // the item's title at SHA
 	Rows             []EvidenceRow
+	// BaseSHA is the merge base the On base column ran at; empty when it
+	// did not run. BaseSplit is whether commands.test_build told a failed
+	// test from one that does not build there.
+	BaseSHA   string
+	BaseSplit bool
 }
 
 // EvidenceRow is one criterion: its line in the item, the tests naming it
 // as file:line, and the result: pass, fail, none (no test names it) or
-// not run (…).
+// not run (…). Base is the same lines' result on the base: green, red (…),
+// or the head's none / not run (…). AC is the criterion's id.
 type EvidenceRow struct {
-	Criterion string
-	Tests     []string
-	Result    string
+	Criterion, AC string
+	Tests         []string
+	Result, Base  string
 }
 
 // NotPassing is the number of rows whose result is not pass.
@@ -74,7 +82,7 @@ func (e Evidence) NotPassing() int {
 // Table is the markdown table, with pipes in criterion text escaped.
 func (e Evidence) Table() string {
 	var b strings.Builder
-	b.WriteString("| Criterion | Test | Result |\n|---|---|---|\n")
+	b.WriteString("| Criterion | Test | Result | On base |\n|---|---|---|---|\n")
 	for _, r := range e.Rows {
 		test := "none"
 		if len(r.Tests) > 0 {
@@ -84,19 +92,39 @@ func (e Evidence) Table() string {
 			}
 			test = strings.Join(cells, "<br>")
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", cell(r.Criterion), cell(test), r.Result)
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", cell(r.Criterion), cell(test), r.Result, r.Base)
 	}
 	return b.String()
 }
 
-// Markdown is the line naming the item, the commit and the command, then
-// the table.
+// Markdown is the line naming the item, the commit and the command, the
+// table, and, when the On base column ran, the criteria green there and
+// the column's limits.
 func (e Evidence) Markdown() string {
 	cmd := e.Command
 	if cmd == "" {
 		cmd = "no test command"
 	}
-	return fmt.Sprintf("Evidence for %s at %s (`%s`):\n\n%s", e.ID, e.SHA[:7], cmd, e.Table())
+	s := fmt.Sprintf("Evidence for %s at %s (`%s`):\n\n%s", e.ID, e.SHA[:7], cmd, e.Table())
+	if e.BaseSHA == "" {
+		return s
+	}
+	var green []string
+	for _, r := range e.Rows {
+		if r.Base == baseGreen {
+			green = append(green, r.AC)
+		}
+	}
+	if len(green) > 0 {
+		s += fmt.Sprintf("\nPassing without the change (green on %s): %s.\n", e.BaseSHA[:7], strings.Join(green, ", "))
+	}
+	s += fmt.Sprintf("\nOn base runs the same lines at %s, the merge base, with the branch's test files over it: "+
+		"a file or a package, not one test, so a red one can hide a green test beside it; "+
+		"`does not build` is a weaker red than a failed assertion.", e.BaseSHA[:7])
+	if !e.BaseSplit {
+		s += " With no commands.test_build, a failed test and one that does not build read alike."
+	}
+	return s + "\n"
 }
 
 func cell(s string) string {
@@ -136,12 +164,13 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 		ran[line] = cmd.Run() == nil
 		return ran[line]
 	}
+	var rowFiles [][]string
 	for _, text := range it.Acceptance {
 		m := acRe.FindStringSubmatch(text)
 		if m == nil {
 			continue
 		}
-		row := EvidenceRow{Criterion: strings.TrimSpace(text)}
+		row := EvidenceRow{Criterion: strings.TrimSpace(text), AC: m[1]}
 		files, locs, err := naming(wt, sha, state.CriterionPattern(id, m[1]), a.TestGlobs)
 		if err != nil {
 			return Evidence{}, err
@@ -167,7 +196,9 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 			}
 		}
 		ev.Rows = append(ev.Rows, row)
+		rowFiles = append(rowFiles, files)
 	}
+	fillBase(env, wt, sha, &ev, rowFiles)
 	return ev, nil
 }
 
