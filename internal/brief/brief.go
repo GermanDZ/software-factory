@@ -198,8 +198,8 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/")),
 		Forge:      a.Forge,
 		BaseBranch: strings.TrimPrefix(base, "origin/"),
-		Tool: func(name string) string {
-			return tools.Render(a, name, v)
+		Tool: func(name string, args ...string) string {
+			return tools.Render(a, name, v, args...)
 		},
 	}
 }

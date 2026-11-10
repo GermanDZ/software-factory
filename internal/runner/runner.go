@@ -26,6 +26,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -387,8 +388,6 @@ var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
 // never by the repository alone.
 var SafeCommands = []string{"make", "go", "gofmt", "git", "npm", "cargo", "mvn", "gradle", "ls", "cat", "grep", "mkdir"}
 
-var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
-
 // checkSession refuses session settings that would let the repository
 // itself widen what its sessions may do. The adapter is a file any merged
 // branch can change, so it may pick a supervised mode and name scoped
@@ -412,33 +411,13 @@ func checkSession(s adapter.Session, extra []string) (kept, dropped []string, er
 	return kept, dropped, nil
 }
 
-// worktree is the item's own worktree: reused when it exists, made on the
-// item's branch when one claims it, else detached at the base for the
-// session to branch in.
+// worktree is the item's own worktree, made by tools.Worktree: reused when
+// it exists, made on the item's branch when one claims it, else detached
+// at the base for the session to claim in (factory claim switches it onto
+// the branch).
 func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
-	if !idRe.MatchString(id) {
-		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
-	}
-	path := e.Adapter.WorktreePath(r.Root, id)
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
-	}
 	_, branch := e.Ref(id)
-	args := []string{"worktree", "add", "--detach", path, e.Adapter.Base}
-	if branch != "" {
-		if _, err := gitOut(r.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
-			args = []string{"worktree", "add", path, branch}
-		} else {
-			args = []string{"worktree", "add", "--track", "-b", branch, path, "origin/" + branch}
-		}
-	}
-	if _, err := gitOut(r.Root, args...); err != nil {
-		return "", err
-	}
-	return path, nil
+	return tools.Worktree(r.Root, e.Adapter, id, branch)
 }
 
 func (r *Runner) logDir() (string, error) {

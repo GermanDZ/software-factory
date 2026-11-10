@@ -114,7 +114,7 @@ A step's body calls a tool as `{{tool "claim"}}`, which renders to the command t
 
 **Pluggable by design.** Every tool has a default in Go and three ways to swap or extend it:
 
-1. **The adapter overrides by name**: `tools: {claim: "bin/claim {id}"}` makes `{{tool "claim"}}` render the repository's command, and the runner runs that instead. This is how kaze keeps `bin/worktree` and studiolo keeps `make next-id`.
+1. **The adapter overrides by name**: `tools: {claim: "bin/claim {id}"}` makes `{{tool "claim"}}` render the repository's command, and the runner runs that instead. An override that reads `$FACTORY_*` or `$1`, or a call with arguments, renders as `factory claim <ID>` with the line beside it, since only `factory` sets those (D-018 §7). This is how kaze keeps `bin/worktree` and studiolo keeps `make next-id`.
 2. **The forge is an interface**: look a pull request up, open one, merge one. GitHub and none exist; another forge is one implementation chosen by `forge:`.
 3. **An executable on the path** named `factory-tool-<name>` is picked up as a tool, for a tool no repository's adapter should have to name.
 

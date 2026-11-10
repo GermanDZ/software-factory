@@ -174,6 +174,91 @@ func TestBrief(t *testing.T) {
 		}
 	})
 
+	t.Run("T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push", func(t *testing.T) {
+		root := t.TempDir()
+		up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
+		run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
+		run(t, root, "git", "clone", "-q", up, dir)
+		run(t, dir, "git", "config", "user.email", "t@example.com")
+		run(t, dir, "git", "config", "user.name", "t")
+		write(t, dir, "docs/work-items/T-1.md", "---\nid: T-1\ntitle: first\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n")
+		run(t, dir, "git", "add", "-A")
+		run(t, dir, "git", "commit", "-qm", "init")
+		run(t, dir, "git", "push", "-q", "origin", "main")
+		a := &adapter.Adapter{ItemsDir: "docs/work-items", Base: "origin/main", TestGlobs: []string{"*_test.go"},
+			Order: []string{"priority", "id"}, Merge: "owner", Commands: map[string]string{"gate": "make check"}}
+		e, err := state.New(dir, a, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := map[string]string{}
+		for _, step := range []string{"", "sf-build"} {
+			b, err := Build(e, "T-1", step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text[b.Step.Step] = b.Text
+		}
+		for _, step := range []string{"plan", "build"} {
+			body, ok := text[step]
+			if !ok {
+				t.Fatalf("no %s brief: got %v", step, text)
+			}
+			if !strings.Contains(body, "`factory claim T-1`") {
+				t.Errorf("the %s brief does not call `factory claim T-1`", step)
+			}
+			for _, gone := range []string{"status: in-progress", "<type>/T-1-<slug>", "pushed. A pushed branch is the claim"} {
+				if strings.Contains(body, gone) {
+					t.Errorf("the %s brief still spells out %q", step, gone)
+				}
+			}
+		}
+		if !strings.Contains(text["plan"], "`factory new plan T-1`") {
+			t.Error("the plan brief does not start the plan with `factory new plan T-1`")
+		}
+		if !strings.Contains(text["build"], "`factory next-id D`") {
+			t.Error("the build brief does not take a decision's id with `factory next-id D`")
+		}
+		for _, name := range []string{"plan", "build"} {
+			st, err := steps.Get(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			skill, err := st.SkillFile()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(skill, "`factory claim $0`") || strings.Contains(skill, "status: in-progress") {
+				t.Errorf("the %s skill does not call `factory claim $0` alone:\n%s", name, skill)
+			}
+		}
+		if st, _ := steps.Get("ship"); !strings.Contains(mustSkill(t, st), "`factory done $0`") {
+			t.Error("the ship skill does not finish the item with `factory done $0`")
+		}
+
+		// The kaze example's override reads $FACTORY_*, which only factory
+		// sets: the brief shows factory's command with the line beside it.
+		kaze, err := adapter.Load("../../examples/kaze.factory.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, ok := kaze.Tools["claim"]
+		if !ok || !strings.Contains(line, "$FACTORY_") {
+			t.Fatalf("the kaze example's claim is %q, want an override reading $FACTORY_", line)
+		}
+		e.Adapter.Tools = kaze.Tools
+		b, err := Build(e, "T-1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "`factory claim T-1` (the adapter's override: `" + line + "`)"; !strings.Contains(b.Text, want) {
+			t.Errorf("the plan brief with kaze's override lacks %q:\n%s", want, b.Text)
+		}
+		if strings.Contains(b.Text, "`"+line+"`.") || strings.Contains(b.Text, "Claim it: `bin/") {
+			t.Errorf("the override's line is shown as the command to run:\n%s", b.Text)
+		}
+	})
+
 	t.Run("an item waiting on the owner has no brief unless a step is named", func(t *testing.T) {
 		if _, err := Build(e, "T-1", ""); err == nil {
 			t.Error("a done item got a brief")
@@ -270,6 +355,15 @@ func TestQuestionsJudgeBrief(t *testing.T) {
 			t.Fatalf("with no questions judge the item waits on the owner, got %v", err)
 		}
 	})
+}
+
+func mustSkill(t *testing.T, st steps.Step) string {
+	t.Helper()
+	s, err := st.SkillFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // testsFixture: a clone with T-7 claimed and planned on its pushed branch and

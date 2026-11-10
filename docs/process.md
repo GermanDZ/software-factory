@@ -19,7 +19,7 @@ One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work
 | `depends_on` | no | ids of other items; the engine holds the item until they are done |
 | `acceptance` | features and bugs | a list of `"AC-n <criterion>"` strings; a chore may have none |
 
-`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`) gives the next free id, reading files and every branch. Take the id, set `status: in-progress`, branch, and push: a pushed branch is the claim.
+`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`), which runs `factory next-id`, gives the next free id, reading every branch's files and every worktree; `bin/factory new item|plan|decision <ID>` writes the file from its template. `bin/factory claim <ID>` makes the branch from the base in the item's worktree, sets `status: in-progress`, commits and pushes: a pushed branch is the claim. Run again, it names the branch that claims the item and changes nothing.
 
 ## 2. Criteria are named by tests
 
@@ -33,7 +33,7 @@ A comment does not count, and `AC-1` is not `AC-10`. `tools/process/conformance_
 
 ## 3. Branches, worktrees and commits
 
-A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `docs`; the id is a whole segment so `T-1` never claims `T-15`'s branch. Work in your own worktree (`git worktree add ../software-factory-worktrees/<ID> …`); never switch, reset or stash in a checkout you did not create. Start each branch from the latest `origin/main`. Commits are `type(scope): description` and name the item.
+A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `docs`; the id is a whole segment so `T-1` never claims `T-15`'s branch. Work in your own worktree, `../software-factory-worktrees/<ID>`, which `bin/factory claim <ID>` makes (and `bin/factory done <ID>` commits `status: done` in, at ship); never switch, reset or stash in a checkout you did not create. Start each branch from the latest `origin/main`. Commits are `type(scope): description` and name the item.
 
 ## 4. Steps
 

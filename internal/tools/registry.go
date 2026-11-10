@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -25,12 +24,51 @@ const (
 type Env struct {
 	Engine         *state.Engine
 	Stdout, Stderr io.Writer
-	// State is the item's state when the tool starts.
+	// State is the item's state when the tool starts; zero when the
+	// arguments name no item the engine knows.
 	State state.State
 	Vars  Vars
-	// Root is the repository, absolute; Dir is where the tool runs: the
-	// item's worktree when it exists, else Root.
-	Root, Dir string
+	// Args are the tool's arguments as given, after its Args check.
+	Args []string
+	// ClaimBranch is the branch that claims the item, else the one claim
+	// would make for it; empty when the arguments name no known item or
+	// claim names no branch for its kind. FACTORY_CLAIM_BRANCH carries it;
+	// it is no placeholder (D-012 §2, D-018 §8).
+	ClaimBranch string
+	// Root is the repository's main worktree, absolute, whichever of its
+	// worktrees factory runs in; item worktrees are placed from it. Here is
+	// the checkout factory runs in (the toplevel of --repo). Dir is where the
+	// tool runs: the item's worktree when it exists, else Root.
+	Root, Here, Dir string
+}
+
+// Args is what a tool takes after its name: one work item the engine
+// knows (Item, D-012 §7), or what its own Check accepts.
+type Args struct {
+	Item bool
+	// Check refuses arguments the tool cannot take, before anything runs,
+	// and returns the item they name, or "" when they name none.
+	Check func(args []string) (id string, err error)
+	// Usage is what follows "factory <name> " in the usage line.
+	Usage string
+}
+
+// ItemArgs is the default: exactly one argument, a known item.
+var ItemArgs = Args{Item: true, Usage: "<ID>"}
+
+// argsTaker is a built-in whose arguments are other than one item.
+type argsTaker interface{ Args() Args }
+
+// ArgsOf is what tool name takes: the built-in of that name's Args, so an
+// override or path tool standing in for a built-in takes the same
+// arguments, else ItemArgs.
+func ArgsOf(name string) Args {
+	for _, t := range builtIns {
+		if a, ok := t.(argsTaker); ok && t.Name() == name {
+			return a.Args()
+		}
+	}
+	return ItemArgs
 }
 
 // Tool is one deterministic tool.
@@ -50,7 +88,7 @@ type Registry struct {
 }
 
 // builtIns are the tools the engine ships.
-var builtIns = []Tool{noop{}}
+var builtIns = []Tool{noop{}, nextID{}, newFile{}, claim{}, done{}}
 
 // New is the registry for a repository with adapter a, the PATH-style list
 // path, and factory's own commands, which win over any tool of their name.
@@ -126,39 +164,72 @@ func (r *Registry) List() []Listed {
 	return out
 }
 
-// Run runs tool name for item id. The id must look like one and be an item
-// the engine knows before anything runs; the tool then gets the item's
-// state, its values and its directory. Errors are prefixed "tool <name>:".
-func Run(r *Registry, env Env, name, id string) error {
-	if err := run(r, env, name, id); err != nil {
+// Run runs tool name with args. The arguments pass the tool's Args check
+// before anything runs: for the default, one id that looks like one and is
+// an item the engine knows. The tool then gets the item's state, its values,
+// the main worktree and its directory. Errors are prefixed "tool <name>:".
+func Run(r *Registry, env Env, name string, args []string) error {
+	if err := run(r, env, name, args); err != nil {
 		return fmt.Errorf("tool %s: %w", name, err)
 	}
 	return nil
 }
 
-func run(r *Registry, env Env, name, id string) error {
+func run(r *Registry, env Env, name string, args []string) error {
 	t, ok := r.Get(name)
 	if !ok {
 		return fmt.Errorf("no such tool")
 	}
-	if !IDRe.MatchString(id) {
-		return fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
-	}
-	s, err := env.Engine.Of(id)
-	if err != nil {
-		return err
+	spec := ArgsOf(name)
+	var id string
+	known := false // id is an item the engine knows
+	switch {
+	case spec.Check != nil:
+		var err error
+		if id, err = spec.Check(args); err != nil {
+			return fmt.Errorf("%w (usage: factory %s %s)", err, name, spec.Usage)
+		}
+		// A Check may name an item yet to be filed: no state, no branch.
+		if id != "" {
+			if s, err := env.Engine.Of(id); err == nil {
+				env.State, known = s, true
+			}
+		}
+	case len(args) != 1:
+		return fmt.Errorf("usage: factory %s %s", name, spec.Usage)
+	default:
+		id = args[0]
+		if !IDRe.MatchString(id) {
+			return fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
+		}
+		s, err := env.Engine.Of(id)
+		if err != nil {
+			return err
+		}
+		env.State, known = s, true
 	}
 	a := env.Engine.Adapter
-	_, branch := env.Engine.Ref(id)
-	env.State = s
-	env.Vars = Vars{ID: id, Branch: branch, Base: a.Base, ItemsDir: a.ItemsDir}
-	env.Root, err = filepath.Abs(env.Engine.Root)
-	if err != nil {
+	env.Args = args
+	env.Vars = Vars{ID: id, Base: a.Base, ItemsDir: a.ItemsDir}
+	if known {
+		_, env.Vars.Branch = env.Engine.Ref(id)
+		env.ClaimBranch = env.Vars.Branch
+		if it, ok := env.Engine.Items[id]; ok && env.ClaimBranch == "" {
+			env.ClaimBranch, _ = ClaimBranch(it)
+		}
+	}
+	var err error
+	if env.Here, err = toplevel(env.Engine.Root); err != nil {
+		return err
+	}
+	if env.Root, err = mainWorktree(env.Engine.Root); err != nil {
 		return err
 	}
 	env.Dir = env.Root
-	if wt := a.WorktreePath(env.Root, id); isDir(wt) {
-		env.Dir = wt
+	if id != "" {
+		if wt := a.WorktreePath(env.Root, id); isDir(wt) {
+			env.Dir = wt
+		}
 	}
 	return t.Run(env)
 }
