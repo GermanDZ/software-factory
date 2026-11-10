@@ -394,16 +394,20 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Steps.**
 
-1. `factory gate <ID>` (`internal/tools/gate.go`) checks the item's worktree as `done` does (`itemWorktree`) and that no tracked file there is modified, and that the adapter has `commands.gate`. It fetches the base's remote and merges the base's full ref with `--no-edit`; a conflict is aborted and named, and nothing is recorded. It runs the gate command with `/bin/sh -c` in the worktree and commits `<items_dir>/<ID>/gate.md` (`tool`, `command`, `sha` the merged head, `result`, `exit`, the last 30 lines), exiting 1 when the command failed.
+1. `factory gate <ID>` (`internal/tools/gate.go`) checks the item's worktree as `done` does (`itemWorktree`) and that no tracked file there is modified, and that the adapter has `commands.gate`. It fetches the base's remote and merges the base's full ref with `--no-edit`; a conflict is aborted and named, and nothing is recorded. It runs the gate command with `/bin/sh -c` in the worktree and commits `<items_dir>/<ID>/gate.md` (`tool`, `command`, `sha` the merged head, `result`, `exit`, `tree`, `host`, `log`, `log_sha256`, `signed`, the last 30 lines) and the full output as `gate.log` beside it, in one commit, exiting 1 when the command failed. `signed` is read from the commit object (a `gpgsig` header) after the commit; when it differs from what `commit.gpgsign` predicted, that commit is amended with the corrected gate.md.
 2. `factory evidence <ID>` (`internal/tools/evidence.go`) checks the same, reads the item at the worktree's `HEAD`, finds each criterion's tests with `git grep` of `state.CriterionPattern` over `test_globs` (the names `built` counts), runs `commands.test` once per distinct line with `{paths}` or `{packages}` filled, and prints one row per `AC-n`: `file:line`s or `none`, and `pass`, `fail`, `none` or `not run (…)`. It exits 1 when a row is not `pass`.
 3. `factory pr <ID>` (`internal/tools/pr.go`, `forge.go`) builds the body from the template, `ship-notes.md`, the evidence, `gate.md` (current by `OnlyItemsChangedSince`) and Not checked, then through `tools.Forge`: with `github` it pushes and creates or edits the branch's open pull request with `gh` (a draft while anything is not green); with `none` it commits `shipped.md` when it changed and pushes.
 
-**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir`, so a current tests verdict stays current. The tools report the repository's own result; they grade nothing, and read no CI; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted.
+**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir` (gate.md and gate.log), so a current tests verdict stays current. Anyone with the branch can recompute gate.log's sha256, check `tree` against `git rev-parse <sha>^{tree}`, and verify a signed record with their own allowed signers; the tools never configure signing nor refuse an unsigned commit. The tools report the repository's own result; they grade nothing, and read no CI; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted.
 
 **Tests.**
 
 - `cmd/factory/ship_test.go` `TestGate` "T-013 AC-1: factory gate merges the base, runs the gate in the worktree and commits gate.md with the command, the sha and the last lines"
 - `cmd/factory/ship_test.go` `TestGate` "a failing gate is recorded as fail with its exit, committed, and exits 1"
+- `cmd/factory/ship_test.go` `TestGate` "T-022 AC-2: factory gate commits gate.log beside gate.md with the full output, and gate.md records its sha256, the tree and the host"
+- `cmd/factory/ship_test.go` `TestGate` "a gate that prints nothing records an empty log and no lines"
+- `cmd/factory/ship_test.go` `TestGate` "T-022 AC-3: with SSH signing configured, the gate record's commit passes git verify-commit and gate.md says signed: yes"
+- `cmd/factory/ship_test.go` `TestGate` "T-022 AC-3: without signing, gate.md says signed: no and the gate still runs and records"
 - `cmd/factory/ship_test.go` `TestEvidence` "T-013 AC-2: factory evidence prints one row per AC-n with the test by file:line, or none, and the test command's result at the head"
 - `cmd/factory/ship_test.go` `TestEvidence` "a test path outside the safe set is not run"
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates"
@@ -411,7 +415,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `cmd/factory/ship_test.go` `TestPR` "a stale gate record opens a draft and says so"
 - `internal/brief/brief_test.go` `TestBrief` "T-013 AC-4: the ship brief calls gate, evidence and pr as tools and keeps only the review, the fixes and the merge rule"
 
-**Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes.
+**Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes; GitHub's Verified mark on a signed record (the tests verify with `git verify-commit` and a throwaway key); the amend that corrects `signed` when git signs other than `commit.gpgsign` predicts.
 
 ## Planned scenarios (not built yet)
 

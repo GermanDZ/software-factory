@@ -18,6 +18,15 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	// The operator's global and system git config (commit.gpgsign above
+	// all, D-022) must not reach the test repositories: every commit would
+	// sign with their key, and an unsigned case would read signed.
+	empty := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		panic(err)
+	}
+	os.Setenv("GIT_CONFIG_GLOBAL", empty)
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	bin = filepath.Join(dir, "factory")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
