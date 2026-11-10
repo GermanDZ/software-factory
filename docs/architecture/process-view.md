@@ -48,7 +48,7 @@ sequenceDiagram
         E->>G: show branch:<its own item> (overlay)
     end
     CLI->>E: Of(id) / All / NextReady
-    E->>G: merge-base, rev-list (branchFor, ahead, hasWork)
+    E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
     E->>F: gh pr list --head <branch> (one per item with a branch)
     E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes}

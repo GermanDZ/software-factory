@@ -147,11 +147,14 @@ flowchart LR
 
 **Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`; offline, git says the same, since the base holds the branch's head and has moved past it. When a build branch for the item exists, a merged filing branch that sorts before it is skipped and the build branch is read (BUG-006).
 
-**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item, and neither does a branch the base already holds, online or offline. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
+**Guarantees.** Filing or planning is not work, nor is a decision filed beside the item, nor a merge of the base into a plan branch once the base moves on (D-028). A merged or closed pull request never keeps claiming an item, and neither does a branch the base already holds, online or offline. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a PR that only files an item is filing; once merged the item is ready"
+- `internal/state/state_test.go` `TestWork` "BUG-007 AC-1: a plan branch that merged the base reads planned, not building, after the base moves on"
+- `internal/state/state_test.go` `TestWork` "BUG-007 AC-2: a branch with a commit of its own outside items_dir still reads building after it merges the base and the base moves on"
+- `internal/state/state_test.go` `TestWork` "BUG-007 AC-3: a branch that only adds decisions outside items_dir reads filing, not shipped, while its pull request is open"
 - `internal/state/state_test.go` `TestBranchChoice` "BUG-006 AC-1: a merged filing branch does not hide the unmerged branch building the item"
 - `internal/state/state_test.go` `TestBranchChoice` "BUG-006 AC-2: with only a merged branch named after it, the item is read from the base"
 - `internal/state/state_test.go` `TestBranchChoice` "of two unmerged branches the one with work is read, and the note names the other"
