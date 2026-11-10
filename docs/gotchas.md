@@ -15,7 +15,6 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **Other sessions commit here too.** On 2026-11-07 a session committed its runner fix together with a `docs/vision.md` another session had just written in the same checkout. Work in your own worktree, take ids with `make next-id` right before writing, and stage only your files.
 - **`git worktree add <dir> -b <branch> origin/main` makes the new branch track `origin/main`.** A bare `git push` then refuses, because the upstream's name differs. Push the first time with `git push -u origin <branch>`.
-- **Before the build, commit only under `items_dir`.** `hasWork` (`internal/state/state.go`) counts any commit outside `docs/work-items/` as work. A plan session that also fixes `docs/gotchas.md` turns its item from `planned` into `building` and skips the plan's checks. Put the note in the plan, and have the build add it (T-007's plan did).
 - **`make next-id` sees the checkout's own directories and branch names, not the files other branches hold.** On 2026-11-08 it said D-009 while `fix/BUG-001-adapter-base` and `fix/BUG-002-malformed-item-reported` each already held a `docs/decisions/D-009.md`. Before writing a decision, also run `for b in $(git branch -a --format='%(refname:short)'); do git ls-tree --name-only "$b" docs/decisions/; done | sort -u` and take the next number above all of them.
 
 ## Writing tests
@@ -39,7 +38,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Planning
 
-- **A plan session that commits anything outside `items_dir` makes the item `building`, not `planned`.** `state.hasWork` counts any commit beyond the base touching a path outside `items_dir`, a revert included. A gotcha or doc fix found while planning goes in the plan's "For the build session" section, for the build to write.
+- **A plan session that commits anything outside `items_dir` makes the item `building`, not `planned`.** `state.hasWork` (`internal/state/state.go`) counts any commit beyond the base touching a path outside `items_dir`, a revert included, and skips the plan's checks; on 2026-11-08 T-011's plan session needed a force-push of its own branch to recover. A trap or doc fix found while planning goes in the plan's `## For the build session` section, and the build writes it into `gotchas.md` and the docs. That is the one exception to process.md §8, and `sf-plan` and `sf-build` say so (BUG-005).
 
 ## Running sessions
 

@@ -35,7 +35,8 @@ progress or offer to carry on. Stop early only for an owner question the plan
 doesn't answer or a check you can't make green, and say which. Don't start the
 next stage.
 
-Update the docs the change affects. Commit as `type(scope): description` naming
+Update the docs the change affects, and write what the plan's `## For the build
+session` section holds where it belongs. Commit as `type(scope): description` naming
 $0. Don't push; the ship step pushes after the gate.
 
 Done means you ran the adapter's `test` command on what you touched and the adapter's `fast` command, and
