@@ -111,7 +111,7 @@ func (e Evidence) Markdown() string {
 	}
 	var green []string
 	for _, r := range e.Rows {
-		if r.Base == baseGreen {
+		if r.Base == baseGreen && r.Result == "pass" {
 			green = append(green, r.AC)
 		}
 	}

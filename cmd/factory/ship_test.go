@@ -419,6 +419,15 @@ func TestEvidence(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "): AC-1, AC-3.") {
 			t.Errorf("exit %d, want 0 with AC-1 and AC-3 listed:\n%s%s", code, out, errs)
 		}
+
+		// A row that fails on the head is not "passing without the change",
+		// even when it reads green on the base.
+		files["c/three_test.go"] = "# T-1 AC-3\ntest ! -f feature\n"
+		w, _ = shipEvidenceRepo(t, "commands:\n  test: sh {paths}\n", files)
+		out, _, code = shipRun(t, w, nil, "--offline", "evidence", "T-1")
+		if code != 1 || !strings.Contains(out, "): AC-1.") || strings.Contains(out, "AC-1, AC-3") {
+			t.Errorf("exit %d, want 1 with AC-1 alone listed (AC-3 fails on the head):\n%s", code, out)
+		}
 	})
 
 	t.Run("T-017 AC-3: the scratch worktree is removed and the item's worktree, branch and index are as they were", func(t *testing.T) {
