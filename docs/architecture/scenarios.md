@@ -161,7 +161,7 @@ flowchart LR
 
 **Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
-**Steps.** The ship step merges the base, then runs `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, runs the gate, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step runs `factory gate <ID>` (it merges the base and runs the gate, scenario 17), then `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, fixes what was found and runs the gate again, writes `ship-notes.md`, reads `factory evidence <ID>`, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), and runs `factory pr <ID>`, which pushes and opens the pull request with the evidence table and the gate record. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
 **Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
 
@@ -409,6 +409,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates"
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit"
 - `cmd/factory/ship_test.go` `TestPR` "a stale gate record opens a draft and says so"
+- `internal/brief/brief_test.go` `TestBrief` "T-013 AC-4: the ship brief calls gate, evidence and pr as tools and keeps only the review, the fixes and the merge rule"
 
 **Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes.
 
