@@ -1,31 +1,31 @@
 ---
 tool: gate
 command: make check
-sha: efbfa614bbeb271eed4ed09965846d4cf670dd82
+sha: c9398276b54b537256d49a5931c414a7c332bb6f
 result: pass
 exit: 0
-tree: d4e9f69cd22e40ac4b05d3eea2ac5be8281a791a
+tree: cf56f661519ef97174c8522b6a048c07350f6239
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: b7d1134db01f459b79595e1a72e19fe02eeeed97b975c155d601d3aa0a90e1bd
+log_sha256: aa7c4814ad118a3d3dcb90921ba5936a7530e4f61e98c5970f823ce74bbd7de3
 signed: "no"
 ---
 
 # Gate: pass
 
-`make check` at efbfa614bbeb271eed4ed09965846d4cf670dd82, exit 0. The full output is gate.log, sha256 b7d1134db01f459b79595e1a72e19fe02eeeed97b975c155d601d3aa0a90e1bd. The last 12 lines of it:
+`make check` at c9398276b54b537256d49a5931c414a7c332bb6f, exit 0. The full output is gate.log, sha256 aa7c4814ad118a3d3dcb90921ba5936a7530e4f61e98c5970f823ce74bbd7de3. The last 12 lines of it:
 
 ```
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	86.753s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.400s
-ok  	github.com/GermanDZ/software-factory/internal/brief	6.200s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.917s
-ok  	github.com/GermanDZ/software-factory/internal/runner	4.300s
-ok  	github.com/GermanDZ/software-factory/internal/state	15.749s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.646s
-ok  	github.com/GermanDZ/software-factory/steps	0.366s
-ok  	github.com/GermanDZ/software-factory/tools/process	2.462s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	92.797s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.153s
+ok  	github.com/GermanDZ/software-factory/internal/brief	6.078s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.777s
+ok  	github.com/GermanDZ/software-factory/internal/runner	4.080s
+ok  	github.com/GermanDZ/software-factory/internal/state	16.611s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.475s
+ok  	github.com/GermanDZ/software-factory/steps	0.201s
+ok  	github.com/GermanDZ/software-factory/tools/process	2.503s
 go build -o bin/factory ./cmd/factory
 ```
