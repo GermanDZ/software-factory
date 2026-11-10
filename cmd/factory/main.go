@@ -9,6 +9,7 @@
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
+//	factory ... log --outcomes           each done item's pull request and the fixes after its merge (D-025)
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
@@ -31,6 +32,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/outcome"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
@@ -61,7 +63,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] [--outcomes] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())
@@ -79,8 +81,17 @@ func run(args []string) error {
 		}
 		return r.Inception(rest[1])
 	}
+	var lo logOpts
 	if rest[0] == "log" {
-		return logCmd(r, *asJSON, rest[1:])
+		var err error
+		if lo, err = parseLog(*asJSON, rest[1:]); err != nil {
+			return err
+		}
+		// Plain log reads no adapter and no engine (D-013 §3); --outcomes
+		// reads both, and the forge, below (D-025).
+		if !lo.outcomes {
+			return logCmd(r, lo)
+		}
 	}
 	a, err := loadAdapter(*repo, *config)
 	if err != nil {
@@ -123,6 +134,12 @@ func run(args []string) error {
 	}
 
 	switch rest[0] {
+	case "log":
+		var forge outcome.Forge
+		if !*offline && a.Forge == "github" {
+			forge = outcome.GitHub(*repo)
+		}
+		return outcomesCmd(e, forge)
 	case "step":
 		sf := flag.NewFlagSet("step", flag.ContinueOnError)
 		step := sf.String("step", "", "the step to run (default: the item's next)")
@@ -280,19 +297,30 @@ func report(list []runner.Result) error {
 	return w.Flush()
 }
 
-// logCmd prints the run log report (D-013). asJSON is the global --json,
-// parsed before the command; log's own --json is the same flag.
-func logCmd(r *runner.Runner, asJSON bool, args []string) error {
-	const usage = "usage: factory log [--raw] [--json]"
+// logOpts are log's flags. asJSON is the global --json, parsed before the
+// command; log's own --json is the same flag.
+type logOpts struct{ raw, json, outcomes bool }
+
+func parseLog(asJSON bool, args []string) (logOpts, error) {
+	const usage = "usage: factory log [--raw] [--json] | log --outcomes"
+	o := logOpts{json: asJSON}
 	lf := flag.NewFlagSet("log", flag.ContinueOnError)
-	raw := lf.Bool("raw", false, "print the run log's JSON lines unchanged")
-	lf.BoolVar(&asJSON, "json", asJSON, "print the rows as a JSON array")
+	lf.BoolVar(&o.raw, "raw", false, "print the run log's JSON lines unchanged")
+	lf.BoolVar(&o.json, "json", asJSON, "print the rows as a JSON array")
+	lf.BoolVar(&o.outcomes, "outcomes", false, "each done item's pull request and the fixes after its merge")
 	if err := lf.Parse(args); err != nil {
-		return err
+		return o, err
 	}
-	if lf.NArg() > 0 || (*raw && asJSON) {
-		return errors.New(usage)
+	// --json with --outcomes waits for the totals (T-019 stage 2), so no
+	// shape is printed that the next stage changes.
+	if lf.NArg() > 0 || (o.raw && o.json) || (o.outcomes && (o.raw || o.json)) {
+		return o, errors.New(usage)
 	}
+	return o, nil
+}
+
+// logCmd prints the run log report (D-013).
+func logCmd(r *runner.Runner, o logOpts) error {
 	p, err := r.LogPath()
 	if err != nil {
 		return err
@@ -307,7 +335,7 @@ func logCmd(r *runner.Runner, asJSON bool, args []string) error {
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	if *raw {
+	if o.raw {
 		_, err := io.Copy(os.Stdout, in)
 		return err
 	}
@@ -319,7 +347,7 @@ func logCmd(r *runner.Runner, asJSON bool, args []string) error {
 		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
 	}
 	rows := runner.Report(entries)
-	if asJSON {
+	if o.json {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
@@ -340,6 +368,51 @@ func logReport(rows []runner.Row) error {
 	t := runner.Totals(rows)
 	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t$%.2f\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, t.Seconds)
 	return w.Flush()
+}
+
+// outcomesCmd prints each done item's pull request and the fixes after its
+// merge (D-025). A forge that fails is a note and dashes, never an error:
+// the half read from git is still worth printing.
+func outcomesCmd(e *state.Engine, forge outcome.Forge) error {
+	var merged []outcome.PR
+	if forge != nil {
+		prs, err := forge()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "factory: pull requests not read: %v\n", err)
+		}
+		merged = prs
+	}
+	rows, err := outcome.Rows(e, merged)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tREWORKED")
+	for _, r := range rows {
+		pr, hours, after, rw := "-", "-", "-", "-"
+		if r.PR != nil {
+			pr = fmt.Sprintf("#%d", *r.PR)
+		}
+		if r.Hours != nil {
+			hours = fmt.Sprintf("%.1f", *r.Hours)
+		}
+		if r.After != nil {
+			after = fmt.Sprintf("%d", *r.After)
+		}
+		if len(r.Reworked) > 0 {
+			f := r.Reworked[0]
+			rw = f.SHA[:7] + " " + f.Subject
+			if n := len(r.Reworked) - 1; n > 0 {
+				rw += fmt.Sprintf(" (+%d more)", n)
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, rw)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Println(outcome.Note)
+	return nil
 }
 
 func printTools(asJSON bool, list []tools.Listed) error {

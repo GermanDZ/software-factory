@@ -46,7 +46,7 @@ flowchart LR
 | Item worktrees | `../<repo>-worktrees/<ID>` (`session.worktrees`) | Made by `tools.Worktree`, for the runner (detached at the base when no branch claims the item) or for `factory claim` (on the new branch, or the runner's detached one switched onto it); always placed from the main worktree, wherever `factory` runs; reused as found. One item, one worktree. |
 | The run log and transcripts | `<git common dir>/factory/` | Shared by all worktrees of the repository; never committed; lost with the clone. |
 | `git` | `PATH` | Every read and every claim. Needs `user.name` and `user.email` for sessions that commit. |
-| `gh` | `PATH`, logged in | Pull-request lookups for `shipped`, `filing` and merged or closed branches; `factory pr` runs it from the absolute entries of the operator's `PATH`, in the item's worktree, to create or edit the branch's pull request (D-021), and `gh api` to post the `factory/gate` commit status on the pushed sha and `gh repo view` for its link (the token's `repo` scope covers statuses; D-022). Optional with `--offline` or `forge: none`. |
+| `gh` | `PATH`, logged in | Pull-request lookups for `shipped`, `filing` and merged or closed branches; `factory pr` runs it from the absolute entries of the operator's `PATH`, in the item's worktree, to create or edit the branch's pull request (D-021), and `gh api` to post the `factory/gate` commit status on the pushed sha and `gh repo view` for its link (the token's `repo` scope covers statuses; D-022); `factory log --outcomes` runs one paginated `gh api graphql` for the merged pull requests (D-025). Optional with `--offline` or `forge: none`. |
 | Path tools | `factory-tool-<name>` executables in an absolute `PATH` directory | The operator's choice, like `--allow-cmd`: picked up by `factory tools` and `factory <name> <ID>` with no adapter change; run as `<file> <args>` (`<file> <ID>` for a tool that takes an item), no shell. The adapter's override of the same name wins; factory's own commands win over both (D-012). |
 | `claude` | `PATH` (`Runner.Claude`) | Headless sessions, `--output-format json`. Cost is charged to the owner's account; `session.max_budget_usd` and `run --budget` bound it. |
 | The remote | `origin`, GitHub here | Branches are claims; the adapter's `base` (`origin/main` here) is the ref the engine and the adapter are read from. |
@@ -76,7 +76,7 @@ flowchart LR
 - **Nothing is vendored.** An adopting repository holds only its adapter; the process ships as the plugin.
 - **No server, no database.** The factory is a CLI and files in git; the run log lives in the git directory.
 - **The operator, not the repository, widens permissions.**
-- **Works offline for reading.** `status --offline` and `forge: none` must keep working without the forge.
+- **Works offline for reading.** `status --offline` and `forge: none` must keep working without the forge. `log --outcomes` too: offline it reads rework from git and prints dashes for what only the forge knows.
 
 ### Where new deployment pieces plug in
 

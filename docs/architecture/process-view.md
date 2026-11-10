@@ -11,6 +11,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
 | `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
+| `factory log --outcomes` | the owner | one command; read-only | the adapter, the engine, `git log` on the base, and one paginated `gh api graphql` call for the merged pull requests (none offline or with `forge: none`); never the run log (D-025) |
 | `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
 | `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing. The built-in `new` reads the item template from the base with `git show` and writes one new file into the checkout `factory` runs in; it never commits. The built-in `claim` runs `git fetch` on the base's remote and `git worktree add` in the main worktree, and everything else (`switch`, `commit`, `push -u`) in the item's worktree |
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
@@ -20,7 +21,7 @@ Nothing runs concurrently inside one `factory` process. Concurrency is **between
 
 ## Reading the state
 
-Every command except `inception` and `log` begins the same way.
+Every command except `inception` and plain `log` begins the same way (`log --outcomes` does too).
 
 ```mermaid
 sequenceDiagram
@@ -112,6 +113,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | No plugin is found for `step`, `run` or `inception` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |
 | The worktree already exists on another branch | The runner reuses it as it is; `factory claim` refuses to switch it and says which branch it is on. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
+| `factory log --outcomes` offline, with `forge: none`, or `gh` fails | No `gh` runs (offline, `forge: none`), or the failure is `factory: pull requests not read: …` on stderr; PR, HOURS and AFTER are dashes, REWORKED is still read from git; exit 0. | Fix `gh`; the git half is already right. |
 | A run log line is partial or not an entry (a kill mid-write) | `factory log` skips it and says `factory: skipped N unreadable lines in <path>` on stderr; exit 0. `--raw` prints it as it is. | Nothing; the next attempt appends a whole line. |
 | No run log yet (a fresh clone, or no session run) | `factory log` prints the header and a zero totals line, `--json` prints `[]`, `--raw` prints nothing; exit 0. Any other error opening the log is an error. | Nothing; the first session writes it. |
 | A tool fails, or is refused (an id that is not one, an unknown item, an override whose `{branch}` has no branch or a value outside the safe set) | `factory: tool <name>: …`, exit 1. A refusal runs nothing; a failing override's exit code is the error. Nothing is stored by the engine. | Fix the cause, or read the value from `$FACTORY_BRANCH` and the like in the override (D-012); run it again. |

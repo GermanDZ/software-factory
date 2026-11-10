@@ -47,6 +47,7 @@ flowchart LR
 | 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 | 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
+| 18 | The owner sees what happened to each pull request after it opened | `outcome`, `cmd/factory` | D-019, D-025 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -423,6 +424,31 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes; GitHub's Verified mark on a signed record (the tests verify with `git verify-commit` and a throwaway key); a killed `evidence` leaving its scratch worktree registered (`git worktree prune` clears it once the directory is gone); the amend that corrects `signed` when git signs other than `commit.gpgsign` predicts.
 
+## 18. The owner sees what happened to each pull request after it opened
+
+**Trigger.** `bin/factory --fetch log --outcomes`; `--offline` to read only git.
+
+**Steps.**
+
+1. `cmd/factory` parses `log`'s flags (`parseLog`); with `--outcomes` it goes on past plain `log`'s return, loads the adapter and builds the engine like `status`.
+2. With the forge online and `forge: github`, `outcome.GitHub` lists every merged pull request with one paginated `gh api graphql` call: number, opening and merge times, merge commit and each commit's date. Offline or with `forge: none` no `gh` runs; a `gh` that fails is a line on stderr.
+3. `outcome.Rows` takes each item the base holds as `done`. Its merge is the first first-parent commit of the base at which its file reads `status: done`, parsed with `items`: a filing pull request never sets done, and a rework pull request named after the item comes later, so the pull request is matched by merge commit, never by branch name.
+4. The pull request is the one whose merge commit is that commit, or the next first-parent commit that is one. Hours run from opening to merge; commits after opening are its commits dated after it opened.
+5. Reworked are the commits in `<merge>..<base>` whose subject has type `fix` and names the id as a whole segment (`outcome.Reworks`): `T-1` is not named by `T-15` or `ST-1`. The row names the oldest and counts the rest.
+6. The table is `ITEM PR HOURS AFTER REWORKED`, ordered by the merge's date then id, and ends with the note that the count is a floor.
+
+**Guarantees.** Read-only and derived on every read; nothing is stored and no gate reads it (D-001, D-019 §3). It never reads the run log. Offline it still exits 0 with rework read from git.
+
+**Tests.**
+
+- `internal/outcome/outcome_test.go` `TestReworks` "T-019 AC-2: a fix subject reworks the item it names as a whole segment; T-1 is not reworked by a fix naming T-15"
+- `cmd/factory/outcomes_test.go` `TestOutcomes` "T-019 AC-1: factory log --outcomes lists each merged item with the hours from opening to merge and the commits after opening, from the forge; the filing pull request is no row"
+- `cmd/factory/outcomes_test.go` `TestOutcomes` "T-019 AC-1: offline, with forge none, or when gh fails, the pull request columns are dashes, rework is still read and the command exits 0"
+- `cmd/factory/outcomes_test.go` `TestOutcomes` "T-019 AC-2: an item is reworked by a later fix commit on the base naming it, and the row names that commit; T-1 is not reworked by a fix naming T-15, nor by its own fix before the merge"
+- `cmd/factory/outcomes_test.go` `TestOutcomes` "log --outcomes with --raw, or (until its totals) --json, is a usage error"
+
+**Not proved by a test.** The real GitHub query (the tests answer with a fake `gh`; checked by hand on this repository, where T-001 and T-015 read reworked by `4713978` and `a72f944`); a pull request with more than 100 commits, which under-counts; the tests verdict split, totals and `--json` (T-019 stage 2).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -432,7 +458,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
-| The owner sees time to merge, commits after opening and fixes after the merge, split by the tests verdict | A report derived from the forge and the base's log | T-019 | D-019 |
+| The owner sees the outcomes split by the tests verdict, with totals and `--json` (scenario 18 has the rows) | `outcome.Totals`, `Engine.Verdict` at the merge | T-019 stage 2 | D-019, D-025 |
 | The run log records tokens and the brief's size by part | `runner.Entry`, `factory brief --json`, `factory log` | T-020 | D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
 | A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
