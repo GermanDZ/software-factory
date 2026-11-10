@@ -33,7 +33,10 @@ type Item struct {
 	Acceptance []string `yaml:"acceptance"`
 }
 
-var acRe = regexp.MustCompile(`^\s*(AC-\d+)\b`)
+// ACRe finds a criterion's AC-n id at the start of its acceptance line.
+var ACRe = regexp.MustCompile(`^\s*(AC-\d+)\b`)
+
+var acRe = ACRe
 
 // Criteria are the AC-n ids of the item's acceptance list.
 func (it Item) Criteria() []string {

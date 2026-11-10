@@ -666,13 +666,21 @@ func (e *Engine) hasWork(ref string) bool {
 	return err == nil && strings.TrimSpace(string(out)) != "0"
 }
 
+// CriterionPattern is the extended regular expression a test file must
+// match to name criterion ac of item id: "<id> <ac>" not followed by a
+// digit. missing counts with it, and the evidence tool finds with it, so
+// the table and built agree.
+func CriterionPattern(id, ac string) string {
+	return regexp.QuoteMeta(id+" "+ac) + `([^0-9]|$)`
+}
+
 // missing lists the criteria whose "<ID> AC-n" no test file on ref names.
 // Like the repositories' own conformance tests, the id and criterion must
 // appear together; a word boundary keeps AC-1 from matching AC-10.
 func (e *Engine) missing(ref, id string, criteria []string) []string {
 	var out []string
 	for _, ac := range criteria {
-		args := []string{"grep", "-q", "-E", regexp.QuoteMeta(id+" "+ac) + `([^0-9]|$)`, ref, "--"}
+		args := []string{"grep", "-q", "-E", CriterionPattern(id, ac), ref, "--"}
 		args = append(args, e.Adapter.TestGlobs...)
 		if _, err := git(e.Root, args...); err != nil {
 			out = append(out, ac)

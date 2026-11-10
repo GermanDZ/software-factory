@@ -201,7 +201,7 @@ M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), per-step mode
 | A part of the brief | A new `reads` key and a block in `brief.Build` guarded by `wants` |
 | An adapter field | `adapter.Adapter`, `defaults()`, the table above, `examples/*.yml`, the inception step |
 | A work-item field | `items.Item`, the table above, [process.md §1](../process.md#1-work-items), `_TEMPLATE.md`, `TestWorkItemsAreWellFormed` |
-| A forge | `state.PRLookup` and its choice in `cmd/factory` (see the [development view](development-view.md#for-the-next-milestones)) |
+| A forge | `state.PRLookup` and its choice in `cmd/factory` for reading; `tools.Forge` and `forgeFor` for `factory pr` writing (see the [development view](development-view.md#for-the-next-milestones)) |
 
 ### Known limits
 

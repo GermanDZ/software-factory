@@ -218,3 +218,270 @@ func shipIsDir(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.IsDir()
 }
+
+// shipEvidenceItem is T-1 with three criteria, one with a pipe in it.
+const shipEvidenceItem = "---\nid: T-1\ntitle: \"Ship it\"\nstatus: pending\nkind: feature\npriority: high\nacceptance:\n  - \"AC-1 one works\"\n  - \"AC-2 two | pipes\"\n  - \"AC-3 three\"\n---\n\n# T-1\n"
+
+// shipEvidenceRepo is a claimed T-1 (shipEvidenceItem) whose worktree wt
+// holds the given test files, committed; the adapter's commands: are given.
+func shipEvidenceRepo(t *testing.T, commands string, files map[string]string) (w, wt string) {
+	t.Helper()
+	w, _ = claimRepo(t, commands, map[string]string{"T-1": shipEvidenceItem})
+	if out, errs, err := toolsRun(bin, w, "--offline", "claim", "T-1"); err != nil {
+		t.Fatalf("factory claim T-1: %v\n%s%s", err, out, errs)
+	}
+	wt = filepath.Join(filepath.Dir(w), "w-worktrees", "T-1")
+	for p, body := range files {
+		toolsWrite(t, wt, p, body, 0o644)
+	}
+	toolsGit(t, wt, "add", "-A")
+	toolsGit(t, wt, "commit", "-qm", "tests")
+	return w, wt
+}
+
+var shipEvidenceFiles = map[string]string{
+	"a/one_test.go": "#!/bin/sh\n# T-1 AC-1: one works\nexit 0\n",
+	"b/two_test.go": "# T-1 AC-2: two\nexit 1\n",
+	"c/ten_test.go": "# T-1 AC-30: not AC-3\nexit 0\n",
+}
+
+func TestEvidence(t *testing.T) {
+	t.Run("T-013 AC-2: factory evidence prints one row per AC-n with the test by file:line, or none, and the test command's result at the head", func(t *testing.T) {
+		w, wt := shipEvidenceRepo(t, "commands:\n  test: sh {paths}\n", shipEvidenceFiles)
+		out, errs, code := shipRun(t, w, nil, "--offline", "evidence", "T-1")
+		if code != 1 {
+			t.Errorf("factory evidence exited %d with a failing and an unnamed row, want 1:\n%s%s", code, out, errs)
+		}
+		head := claimGit(wt, "rev-parse", "HEAD")
+		for _, want := range []string{
+			"Evidence for T-1 at " + head[:7] + " (`sh {paths}`):",
+			"| Criterion | Test | Result |",
+			"| AC-1 one works | `a/one_test.go:2` | pass |",
+			"| AC-2 two \\| pipes | `b/two_test.go:1` | fail |",
+			"| AC-3 three | none | none |",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("evidence lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "ten_test.go") {
+			t.Errorf("AC-30 counted for AC-3:\n%s", out)
+		}
+		if n := strings.Count(out, "\n| AC-"); n != 3 {
+			t.Errorf("evidence has %d rows, want 3:\n%s", n, out)
+		}
+	})
+
+	t.Run("{packages} is the test's directory, and each distinct line runs once", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "log")
+		files := map[string]string{"a/one_test.go": "# T-1 AC-1\n", "a/two_test.go": "# T-1 AC-2\n", "b/x_test.go": "# T-1 AC-3\n"}
+		w, _ := shipEvidenceRepo(t, "commands:\n  test: echo {packages} >> \"$SHIP_LOG\"\n", files)
+		out, errs, code := shipRun(t, w, []string{"SHIP_LOG=" + log}, "--offline", "evidence", "T-1")
+		if code != 0 {
+			t.Errorf("exit %d:\n%s%s", code, out, errs)
+		}
+		got, _ := os.ReadFile(log)
+		if string(got) != "./a\n./b\n" {
+			t.Errorf("the test command ran as %q, want ./a then ./b once each", got)
+		}
+	})
+
+	t.Run("a command with no placeholder runs once for the whole table", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "log")
+		files := map[string]string{"a/one_test.go": "# T-1 AC-1\n", "b/two_test.go": "# T-1 AC-2\n", "c/x_test.go": "# T-1 AC-3\n"}
+		w, _ := shipEvidenceRepo(t, "commands:\n  test: echo ran >> \"$SHIP_LOG\"\n", files)
+		out, errs, code := shipRun(t, w, []string{"SHIP_LOG=" + log}, "--offline", "evidence", "T-1")
+		if code != 0 || strings.Count(out, "| pass |") != 3 {
+			t.Errorf("exit %d, want 0 and three passing rows:\n%s%s", code, out, errs)
+		}
+		if got, _ := os.ReadFile(log); string(got) != "ran\n" {
+			t.Errorf("the test command ran %q, want once", got)
+		}
+	})
+
+	t.Run("a test path outside the safe set is not run", func(t *testing.T) {
+		files := map[string]string{"a/one_test.go": "# T-1 AC-1\n", "c/$(touch x)_test.go": "# T-1 AC-3\n"}
+		w, wt := shipEvidenceRepo(t, "commands:\n  test: sh {paths}\n", files)
+		out, errs, code := shipRun(t, w, nil, "--offline", "evidence", "T-1")
+		if code != 1 {
+			t.Errorf("exit %d, want 1:\n%s%s", code, out, errs)
+		}
+		if !strings.Contains(out, "| not run (unsafe path) |") {
+			t.Errorf("the unsafe row is not marked:\n%s", out)
+		}
+		for _, d := range []string{wt, filepath.Join(wt, "c"), w} {
+			if _, err := os.Stat(filepath.Join(d, "x")); err == nil {
+				t.Errorf("the path was run as shell: %s/x exists", d)
+			}
+		}
+	})
+
+	t.Run("refuses with no worktree", func(t *testing.T) {
+		w, wt := shipEvidenceRepo(t, "commands:\n  test: sh {paths}\n", shipEvidenceFiles)
+		toolsGit(t, w, "worktree", "remove", wt)
+		out, errs, code := shipRun(t, w, nil, "--offline", "evidence", "T-1")
+		if code != 1 || !strings.Contains(errs, "no worktree") || strings.Contains(out, "| AC-") {
+			t.Errorf("exit %d, want a refusal before any table:\n%s%s", code, out, errs)
+		}
+	})
+}
+
+// shipFakeGH is a gh that logs each call's arguments to $GH_LOG, copies
+// the --body-file it is given to $GH_BODY, answers pr list with [] until
+// pr create has run ($GH_STATE) and with one open pull request after.
+const shipFakeGH = `#!/bin/sh
+echo "$*" >> "$GH_LOG"
+sub="$1 $2"
+for a in "$@"; do
+  if [ "$prev" = --body-file ]; then cp "$a" "$GH_BODY"; fi
+  prev="$a"
+done
+case "$sub" in
+"pr list") if [ -f "$GH_STATE" ]; then echo '[{"number":7,"url":"https://forge.test/pr/7","isDraft":false}]'; else echo '[]'; fi ;;
+"pr create") touch "$GH_STATE"; echo https://forge.test/pr/7 ;;
+esac
+`
+
+// shipPRRepo is a claimed T-1 whose worktree holds a pull request
+// template, a passing test naming AC-1 and a passing gate.md from the real
+// factory gate; the base's adapter has the given extra lines.
+func shipPRRepo(t *testing.T, extra string) (w, wt, branch string) {
+	t.Helper()
+	w, _ = claimRepo(t, "commands:\n  gate: \"true\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
+	if out, errs, err := toolsRun(bin, w, "--offline", "claim", "T-1"); err != nil {
+		t.Fatalf("factory claim T-1: %v\n%s%s", err, out, errs)
+	}
+	branch = "feat/T-1-ship-it"
+	wt = filepath.Join(filepath.Dir(w), "w-worktrees", "T-1")
+	toolsWrite(t, wt, ".github/pull_request_template.md", "TEMPLATE-MARKER\n", 0o644)
+	toolsWrite(t, wt, "a/one_test.go", "# T-1 AC-1: x\nexit 0\n", 0o644)
+	toolsWrite(t, wt, "docs/work-items/T-1/ship-notes.md", "## Summary\n\nNOTES-MARKER\n\n## Not checked\n\n- the colour of the button\n", 0o644)
+	toolsGit(t, wt, "add", "-A")
+	toolsGit(t, wt, "commit", "-qm", "work")
+	if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
+		t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+	}
+	return w, wt, branch
+}
+
+// shipGH is the environment that puts the fake gh first on PATH, and its
+// log, body and state files.
+func shipGH(t *testing.T) (env []string, logFile, bodyFile string) {
+	t.Helper()
+	d := toolsPathDir(t, map[string]string{"gh": shipFakeGH})
+	s := t.TempDir()
+	logFile, bodyFile = filepath.Join(s, "log"), filepath.Join(s, "body")
+	return []string{"PATH=" + d + string(os.PathListSeparator) + os.Getenv("PATH"), "GH_LOG=" + logFile, "GH_BODY=" + bodyFile, "GH_STATE=" + filepath.Join(s, "state")}, logFile, bodyFile
+}
+
+func shipRead(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestPR(t *testing.T) {
+	t.Run("T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates", func(t *testing.T) {
+		w, wt, branch := shipPRRepo(t, "")
+		env, logFile, bodyFile := shipGH(t)
+		gateSHA := claimGit(w, "rev-parse", branch+"^")
+		out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
+		if code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if remote := strings.Fields(claimGit(w, "ls-remote", "origin", "refs/heads/"+branch)); len(remote) == 0 || remote[0] != claimGit(wt, "rev-parse", "HEAD") {
+			t.Errorf("origin's %s is %v, want the worktree's head", branch, remote)
+		}
+		calls := shipRead(t, logFile)
+		if !strings.Contains(calls, "pr create --head "+branch+" --base main --title feat: Ship it (T-1)") {
+			t.Errorf("gh was not asked to create the pull request:\n%s", calls)
+		}
+		if strings.Contains(calls, "--draft") {
+			t.Errorf("a green branch opened a draft:\n%s", calls)
+		}
+		body := shipRead(t, bodyFile)
+		for _, want := range []string{"TEMPLATE-MARKER", "NOTES-MARKER", "## Evidence", "| AC-1 x | `a/one_test.go:1` | pass |", "## Gate", gateSHA, "pass", "## Not checked", "CI on the forge: not read by the factory", "the colour of the button"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the body lacks %q:\n%s", want, body)
+			}
+		}
+		if n := strings.Count(body, "## Not checked"); n != 1 {
+			t.Errorf("the body has %d Not checked sections, want 1:\n%s", n, body)
+		}
+		if !strings.Contains(out, "https://forge.test/pr/7") {
+			t.Errorf("pr does not print the URL:\n%s", out)
+		}
+
+		out, errs, code = shipRun(t, w, env, "--offline", "pr", "T-1")
+		if code != 0 {
+			t.Fatalf("second factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		calls = shipRead(t, logFile)
+		if n := strings.Count(calls, "pr create"); n != 1 {
+			t.Errorf("gh pr create ran %d times, want once:\n%s", n, calls)
+		}
+		if !strings.Contains(calls, "pr edit 7 --body-file") {
+			t.Errorf("the second run did not edit the pull request:\n%s", calls)
+		}
+	})
+
+	t.Run("T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit", func(t *testing.T) {
+		w, wt, branch := shipPRRepo(t, "forge: none\n")
+		env := []string{"PATH=/usr/bin:/bin"} // no gh
+		out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
+		if code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		head := claimGit(wt, "rev-parse", "HEAD")
+		if msg := claimGit(wt, "log", "-1", "--format=%s"); msg != "chore(T-1): shipped record" {
+			t.Errorf("the last commit reads %q", msg)
+		}
+		rec := claimGit(w, "show", branch+":docs/work-items/T-1/shipped.md")
+		for _, want := range []string{"TEMPLATE-MARKER", "## Evidence", "| AC-1 x | `a/one_test.go:1` | pass |", "## Gate", "## Not checked"} {
+			if !strings.Contains(rec, want) {
+				t.Errorf("shipped.md lacks %q:\n%s", want, rec)
+			}
+		}
+		if remote := strings.Fields(claimGit(w, "ls-remote", "origin", "refs/heads/"+branch)); len(remote) == 0 || remote[0] != head {
+			t.Errorf("origin's %s is %v, want %s", branch, remote, head)
+		}
+		if out, errs, code = shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("second factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if again := claimGit(wt, "rev-parse", "HEAD"); again != head {
+			t.Errorf("the second run committed again: %s, was %s", again, head)
+		}
+	})
+
+	t.Run("a stale gate record opens a draft and says so", func(t *testing.T) {
+		w, wt, _ := shipPRRepo(t, "")
+		toolsWrite(t, wt, "code.txt", "after the gate\n", 0o644)
+		toolsGit(t, wt, "add", "-A")
+		toolsGit(t, wt, "commit", "-qm", "code after the gate")
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); !strings.Contains(calls, "pr create") || !strings.Contains(calls, "--draft") {
+			t.Errorf("a stale gate did not open a draft:\n%s", calls)
+		}
+		if body := shipRead(t, bodyFile); !strings.Contains(body, "stale") {
+			t.Errorf("the body does not say the gate is stale:\n%s", body)
+		}
+	})
+
+	t.Run("an unknown forge is an error before anything is pushed", func(t *testing.T) {
+		w, wt, branch := shipPRRepo(t, "forge: elsewhere\n")
+		before := claimGit(w, "ls-remote", "origin", "refs/heads/"+branch)
+		out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1")
+		if code != 1 || !strings.Contains(errs, "elsewhere") {
+			t.Errorf("exit %d, want 1 naming the forge:\n%s%s", code, out, errs)
+		}
+		if after := claimGit(w, "ls-remote", "origin", "refs/heads/"+branch); after != before || strings.Contains(after, claimGit(wt, "rev-parse", "HEAD")) {
+			t.Errorf("pr pushed with an unknown forge")
+		}
+	})
+}
