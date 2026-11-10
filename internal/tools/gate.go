@@ -110,7 +110,10 @@ func gateFile(rec GateRecord, output string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
+	var lines []string
+	if trimmed := strings.TrimRight(output, "\n"); trimmed != "" {
+		lines = strings.Split(trimmed, "\n")
+	}
 	if len(lines) > gateTail {
 		lines = lines[len(lines)-gateTail:]
 	}
