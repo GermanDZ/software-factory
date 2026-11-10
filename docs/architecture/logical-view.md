@@ -4,7 +4,7 @@ What the factory knows about and what must always hold between those things. The
 
 ## The model in one paragraph
 
-A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. A step calls a **tool**, a deterministic operation the engine provides and a repository may swap, by name (D-007). **Judges** are steps whose **verdicts** are files on the item's branch (D-005); the adapter's `judges` says which run. The questions judge decides which of a plan's owner questions reach the owner, and the state reads its verdict (`Engine.Verdict`). Planned: the spec and tests judges (T-008, T-009), and tools the runner runs around a session (T-014).
+A repository holds **work items**, each with **acceptance criteria** (`AC-n`), maybe a **plan**, and at most one **branch** that claims it; the branch may have a **pull request** on the **forge**. From those, and nothing else, the engine derives the item's **state**, one node of a fixed **graph**, and the **next** thing it needs: a **step** a session runs (through the **skill** generated from it), a merge, or the owner. A step rendered for one item is a **brief**. The **adapter** tells the engine where a repository keeps these things and which commands its steps should run. A **runner** turns a brief into a **session** and records each **attempt** in the **run log**, which is never read back as state. **Decisions** are cited by items and plans and copied into briefs. A step calls a **tool**, a deterministic operation the engine provides and a repository may swap, by name (D-007). **Judges** are steps whose **verdicts** are files on the item's branch (D-005); the adapter's `judges` says which run. The questions judge decides which of a plan's owner questions reach the owner, and the tests judge tries to refute a built item's criteria before it ships; the state reads both verdicts (`Engine.Verdict`). Planned: the spec judge (T-008), and tools the runner runs around a session (T-014).
 
 ```mermaid
 classDiagram
@@ -57,6 +57,7 @@ classDiagram
     Adapter "1" --> "*" WorkItem : items_dir
     WorkItem "1" --> "0..1" Plan
     Plan "1" --> "0..1" Verdict : questions judge
+    Branch "1" --> "0..1" Verdict : tests judge
     WorkItem "1" --> "0..1" Branch : claimed by
     Branch "1" --> "0..1" PullRequest
     WorkItem "*" --> "*" WorkItem : depends_on
@@ -89,11 +90,13 @@ classDiagram
 
 **Questions verdict.** `<items_dir>/<ID>/judgments/questions.md`, written by the `judge-questions` step (`sf-judge-questions`) next to the plan it judges: frontmatter `judge: questions`, `verdict: pass | owner` and `sha`, the blob sha of `plan.md` as the judge left it (`git hash-object`), then the questions kept for the owner and the ones answered (D-011). The judge edits the plan: it moves every question outside D-005's cases to "Answers taken" with a proposed decision. `Engine.Verdict` reads the file at the ref the plan was read from; the verdict is current when its `sha` (7 or more hex digits) is a prefix of the plan's blob there. A missing, stale or unparseable verdict, or one that is neither `pass` nor `owner`, counts as none, with a note, and never fails the engine.
 
+**Tests verdict.** `<items_dir>/<ID>/judgments/tests.md`, written by the `judge-tests` step (`sf-judge-tests`) on a `built` branch: frontmatter `judge: tests`, `verdict: pass | fail` and `sha`, the commit the judge reviewed (`git rev-parse HEAD` before it commits the verdict), then a table of the criteria and one `- file:line: what fails; the smallest fix` line per finding (D-017). The judge only reads the code; it commits the verdict file alone and does not push. The verdict is current while `Engine.OnlyItemsChangedSince(sha, ref)` holds: the sha (7 to 64 hex digits, checked before git sees it) names a commit and `git diff --name-only <sha> <ref> -- . ':(exclude)<items_dir>'` is empty. It compares trees, not history, with `hasWork`'s pathspec, so the verdict's own commit, a plan edit or a gate record keep it current and any change to code, tests or other docs, a base merge included, makes it stale. `Verdict.Findings` is the body's `- ` and `* ` lines; a `refuted` item carries them as notes, at most ten and then a line naming the file. A missing, stale or unparseable verdict, a bad sha, or one that is neither `pass` nor `fail` counts as none, with a note, and never fails the engine. T-013's gate record and T-008's spec verdict reuse `OnlyItemsChangedSince` and `Findings` rather than adding rules of their own.
+
 **Work on a branch.** Commits beyond the base that touch anything outside `items_dir` (`state.hasWork`). Filing or claiming an item, or writing its plan, is not work.
 
 ## States and the graph
 
-The thirteen states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on.
+The fifteen states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on.
 
 | State | Derived when | Next |
 |---|---|---|
@@ -107,21 +110,23 @@ The thirteen states are `state.Names()`; `nextStep` in `internal/state/state.go`
 | `ready` | no branch claims it, none of the above | `sf-plan`, or `sf-build` for kinds that skip the plan |
 | `claimed` | a branch, no plan, no work | `sf-plan` (or `sf-build`) |
 | `building` | work on the branch, some criterion not named by a test | `sf-build` |
-| `built` | work on the branch, every criterion named (a chore with none is built on any work) | `sf-ship` |
+| `built` | work on the branch, every criterion named (a chore with none is built on any work), and no current tests verdict (none, stale, unreadable, neither `pass` nor `fail`), or an adapter that runs no tests judge | `sf-judge-tests`, or `sf-ship` when `judges` leaves out `tests` |
+| `verified` | built, and a current tests verdict `pass` | `sf-ship` |
+| `refuted` | built, and a current tests verdict `fail`; its findings are the notes | `sf-build` |
 | `filing` | an open pull request and no work: it only files or plans the item | merge |
 | `shipped` | an open pull request with work | merge |
 
-The order inside `Engine.Of` is the contract: status first, then (with no branch) dependencies, criteria, plan and questions; then (with a branch) open pull request, work and named criteria, plan and questions. Plan and questions are one rule at both places (`Engine.planned`): no open questions is `planned`; open questions are `needs-owner` when the adapter runs no questions judge or its current verdict is `owner`, and `questioned` otherwise. A merged or closed pull request releases its branch, so the item is read again as if unclaimed. The picture and the reasons are in [design.md § The graph](../design.md#the-graph).
+The order inside `Engine.Of` is the contract: status first, then (with no branch) dependencies, criteria, plan and questions; then (with a branch) open pull request, work and named criteria, the tests verdict, plan and questions. Plan and questions are one rule at both places (`Engine.planned`): no open questions is `planned`; open questions are `needs-owner` when the adapter runs no questions judge or its current verdict is `owner`, and `questioned` otherwise. A built item is one rule too (`Engine.tested`): with the tests judge running, a current `pass` is `verified`, a current `fail` is `refuted`, and anything else stays `built`. A merged or closed pull request releases its branch, so the item is read again as if unclaimed. The picture and the reasons are in [design.md § The graph](../design.md#the-graph).
 
 **The branch that claims an item** (`state.branchFor`): a branch whose name contains the id as a whole segment (`(^|/)<ID>(-|$)`); `main`, `master` and the base never claim. The remote branch wins over the local one unless the local branch of the same name is strictly ahead of it. The item's frontmatter is the base's, overlaid with the version its own branch holds (`state.overlayBranches`), so an item filed or set in progress on its branch is seen before it merges. A version that does not parse makes the item broken; a branch version that parses mends a broken base file.
 
 ## Steps, skills and briefs
 
-`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-questions` (item scope) and `inception` (project scope).
+`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-questions`, `judge-tests` (item scope) and `inception` (project scope).
 
 | Field | Meaning |
 |---|---|
-| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-questions`, `sf-inception`). |
+| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-questions`, `sf-judge-tests`, `sf-inception`). |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
 | `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |
@@ -154,13 +159,13 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `merge` | `owner` | `owner` or `self`: who merges a green pull request. |
 | `forge` | `github` | `github` or `none`. With `none`, ship fast-forwards or hands over the branch, and `done` waits for the base. |
 | `session` | see below | How the runner starts sessions. |
-| `judges` | every judge in `adapter.KnownJudges` (`questions`) | The judges this repository runs, by name. Unset means all; `[]` means none, and open owner questions go straight to `needs-owner` (D-011). It names which judges run, not which step a judge reviews or on which model. |
+| `judges` | every judge in `adapter.KnownJudges` (`questions`, `tests`) | The judges this repository runs, by name. Unset means all; `[]` means none: open owner questions go straight to `needs-owner` (D-011) and a `built` item straight to `sf-ship` (D-017). It names which judges run, not which step a judge reviews or on which model. |
 
 `session` holds `permission_mode` (default `auto`; only `auto`, `acceptEdits`, `default`, `dontAsk`, `plan` are accepted), `allowed_tools` (only scoped `Bash(<cmd>:*)` rules for commands on `runner.SafeCommands` or named by the operator with `--allow-cmd`; others are dropped), `max_budget_usd` (per session), `worktrees` (default `../<repo>-worktrees`) and `retries` (default 3).
 
 ## The run log
 
-`runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `retry`, `stuck`), `missing`, `error`, `worktree`. Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
+`runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `retry`, `stuck`), `missing`, `error`, `worktree`. On an item's line, `reached` is empty when the fresh engine could not read the item after the session; that attempt is `stuck` and `error` holds the engine's error (BUG-003). Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
 
 Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Totals`, D-013), which `factory log` prints: a `runner.Row` per item with steps run (entries with `attempt` 1), first (steps whose attempt 1 `advanced`), retries (entries with `attempt` above 1), cost, session seconds, and cycle time from the item's first session to the end of its last `ship` that `advanced`. Inception's `item: "-"` is a row like any other. The fold depends on no line order.
 
@@ -172,7 +177,7 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 
 1. **A state is a pure function of git and the forge.** Same refs and same pull requests, same state. Nothing in a working tree, the run log or a session's report counts (D-001, D-003).
 2. **One branch per item, found by name.** The id is a whole segment, so `T-1` never claims `T-15`'s branch.
-3. **Built means named.** An item is `built` only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it.
+3. **Built means named.** An item is `built` (and so `verified` or `refuted`) only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it.
 4. **Steps and the graph agree.** Every `from` and `to` is a state the engine derives, and every `sf-*` skill `nextStep` names has a step file (`TestStepsMatchTheGraph`).
 5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`). The adapter that counts is the remote's, read from origin's default branch; a checkout or an unmerged branch never chooses which ref it is read from, and a base is a ref git cannot read as an option (D-010, `TestTheAdapterIsReadFromItsBase`).
 
@@ -191,7 +196,7 @@ M1 adds judges (T-007, T-008, T-009), per-step model overrides (T-010) and tools
 | To add | Where it goes |
 |---|---|
 | A state (a judge's `fail` or `owner` route, for example) | A constant, `state.Names()`, `nextStep`, a case in `Engine.Of` in the right precedence, this view's table, design.md's graph, `state_test.go` |
-| A verdict (D-005) | `<items_dir>/<ID>/judgments/<judge>.md` with `verdict` and `sha`; read with `Engine.Verdict` (on `Engine.Show`, like the plan), and the judge's name added to `adapter.KnownJudges` so `judges` defaults to it |
+| A verdict (D-005) | `<items_dir>/<ID>/judgments/<judge>.md` with `verdict` and `sha`; read with `Engine.Verdict` (on `Engine.Show`, like the plan), and the judge's name added to `adapter.KnownJudges` so `judges` defaults to it. A sha pinned to a commit is current through `Engine.OnlyItemsChangedSince`; findings reach the next session as notes through `Verdict.Findings` |
 | A step or judge | `steps/<name>.md` with `from`, `to`, `reads`, `model`, `effort`, `judgment` |
 | A part of the brief | A new `reads` key and a block in `brief.Build` guarded by `wants` |
 | An adapter field | `adapter.Adapter`, `defaults()`, the table above, `examples/*.yml`, the inception step |

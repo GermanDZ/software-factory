@@ -37,7 +37,7 @@ Makefile                build, test, lint, check, skills, roadmap, next-id, dist
 | `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name"}}` renders; the registry (the adapter's override, else a `factory-tool-<name>` on the path, else the built-in; factory's own commands shadow any of them) and its listing; running one for an item, in its worktree or the repository root. An override's placeholders expand only to safe values, else it is refused. No git of its own: the values come from the engine it is handed. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Environ`, `Registry`, `New`, `Listed`, `List`, `Run`, `IDRe`, `PathPrefix`; the built-in `noop` (`noop.go`), overrides (`shell.go`), path tools (`path.go`, `scanPath`) |
 | `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log and its report, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession`, `ReadLog`, `Report`, `Totals`, `Row` |
 | `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`). | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
-| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md); `make next-id` hands out no id a pushed branch holds. | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `architecture_test.go`, `TestNextIDReadsWhatBranchesHold` |
+| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md); `make next-id` hands out no id a pushed branch holds. | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `TestProcessDoc`, `architecture_test.go`, `TestNextIDReadsWhatBranchesHold` |
 
 ## Package dependencies
 
@@ -99,6 +99,8 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 
 | Layer | Where | What it proves |
 |---|---|---|
+| The adapter on its own | `internal/adapter/adapter_test.go`, `internal/adapter/worktree_test.go` | `adapter.Parse` on real YAML: an adapter naming only `commands` gets every default the [logical view](logical-view.md#the-adapter) lists, `none` included (T-001); `order: []` and `retries: 0` still get theirs; a stated value is kept (`[]` included for `skip_plan_kinds` and `judges`); one adapter's defaults are not shared with another's, and bad YAML or an unreadable file is an error naming it; where an item's worktree goes |
+| Work items on their own | `internal/items/items_test.go` | `items.Parse`, `Load` and `LoadRef` on real files and a temp clone of a bare `origin`: a file with no frontmatter, or with frontmatter not closed, lands in `Broken` with an error naming it; `Criteria` ignores a line without `AC-n`; `Sort` by milestone, priority and id (T-9 before T-10, BUG before T); `LoadRef` reads the ref's copy whatever the working tree or an unpushed commit holds (T-001) |
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
 | The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory` (`log_test.go` and `tools_test.go` run the same binary; `version_test.go`, `dist_test.go` and `plugin_test.go` build their own, where the build or the binary's location is what they test); each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
 | The real binary, built three ways | `cmd/factory/version_test.go` | `TestVersion` builds `factory` from a tagged copy of the module with ldflags, plainly and with `-buildvcs=false`, and runs `version` outside any repository |
@@ -110,7 +112,7 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files; the real `make next-id` (`nextid_test.go`, run with `make -f` in a temp clone of a bare origin) counts ids that only another pushed branch holds |
 
-Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `version`, `make dist` and finding the plugin (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order.
+Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `version`, `make dist` and finding the plugin (T-002), `runner.Run`'s pick order.
 
 ## Tooling
 
@@ -157,6 +159,5 @@ Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `
 ### Known limits
 
 - `cmd/factory`'s tests cover only its tools (`tools_test.go`), `log` (`log_test.go`), `version` (`version_test.go`), `make dist` (`dist_test.go`), finding the plugin (`plugin_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002). Its test files share package `main`: each names its helpers for itself (`log*` in `log_test.go`, `tools*` in `tools_test.go`, `plug*`, `ver*`, `dist*` in theirs) so files from parallel branches compile together.
-- An attempt whose engine re-read fails after the session returns before `record`, so the run log and `factory log` miss its cost (BUG-003).
 - One module holds the engine and the plugin; the installed plugin and the binary's embedded steps match only when they come from the same release.
 - The install record's JSON is read as seen (`"version": 2`); Claude Code documents its fields, not its shape (D-014).
