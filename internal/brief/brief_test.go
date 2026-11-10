@@ -113,6 +113,53 @@ func TestBrief(t *testing.T) {
 		}
 	})
 
+	t.Run("T-013 AC-4: the ship brief calls gate, evidence and pr as tools and keeps only the review, the fixes and the merge rule", func(t *testing.T) {
+		check := func(t *testing.T, e *state.Engine, tools []string) string {
+			t.Helper()
+			b, err := Build(e, "T-2", "ship")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range append(tools, "`make check`", "sf-ac-reviewer", "/code-review", "ship-notes.md", "## Not checked", "Don't merge: the owner does.") {
+				if !strings.Contains(b.Text, want) {
+					t.Errorf("the ship brief lacks %q:\n%s", want, b.Text)
+				}
+			}
+			for _, gone := range []string{"git merge", "git fetch", "a table of every AC-n", "Push the branch", "from the repository's template", "where the gate ran"} {
+				if strings.Contains(b.Text, gone) {
+					t.Errorf("the ship brief still spells out %q:\n%s", gone, b.Text)
+				}
+			}
+			return b.Text
+		}
+		calls := []string{"`factory gate T-2`", "`factory evidence T-2`", "`factory pr T-2`"}
+		if text := check(t, e, calls); !strings.Contains(text, "opens a draft") {
+			t.Errorf("the github brief does not say pr opens a draft while anything is red:\n%s", text)
+		}
+
+		none := *e.Adapter
+		none.Forge = "none"
+		en := *e
+		en.Adapter = &none
+		if text := check(t, &en, calls); !strings.Contains(text, "shipped.md") {
+			t.Errorf("the forge none brief does not name shipped.md:\n%s", text)
+		}
+
+		over := *e.Adapter
+		over.Tools = map[string]string{"gate": "bin/gate {id}"}
+		eo := *e
+		eo.Adapter = &over
+		check(t, &eo, []string{"`bin/gate T-2`", "`factory evidence T-2`", "`factory pr T-2`"})
+
+		st, _ := steps.Get("ship")
+		skill := mustSkill(t, st)
+		for _, want := range []string{"`factory gate $0`", "`factory evidence $0`", "`factory pr $0`"} {
+			if !strings.Contains(skill, want) {
+				t.Errorf("the ship skill lacks %q", want)
+			}
+		}
+	})
+
 	t.Run("BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory", func(t *testing.T) {
 		b, err := Build(e, "T-2", "plan")
 		if err != nil {
@@ -503,7 +550,7 @@ func TestTestsJudgeBrief(t *testing.T) {
 		}
 		// The check follows the merge of the base, which can make the verdict stale.
 		// The brief's preamble names `factory state T-7` too, so look only after the merge.
-		merge := strings.Index(b.Text, "git merge origin/main")
+		merge := strings.Index(b.Text, "`factory gate T-7`")
 		if merge < 0 || !strings.Contains(b.Text[merge:], "`factory state T-7`") {
 			t.Errorf("the ship brief should run `factory state T-7` after merging the base:\n%s", b.Text)
 		}

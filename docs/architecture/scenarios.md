@@ -161,7 +161,7 @@ flowchart LR
 
 **Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
-**Steps.** The ship step merges the base, then runs `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, runs the gate, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step runs `factory gate <ID>` (it merges the base and runs the gate, scenario 17), then `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, fixes what was found and runs the gate again, writes `ship-notes.md`, reads `factory evidence <ID>`, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), and runs `factory pr <ID>`, which pushes and opens the pull request with the evidence table and the gate record. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
 **Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
 
@@ -170,7 +170,7 @@ flowchart LR
 - `internal/state/state_test.go` `TestStates` "an open PR with the work is shipped even when the branch says done"
 - `internal/state/state_test.go` `TestStates` "a branch walks claimed, planned, building, built"
 
-**Not proved by a test.** The ship step itself (a session's work); the `forge: none` path to `done`.
+**Not proved by a test.** The ship session's review and fixes (a session's work); the `forge: none` path to `done`. `gate`, `evidence` and `pr` are scenario 17's.
 
 ## 7. A plan leaves owner questions; the questions judge decides which reach the owner
 
@@ -388,12 +388,37 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Not proved by a test.** The judge session itself and the ship session's choice between the verdict and the reviewer (a session's work).
 
+## 17. The ship step's known parts run as tools
+
+**Trigger.** A session or a person ships a built item from its worktree, or runs one of the shipping tools by hand.
+
+**Steps.**
+
+1. `factory gate <ID>` (`internal/tools/gate.go`) checks the item's worktree as `done` does (`itemWorktree`) and that no tracked file there is modified, and that the adapter has `commands.gate`. It fetches the base's remote and merges the base's full ref with `--no-edit`; a conflict is aborted and named, and nothing is recorded. It runs the gate command with `/bin/sh -c` in the worktree and commits `<items_dir>/<ID>/gate.md` (`tool`, `command`, `sha` the merged head, `result`, `exit`, the last 30 lines), exiting 1 when the command failed.
+2. `factory evidence <ID>` (`internal/tools/evidence.go`) checks the same, reads the item at the worktree's `HEAD`, finds each criterion's tests with `git grep` of `state.CriterionPattern` over `test_globs` (the names `built` counts), runs `commands.test` once per distinct line with `{paths}` or `{packages}` filled, and prints one row per `AC-n`: `file:line`s or `none`, and `pass`, `fail`, `none` or `not run (…)`. It exits 1 when a row is not `pass`.
+3. `factory pr <ID>` (`internal/tools/pr.go`, `forge.go`) builds the body from the template, `ship-notes.md`, the evidence, `gate.md` (current by `OnlyItemsChangedSince`) and Not checked, then through `tools.Forge`: with `github` it pushes and creates or edits the branch's open pull request with `gh` (a draft while anything is not green); with `none` it commits `shipped.md` when it changed and pushes.
+
+**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir`, so a current tests verdict stays current. The tools report the repository's own result; they grade nothing, and read no CI; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted.
+
+**Tests.**
+
+- `cmd/factory/ship_test.go` `TestGate` "T-013 AC-1: factory gate merges the base, runs the gate in the worktree and commits gate.md with the command, the sha and the last lines"
+- `cmd/factory/ship_test.go` `TestGate` "a failing gate is recorded as fail with its exit, committed, and exits 1"
+- `cmd/factory/ship_test.go` `TestEvidence` "T-013 AC-2: factory evidence prints one row per AC-n with the test by file:line, or none, and the test command's result at the head"
+- `cmd/factory/ship_test.go` `TestEvidence` "a test path outside the safe set is not run"
+- `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates"
+- `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit"
+- `cmd/factory/ship_test.go` `TestPR` "a stale gate record opens a draft and says so"
+- `internal/brief/brief_test.go` `TestBrief` "T-013 AC-4: the ship brief calls gate, evidence and pr as tools and keeps only the review, the fixes and the merge rule"
+
+**Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes.
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008, after T-016 and T-019 (D-019) | D-005 |
-| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
+| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools (the tools are scenarios 12 and 17) | T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |

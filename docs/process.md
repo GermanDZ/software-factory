@@ -43,7 +43,7 @@ Before planning or building, read [the architecture](architecture/README.md): th
 
 ## 5. Ship and merge
 
-The ship step merges the base, reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
+The ship step runs the factory's tools for the mechanics and keeps the judgment for the session (D-021). `factory gate <ID>` merges the base and runs `make check` in the item's worktree, committing the result to `<ID>/gate.md`. The session reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, fixes what they found (running the gate again), and writes what it left, with the reason, under `## Not checked` in `<ID>/ship-notes.md`. `factory evidence <ID>` prints the evidence table (one row per `AC-n`, the test by file:line, its result at the head); `factory pr <ID>` pushes and opens or updates the pull request with that table, the gate record and Not checked, as a draft while anything is red. The owner merges (`merge: owner`, D-004). A draft is not ready: say so.
 
 ## 6. Decisions
 

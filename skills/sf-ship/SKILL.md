@@ -1,6 +1,6 @@
 ---
 name: sf-ship
-description: Gate a built branch and open its pull request (merge the base, independent acceptance review, the full local gate, a PR with an AC evidence table). Use when every criterion of the item's stage is named by a test, or the owner asks to ship.
+description: Ship a built branch through the factory's tools (gate, evidence, pr), with an independent acceptance review and the fixes in between. Use when every criterion of the item's stage is named by a test, or the owner asks to ship.
 argument-hint: <ID>
 model: sonnet
 effort: medium
@@ -14,35 +14,38 @@ and the `commands` named below. If the `factory` command is installed,
 `factory brief $0 --step ship` prints this step with all of them filled
 in, plus the item, its plan and the decisions it cites.
 
-Ship $0's branch, from its worktree.
+Ship $0's branch, from its worktree. The tools do the mechanics; you
+review, fix and decide.
 
-1. Merge the base: `git fetch origin && git merge <base>`. Regenerate
-   generated files rather than hand-merging them.
-2. Review the branch. After the merge, run `factory state $0`.
+1. Run `factory gate $0`. It merges the base into the branch, runs the adapter's `gate` command
+   there and commits the result to `<items_dir>/$0/gate.md`. On a merge
+   conflict it stops: merge <base> by hand (regenerate generated files
+   rather than hand-merging them), commit, and run it again.
+2. Review the branch. After the gate, run `factory state $0`.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `<items_dir>/$0/judgments/tests.md`, carry its findings into the
    pull request, and don't start the sf-ac-reviewer agent.
    Otherwise (the merge brought changes, or no judge ran),
    start the sf-ac-reviewer agent with the item id.
-   Either way, run `/code-review`. Fix what they find, or list what you left
-   and why.
-3. Run the adapter's `gate` command and read the summary. If anything fails, fix it or stop
-   and show the failure. Never open the pull request red.
-4. If the item is finished, run `factory done $0`.
-5. Push the branch and open the pull request, from the repository's template if
-   it has one, with:
-   - a table of every AC-n: the test that names it (file:line) and its result;
-   - the test plan: the commands you ran and their result lines;
-   - where the gate ran: the command and the sha it ran at;
-   - Not checked: the checks that didn't run, as plain bullets, or "None";
-   - one "Gotchas" line if something here would trip the next session.
-6. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
+   Either way, run `/code-review`.
+3. Fix what the reviews and the gate found, and run `factory gate $0` again after
+   any fix. What you leave, list with the reason in
+   `<items_dir>/$0/ship-notes.md` under `## Not checked`; above it, a short
+   summary, the test plan you ran, and one "Gotchas" line if something here
+   would trip the next session. Commit it.
+4. Run `factory evidence $0` and read the table. A `fail` or `none` row is fixed,
+   or goes under Not checked.
+5. If the item is finished, run `factory done $0`.
+6. Run `factory pr $0`. It pushes the branch and opens or updates the pull request
+   with the evidence table, the gate record and Not checked. It opens a draft
+   while the gate or a row is not green: then the item is not ready; say so.
+7. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 
 ## What good looks like
 
-- The branch holds the latest base, and the gate ran after that merge, at the sha being shipped.
-- Every AC-n in the table points at a test, by file:line, that ran green at that sha.
+- The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
+- Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
 - The reviewer ran only when no current tests verdict covered the head; a current verdict's findings are in the pull request.
 - The reviewer's findings are fixed, or listed with the reason they were left; none is dropped.
 - The pull request says what it did not check.

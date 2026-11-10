@@ -74,11 +74,12 @@ func TestRenderFillsTheRepositorysCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := s.Render(Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items",
-		Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "Merge it."})
+		Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "Merge it.",
+		Tool: func(n string, args ...string) string { return "`factory " + n + " T-7`" }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Ship T-7's branch", "Run `make gate`", "git merge origin/main", "6. Merge it."} {
+	for _, want := range []string{"Ship T-7's branch", "Run `factory gate T-7`", "runs `make gate`", "7. Merge it."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered ship step lacks %q:\n%s", want, out)
 		}

@@ -1,0 +1,150 @@
+package tools
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Shipment is what pr hands a forge: the branch, the base's short branch,
+// the title for a new pull request, the body, and whether it is a draft.
+type Shipment struct {
+	Branch, Base, Title, Body string
+	Draft                     bool
+}
+
+// Forge is the write side of where pull requests live (D-021 §6): Prepare
+// runs before pr pushes, Publish after; each returns where the shipment is.
+// The read side stays state.PRLookup. Merging is not here: the merge rule
+// is the session's and the owner's (D-004).
+type Forge interface {
+	Prepare(s Shipment) error
+	Publish(s Shipment) (where string, err error)
+}
+
+// forgeFor is the adapter's forge: github or none; anything else is an
+// error naming it.
+func forgeFor(env Env, wt string) (Forge, error) {
+	switch f := env.Engine.Adapter.Forge; f {
+	case "github", "":
+		return github{dir: wt, env: childEnv(env)}, nil
+	case "none":
+		return noForge{dir: wt, rel: filepath.ToSlash(filepath.Join(env.Engine.Adapter.ItemsDir, env.Vars.ID, "shipped.md")), id: env.Vars.ID}, nil
+	default:
+		return nil, fmt.Errorf("forge %q is neither github nor none; pr knows no other", f)
+	}
+}
+
+// noForge writes the shipment to <items_dir>/<ID>/shipped.md on the branch,
+// committed only when it changed, before the push.
+type noForge struct{ dir, rel, id string }
+
+func (n noForge) Prepare(s Shipment) error {
+	_, err := commitFile(n.dir, n.rel, []byte(s.Body), "chore("+n.id+"): shipped record")
+	return err
+}
+
+func (n noForge) Publish(Shipment) (string, error) { return n.rel, nil }
+
+// github opens or updates the branch's open pull request with the gh on
+// the operator's PATH (its absolute entries), run in the worktree.
+type github struct {
+	dir string
+	env []string
+}
+
+type ghPR struct {
+	Number  int    `json:"number"`
+	URL     string `json:"url"`
+	IsDraft bool   `json:"isDraft"`
+}
+
+func (github) Prepare(Shipment) error { return nil }
+
+func (g github) Publish(s Shipment) (string, error) {
+	f, err := os.CreateTemp("", "factory-pr-*.md")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(s.Body); err != nil {
+		f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	out, err := g.gh("pr", "list", "--head", s.Branch, "--state", "open", "--json", "number,url,isDraft", "--limit", "1")
+	if err != nil {
+		return "", err
+	}
+	var prs []ghPR
+	if err := json.Unmarshal(out, &prs); err != nil {
+		return "", fmt.Errorf("gh pr list: %w", err)
+	}
+	if len(prs) == 0 {
+		args := []string{"pr", "create", "--head", s.Branch, "--base", s.Base, "--title", s.Title, "--body-file", f.Name()}
+		if s.Draft {
+			args = append(args, "--draft")
+		}
+		out, err := g.gh(args...)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	pr := prs[0]
+	n := strconv.Itoa(pr.Number)
+	if _, err := g.gh("pr", "edit", n, "--body-file", f.Name()); err != nil {
+		return "", err
+	}
+	switch {
+	case pr.IsDraft && !s.Draft:
+		_, err = g.gh("pr", "ready", n)
+	case !pr.IsDraft && s.Draft:
+		_, err = g.gh("pr", "ready", "--undo", n)
+	}
+	return pr.URL, err
+}
+
+func (g github) gh(args ...string) ([]byte, error) {
+	bin, err := lookAbs("gh", g.env)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = g.dir
+	cmd.Env = g.env
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("gh %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+// lookAbs finds an executable name in the PATH of env, absolute entries
+// only, as childEnv leaves it.
+func lookAbs(name string, env []string) (string, error) {
+	var path string
+	for _, kv := range env {
+		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = p
+		}
+	}
+	for _, d := range filepath.SplitList(path) {
+		if !filepath.IsAbs(d) {
+			continue
+		}
+		p := filepath.Join(d, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not on PATH", name)
+}
