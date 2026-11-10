@@ -33,7 +33,7 @@ func TestParse(t *testing.T) {
 			{"test_globs", a.TestGlobs, []string(nil)},
 			{"tools", a.Tools, map[string]string(nil)},
 			{"decisions", a.Decisions, ""},
-			{"read_first", a.ReadFirst, []string(nil)},
+			{"read_first", a.ReadFirst, ReadList(nil)},
 			{"session.allowed_tools", a.Session.AllowedTools, []string(nil)},
 			{"session.max_budget_usd", a.Session.MaxBudgetUSD, 0.0},
 			{"session.worktrees", a.Session.Worktrees, ""},
@@ -150,4 +150,30 @@ func TestLoad(t *testing.T) {
 			t.Errorf("err = %v, want one naming %s", err, dir)
 		}
 	})
+}
+
+func TestReadList(t *testing.T) {
+	for _, c := range []struct {
+		name, yml string
+		want      map[string][]string
+	}{
+		{"a list is every step", "read_first: [a, b]\n", map[string][]string{"build": {"a", "b"}, "ship": {"a", "b"}}},
+		{"a map gives all then the step, each once", "read_first:\n  all: [a]\n  build: [b, a]\n", map[string][]string{"build": {"a", "b"}, "ship": {"a"}}},
+		{"a map without all gives the step's own", "read_first:\n  ship: [s]\n", map[string][]string{"build": nil, "ship": {"s"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, err := Parse([]byte(c.yml), "factory.yml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for step, want := range c.want {
+				if got := a.ReadFirst.For(step); !slices.Equal(got, want) {
+					t.Errorf("For(%s) = %v, want %v", step, got, want)
+				}
+			}
+		})
+	}
+	if _, err := Parse([]byte("read_first: a\n"), "factory.yml"); err == nil {
+		t.Error("a scalar read_first parsed")
+	}
 }

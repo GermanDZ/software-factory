@@ -90,7 +90,7 @@ flowchart LR
 **Steps.**
 
 1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name" args…}}` as `factory <name> <args>` (or `factory <name> <ID>`), or as the adapter's override, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1` (`tools.Render`; otherwise the override's line is shown beside factory's command). The plan and build steps claim the item with `factory claim <ID>`; they no longer spell out the branch, status, commit and push.
-2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite. Each block is measured as it is written (`brief.Part`), and each `read_first` path is sized at the item's ref; `factory brief --json` prints `bytes`, `parts` and `read_first` beside the text, which is the same byte for byte (D-026 §5).
+2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, the adapter's `read_first` for this step (a list is every step's; a map gives `all`'s entries then the step's), then the item's `reads` and, after the plan step, the plan's `## Read first` bullets (`TestReadsByItem`, `TestReadsByPlan`; this repository's sets by step are held under half the old bytes by `TestReadFirstSets`), with each `path#heading` entry's section copied in below the list, or shown as missing, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite. Each block is measured as it is written (`brief.Part`), and each `read_first` entry is sized at the item's ref, a section by its length (`TestReadFirstByStep`, `TestReadFirstSections`, D-027); `factory brief --json` prints `bytes`, `parts` and `read_first` beside the text, which is the same byte for byte (D-026 §5).
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
 **Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command when that line runs on its own, so a session's permission check sees what runs; one that needs what only `factory` sets shows `factory <name> …` with the line beside it; the skill always shows `factory <name> $0` or `factory <name> <args>`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
@@ -177,7 +177,7 @@ flowchart LR
 
 ## 7. A plan leaves owner questions; the questions judge decides which reach the owner
 
-**Trigger.** `sf-plan` writes `plan.md` with an `## Owner questions` section that is not "None".
+**Trigger.** `sf-plan` writes `plan.md` with an `## Owner questions` section that is not "None". It also writes `## Read first`, the sections the later steps of the item need; their briefs copy them in (D-027 §5, §6).
 
 **Steps.**
 

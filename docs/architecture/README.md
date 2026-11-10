@@ -12,9 +12,9 @@ How the factory is built, described in Kruchten's 4+1 views. Each view answers a
 
 ## For sessions designing or building an item
 
-**How to build is decided from these docs.** Before you plan or write code for a work item, read them and follow them. They tell you what already exists, which invariants a change must keep, and where new code plugs in.
+**How to build is decided from these docs.** They tell you what already exists, which invariants a change must keep, and where new code plugs in. The plan session reads them in full for its change and lists, under the plan's `## Read first`, the sections the build, the judges and ship need; a later session gets those sections in its brief and reads this section, not every view (D-027). Open a view beyond them when the work reaches past what the plan named.
 
-Read in this order:
+The plan session reads, in this order:
 
 1. [scenarios.md](scenarios.md): the use cases end to end, the tests that prove each one, and the scenarios planned items add or change.
 2. The view your change lives in. Each view ends with **For the next milestones**: the invariants a change must not break, the extension points to plug into, and the known limits the roadmap will hit.

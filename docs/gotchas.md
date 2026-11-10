@@ -77,6 +77,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Running sessions
 
+- **A `read_first` entry `path#heading` must have no space before the `#`.** In YAML, `#` after a space starts a comment, so `docs/process.md #6-decisions` reads as `docs/process.md` and the whole file is listed; `docs/process.md#6-decisions` is the entry. A heading renamed in the document makes the entry a "missing" line in the brief, not an error (D-027 §4): `factory brief` on the step shows it.
+
 - **An adapter's `allowed_tools` can only name scoped `Bash(<cmd>:*)` rules for commands on the safe list** (`runner.SafeCommands`: make, go, gofmt, git, npm, cargo, mvn, gradle, ls, cat, grep, mkdir). Anything else, `Bash(gh:*)` included, is dropped with a log line unless the operator passes `--allow-cmd gh`. The adapter is a file any merged branch can change, so it cannot widen what sessions may do.
 
 - **`factory inception` takes the base from `refs/remotes/origin/HEAD`, which a clone of an empty remote does not have.** `git clone` of an empty `trunk` repository puts you on `trunk` but records no `origin/HEAD`, so inception falls back to `main` and tells the session to push there, and `loadAdapter` reads `origin/main`. Push one commit to the default branch and clone again (or `git remote set-head origin -a`) before running inception on a repository whose default branch is not `main`.

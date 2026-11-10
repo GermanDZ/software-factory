@@ -12,7 +12,9 @@ The item is $0. The repository's adapter, `.claude/factory.yml`, gives
 `<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,
 and the `commands` named below. If the `factory` command is installed,
 `factory brief $0 --step plan` prints this step with all of them filled
-in, plus the item, its plan and the decisions it cites.
+in, plus the item, its plan and the decisions it cites, and what to read first:
+the adapter's `read_first` for this step, the item's `reads` and, after the plan,
+the plan's `## Read first`. Without `factory`, read those lists yourself.
 
 Plan $0.
 
@@ -40,6 +42,10 @@ Write <items_dir>/$0/plan.md with these sections. Start it with
 - `## Verification`: the commands and manual checks that show each stage works.
 - `## For the build session`: the traps, gotchas and stale docs you found, for
   the build to write where they belong. Write `None.` when there are none.
+- `## Read first`: the sections the build, the judges and ship need for this
+  item, chosen from the views and gotchas you read, one bullet each as
+  `` `path#heading` `` (a whole file as `` `path` ``). Every later step's brief
+  copies them in, so name only what this item needs.
 
 A trap found while planning goes into the plan's `## For the build session`
 section, not into a doc: the plan branch changes nothing outside <items_dir>.

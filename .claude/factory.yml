@@ -5,7 +5,35 @@ test_globs: ["*_test.go"]
 order: [milestone, priority, id]
 skip_plan_kinds: [bug, chore]
 decisions: docs/decisions
-read_first: [CLAUDE.md, docs/process.md, docs/architecture/README.md, docs/gotchas.md]
+# What each step reads first, by step (T-021, D-027): all's entries, then the
+# step's. path#heading is that section only; no space before the #.
+read_first:
+  all:
+    - CLAUDE.md
+    - docs/process.md#3-branches-worktrees-and-commits
+  plan:
+    - docs/process.md#1-work-items
+    - docs/process.md#4-steps
+    - docs/process.md#6-decisions
+    - docs/process.md#8-what-a-session-leaves-behind
+    - docs/architecture/README.md
+    - docs/gotchas.md#planning
+    - docs/gotchas.md#the-engine-reads-git-not-your-checkout
+  build:
+    - docs/process.md#2-criteria-are-named-by-tests
+    - docs/process.md#7-the-step-library-and-the-skills
+    - docs/process.md#8-what-a-session-leaves-behind
+    - docs/architecture/README.md#for-sessions-designing-or-building-an-item
+    - docs/gotchas.md#working-in-this-checkout
+    - docs/gotchas.md#writing-tests
+  judge-questions:
+    - docs/process.md#6-decisions
+  judge-tests:
+    - docs/process.md#2-criteria-are-named-by-tests
+    - docs/gotchas.md#writing-tests
+  ship:
+    - docs/process.md#5-ship-and-merge
+    - docs/gotchas.md#reading-the-forge
 forge: github
 merge: owner
 commands:

@@ -41,9 +41,11 @@ type Adapter struct {
 	// Decisions is where decisions live: a directory of <ID>.md files, or
 	// one .md file with a "## D-NNN" heading per decision.
 	Decisions string `yaml:"decisions"`
-	// ReadFirst are the files every session reads before working, in order.
-	// The brief lists them; it does not copy them.
-	ReadFirst []string `yaml:"read_first"`
+	// ReadFirst is what a session reads before working, in order: a list
+	// for every step, or a map of step name (or all) to lists (T-021, D-027).
+	// An entry is a path, which the brief lists, or path#heading, a section
+	// the brief inlines.
+	ReadFirst ReadList `yaml:"read_first"`
 	// Merge is who merges a green pull request: self (Claude) or owner.
 	Merge string `yaml:"merge"`
 	// Forge is where pull requests live: github (default), or none for a
@@ -278,4 +280,39 @@ func git(dir string, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+// ReadList is read_first: entries by step name, with "all" for every step.
+// A plain YAML list is read as all.
+type ReadList map[string][]string
+
+// UnmarshalYAML accepts a sequence (every step) or a mapping of step name or
+// all to sequences. A key that names no step is kept and never read.
+func (r *ReadList) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.SequenceNode {
+		var l []string
+		if err := n.Decode(&l); err != nil {
+			return err
+		}
+		*r = ReadList{"all": l}
+		return nil
+	}
+	var m map[string][]string
+	if err := n.Decode(&m); err != nil {
+		return fmt.Errorf("read_first is a list, or a map of step name or all to lists: %w", err)
+	}
+	*r = m
+	return nil
+}
+
+// For is what step reads first: all's entries, then the step's own, each
+// once, the first kept.
+func (r ReadList) For(step string) []string {
+	var out []string
+	for _, e := range append(slices.Clone(r["all"]), r[step]...) {
+		if !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
