@@ -10,17 +10,20 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 - **`factory status` without `--all` shows only items with a branch or whose next step is the owner's** (`needs-owner`, and `unready`, which includes an item whose file does not parse). Ready and blocked items are the roadmap's business: `make roadmap` runs `status --all`.
 - **An item file that does not parse no longer stops the engine** (BUG-002). It reads `unready` with the parse error in its note, and `items.Load`/`LoadRef` return it in `Broken`, not as their error: a caller that wants a bad file to fail (as `tools/process` does) must check `Broken` itself.
 - **A criterion counts as named when `<ID> AC-n` appears in any file matching `test_globs`**, comment or not. The state is a cheap signal; the acceptance reviewer and `tools/process` check the declaration.
+- **A tests verdict stays current across commits that touch only `items_dir`, and goes stale on any other change, a base merge included** (D-017 §1). To re-judge without a code change, delete `judgments/tests.md`. Every `- ` line of the verdict's body is read as a finding (`Verdict.Findings`), so a judge that lists its criteria as bullets turns them into findings the build is told to fix; the step puts them in a table.
 
 ## Working in this checkout
 
 - **Other sessions commit here too.** On 2026-11-07 a session committed its runner fix together with a `docs/vision.md` another session had just written in the same checkout. Work in your own worktree, take ids with `make next-id` right before writing, and stage only your files.
 - **`git worktree add <dir> -b <branch> origin/main` makes the new branch track `origin/main`.** A bare `git push` then refuses, because the upstream's name differs. Push the first time with `git push -u origin <branch>`.
 - **Before the build, commit only under `items_dir`.** `hasWork` (`internal/state/state.go`) counts any commit outside `docs/work-items/` as work. A plan session that also fixes `docs/gotchas.md` turns its item from `planned` into `building` and skips the plan's checks. Put the note in the plan, and have the build add it (T-007's plan did).
-- **`make next-id` sees the checkout's own directories and branch names, not the files other branches hold.** On 2026-11-08 it said D-009 while `fix/BUG-001-adapter-base` and `fix/BUG-002-malformed-item-reported` each already held a `docs/decisions/D-009.md`. Before writing a decision, also run `for b in $(git branch -a --format='%(refname:short)'); do git ls-tree --name-only "$b" docs/decisions/; done | sort -u` and take the next number above all of them.
+- **`make next-id` reads what pushed branches hold, not what other worktrees hold.** It lists the checkout's `docs/work-items` and `docs/decisions`, every branch name, and those two directories on every `refs/remotes/origin/*` after a fetch (BUG-004; before, it missed a `D-009.md` that `fix/BUG-001-adapter-base` and `fix/BUG-002-malformed-item-reported` each held). A file committed in another worktree but not pushed is still invisible, so take the id right before you push, and push the commit that writes it at once. A remote branch deleted upstream keeps its ids until `git fetch --prune`, which only makes the next id higher.
 
 ## Writing tests
 
-- **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
+- **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`, and a built item goes to `sf-ship`, not `sf-judge-tests`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
+
+- **An adapter cannot state a zero or an empty `order`.** `defaults()` treats `session.retries: 0`, `order: []` and an empty string as unset and fills the default (3 retries, `[priority, id]`); only `skip_plan_kinds` and `judges` are checked against nil, so only they keep an explicit `[]` (`internal/adapter/adapter_test.go`, T-001).
 
 - **A test that passes `--config` with the same adapter the fixture commits proves nothing about `--config`.** The engine reads the base's adapter when `--config` is absent, so every assertion passes either way. Make the `--config` adapter differ in a field the output shows (`cmd/factory/cli_test.go` sets `skip_plan_kinds: [feature]`, so a feature's next step reads `sf-build`).
 
@@ -41,7 +44,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Planning
 
-- **A plan session that commits anything outside `items_dir` makes the item `building`, not `planned`.** `state.hasWork` counts any commit beyond the base touching a path outside `items_dir`, a revert included. A gotcha or doc fix found while planning goes in the plan's "For the build session" section, for the build to write.
+- **A plan session that commits anything outside `items_dir` makes the item `building`, not `planned`.** `state.hasWork` (`internal/state/state.go`) counts any commit beyond the base touching a path outside `items_dir`, a revert included, and skips the plan's checks; on 2026-11-08 T-011's plan session needed a force-push of its own branch to recover. A trap or doc fix found while planning goes in the plan's `## For the build session` section, and the build writes it into `gotchas.md` and the docs. That is the one exception to process.md §8, and `sf-plan` and `sf-build` say so (BUG-005).
 
 ## Running sessions
 
@@ -52,5 +55,6 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 - **Don't look for the installed plugin in `cache/`.** An updated plugin's old version stays in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` for 14 days with an `.orphaned_at` marker; only `installed_plugins.json` says which copy is current.
 - **The plugin's pinned `"version"` in `.claude-plugin/plugin.json` decides when an installed copy updates.** Claude Code keeps every user on the cached copy until that string changes, however many commits land, so an installed plugin can lag the binary's embedded steps until a release bumps it.
 - **Worktrees go to `../software-factory-worktrees/<ID>`** by default (`session.worktrees` in the adapter). A worktree that already exists is reused as is, whatever branch it is on.
+- **An item's `stuck` line with an empty `reached` is an attempt the engine could not judge** (BUG-003; inception's `-` line is empty there too when it fails): the fresh engine or its read of the item failed after the session, and `error` says why. The session's cost is counted; the item's state was never read, so run `factory status` before trusting that it is stuck.
 - **The run log and session transcripts live in `.git/factory/`**, so a fresh clone has none, and `git clean` does not touch them; `factory log` then prints an empty report.
 - **`gh` is called once per in-flight item.** Use `--offline` when GitHub is slow or you are not authenticated; the pull request column is then empty and `shipped` cannot be derived.

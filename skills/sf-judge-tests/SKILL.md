@@ -1,0 +1,91 @@
+---
+name: sf-judge-tests
+description: Try to refute each acceptance criterion of a built branch, read-only, and write the tests verdict with one line per finding. Use when every criterion of an item is named by a test and no tests verdict holds for the branch's head.
+argument-hint: <ID>
+model: opus
+effort: medium
+---
+
+<!-- Generated from steps/judge-tests.md by `go test ./steps -update`. Edit that file, not this one. -->
+
+The item is $0. The repository's adapter, `.claude/factory.yml`, gives
+`<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,
+and the `commands` named below. If the `factory` command is installed,
+`factory brief $0 --step judge-tests` prints this step with all of them filled
+in, plus the item, its plan and the decisions it cites.
+
+Judge $0's built branch: try to refute each of its criteria. You review
+and never edit: a reviewer that can change what it reviews is not
+independent. Use Bash only to read and to run tests, never to change a file.
+The one file you write is the verdict.
+
+Work from the item's worktree, on its branch, as the build left it: don't
+pull, merge or rebase. First take the commit you review, `git rev-parse HEAD`.
+The diff is `git diff <base>...HEAD`. The adapter's `test` command is
+the adapter's `test` command.
+
+For each AC-n of the item, try to refute it:
+
+1. Find the test whose declaration names "<ID> AC-n". A name that appears only
+   in a comment doesn't count, and AC-1 is not AC-10.
+2. Does the test reach the system: a request, a persisted record, a real file,
+   the real binary?
+3. Does its assertion match output the code produced, or a value the test
+   handed it (a fixture value, an echoed parameter, a constant copied from the
+   code)? Would it still pass with the feature's branch or template deleted?
+4. Run it with the adapter's `test` command and report its result line.
+
+Then check the diff for:
+
+- a decision log edited rather than appended to, or an accepted decision
+  changed without a new one superseding it;
+- docs the change affects (usage guide, design doc, runbook) left stale;
+- the item's `status` saying more than the tests show.
+
+Where they apply, hold each document the branch adds to the rubric for its kind
+(a plan: every AC-n in a stage, facts with file:line, owner questions only for
+calls that change scope, safety or privacy).
+
+Then write the verdict, `<items_dir>/$0/judgments/tests.md`:
+
+```markdown
+---
+judge: tests
+verdict: fail
+sha: <the output of git rev-parse HEAD, taken before the review>
+---
+
+## Criteria
+
+| AC | Test (file:line) | Result line |
+|----|------------------|-------------|
+| AC-1 | <…> | <…> |
+
+## Findings
+
+- <file:line>: <what fails>; <the smallest fix>
+```
+
+Write one line per finding: file:line, what fails, the smallest fix. Write
+`verdict: fail` exactly when a finding stands, and `verdict: pass`, with the
+single finding line `- no findings`, when none does. Write only pass or fail:
+a criterion that would need the owner is a finding, which the build answers
+with a proposed decision. The engine carries every line that starts with
+`- ` to the build session as a finding, so use `- ` for findings only and keep
+each one whole on its line.
+
+Set `sha:` to the head you reviewed. The verdict holds while nothing outside
+<items_dir> changes on the branch; any later change to code, tests or docs makes
+it stale, and the judge runs again. A build that answers a `fail` deletes the
+verdict, so a fix inside <items_dir> is judged again too.
+
+Commit only that file as `docs($0): tests judged`, and don't push: the
+ship step pushes after the gate. Change nothing else.
+
+## What good looks like
+
+- Every AC-n of the item was tried against the four questions, and its test's result line is in the verdict.
+- Each finding names file:line, what fails and the smallest fix; none is a matter of taste.
+- The verdict is fail exactly when a finding stands, and a pass says "no findings".
+- The sha is the head the judge reviewed, taken before the review began.
+- Only the verdict file changes, in one commit, not pushed; the judge reviews, it does not build.

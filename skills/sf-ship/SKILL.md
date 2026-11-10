@@ -18,8 +18,14 @@ Ship $0's branch, from its worktree.
 
 1. Merge the base: `git fetch origin && git merge <base>`. Regenerate
    generated files rather than hand-merging them.
-2. Review the branch twice: start the sf-ac-reviewer agent with the item id,
-   and run `/code-review`. Fix what they find, or list what you left and why.
+2. Review the branch. After the merge, run `factory state $0`.
+   If it reads `verified`, the tests judge's verdict holds for this head:
+   read `<items_dir>/$0/judgments/tests.md`, carry its findings into the
+   pull request, and don't start the sf-ac-reviewer agent.
+   Otherwise (the merge brought changes, or no judge ran),
+   start the sf-ac-reviewer agent with the item id.
+   Either way, run `/code-review`. Fix what they find, or list what you left
+   and why.
 3. Run the adapter's `gate` command and read the summary. If anything fails, fix it or stop
    and show the failure. Never open the pull request red.
 4. If the item is finished, set `status: done` in its work item.
@@ -37,6 +43,7 @@ Ship $0's branch, from its worktree.
 
 - The branch holds the latest base, and the gate ran after that merge, at the sha being shipped.
 - Every AC-n in the table points at a test, by file:line, that ran green at that sha.
+- The reviewer ran only when no current tests verdict covered the head; a current verdict's findings are in the pull request.
 - The reviewer's findings are fixed, or listed with the reason they were left; none is dropped.
 - The pull request says what it did not check.
 - The item's status tells the truth: done only when every criterion is met.
