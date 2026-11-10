@@ -2,10 +2,11 @@
 
 ## Owner questions
 
-None. Narrowing what a build, judge or ship session is told to read departs from D-008 §2 and §3, but D-019 §6, which the owner accepted, directs exactly that cut; it is written as a proposed decision (D-027 below) for the owner to re-steer in review, not a D-005 case.
+None.
 
 ## Answers taken
 
+- Not an owner question: narrowing what a build, judge or ship session is told to read departs from D-008 §2 and §3, but D-019 §6, which the owner accepted, directs that cut, and it is none of D-005 §3's cases; it is drafted as a proposed decision (D-027 below) for the owner to re-steer in review.
 - Cut what a session reads by step and by item, as sections of the existing documents, never copies, and measure it: D-019 §6 (accepted).
 - An entry is `path#heading`, resolved when the brief is rendered; no digest file per step: the item's Scope, "(agent's choice)", recorded in D-027 §2.
 - The engine checks nothing about what a session read; a missing file or heading is shown, never refused: D-001 §3, and D-026 §5's precedent for `read_first` sizes.
