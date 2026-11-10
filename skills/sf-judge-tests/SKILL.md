@@ -24,16 +24,26 @@ pull, merge or rebase. First take the commit you review, `git rev-parse HEAD`.
 The diff is `git diff <base>...HEAD`. The adapter's `test` command is
 the adapter's `test` command.
 
+Run `factory evidence $0` first and read its `On base` column: each criterion's
+tests run again on the base's code with the branch's tests laid over it. It
+answers what reading cannot; reason only about what it does not show.
+
 For each AC-n of the item, try to refute it:
 
-1. Find the test whose declaration names "<ID> AC-n". A name that appears only
+1. Read its `On base` result in the evidence table. A test green on the base
+   passes without the change: report it as a finding unless the criterion
+   describes behaviour the base already had. A red that reads `does not build`
+   is weaker than a failed assertion: ask whether the assertion itself would
+   fail.
+2. Find the test whose declaration names "<ID> AC-n". A name that appears only
    in a comment doesn't count, and AC-1 is not AC-10.
-2. Does the test reach the system: a request, a persisted record, a real file,
+3. Does the test reach the system: a request, a persisted record, a real file,
    the real binary?
-3. Does its assertion match output the code produced, or a value the test
+4. Does its assertion match output the code produced, or a value the test
    handed it (a fixture value, an echoed parameter, a constant copied from the
    code)? Would it still pass with the feature's branch or template deleted?
-4. Run it with the adapter's `test` command and report its result line.
+   Where the `On base` column shows it, that is the answer.
+5. Run it with the adapter's `test` command and report its result line.
 
 Then check the diff for:
 
@@ -84,7 +94,8 @@ ship step pushes after the gate. Change nothing else.
 
 ## What good looks like
 
-- Every AC-n of the item was tried against the four questions, and its test's result line is in the verdict.
+- Every AC-n of the item was tried against the five questions, and its test's result line is in the verdict.
+- Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
 - Each finding names file:line, what fails and the smallest fix; none is a matter of taste.
 - The verdict is fail exactly when a finding stands, and a pass says "no findings".
 - The sha is the head the judge reviewed, taken before the review began.
