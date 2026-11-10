@@ -33,7 +33,7 @@ flowchart LR
 | # | Scenario | Main packages | Decisions |
 |---|---|---|---|
 | 1 | The owner asks what is in flight and what is next | `state`, `items`, `cmd/factory` | D-001 |
-| 2 | A session builds an item by hand from its brief | `brief`, `steps`, `state` | D-001, D-002 |
+| 2 | A session builds an item by hand from its brief | `brief`, `steps`, `state` | D-001, D-002, D-026 |
 | 3 | `factory step`: a session falls short, is resumed, advances | `runner`, `state`, `brief` | D-003 |
 | 4 | A build is committed but not pushed yet | `state` | D-001 |
 | 5 | An item is filed through a pull request | `state`, `tools` (claim) | D-001, D-020 |
@@ -90,7 +90,7 @@ flowchart LR
 **Steps.**
 
 1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name" args…}}` as `factory <name> <args>` (or `factory <name> <ID>`), or as the adapter's override, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1` (`tools.Render`; otherwise the override's line is shown beside factory's command). The plan and build steps claim the item with `factory claim <ID>`; they no longer spell out the branch, status, commit and push.
-2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite.
+2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite. Each block is measured as it is written (`brief.Part`), and each `read_first` path is sized at the item's ref; `factory brief --json` prints `bytes`, `parts` and `read_first` beside the text, which is the same byte for byte (D-026 §5).
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
 **Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command when that line runs on its own, so a session's permission check sees what runs; one that needs what only `factory` sets shows `factory <name> …` with the line beside it; the skill always shows `factory <name> $0` or `factory <name> <args>`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
@@ -106,6 +106,7 @@ flowchart LR
 - `internal/tools/tools_test.go` `TestExpand`
 - `internal/tools/tools_test.go` `TestRender`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
+- `cmd/factory/brief_test.go` `TestBriefSizes` "T-020 AC-2: factory brief <ID> --json reports the size in bytes of each part of the brief (the step, the item, the plan, each cited decision, the list of files to read first) and of each file that list names"
 - `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-3: factory brief --offline on a done item exits non-zero and says on stderr that no step is owed."
 
 ## 3. `factory step`: a session falls short, is resumed, advances

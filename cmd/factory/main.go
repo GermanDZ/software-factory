@@ -221,6 +221,7 @@ func run(args []string) error {
 				"model": b.Step.Model, "effort": b.Step.Effort,
 				"from": b.Step.From, "to": b.Step.To,
 				"state": b.State, "brief": b.Text,
+				"bytes": len(b.Text), "parts": b.Parts, "read_first": b.ReadFirst,
 			})
 		}
 		fmt.Print(b.Text)

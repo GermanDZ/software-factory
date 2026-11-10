@@ -28,6 +28,27 @@ type Brief struct {
 	Step  steps.Step
 	State state.State
 	Text  string
+	// Parts tile Text in order: their Bytes sum to len(Text). A part the
+	// step does not read is absent (D-026 §5).
+	Parts []Part
+	// ReadFirst sizes each path the read_first part lists, at the item's ref.
+	ReadFirst []File
+}
+
+// Part is one block of a brief and its size: head, step, read_first,
+// commands, item, plan, items, decisions, or "decision D-NNN".
+type Part struct {
+	Name  string `json:"name"`
+	Bytes int    `json:"bytes"`
+}
+
+// File is a path the brief says to read first and its size at the item's
+// ref; Bytes is nil and Note says why when the path is not a file there.
+// It is reported, never refused (D-001).
+type File struct {
+	Path  string `json:"path"`
+	Bytes *int64 `json:"bytes"`
+	Note  string `json:"note,omitempty"`
 }
 
 // Build renders the brief for id. stepName is a step (build) or skill
@@ -68,6 +89,15 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	var b strings.Builder
+	var parts []Part
+	start := 0
+	// mark closes the part written since the last mark, if it wrote anything.
+	mark := func(name string) {
+		if n := b.Len() - start; n > 0 {
+			parts = append(parts, Part{Name: name, Bytes: n})
+		}
+		start = b.Len()
+	}
 	fmt.Fprintf(&b, "# %s %s: %s\n\n", st.Skill, id, s.Title)
 	back := ""
 	if len(st.Back) > 0 {
@@ -100,17 +130,22 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		fmt.Fprintf(&b, "- Note: %s\n", n)
 	}
 
+	mark("head")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)
 	}
 
+	mark("step")
+	readFirst := []File{}
 	if wants(st, "read_first") && len(a.ReadFirst) > 0 {
 		b.WriteString("\n## Read first\n\nThe repository's rules; read them before changing anything.\n\n")
 		for _, p := range a.ReadFirst {
 			fmt.Fprintf(&b, "- `%s`\n", p)
+			readFirst = append(readFirst, fileAt(e, ref, p))
 		}
 	}
+	mark("read_first")
 
 	if len(a.Commands) > 0 {
 		b.WriteString("\n## Commands\n\n")
@@ -124,10 +159,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		}
 		fmt.Fprintf(&b, "- merge: %s\n", a.Merge)
 	}
+	mark("commands")
 
 	if wants(st, "item") {
 		fmt.Fprintf(&b, "\n## The item (`%s/%s.md` at `%s`)\n\n%s\n", a.ItemsDir, id, ref, fence(itemText))
 	}
+	mark("item")
 	if wants(st, "plan") {
 		if hasPlan {
 			fmt.Fprintf(&b, "\n## The plan (`%s/%s/plan.md`)\n\n%s\n", a.ItemsDir, id, fence(planText))
@@ -135,6 +172,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			b.WriteString("\n## The plan\n\nThere is none yet.\n")
 		}
 	}
+	mark("plan")
 
 	cited := string(itemText) + "\n" + string(planText)
 	if wants(st, "items") {
@@ -151,9 +189,10 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			b.WriteString("\n## Items it cites\n\n" + strings.Join(rel, "\n") + "\n")
 		}
 	}
+	mark("items")
 	if wants(st, "decisions") && a.Decisions != "" {
 		ids := citedIDs(cited, `D-\d+`)
-		var shown, listed []string
+		var shown, listed, shownIDs []string
 		for _, d := range ids {
 			if len(shown) == MaxDecisions {
 				listed = append(listed, d)
@@ -161,13 +200,21 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			}
 			if text, ok := decision(e, ref, d); ok {
 				shown = append(shown, fmt.Sprintf("### %s\n\n%s", d, fence([]byte(text))))
+				shownIDs = append(shownIDs, d)
 			} else {
 				listed = append(listed, d+" (not found in "+a.Decisions+")")
 			}
 		}
 		if len(shown)+len(listed) > 0 {
 			b.WriteString("\n## Decisions it cites\n\n")
-			b.WriteString(strings.Join(shown, "\n\n"))
+			mark("decisions")
+			for i, block := range shown {
+				if i > 0 {
+					b.WriteString("\n\n")
+				}
+				b.WriteString(block)
+				mark("decision " + shownIDs[i])
+			}
 			if len(listed) > 0 {
 				if len(shown) > 0 {
 					b.WriteString("\n\n")
@@ -175,9 +222,39 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 				b.WriteString("Also cited, not copied here: " + strings.Join(listed, ", ") + ".")
 			}
 			b.WriteString("\n")
+			closing := "decisions" // the "Also cited" line
+			if len(listed) == 0 {
+				closing = "decision " + shownIDs[len(shownIDs)-1]
+			}
+			mark(closing)
 		}
 	}
-	return &Brief{Step: st, State: s, Text: b.String()}, nil
+	return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
+}
+
+// merge joins neighbouring parts of the same name: the decisions heading
+// and the "Also cited" line after the last decision are one part.
+func merge(parts []Part) []Part {
+	var out []Part
+	for _, p := range parts {
+		if n := len(out); n > 0 && out[n-1].Name == p.Name {
+			out[n-1].Bytes += p.Bytes
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// fileAt sizes a read_first path at ref.
+func fileAt(e *state.Engine, ref, path string) File {
+	f := File{Path: path}
+	if n, ok := e.FileSize(ref, strings.TrimSuffix(path, "/")); ok {
+		f.Bytes = &n
+	} else {
+		f.Note = "not a file at " + adapter.Short(ref)
+	}
+	return f
 }
 
 // Ctx is what a step's body is rendered with for one item: the adapter's
