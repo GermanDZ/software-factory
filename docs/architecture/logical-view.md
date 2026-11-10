@@ -131,6 +131,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |
 | `from`, `to` | States the step starts from, and states that mean it worked. Required for item scope; every name must be in `state.Names()`. |
+| `back` | Optional: states earlier on the route the step may send the item back to (the ship step's `built`, next `sf-judge-tests`). Reaching one ends the step as `sent back` unless the step started there (`runner.Step`, D-024 §3); every name must be in `state.Names()`. |
 | `reads` | Parts of the brief the step gets: `item`, `plan`, `decisions`, `items`, `read_first`, `missing`, `input`. |
 | `source` | Where the text came from (lineage). |
 | `judgment` | 3 to 8 bullets of what good looks like, for the session and the reviewer; never graded by the engine. |
@@ -165,9 +166,9 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## The run log
 
-`runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `retry`, `stuck`), `missing`, `error`, `worktree`. On an item's line, `reached` is empty when the fresh engine could not read the item after the session; that attempt is `stuck` and `error` holds the engine's error (BUG-003). Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
+`runner.Entry`, one JSON line per session attempt in `<git common dir>/factory/runs.jsonl`: `time`, `item`, `step`, `attempt`, `model`, `session`, `turns`, `cost_usd`, `seconds`, `from`, `reached`, `outcome` (`advanced`, `sent back`, `retry`, `stuck`), `missing`, `error`, `worktree`. On an item's line, `reached` is empty when the fresh engine could not read the item after the session; that attempt is `stuck` and `error` holds the engine's error (BUG-003). Beside it, `sessions/` keeps each session's JSON output and its prompt. It is evidence for a retrospective and for the success measures in [vision.md](../vision.md#success-measures); nothing reads it as state.
 
-Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Totals`, D-013), which `factory log` prints: a `runner.Row` per item with steps run (entries with `attempt` 1), first (steps whose attempt 1 `advanced`), retries (entries with `attempt` above 1), cost, session seconds, and cycle time from the item's first session to the end of its last `ship` that `advanced`. Inception's `item: "-"` is a row like any other. The fold depends on no line order.
+Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Totals`, D-013), which `factory log` prints: a `runner.Row` per item with steps run (entries with `attempt` 1), first (steps whose attempt 1 `advanced` or was `sent back`), retries (entries with `attempt` above 1), cost, session seconds, and cycle time from the item's first session to the end of its last `ship` that `advanced`. Inception's `item: "-"` is a row like any other. The fold depends on no line order.
 
 ## Decisions
 
@@ -178,7 +179,7 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 1. **A state is a pure function of git and the forge.** Same refs and same pull requests, same state. Nothing in a working tree, the run log or a session's report counts (D-001, D-003).
 2. **One branch per item, found by name.** The id is a whole segment, so `T-1` never claims `T-15`'s branch.
 3. **Built means named.** An item is `built` (and so `verified` or `refuted`) only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it.
-4. **Steps and the graph agree.** Every `from` and `to` is a state the engine derives, and every `sf-*` skill `nextStep` names has a step file (`TestStepsMatchTheGraph`).
+4. **Steps and the graph agree.** Every `from`, `to` and `back` is a state the engine derives, and every `sf-*` skill `nextStep` names has a step file (`TestStepsMatchTheGraph`).
 5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`). The adapter that counts is the remote's, read from origin's default branch; a checkout or an unmerged branch never chooses which ref it is read from, and a base is a ref git cannot read as an option (D-010, `TestTheAdapterIsReadFromItsBase`).
 
 ## For the next milestones

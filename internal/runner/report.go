@@ -66,7 +66,7 @@ func Report(entries []Entry) []Row {
 		}
 		if e.Attempt == 1 {
 			row.Steps++
-			if e.Outcome == "advanced" {
+			if e.Outcome == "advanced" || e.Outcome == "sent back" {
 				row.First++
 			}
 		} else if e.Attempt > 1 {

@@ -68,7 +68,7 @@ type Entry struct {
 	Seconds  float64   `json:"seconds"`
 	From     string    `json:"from"`
 	Reached  string    `json:"reached"`
-	Outcome  string    `json:"outcome"` // advanced, retry or stuck; Error says what failed
+	Outcome  string    `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
 	Missing  []string  `json:"missing,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Worktree string    `json:"worktree,omitempty"`
@@ -79,8 +79,12 @@ type Result struct {
 	Item, Step string
 	From, To   state.Name
 	Advanced   bool
-	Attempts   int
-	CostUSD    float64
+	// SentBack: the step ended at one of its back states (steps.Step.Back),
+	// not where it started; Advanced is true too, so factory run goes on
+	// to the item's next step.
+	SentBack bool
+	Attempts int
+	CostUSD  float64
 }
 
 func (r *Runner) logf(format string, args ...any) {
@@ -140,6 +144,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.Advanced = true
 			r.record(entry)
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
+			return res, nil
+		}
+		if slices.Contains(st.Back, string(now.State)) && now.State != b.State.State {
+			entry.Outcome = "sent back"
+			res.Advanced, res.SentBack = true, true
+			r.record(entry)
+			r.logf("%s: %s sent it back to %s, next %s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, entry.CostUSD, entry.Turns)
 			return res, nil
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {

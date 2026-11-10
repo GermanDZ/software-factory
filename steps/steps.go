@@ -31,9 +31,14 @@ type Step struct {
 	Effort       string `yaml:"effort"`
 	// Scope is item (default) or project: a project step runs once, in the
 	// repository's main checkout, and is not a node of the item graph.
-	Scope    string   `yaml:"scope"`
-	From     []string `yaml:"from"`  // states the step starts from
-	To       []string `yaml:"to"`    // states that mean it worked
+	Scope string   `yaml:"scope"`
+	From  []string `yaml:"from"` // states the step starts from
+	To    []string `yaml:"to"`   // states that mean it worked
+	// Back are states earlier on the item's route that the step may send
+	// it back to, its next step another's (the ship step's built, next the
+	// tests judge, BUG-008). Reaching one ends the step, unless the step
+	// started there: then nothing moved.
+	Back     []string `yaml:"back"`
 	Reads    []string `yaml:"reads"` // the parts of the brief it needs
 	Source   string   `yaml:"source"`
 	Judgment []string `yaml:"judgment"`

@@ -7,12 +7,13 @@ model: sonnet
 effort: medium
 from: [built, verified]
 to: [shipped, done]
+back: [built]
 reads: [item, plan, read_first, missing]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)
 judgment:
   - The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
   - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
-  - The reviewer ran only when no current tests verdict covered the head; a current verdict's findings are in the pull request.
+  - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
   - The reviewer's findings are fixed, or listed with the reason they were left; none is dropped.
   - The pull request says what it did not check.
   - "The item's status tells the truth: done only when every criterion is met."
@@ -29,11 +30,24 @@ review, fix and decide.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the
    pull request, and don't start the sf-ac-reviewer agent.
-   Otherwise (the merge brought changes, or no judge ran),
+   If it reads `built` and its notes name the tests verdict (stale, or none
+   at the head), the tests judge runs here and has not seen this head: the
+   merge brought code. End the session now, before the review and
+   {{tool "pr"}}: the next step is sf-judge-tests, and the ship runs again
+   after its pass.
+   Otherwise (no judge runs here),
    start the sf-ac-reviewer agent with the item id.
    Either way, run `/code-review`.
 3. Fix what the reviews and the gate found, and run {{tool "gate"}} again after
-   any fix. What you leave, list with the reason in
+   any fix. A fix outside `{{.Items}}` sends the branch back to the tests
+   judge when one runs here: if the item read `verified` in step 2,
+   commit the fix (and `ship-notes.md` with what the review found), don't
+   push, and end the session before {{tool "evidence"}} and {{tool "pr"}}.
+   `factory state {{.ID}}` then reads `built`, the factory runs sf-judge-tests
+   on the item, and the ship step runs again after its pass. Don't write a
+   tests verdict yourself. {{tool "pr"}} opens a draft, with the commits the
+   judge never saw under Not checked, whenever no passing verdict holds for
+   the head it pushes. What you leave, list with the reason in
    `{{.Items}}/{{.ID}}/ship-notes.md` under `## Not checked`; above it, a short
    summary, the test plan you ran, and one "Gotchas" line if something here
    would trip the next session. Commit it.
