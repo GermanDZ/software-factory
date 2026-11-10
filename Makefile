@@ -37,10 +37,15 @@ roadmap: build
 status: build
 	$(BIN) --fetch status
 
-# The next free id for P (T, BUG, D): files and every branch, local and remote.
+# The next free id for P (T, BUG, D): the checkout's items and decisions, every
+# branch name, local and remote, and the items and decisions every origin
+# branch holds (BUG-004).
 next-id:
 	@git fetch -q origin 2>/dev/null || true
-	@{ ls docs/work-items docs/decisions 2>/dev/null; git branch -a --format='%(refname:short)'; } \
+	@{ ls docs/work-items docs/decisions 2>/dev/null; git branch -a --format='%(refname:short)'; \
+	   for r in $$(git for-each-ref --format='%(refname)' refs/remotes/origin); do \
+	     git ls-tree --name-only "$$r" -- docs/work-items/ docs/decisions/ 2>/dev/null; \
+	   done; } \
 	  | grep -oE "(^|[^A-Z])$(P)-[0-9]+" | grep -oE '[0-9]+$$' | sort -n | tail -1 \
 	  | awk -v p=$(P) 'END { printf "%s-%03d\n", p, $$1 + 1 }'
 

@@ -37,7 +37,7 @@ Makefile                build, test, lint, check, skills, roadmap, next-id, dist
 | `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name"}}` renders; the registry (the adapter's override, else a `factory-tool-<name>` on the path, else the built-in; factory's own commands shadow any of them) and its listing; running one for an item, in its worktree or the repository root. An override's placeholders expand only to safe values, else it is refused. No git of its own: the values come from the engine it is handed. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Environ`, `Registry`, `New`, `Listed`, `List`, `Run`, `IDRe`, `PathPrefix`; the built-in `noop` (`noop.go`), overrides (`shell.go`), path tools (`path.go`, `scanPath`) |
 | `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log and its report, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession`, `ReadLog`, `Report`, `Totals`, `Row` |
 | `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`). | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
-| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md). | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `TestProcessDoc`, `architecture_test.go` |
+| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md); `make next-id` hands out no id a pushed branch holds. | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `TestProcessDoc`, `architecture_test.go`, `TestNextIDReadsWhatBranchesHold` |
 
 ## Package dependencies
 
@@ -110,7 +110,7 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 | The run log report | `internal/runner/report_test.go`, `cmd/factory/log_test.go` | The fold over `Entry` values; the real binary's `factory log`, `--raw` and `--json` over a log marshalled from `runner.Entry` in a temp clone's git common dir, and over a fresh clone with none |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
 | Tools | `internal/tools/tools_test.go`, `cmd/factory/tools_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it |
-| This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
+| This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files; the real `make next-id` (`nextid_test.go`, run with `make -f` in a temp clone of a bare origin) counts ids that only another pushed branch holds |
 
 Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `version`, `make dist` and finding the plugin (T-002), `runner.Run`'s pick order.
 
@@ -125,7 +125,7 @@ Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `
 | `make skills` | regenerate `skills/` from `steps/`, then check |
 | `make roadmap` | `bin/factory --fetch --offline status --all` |
 | `make status` | `bin/factory --fetch status` |
-| `make next-id P=T\|BUG\|D` | the next free id across files and every local and remote branch |
+| `make next-id P=T\|BUG\|D` | the next free id above every one in the checkout's items and decisions, in any local or remote branch's name, and in the items and decisions each `refs/remotes/origin/*` holds (`git ls-tree`, BUG-004); unpushed files in other worktrees are not seen |
 | `make dist [VERSION=v…] [DIST=dir]` | the release binaries for darwin/arm64 and linux/amd64; `.github/workflows/release.yml` runs it on a `v*` tag (D-015) |
 
 ## For the next milestones
