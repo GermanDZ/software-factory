@@ -24,7 +24,7 @@ func TestParse(t *testing.T) {
 			{"base", a.Base, "origin/main"},
 			{"order", a.Order, []string{"priority", "id"}},
 			{"skip_plan_kinds", a.SkipPlanKinds, []string{"bug", "chore"}},
-			{"judges", a.Judges, []string{"questions"}},
+			{"judges", a.Judges, []string{"questions", "tests"}},
 			{"merge", a.Merge, "owner"},
 			{"forge", a.Forge, "github"},
 			{"session.permission_mode", a.Session.PermissionMode, "auto"},
