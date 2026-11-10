@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -159,9 +160,11 @@ func (claim) Run(env Env) error {
 	}
 	// The claim always holds a commit the base does not: a branch the base
 	// has moved past reads as merged and claims nothing (D-020).
+	// The pathspec keeps the commit to the item file, empty or not, whatever
+	// else is staged in the worktree.
 	commit := []string{"commit", "--quiet", "-m", "docs(" + id + "): claim", "--", rel}
 	if !changed {
-		commit = []string{"commit", "--quiet", "--allow-empty", "-m", "docs(" + id + "): claim"}
+		commit = slices.Insert(commit, 2, "--allow-empty")
 	}
 	if _, err := git(wt, commit...); err != nil {
 		undo()
