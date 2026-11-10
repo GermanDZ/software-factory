@@ -15,10 +15,15 @@ flowchart LR
     R -->|no criteria| UN[unready] -->|owner writes criteria| R
     R --> RD[ready]
     RD -->|sf-plan| PL[planned]
-    RD -->|sf-plan, open questions| NO[needs-owner] -->|owner answers| PL
+    RD -->|sf-plan, open questions| QU[questioned]
+    QU -->|sf-judge-questions, none kept| PL
+    QU -->|sf-judge-questions, kept| NO[needs-owner] -->|owner answers| PL
     RD -->|sf-build for bug, chore| BU
     PL -->|sf-build| BU[building] -->|sf-build| BT[built]
-    BT -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    BT -->|sf-judge-tests, pass| VE[verified]
+    BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
+    VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    BT -.->|sf-ship, no tests judge| SH
     RD -.->|PR that only files| FI[filing] -.->|merge| RD
 ```
 
@@ -32,11 +37,16 @@ flowchart LR
 | 4 | A build is committed but not pushed yet | `state` | D-001 |
 | 5 | An item is filed through a pull request | `state` | D-001 |
 | 6 | Ship, merge, done | `state`, `steps` (ship) | D-001, D-004 |
-| 7 | A plan has questions only the owner can answer | `state`, `brief` | D-005 |
+| 7 | A plan leaves owner questions; the questions judge decides which reach the owner | `state`, `adapter`, `brief`, `steps` (judge-questions) | D-005, D-011 |
 | 8 | An adapter tries to widen what sessions may do | `runner`, `adapter` | D-003 |
 | 9 | A step's text changes | `steps`, `state` | D-002 |
 | 10 | A new repository starts from a stakeholder brief | `runner`, `steps` (inception) | D-001 |
 | 11 | `factory run` works through the roadmap | `runner`, `state` | D-003 |
+| 12 | A step calls a tool, and a repository or the operator swaps it | `tools`, `brief`, `cmd/factory` | D-007, D-012, D-018 |
+| 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
+| 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
+| 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
+| 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -44,19 +54,32 @@ flowchart LR
 
 **Steps.**
 
-1. `cmd/factory` loads the adapter from `origin/main` (else the checkout), fetches with `--fetch`.
-2. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item.
-3. `Engine.All` derives each item in the adapter's `order`; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or waiting on the owner.
+1. `cmd/factory` loads the adapter from origin's default branch (`adapter.FromBase`: `refs/remotes/origin/HEAD`, else `origin/main`, then once from the `base` that copy names), else the checkout; `--config` wins over both. The checkout never chooses the ref (D-010). It fetches with `--fetch`.
+2. `state.New` refuses a base git would read as an option or that names no commit (`adapter.CheckRef`).
+3. `state.New` reads every item at the base in one `git cat-file --batch` (`items.LoadRef`), lists branches, and overlays each branch's own item. A file that does not parse, at the base or on the item's own branch, goes into `Engine.Broken` with its error instead of failing the command.
+4. `Engine.All` derives each item in the adapter's `order`, broken items last; `NextReady` returns the first `ready` one. `status` without `--all` keeps only items with a branch or whose next step is the owner's.
 
-**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`.
+**Guarantees.** Every state comes from refs and the forge; an edit in a working tree changes nothing, the adapter's `base` included. A branch named for `T-15` never claims `T-1`. Done, parked, blocked and unready are told apart before any branch is read. A bug is `ready` for `sf-build`, a feature for `sf-plan`. An item whose file does not parse is `unready`, next owner, with a note naming the file and the error; every other item is derived as if it were not there (BUG-002).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates`
 - `internal/state/state_test.go` `TestStates` "next is the first ready item in order"
 - `internal/state/state_test.go` `TestStates` "an uncommitted edit in the checkout changes nothing"
+- `internal/items/items_test.go` `TestLoadRef` "T-001 AC-4: LoadRef reads an item as the ref holds it while the working tree holds another version"
+- `internal/items/items_test.go` `TestSort` "T-001 AC-3: milestone, then priority, then id by number with prefixes kept apart"
+- `internal/adapter/adapter_test.go` `TestParse` "T-001 AC-1: an adapter that names only commands gets every default"
+- `cmd/factory/main_test.go` `TestTheAdapterIsReadFromItsBase`
+- `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-1: factory status lists every other item and the unparsable one as unready with its parse error"
+- `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-2: factory next skips an item that does not parse and returns the next ready one"
+- `cmd/factory/main_test.go` `TestBrokenItem` "an item a branch breaks is unready on that branch; the others are untouched"
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-1: factory status --offline on a fixture with one claimed and one ready item prints one row, for the claimed item, with its state and next step; --all adds the ready one."
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-2: factory next --offline prints the ready item's bare id and nothing else on stdout."
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "factory next with no ready item exits non-zero and prints nothing on stdout"
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-4: factory state --offline --json prints an object whose id, state, next and branch fields match the fixture."
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "factory state on an unknown id or with no id exits non-zero with the reason on stderr"
 
-**Not proved by a test.** The CLI's output and flags (T-002).
+**Not proved by a test.** `--fetch` (it needs a remote that moves).
 
 ## 2. A session builds an item by hand from its brief
 
@@ -64,18 +87,24 @@ flowchart LR
 
 **Steps.**
 
-1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with the adapter's commands, merge rule and forge.
+1. `brief.Build` derives the state, picks the step `nextStep` names (or `--step`), and renders its body with `brief.Ctx`: the adapter's commands, merge rule and forge, and each `{{tool "name" args…}}` as `factory <name> <args>` (or `factory <name> <ID>`), or as the adapter's override, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1` (`tools.Render`; otherwise the override's line is shown beside factory's command). The plan and build steps claim the item with `factory claim <ID>`; they no longer spell out the branch, status, commit and push.
 2. It adds where the item stands (state, branch, pull request, missing criteria, notes), the judgment bullets, `read_first`, the commands, then the item and plan as the item's ref holds them, the items they cite, and the decisions they cite.
 3. The session works in the item's worktree; when it commits and pushes, `factory state T-7` moves.
 
-**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
+**Guarantees.** The brief is read from git, so two sessions get the same text. A command the adapter does not name is called out, not invented. A tool the adapter overrides shows the override's own command when that line runs on its own, so a session's permission check sees what runs; one that needs what only `factory` sets shows `factory <name> …` with the line beside it; the skill always shows `factory <name> $0` or `factory <name> <args>`. A step named out of order is briefed with a warning; an item that waits on the owner or a merge gets no brief unless a step is named.
 
 **Tests.**
 
 - `internal/brief/brief_test.go` `TestBrief`
 - `internal/brief/brief_test.go` `TestBrief` "a decision log in one file gives the decision's section"
 - `internal/brief/brief_test.go` `TestBrief` "a named step out of order is briefed with a warning"
+- `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+- `internal/brief/brief_test.go` `TestBrief` "an adapter's tool override renders as its own command, expanded"
+- `internal/brief/brief_test.go` `TestBrief` "T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push"
+- `internal/tools/tools_test.go` `TestExpand`
+- `internal/tools/tools_test.go` `TestRender`
 - `steps/steps_test.go` `TestRenderFillsTheRepositorysCommands`
+- `cmd/factory/cli_test.go` `TestReadOnlyCommands` "T-002 AC-3: factory brief --offline on a done item exits non-zero and says on stderr that no step is owed."
 
 ## 3. `factory step`: a session falls short, is resumed, advances
 
@@ -88,11 +117,13 @@ flowchart LR
 3. A fresh engine reads `claimed`, not `built`: the run log gets `retry`, and the session is resumed with `retryPrompt` naming the state, the branch and the missing criteria.
 4. The second attempt names the criterion in a test; the engine reads `built`; the run log gets `advanced`.
 
-**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged. Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
+**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
 
 **Tests.**
 
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached`
+- `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge`
+- `internal/runner/runner_test.go` `TestRunReportsAStepTheEngineCannotJudge`
 - `internal/runner/runner_test.go` `TestAWorktreeIsOnlyMadeForAnItemID`
 
 ## 4. A build is committed but not pushed yet
@@ -113,17 +144,19 @@ flowchart LR
 
 **Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`.
 
-**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item.
+**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a PR that only files an item is filing; once merged the item is ready"
+- `internal/brief/brief_test.go` `TestBrief` "BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory"
+- `tools/process/process_test.go` `TestProcessDoc` "BUG-005 AC-2: process.md §8 says that before the build what a session learns goes into the item's plan, and the build moves it to gotchas.md"
 
 ## 6. Ship, merge, done
 
-**Trigger.** `sf-ship` on a `built` item.
+**Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
-**Steps.** The ship step merges the base, runs the reviewer and `/code-review`, runs the gate, sets `status: done`, pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step merges the base, then runs `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, runs the gate, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
 **Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
 
@@ -134,18 +167,31 @@ flowchart LR
 
 **Not proved by a test.** The ship step itself (a session's work); the `forge: none` path to `done`.
 
-## 7. A plan has questions only the owner can answer
+## 7. A plan leaves owner questions; the questions judge decides which reach the owner
 
 **Trigger.** `sf-plan` writes `plan.md` with an `## Owner questions` section that is not "None".
 
-**Steps.** `openQuestions` reads the section; the item is `needs-owner`, next `owner`. `brief.Build` refuses a brief unless a step is named. The owner answers in the plan (moving them to "Answers taken"), and the item is `planned`.
+**Steps.**
 
-**Guarantees.** The engine never answers for the owner; it only reads whether questions are open. Which questions truly need the owner is the questions judge's call (T-007, planned).
+1. `openQuestions` reads the section at the ref the plan is read from (the branch, else the base). With the adapter's `judges` including `questions` (the default), `Engine.Verdict` reads `judgments/questions.md` at the same ref. With no verdict, or one whose `sha` is not a prefix of the plan's blob there, the item is `questioned`, next `sf-judge-questions`. The plan step counts a `questioned` item as done (`to` includes it).
+2. `factory brief <ID>` (or `factory step`, or the `sf-judge-questions` skill) briefs a session with D-005's five cases that reach the owner. It keeps only those questions, answers every other one as the agent's choice (moved to "Answers taken" with a proposed decision), and writes `judgments/questions.md` with `verdict: owner` or `pass` and `sha` from `git hash-object` of the plan as it left it (D-011).
+3. A current `owner` verdict makes the item `needs-owner`, next `owner`; `brief.Build` then refuses a brief unless a step is named. No open questions makes it `planned`, whatever the verdict. A current `pass` with questions still open is `questioned` again: the judge did not finish.
+4. The owner answers what was kept, in the plan; the edit makes the verdict stale. Answered in full, the item is `planned`; answered in part, it is `questioned` and the judge runs once more.
+
+With `judges: []` there is no questions judge, and open questions are `needs-owner` at once, as before T-007.
+
+**Guarantees.** The engine never answers for the owner and never grades; it reads whether questions are open and what the verdict file says. Which questions truly need the owner is the questions judge's call, a session with the policy in its brief. A missing, stale or unparseable verdict, or one that is neither `pass` nor `owner`, counts as none and never fails a command. Only an edit to the plan makes the verdict stale; merging the base does not.
 
 **Tests.**
 
+- `internal/state/state_test.go` `TestQuestionsJudge` "T-007 AC-1: open owner questions with no questions verdict at the plan's sha go to the questions judge"
+- `internal/state/state_test.go` `TestQuestionsJudge` "T-007 AC-3: an owner verdict at the plan's sha is needs-owner; a pass with no open questions is planned"
 - `internal/state/state_test.go` `TestStates` "a branch walks claimed, planned, building, built"
 - `internal/brief/brief_test.go` `TestBrief` "an item waiting on the owner has no brief unless a step is named"
+- `internal/brief/brief_test.go` `TestQuestionsJudgeBrief` "T-007 AC-2: the judge's brief carries D-005's contact policy and tells the session to answer the rest as the agent's choice"
+- `internal/brief/brief_test.go` `TestQuestionsJudgeBrief` "with no step named, a questioned item is briefed for the judge, and the owner's item is not"
+
+**Not proved by a test.** The judge session itself (a session's work); `factory run` picking a `questioned` item (it takes only items with a branch, so a `questioned` item whose plan merged through a filing pull request is not picked).
 
 ## 8. An adapter tries to widen what sessions may do
 
@@ -176,11 +222,15 @@ flowchart LR
 
 **Trigger.** `bin/factory --repo ../new inception brief.md`.
 
-**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that `origin/main` holds an adapter and at least one readable item.
+**Steps.** `runner.Inception` renders the `inception` step with the brief, runs one opus session at high effort in the main checkout, then fetches and checks that the base holds an adapter and at least one readable item. The base is origin's default branch (`adapter.DefaultBranch`: `refs/remotes/origin/HEAD`, else `main`); the step is told to push there and to write it as the adapter's `base`.
 
 **Guarantees.** Inception is judged like a step: by what the repository holds afterwards, not by the session's report.
 
-**Not proved by a test.** Inception has no test yet; `origin/main` is hardcoded in it (BUG-001).
+**Tests.**
+
+- `internal/runner/runner_test.go` `TestInceptionUsesTheRepositorysDefaultBranch`
+
+**Not proved by a test.** That a real opus session writes a good vision and items; the fake session only pushes an adapter and one item.
 
 ## 11. `factory run` works through the roadmap
 
@@ -192,14 +242,159 @@ flowchart LR
 
 **Not proved by a test.** `pick`'s order and the budget stop (T-006 will need them).
 
+## 12. A step calls a tool, and a repository or the operator swaps it
+
+**Trigger.** A step says `{{tool "claim"}}`; the adapter on `origin/main` may hold `tools: {claim: "bin/claim {id}"}`, and the operator's `PATH` may hold a `factory-tool-claim`. A session or the operator runs `factory claim T-7` or `factory next-id T`, or `factory tools` to see what each name resolves to.
+
+**Steps.**
+
+1. The brief renders the call through `brief.Ctx` and `tools.Render`: `factory claim T-7`, or the override's own line, expanded, when the call has no arguments and the line reads no `$FACTORY_*` or `$1`; an override that does is shown beside `factory claim T-7`, which is what sets them (D-018 §7). A call with arguments, `{{tool "next-id" "D"}}`, renders `factory next-id D`. The skill shows `factory claim $0`.
+2. `factory claim T-7` is none of factory's own commands, so `tools.New` resolves it: the adapter's override, else the first `factory-tool-claim` in an absolute `PATH` directory, else the built-in (`noop`, `next-id`, `new`, `claim`, `done`). A name none of them knows is `unknown command`; a tool named like one of factory's own commands is never run.
+3. `tools.Run` checks the arguments against what the name takes (`tools.ArgsOf`): by default one id matching `^[A-Z]+-\d+$` that `Engine.Of` knows; for a built-in with its own `Args`, its check (`next-id` takes one prefix, `^[A-Z]+$`; `new` a kind, an id of that kind's shape and an optional one-line title), which an override or path tool of that name takes too. Nothing runs before that. It fills `{id}`, `{branch}`, `{base}` (the full ref, `refs/remotes/origin/main`), `{items_dir}` from `Engine.Ref` and the adapter, finds the main worktree (the first entry of `git worktree list`), and picks the item's worktree (`Adapter.WorktreePath` from the main worktree) when it exists, else the main worktree, so a session that runs `factory` from its own worktree gets the same paths.
+4. An override runs as `sh -c <line> <name> <args>` there, so the arguments are `$1…`, a path tool as `<file> <args>` (`<file> T-7`) with no shell, each with `FACTORY_ID`, `FACTORY_BRANCH`, `FACTORY_BASE`, `FACTORY_ITEMS_DIR`, `FACTORY_REPO` and `FACTORY_CLAIM_BRANCH` (the branch that claims the item, else the one `claim` would make) in its environment. A placeholder whose value is empty or outside the safe set refuses the run. The tool reports on stdout and stderr; the next `factory state` reads whatever it committed.
+5. The built-in `claim` fetches and builds a fresh engine, so a branch another clone pushed a moment ago counts. A claimed item is reported and left alone. Otherwise the branch `<feat|fix|chore>/<ID>-<slug>` is made from the base with no upstream in the item's worktree (`tools.Worktree`, or the runner's detached one switched onto it), the item is set `in-progress` and committed, and the branch is pushed with `-u`: the push is the lock. A refused push removes what the run made, so the losing clone holds no branch or worktree; a local branch that diverged from the remote's is refused. The main worktree, or a symlink to it, is never taken for the item's. The main worktree only fetches and adds the worktree.
+6. The built-in `done` commits only in the item's worktree (`itemWorktree`): a branch claims the item, the worktree exists, git registers it and it is on that branch, and the item's file has no uncommitted change. It sets `status: done`, commits `docs(<ID>): done` and does not push; anything else exits 1 with nothing changed.
+7. `factory tools [--json]` reads only the adapter and `PATH`: each name once, its source, what it runs, the sources it hides, and `shadowed by factory <name>` where a command of factory's has its name.
+
+**Guarantees.** The brief depends only on git. The engine adds no rule and reads no tool output as state. An id or other argument is checked before any line runs and reaches a line only as `$1…`, and a branch name never reaches a shell line unless every character is in `[A-Za-z0-9._/-]`, whatever quotes the override puts around it; a path tool gets values only as its argument and environment. `claim` and `done` never switch, reset or commit in the main worktree, and a value from git or a title reaches git only as its own argument, never a shell line. A session sees the override's own command; a path tool shows as `factory <name> <ID>`, so the brief is the same on every machine.
+
+**Tests.**
+
+- `cmd/factory/tools_test.go` `TestTools` "T-011 AC-2: an adapter override renders in the brief and runs instead of the built-in"
+- `cmd/factory/tools_test.go` `TestTools` "the built-in noop runs without an override; a bad or unknown id runs nothing"
+- `cmd/factory/tools_test.go` `TestTools` "an override runs in the item's worktree when it exists, with the FACTORY_ variables"
+- `cmd/factory/tools_test.go` `TestTools` "a branch name holding shell is refused before anything runs, quoted or not"
+- `cmd/factory/tools_test.go` `TestTools` "T-011 AC-3: a factory-tool executable on the path is listed and runs for {{tool}} with the item id"
+- `cmd/factory/tools_test.go` `TestTools` "T-011 AC-4: factory tools lists every tool with where it comes from"
+- `cmd/factory/tools_test.go` `TestTools` "a tool says what it hides: the adapter over the path over the built-in, the first path directory first"
+- `internal/tools/tools_test.go` `TestExpand`
+- `internal/tools/tools_test.go` `TestRender`
+- `internal/tools/tools_test.go` `TestArgsOf`
+- `internal/tools/tools_test.go` `TestRemoteOf`
+- `cmd/factory/nextid_test.go` `TestNextID` "T-012 AC-2: next-id counts the base, every local and remote branch's files and the worktrees, and two clones asking after one pushes get different ids"
+- `cmd/factory/nextid_test.go` `TestNextID` "the widest id seen sets the padding; an id is a whole branch segment or the start of a file name"
+- `cmd/factory/nextid_test.go` `TestNextID` "an override or path tool named next-id gets the prefix as its argument, after the built-in's check"
+- `cmd/factory/nextid_test.go` `TestNextID` "a tool run from inside an item's worktree resolves the main worktree, not one nested under it"
+- `cmd/factory/new_test.go` `TestNew` "T-012 AC-3: new writes an item, a plan and a decision from their templates with the id and frontmatter filled, and refuses to overwrite"
+- `cmd/factory/new_test.go` `TestNew` "without a template on the base, new item uses the built-in one; a decisions file or none refuses new decision"
+- `internal/tools/new_test.go` `TestNewTemplates`
+- `cmd/factory/claim_test.go` `TestClaim` "T-012 AC-1: claim makes the branch from the base with the kind's type, sets in-progress, commits, pushes and adds the worktree; run again it changes nothing"
+- `cmd/factory/claim_test.go` `TestClaim` "T-012 AC-4: done sets status done on the item's branch and commits, and refuses outside the item's worktree"
+- `cmd/factory/claim_test.go` `TestClaim` "a clone that loses the claim race keeps no branch or worktree, and is told who holds the claim"
+- `cmd/factory/claim_test.go` `TestClaim` "claim and done never take the main checkout for the item's worktree, even through a symlink"
+- `internal/tools/worktree_test.go` `TestWorktreePlacesFromTheMainWorktree`
+- `cmd/factory/claim_test.go` `TestClaim` "a tool's environment names the branch claim would make, or the one that claims the item"
+- `internal/tools/claim_test.go` `TestClaimBranch`
+- `internal/tools/claim_test.go` `TestSetStatus`
+- `internal/brief/brief_test.go` `TestBrief` "T-011 AC-1: a step calling a tool renders factory <name> <ID> in the brief and factory <name> $0 in the skill"
+- `internal/brief/brief_test.go` `TestBrief` "T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push"
+
+## 13. The owner reads cost and retries per item
+
+**Trigger.** `bin/factory log`; `bin/factory log --json` (or `bin/factory --json log`) for a script; `bin/factory log --raw` for the lines themselves.
+
+**Steps.**
+
+1. `cmd/factory` dispatches `log` before loading the adapter or building an engine; `runner.Runner.LogPath` finds `<git common dir>/factory/runs.jsonl`, the file every worktree of the clone shares.
+2. `runner.ReadLog` reads one `Entry` per line; a line that is not an entry (a partial line a kill left) is counted and named on stderr, not an error.
+3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, cost, session seconds, and cycle time to the end of the last `ship` that advanced. Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
+4. With `--json` the rows are printed as an indented JSON array, `[]` for none and no totals object; with `--raw` the file is copied to stdout as it is. `--raw` with `--json` is a usage error.
+5. A missing log is an empty log: the header and a zero totals line, `[]`, or nothing for `--raw`, all exit 0. The report never creates the file or its directory.
+
+**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds, and every attempt is in it: one the engine could not judge afterwards is logged `stuck` with its cost and the error (BUG-003).
+
+**Tests.**
+
+- `cmd/factory/log_test.go` `TestLogReportsPerItem` "T-004 AC-1: factory log prints one row per item with steps, retries, cost, seconds and cycle time"
+- `cmd/factory/log_test.go` `TestLogRaw` "T-004 AC-2: factory log --raw prints the run log unchanged"
+- `cmd/factory/log_test.go` `TestLogJSON` "T-004 AC-3: factory log --json prints the same rows, and no run log prints an empty table or list"
+- `cmd/factory/log_test.go` `TestLogJSON` "--raw with --json is a usage error"
+- `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
+- `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge` "BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error"
+- `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
+
+## 14. An installed `factory` finds the installed plugin
+
+**Trigger.** `factory --repo . step T-7` with a binary from `go install` or a release, outside any factory checkout, after `/plugin install software-factory@software-factory`.
+
+**Steps.**
+
+1. `cmd/factory` parses the command, then `withPlugin` calls `pluginDir`: `FACTORY_PLUGIN_DIR` if set (it must hold `.claude-plugin/plugin.json`), else the checkout above the binary's `bin/`, else the plugins root (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `$CLAUDE_CONFIG_DIR/plugins`, `~/.claude/plugins`) and its `installed_plugins.json`: the first `installPath` of `software-factory@software-factory`, then of another marketplace, user scope first, that holds `plugin.json`.
+2. Found: `factory: plugin <dir>` on stderr, and scenario 3 runs with `--plugin-dir <dir>` on every `claude` call.
+3. Not found: the command exits 1 with a message naming `FACTORY_PLUGIN_DIR`, the install commands and the places looked in; no worktree, no session.
+
+**Guarantees.** No session starts without the plugin. The variable wins, then the checkout, then the install. A stale or unreadable install record is "not found", never a crash. The read-only commands never look, so they work with no plugin anywhere.
+
+**Tests.**
+
+- `cmd/factory/plugin_test.go` `TestPluginDir` "T-005 AC-2: an installed binary passes the installed plugin, or fails before any session naming FACTORY_PLUGIN_DIR"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "CLAUDE_CODE_PLUGIN_CACHE_DIR wins over HOME"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "FACTORY_PLUGIN_DIR wins over an installed plugin"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "a binary in a checkout's bin passes the checkout over an installed plugin"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "inception with no plugin fails before any session"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "the read-only commands never look for the plugin"
+
+**Not proved by a test.** A real `/plugin install` writing the record (the test writes the format seen on the owner's machine).
+
+## 15. The owner cuts a release
+
+**Trigger.** The owner bumps `"version"` in `.claude-plugin/plugin.json` to `0.2.0`, merges, and pushes the tag `v0.2.0`.
+
+**Steps.**
+
+1. `.github/workflows/release.yml` starts on the tag and compares it with `v` plus `plugin.json`'s `version`; a tag that differs fails the job before anything is built.
+2. `make check`, then `make dist VERSION=v0.2.0`: one `CGO_ENABLED=0 -trimpath` build per platform, `dist/factory_darwin_arm64` and `dist/factory_linux_amd64`, each with `-X main.version=v0.2.0`.
+3. `gh release create v0.2.0 dist/* --generate-notes` attaches both binaries; `releases/latest/download/factory_<os>_<arch>` now serves them.
+4. An adopter downloads the binary (README, Install), runs `factory version` (`v0.2.0`), and, with the plugin updated to `0.2.0`, runs scenario 14.
+
+**Guarantees.** A release's binary and plugin carry the same version. No session pushes a tag, so nothing is published without the owner.
+
+**Tests.**
+
+- `cmd/factory/dist_test.go` `TestDist` "T-005 AC-3: make dist builds darwin/arm64 and linux/amd64 into dist with the version embedded"
+- `cmd/factory/dist_test.go` `TestDist` "the version defaults to git describe"
+
+**Not proved by a test.** The workflow itself, which review reads and the owner's first tag runs (T-005's scope).
+
+## 16. A built item is judged before ship
+
+**Trigger.** A build names every criterion of the item in a test and commits; the state reads `built`.
+
+**Steps.**
+
+1. `Engine.Of` reads `built` and calls `Engine.tested`. With the adapter's `judges` including `tests` (the default), `Engine.Verdict` reads `judgments/tests.md` on the branch (the local branch when it is ahead of its remote, as the build leaves it). With no verdict, or one `Engine.OnlyItemsChangedSince` finds stale, the item stays `built`, next `sf-judge-tests`.
+2. `factory brief <ID>` (or `factory step`, or the `sf-judge-tests` skill) briefs a read-only session with `sf-ac-reviewer`'s rubric: the four refutation questions per criterion, the diff checks. It takes `git rev-parse HEAD` first, writes `judgments/tests.md` with `verdict: pass` or `fail`, that sha, and one `- file:line: …` line per finding, and commits only that file without pushing (D-017).
+3. A current `fail` is `refuted`, next `sf-build`; the findings are the state's notes, so the build's brief and `factory status` show them (at most ten, then the file). The build fixes them or answers them with a proposed decision, and deletes `judgments/tests.md` in the same commit, since a fix inside `items_dir` alone would leave the verdict current; the item is `built` again, owed to the judge. A `fail` with no `- ` lines carries one note naming the file.
+4. A current `pass` is `verified`, next `sf-ship` (scenario 6). Commits that touch only `items_dir` (a plan edit, a gate record, `status: done`) keep the verdict current; a base merge that brings code makes it stale.
+5. The ship session merges the base and runs `factory state <ID>`. On `verified` it carries the verdict's findings into the pull request and does not start `sf-ac-reviewer`; otherwise it starts the reviewer. `/code-review` runs either way.
+
+With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship` and any verdict file is ignored.
+
+**Guarantees.** The engine never grades: it reads `verdict` and `sha`, compares two trees with `git diff`, and copies the findings. A missing, stale or unparseable verdict, a sha that is not 7 to 64 hex digits or names no commit (each with its own note), and a verdict that is neither `pass` nor `fail` count as none, with a note, and never fail a command. A sha never reaches git unless it is hex. Nothing caps the rounds between `refuted` and `built`; `factory run`'s bounds do. The judge step carries the reviewer's rubric word for word.
+
+**Tests.**
+
+- `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-1: a built item with no tests verdict at the branch's head is next-stepped to the tests judge"
+- `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-2: a fail verdict at the head is refuted, next sf-build, with its findings in the notes; a pass is verified, next sf-ship"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-1: the judge's brief tells the session to write judgments/tests.md with verdict, sha and one line per finding"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-2: a refuted item is briefed for sf-build with the judge's findings"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-3: the ship brief reads a current tests verdict instead of starting the reviewer"
+- `steps/steps_test.go` `TestTheTestsJudgeCarriesTheReviewersRubric`
+
+**Not proved by a test.** The judge session itself and the ship session's choice between the verdict and the reviewer (a session's work).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
-| A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
-| A questions judge answers what it can and parks only what the owner must decide | Between `sf-plan` and `needs-owner` | T-007 | D-005 |
-| A tests judge passes or fails a built item at its sha before ship | Between `built` and `sf-ship`; stale verdicts owed again | T-009 | D-005 |
-| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` | T-011 to T-014 | D-007 |
+| A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008, after T-016 and T-019 (D-019) | D-005 |
+| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
-| `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |
-| kaze-webapp and studiolo run their process through the factory | Their adapters; the installed binary | T-005, M2 | |
+| `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
+| kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
+| The evidence table says whether each criterion's test fails on the base's code | `evidence` runs the naming tests in a scratch worktree at the base | T-017 | D-019 |
+| The owner sees time to merge, commits after opening and fixes after the merge, split by the tests verdict | A report derived from the forge and the base's log | T-019 | D-019 |
+| The run log records tokens and the brief's size by part | `runner.Entry`, `factory brief --json`, `factory log` | T-020 | D-019 |
+| A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
+| A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
+| A repository's smoke command runs at the gate and its result is in the pull request | The adapter's `commands`; `gate` and `pr` | T-018 | D-019 |

@@ -19,7 +19,7 @@ One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work
 | `depends_on` | no | ids of other items; the engine holds the item until they are done |
 | `acceptance` | features and bugs | a list of `"AC-n <criterion>"` strings; a chore may have none |
 
-`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`) gives the next free id, reading files and every branch. Take the id, set `status: in-progress`, branch, and push: a pushed branch is the claim.
+`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`), which runs `factory next-id`, gives the next free id, reading every branch's files and every worktree; `bin/factory new item|plan|decision <ID>` writes the file from its template. `bin/factory claim <ID>` makes the branch from the base in the item's worktree, sets `status: in-progress`, commits and pushes: a pushed branch is the claim. Run again, it names the branch that claims the item and changes nothing.
 
 ## 2. Criteria are named by tests
 
@@ -33,17 +33,17 @@ A comment does not count, and `AC-1` is not `AC-10`. `tools/process/conformance_
 
 ## 3. Branches, worktrees and commits
 
-A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `docs`; the id is a whole segment so `T-1` never claims `T-15`'s branch. Work in your own worktree (`git worktree add ../software-factory-worktrees/<ID> …`); never switch, reset or stash in a checkout you did not create. Start each branch from the latest `origin/main`. Commits are `type(scope): description` and name the item.
+A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `docs`; the id is a whole segment so `T-1` never claims `T-15`'s branch. Work in your own worktree, `../software-factory-worktrees/<ID>`, which `bin/factory claim <ID>` makes (and `bin/factory done <ID>` commits `status: done` in, at ship); never switch, reset or stash in a checkout you did not create. Start each branch from the latest `origin/main`. Commits are `type(scope): description` and name the item.
 
 ## 4. Steps
 
-A session runs one step on one item: `sf-plan`, `sf-build`, `sf-ship`, as [the design](design.md#the-graph) orders them. Bugs and chores skip the plan. The brief for the next step is `bin/factory brief <ID>`; `bin/factory step <ID>` runs it headless. When you finish a step, `bin/factory state <ID>` must read the step's target state; that is the only judgment the engine makes.
+A session runs one step on one item: `sf-plan`, `sf-build`, `sf-ship`, as [the design](design.md#the-graph) orders them, with judges between them where the route needs a judgment (`sf-judge-questions` on a plan's open owner questions, `sf-judge-tests` on a built branch before ship; a refuted build goes back to `sf-build` with the findings). Bugs and chores skip the plan. The brief for the next step is `bin/factory brief <ID>`; `bin/factory step <ID>` runs it headless. When you finish a step, `bin/factory state <ID>` must read the step's target state; that is the only judgment the engine makes.
 
 Before planning or building, read [the architecture](architecture/README.md): the [scenarios](architecture/scenarios.md) and the view the change lives in. A plan names the invariants it keeps and the extension point it uses, both from the view's "For the next milestones". A change the views don't cover, or one that breaks an invariant, is a decision (§6) before it is code.
 
 ## 5. Ship and merge
 
-The ship step merges the base, runs the acceptance reviewer and `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
+The ship step merges the base, reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
 
 ## 6. Decisions
 
@@ -55,7 +55,7 @@ A decision is `docs/decisions/D-NNN.md`: `# D-NNN — the call in one line`, the
 
 ## 8. What a session leaves behind
 
-Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching [architecture view](architecture/README.md) and its scenario in the same commit. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
+Everything a session learns goes into files before it ends: a trap into [`gotchas.md`](gotchas.md), a call into a decision, a stale sentence in a doc fixed in the same commit as the code that made it stale. The one exception is before the build. Before the build, a session writes what it learned into the item's plan, under `## For the build session`, and the build session moves it to [`gotchas.md`](gotchas.md) and the docs: a plan branch commits only under the items directory, because `state.hasWork` counts any other commit, a revert included, as build work and the item would read `building` before anything is built. A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching [architecture view](architecture/README.md) and its scenario in the same commit. Where a doc disagrees with the code, the code and the decision log win; fix the doc.
 
 ## 9. What enforces what
 

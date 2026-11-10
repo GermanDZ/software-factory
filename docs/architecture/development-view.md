@@ -10,6 +10,7 @@ internal/adapter/       reads .claude/factory.yml and fills defaults
 internal/items/         reads work items from a directory or a git ref; sorts them
 internal/state/         the graph and the derivation of each item's state
 internal/brief/         renders one step for one item
+internal/tools/         the deterministic tools steps call by name, and the adapter's overrides
 internal/runner/        starts claude -p sessions, judges them by state, retries, logs
 steps/                  the step library (*.md, embedded) and the skill generator
 skills/<skill>/SKILL.md generated from steps/; never edited by hand (D-002)
@@ -19,22 +20,24 @@ examples/               adapters for kaze-webapp and studiolo
 tools/process/          this repository's own conformance tests (not part of the engine)
 docs/                   vision, design, process, architecture, decisions, work items, gotchas
 .claude/factory.yml     this repository's own adapter (D-004)
-Makefile                build, test, lint, check, skills, roadmap, next-id
-.github/workflows/      CI: make check on every push to main and every pull request
+Makefile                build, test, lint, check, skills, roadmap, next-id, dist
+.github/workflows/      check.yml: make check on every push to main and every pull request;
+                        release.yml: make dist and a GitHub release on a v* tag (D-015)
 ```
 
 ## Package map
 
 | Package | Holds | Main types and functions |
 |---|---|---|
-| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `origin/main`, else the checkout), builds the engine, dispatches the command, prints tables or JSON. Finds the plugin directory (`pluginDir`). | `run`, `loadAdapter`, `pluginDir`, `report`, `print` |
-| `internal/adapter` | The adapter's schema and defaults. No git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath` |
-| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. | `Item`, `Item.Criteria`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
+| `cmd/factory` | The CLI. Parses flags, loads the adapter (`loadAdapter`: `--config`, else `adapter.FromBase`, else the checkout), builds the engine, dispatches the command (a name that is none of its own `commands` and a tool's runs that tool), prints tables or JSON. Finds the plugin for the commands that start sessions (`pluginDir`, `cmd/factory/plugin.go`, D-014). Prints its own version (`versionString`). | `run`, `commands`, `loadAdapter`, `withPlugin`, `pluginDir`, `pluginsRoot`, `installedPlugin`, `versionString`, `report`, `print`, `printTools` |
+| `internal/adapter` | The adapter's schema and defaults, and where the trusted copy is: origin's default branch, then once the base it names; a base is checked as a ref before git reads it (D-010). Uses git, no other package. | `Adapter`, `Session`, `Load`, `Parse`, `Resolve`, `DefaultPath`, `FromBase`, `DefaultBranch`, `CheckRef`, `ErrNone`, `Adapter.WorktreePath` |
+| `internal/items` | Work-item frontmatter: parse, load from a directory or a ref, sort. A file that does not parse is returned in `Broken` beside the good items, never as the load's error. | `Item`, `Item.Criteria`, `Broken`, `Load`, `LoadRef`, `Parse`, `Sort`, `Priorities`, `MilestoneRank` |
 | `internal/state` | The graph and the derivation. Reads git and the forge; writes nothing. | `Name`, `Names`, `Skills`, `State`, `Engine`, `New`, `Engine.Of`, `All`, `NextReady`, `Ref`, `Show`, `PRLookup`, `GitHubPR` |
-| `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `MaxDecisions` |
-| `internal/runner` | Sessions: worktrees, the `claude -p` command line, the permission check, retries, the run log, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession` |
-| `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`). | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
-| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md). | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `architecture_test.go` |
+| `internal/brief` | One brief: the step's body rendered with the adapter, the item's standing, the item, plan, cited items and decisions. | `Brief`, `Build`, `Ctx`, `MaxDecisions` |
+| `internal/tools` | The deterministic tools (D-007, D-012): how `{{tool "name" args…}}` renders (`factory <name> …`, or an override's own line only when it takes no arguments and reads no `$FACTORY_*` or `$1`); the registry (the adapter's override, else a `factory-tool-<name>` on the path, else the built-in; factory's own commands shadow any of them) and its listing; running one with its arguments (`Args`: one known item by default, or the built-in's own check, which an override or path tool of that name takes too), in the item's worktree or the main worktree. An override's placeholders expand only to safe values, else it is refused; its arguments reach it as `$1…`. Item values come from the engine it is handed; it asks git only where the main worktree is, and built-ins run git through `git.go`, each value its own argument. | `Vars`, `Expand`, `Render`, `Tool`, `Source`, `Env`, `Args`, `ItemArgs`, `ArgsOf`, `Environ`, `Registry`, `New`, `Listed`, `List`, `Run`, `IDRe`, `PathPrefix`; `Worktree` (`worktree.go`, the one way an item's worktree is made, for the runner and `claim`); `ClaimBranch`; the built-ins `noop` (`noop.go`), `next-id` (`nextid.go`), `new` (`new.go`, `templates/`), `claim` (`claim.go`, with `setStatus` in `frontmatter.go`) and `done` (`done.go`, with `itemWorktree`, the check every committing tool makes); overrides (`shell.go`), path tools (`path.go`, `scanPath`); `git`, `remoteOf`, `worktrees`, `mainWorktree` (`git.go`) |
+| `internal/runner` | Sessions: the item's worktree (through `tools.Worktree`), the `claude -p` command line, the permission check, retries, the run log and its report, `run` and `inception`. | `Runner`, `Runner.Step`, `Run`, `Inception`, `Entry`, `Result`, `SafeCommands`, `checkSession`, `ReadLog`, `Report`, `Totals`, `Row` |
+| `steps` | The step library, embedded (`//go:embed *.md`); parsing and validation; rendering for a brief (`Ctx`) or a skill (`SkillCtx`), with `{{tool "name" args…}}` through `Ctx.Tool`. | `Step`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile` |
+| `tools/process` | Test-only package: work items, decisions and the architecture views conform to [process.md](../process.md). | `TestWorkItemsAreWellFormed`, `TestDoneItemsCriteriaAreNamedByTests`, `TestDecisionsAreWellFormed`, `TestProcessDoc`, `architecture_test.go` |
 
 ## Package dependencies
 
@@ -44,14 +47,21 @@ flowchart TD
     CLI --> STATE[internal/state]
     CLI --> BRIEF[internal/brief]
     CLI --> RUN[internal/runner]
+    CLI --> TOOLS
     STATE --> ADP
     STATE --> ITEMS[internal/items]
     BRIEF --> STATE
     BRIEF --> STEPS[steps]
+    BRIEF --> TOOLS[internal/tools]
+    TOOLS --> ADP
+    TOOLS --> STATE
+    TOOLS --> ITEMS
+    TOOLSTEST[tools tests] -.-> STEPS
     RUN --> ADP
     RUN --> STATE
     RUN --> BRIEF
     RUN --> STEPS
+    RUN --> TOOLS
     STEPSTEST[steps tests] -.-> STATE
     PROC[tools/process tests] -.-> ITEMS
     PROC -.-> STATE
@@ -59,7 +69,7 @@ flowchart TD
     PROC -.-> STEPS
 ```
 
-Dependencies point one way: `adapter`, `items` and `steps` know nothing of the rest; `state` uses the first two; `brief` adds `steps`; `runner` uses all of them; `cmd/factory` wires them. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`). External modules: `gopkg.in/yaml.v3` only.
+Dependencies point one way: `adapter`, `items` and `steps` know nothing of the rest; `state` uses the first two; `tools` uses `adapter`, `items` and `state` (its tests import `steps`, to hold the plan template to the plan step's sections); `brief` adds `steps` and `tools`; `runner` uses all of them, `tools` for the item's worktree; `cmd/factory` wires them. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`). External modules: `gopkg.in/yaml.v3` only.
 
 ### Commands and the code behind them
 
@@ -69,16 +79,25 @@ Dependencies point one way: `adapter`, `items` and `steps` know nothing of the r
 | `factory state <ID>` | `state.Engine.Of` |
 | `factory next` | `state.Engine.NextReady` |
 | `factory brief <ID> [--step S]` | `brief.Build` |
-| `factory step <ID> [--step S]` | `runner.Runner.Step` |
-| `factory run [--max N] [--budget USD]` | `runner.Runner.Run` |
-| `factory inception <brief.md>` | `runner.Runner.Inception` |
-| `factory log` | `runner.Runner.LogPath`, printed as is |
+| `factory step <ID> [--step S]` | `withPlugin`, then `runner.Runner.Step` |
+| `factory run [--max N] [--budget USD]` | `withPlugin`, then `runner.Runner.Run` |
+| `factory inception <brief.md>` | `withPlugin`, then `runner.Runner.Inception` |
+| `factory log [--raw] [--json]` | `runner.ReadLog`, `runner.Report`, `runner.Totals` over `runner.Runner.LogPath`, one row per item (D-013); `--json` (or the global `--json`) prints the rows as a JSON array; `--raw` prints the file as is; no log yet is an empty report |
+| `factory tools [--json]` | `tools.New`, `tools.Registry.List`; the adapter only, no engine |
+| `factory <tool> <args>` | `tools.New`, `tools.Run`: any name that is none of the above and a tool the registry knows; the arguments `tools.ArgsOf` gives it, one known item unless a built-in of that name says otherwise; a wrong count prints `usage: factory <tool> …` |
+| `factory next-id <PREFIX>` | the built-in `next-id` (`internal/tools/nextid.go`): fetches the base's remote (a failure is a warning), then prints the next free id over every local and remote ref's items and decisions, every branch name and every worktree on disk (T-012, D-018) |
+| `factory new item\|plan\|decision <ID> [<title>]` | the built-in `new` (`internal/tools/new.go`, templates embedded from `internal/tools/templates/`): writes `<items_dir>/<ID>.md` (from `<items_dir>/_TEMPLATE.md` as the base holds it, else the built-in copy; the template's id replaced, `status: pending`, the title), `<items_dir>/<ID>/plan.md` (the plan step's sections) or `<decisions>/<ID>.md` (`proposed`, today's date) into the checkout `factory` runs in; refuses a known item, an unknown plan's item, a decisions file, and any file already there; never commits; prints the path (T-012, D-018 §5) |
+| `factory claim <ID>` | the built-in `claim` (`internal/tools/claim.go`): fetches the base's remote and reads the item again; a branch that claims it is reported (`claimed: <branch> (<state>), worktree <path\|none>`) and left as it is, but pushed with `-u` when only this clone has it; otherwise it refuses a `done` or `parked` item and a kind outside feature, bug, chore, makes `ClaimBranch` from the base with no upstream in `tools.Worktree` (or switches the runner's detached worktree onto it; one on another branch is refused), sets `status: in-progress`, commits `docs(<ID>): claim` and pushes with `-u`; never switches, resets or commits in the main worktree (T-012, D-018 §4) |
+| `factory done <ID>` | the built-in `done` (`internal/tools/done.go`): in the item's worktree only (`itemWorktree`: a branch claims the item, `WorktreePath` exists, git registers it, and its `HEAD` is that branch), and only when the item's file has no uncommitted change, sets `status: done` and commits `docs(<ID>): done`; already `done` is reported with no commit; never pushes (T-012, D-018 §6) |
+| `factory version` | `versionString` (`cmd/factory/version.go`): `-ldflags -X main.version`, else the module version Go embedded, else `dev`; dispatched before the adapter is read, so it works in any directory |
 
 Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).
 
 ## Build rules
 
-- `make build` writes `bin/factory`. The binary finds the plugin as the directory above `bin/` when it holds `.claude-plugin/plugin.json`, or `FACTORY_PLUGIN_DIR`. A rebuild while a `factory run` uses `bin/factory` elsewhere changes what the next run starts with.
+- `make build` writes `bin/factory`. `step`, `run` and `inception` find the plugin in `FACTORY_PLUGIN_DIR`, else the directory above `bin/` when it holds `.claude-plugin/plugin.json`, else Claude Code's install record, and fail before any session otherwise (D-014); a `go install`ed binary uses the installed plugin. A rebuild while a `factory run` uses `bin/factory` elsewhere changes what the next run starts with.
+- The version `factory version` prints is set with `-ldflags "-X main.version=…"`; without it, Go's embedded module version is used: the tag for `go install …@vX`, a pseudo-version for a build in a plain clone. A build in a git worktree embeds none (Go stamps VCS information only where `.git` is a directory) and prints `dev`, as `-buildvcs=false` does.
+- `make dist` writes `$(DIST)/factory_darwin_arm64` and `$(DIST)/factory_linux_amd64` (`DIST` defaults to `dist`, gitignored) with `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X main.version=$(VERSION)"`; `VERSION` defaults to `git describe --tags --always --dirty`. The release workflow runs it with the tag (D-015). Under `-trimpath` Go records no `-ldflags` in the build info, so the version is seen only by running the binary or in its data.
 - Steps are embedded at build time: a changed step needs a rebuild to reach `factory brief`, and `make skills` to reach the plugin.
 - `skills/*/SKILL.md` are generated by `go test ./steps -update`; `TestSkillsInSync` fails on drift. Never edit them by hand.
 - `gofmt` and `go vet` are the lint (`make lint`); `make check` is lint, test and build, and is what CI runs.
@@ -87,12 +106,21 @@ Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-c
 
 | Layer | Where | What it proves |
 |---|---|---|
+| The adapter on its own | `internal/adapter/adapter_test.go`, `internal/adapter/worktree_test.go` | `adapter.Parse` on real YAML: an adapter naming only `commands` gets every default the [logical view](logical-view.md#the-adapter) lists, `none` included (T-001); `order: []` and `retries: 0` still get theirs; a stated value is kept (`[]` included for `skip_plan_kinds` and `judges`); one adapter's defaults are not shared with another's, and bad YAML or an unreadable file is an error naming it; where an item's worktree goes |
+| Work items on their own | `internal/items/items_test.go` | `items.Parse`, `Load` and `LoadRef` on real files and a temp clone of a bare `origin`: a file with no frontmatter, or with frontmatter not closed, lands in `Broken` with an error naming it; `Criteria` ignores a line without `AC-n`; `Sort` by milestone, priority and id (T-9 before T-10, BUG before T); `LoadRef` reads the ref's copy whatever the working tree or an unpushed commit holds (T-001) |
 | Engine against real git | `internal/state/state_test.go`, `internal/brief/brief_test.go` | A temp repository with a bare `origin`, so refs are read exactly as in a clone; states, branch choice, overlays, briefs |
-| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs |
+| The real binary against real git | `cmd/factory/main_test.go` | `TestMain` builds `factory` (`cli_test.go`, `log_test.go` and `tools_test.go` run the same binary; `version_test.go`, `dist_test.go` and `plugin_test.go` build their own, where the build or the binary's location is what they test); each test runs it with `--offline` on a temp repository: an item that does not parse (BUG-002); and, on repositories whose base is not `main`, where the adapter is read from, that a checkout cannot choose it, and that a base git would read as an option is refused (BUG-001) |
+| The read-only commands end to end | `cmd/factory/cli_test.go` | `TestReadOnlyCommands` runs the binary `TestMain` built, with `--repo`, `--config` (an adapter whose `skip_plan_kinds` differs from the base's, so its effect shows) and `--offline` from outside temp repositories with a bare `origin`: one with a claimed and a ready item, one adding a done item, one with nothing ready. `status` keeps the claimed one and `--all` adds the ready one, `next` prints the bare id (and fails with nothing on stdout when none is ready), `brief` on a done item fails with "no step is owed" on stderr, `state --json` prints one object with `id`, `state`, `next` and `branch`, and an unknown id or a missing one fails with the reason (T-002) |
+| The real binary, built three ways | `cmd/factory/version_test.go` | `TestVersion` builds `factory` from a tagged copy of the module with ldflags, plainly and with `-buildvcs=false`, and runs `version` outside any repository |
+| The release binaries | `cmd/factory/dist_test.go` | `TestDist` runs the real `make dist` with `DIST` in a temp directory, checks each binary's platform from its build info and its file header, finds the version in it, and runs the one for this machine |
+| The real binary finding the plugin | `cmd/factory/plugin_test.go` | `TestPluginDir` runs `factory step`, `run`, `inception` and the read-only commands with a temp `HOME`, a cleaned environment and a fake `claude` first on `PATH`, and reads the `--plugin-dir` the fake got |
+| Runner with a fake `claude` | `internal/runner/runner_test.go` | A shell script stands in for `claude`; it moves the repository on the second attempt, proving the runner judges by state, resumes and logs, and that the report reads the log the runner wrote; for inception it pushes where the prompt says, on a remote whose default branch is not `main` |
+| The run log report | `internal/runner/report_test.go`, `cmd/factory/log_test.go` | The fold over `Entry` values; the real binary's `factory log`, `--raw` and `--json` over a log marshalled from `runner.Entry` in a temp clone's git common dir, and over a fresh clone with none |
 | Step library | `steps/steps_test.go` | Skills match steps; steps match the graph; rendering fills the adapter's commands |
+| Tools | `internal/tools/tools_test.go`, `internal/tools/new_test.go`, `cmd/factory/tools_test.go`, `cmd/factory/nextid_test.go`, `cmd/factory/new_test.go`, `cmd/factory/claim_test.go`, `internal/tools/claim_test.go`, `internal/tools/worktree_test.go` | An override's placeholders expand only to safe values, else stay as written with an error; `{{tool}}` renders the override or `factory <name> <ID>`; the real binary, built into a temp directory, runs the override, a `factory-tool-*` from a temp directory on its `PATH` or the built-in against a temp repository, refuses bad ids and unsafe values before anything runs, and lists each tool with its source, what it hides and what shadows it; `next-id` on two clones of one bare origin, with branches, a second worktree and a push between them; arguments reaching an override as `$1` and a path tool as argv; a tool run from inside an item's worktree resolving the main worktree; `new` writing an item, a plan and a decision into a clone and a second worktree, refusing to overwrite, and its plan and item templates checked against `steps/plan.md` and `_TEMPLATE.md`; `claim` on two clones of one bare origin: the branch, the commit, the push, the worktree and the state, run again from either clone, from the runner's detached worktree, against a worktree on another branch, an unpushed branch, a done item and an unknown kind, with the main checkout's `HEAD` and status unchanged; `FACTORY_CLAIM_BRANCH`; the slug and the status line; `done` committing on the item's branch after `claim`, run again, and refusing an edited item file, a worktree on another branch, a removed worktree, an unregistered directory and an unclaimed item with no branch moving; `Render` with arguments and with an override reading `$FACTORY_` or `$1`; a clone losing the claim race left with no branch or worktree, and a diverged local branch refused; `claim` and `done` refusing a symlink to the main checkout; `Worktree` placing from the main worktree when handed a linked one (`internal/tools/worktree_test.go`); the plan, build and ship briefs and skills calling `claim`, `new plan`, `next-id D` and `done`, and the kaze example's override shown beside `factory claim` (`internal/brief/brief_test.go`) |
 | This repository's process | `tools/process/*_test.go` | Items and decisions are well formed; done items' criteria are named by test declarations; the architecture views name every package, state, step and field, quote real tests, and link to real files |
 
-Not covered yet: `cmd/factory` end to end (T-002), `adapter` and `items` on their own (T-001), `runner.Run`'s pick order, `runner.Inception`.
+Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fetch`, `--allow-cmd`, `brief --json` and `--step`, the result table `step` and `run` print, the bare usage and an unknown command; `runner.Run`'s pick order.
 
 ## Tooling
 
@@ -105,7 +133,8 @@ Not covered yet: `cmd/factory` end to end (T-002), `adapter` and `items` on thei
 | `make skills` | regenerate `skills/` from `steps/`, then check |
 | `make roadmap` | `bin/factory --fetch --offline status --all` |
 | `make status` | `bin/factory --fetch status` |
-| `make next-id P=T\|BUG\|D` | the next free id across files and every local and remote branch |
+| `make next-id P=T\|BUG\|D` | builds `bin/factory` and runs `factory next-id P` with this repository's adapter (`--config` beside the Makefile, so `make -f` works from any checkout); silent but for the id |
+| `make dist [VERSION=v…] [DIST=dir]` | the release binaries for darwin/arm64 and linux/amd64; `.github/workflows/release.yml` runs it on a `v*` tag (D-015) |
 
 ## For the next milestones
 
@@ -132,11 +161,12 @@ Not covered yet: `cmd/factory` end to end (T-002), `adapter` and `items` on thei
 | An adapter field | `adapter.Adapter` with a default in `defaults()`, the [logical view](logical-view.md#the-adapter), `examples/*.yml`, the inception step |
 | A part of the brief | A key for the step's `reads` list and a block in `brief.Build` guarded by `wants(st, key)` |
 | A CLI command | A case in `cmd/factory`'s `run`; keep read-only commands free of side effects |
-| A deterministic tool (D-007, once T-011 lands) | `internal/tools`, registered, called from a step as `{{tool "name"}}` or listed in `before:`/`after:`; a repository swaps it with `tools:` in its adapter; `factory-tool-<name>` on the path is picked up without code |
+| A deterministic tool (D-007, D-012) | `internal/tools`; called from a step as `{{tool "name"}}` or `{{tool "name" args…}}`, which `brief.Ctx` renders through `tools.Render`; a repository swaps it with `tools:` in its adapter. A built-in implements `tools.Tool` and joins `builtIns` in `registry.go`; one that takes other arguments than one item also has `Args() tools.Args`; `factory <name> <args>` runs it through `tools.Run`; it runs git through `git.go`, never a shell; `factory tools` lists it. An operator adds one with no repository change as a `factory-tool-<name>` executable on `PATH`. Still to come in T-014: `before:`/`after:` |
 | A package | Anywhere under `internal/`, named in the package map above (the architecture test fails until it is) |
 
 ### Known limits
 
-- `cmd/factory` has no tests of its own; flag parsing and output are checked only by hand (T-002).
-- The plugin directory is found only from `bin/` in this checkout or `FACTORY_PLUGIN_DIR` (T-005).
-- One module holds the engine and the plugin; an adopting repository installs both from this checkout until T-005.
+- `cmd/factory`'s tests cover the read-only commands' output, filter and exit status (`cli_test.go`), its tools (`tools_test.go`), `log` (`log_test.go`), `version` (`version_test.go`), `make dist` (`dist_test.go`), finding the plugin (`plugin_test.go`), where the adapter comes from and an unparsable item; the rest (`--fetch`, `--allow-cmd`, `brief --json` and `--step`, `step` and `run`'s result table, the bare usage, an unknown command) is checked by hand. Its test files share package `main`: each names its helpers for itself (`cli*` in `cli_test.go`, `log*` in `log_test.go`, `tools*` in `tools_test.go`, `nextid*` in `nextid_test.go`, `new*` in `new_test.go`, `plug*`, `ver*`, `dist*` in theirs) so files from parallel branches compile together.
+- An attempt whose engine re-read fails after the session returns before `record`, so the run log and `factory log` miss its cost (BUG-003).
+- One module holds the engine and the plugin; the installed plugin and the binary's embedded steps match only when they come from the same release.
+- The install record's JSON is read as seen (`"version": 2`); Claude Code documents its fields, not its shape (D-014).

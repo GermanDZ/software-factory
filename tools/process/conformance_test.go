@@ -67,9 +67,12 @@ func TestWorkItemsAreWellFormed(t *testing.T) {
 // Every AC-n of a done item is named, with the item's id, in the declaration
 // of a test: a t.Run or a Test function, not a comment (docs/process.md §2).
 func TestDoneItemsCriteriaAreNamedByTests(t *testing.T) {
-	its, err := items.Load(filepath.Join(root, "docs/work-items"))
+	its, broken, err := items.Load(filepath.Join(root, "docs/work-items"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, err := range broken {
+		t.Error(err) // TestWorkItemsAreWellFormed names it too
 	}
 	decls := testDeclarations(t)
 	ids := make([]string, 0, len(its))

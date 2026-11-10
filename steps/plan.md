@@ -6,7 +6,7 @@ argument_hint: <ID>
 model: opus
 effort: medium
 from: [ready, claimed]
-to: [planned, needs-owner]
+to: [planned, needs-owner, questioned]
 reads: [item, plan, decisions, items, read_first]
 source: kaze-webapp .claude/skills/sf-plan (2026-11-07); OpenUP task-spec rubric (open-up-for-ai-agents .claude/rubrics/task-spec-rubric.md §3–§9)
 judgment:
@@ -20,20 +20,21 @@ judgment:
 
 Plan {{.ID}}.
 
-If no branch claims the item yet, claim it: a branch `<type>/{{.ID}}-<slug>`
-from {{.Base}} in its own worktree, `status: in-progress` in its work item,
-pushed. A pushed branch is the claim.
+Claim it: {{tool "claim"}}. It makes the branch, the worktree and the pushed
+claim, or says which branch already claims it and changes nothing. Work in the
+worktree it names.
 
 Read the item, every decision and item it cites, the design doc for its area,
 and the code it will touch. Look around before deciding: other callers of that
 code and the tests that cover it. Check the item's claims against the code; if
 the code already differs, say so first.
 
-Write {{.Items}}/{{.ID}}/plan.md with these sections:
+Write {{.Items}}/{{.ID}}/plan.md with these sections. Start it with
+{{tool "new" "plan" .ID}}.
 
 - `## Owner questions`: only the calls the owner must make, each with your
-  recommendation. Write `None.` when there are none; the engine reads this
-  section to decide whether the item waits on the owner.
+  recommendation. Write `None.` when there are none. The questions judge reads
+  this section next and keeps for the owner only the cases D-005 lists.
 - `## Answers taken`: calls already made, each with its decision id.
 - `## Facts`: what the plan rests on, each with file:line.
 - `## Stages`: each mergeable on its own, with the AC-n it proves and how its
@@ -41,5 +42,12 @@ Write {{.Items}}/{{.ID}}/plan.md with these sections:
 - `## Decisions to record`: draft text for each new decision. Mark defaults you
   chose "(agent's choice)".
 - `## Verification`: the commands and manual checks that show each stage works.
+- `## For the build session`: the traps, gotchas and stale docs you found, for
+  the build to write where they belong. Write `None.` when there are none.
+
+A trap found while planning goes into the plan's `## For the build session`
+section, not into a doc: the plan branch changes nothing outside {{.Items}}.
+Any other commit, a revert included, makes the item read building before
+anything is built.
 
 Commit it as `docs({{.ID}}): plan` and push. Don't build: the next session does.

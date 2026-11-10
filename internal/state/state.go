@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -29,10 +30,13 @@ const (
 	Unready    Name = "unready"     // no testable criteria
 	Ready      Name = "ready"       // can start: no branch yet
 	Claimed    Name = "claimed"     // branch pushed, no plan, no work
-	NeedsOwner Name = "needs-owner" // the plan has open owner questions
+	Questioned Name = "questioned"  // open owner questions, no current questions verdict
+	NeedsOwner Name = "needs-owner" // open owner questions the judge kept, or no questions judge
 	Planned    Name = "planned"     // plan.md, no work yet
 	Building   Name = "building"    // work on the branch, criteria not all named
-	Built      Name = "built"       // every criterion named by a test on the branch
+	Built      Name = "built"       // every criterion named by a test on the branch, no current tests verdict
+	Verified   Name = "verified"    // built, and the tests judge passed the work at the branch's head
+	Refuted    Name = "refuted"     // built, and the tests judge failed the work at the branch's head
 	Filing     Name = "filing"      // a pull request that only files or plans the item
 	Shipped    Name = "shipped"     // pull request open with the work
 )
@@ -44,9 +48,12 @@ var nextStep = map[Name]string{
 	Claimed:    "sf-plan",
 	Planned:    "sf-build",
 	Building:   "sf-build",
-	Built:      "sf-ship",
+	Built:      "sf-judge-tests", // sf-ship when the adapter runs no tests judge (next)
+	Verified:   "sf-ship",
+	Refuted:    "sf-build",
 	Filing:     "merge",
 	Shipped:    "merge",
+	Questioned: "sf-judge-questions",
 	NeedsOwner: "owner",
 	Blocked:    "",
 	Unready:    "owner",
@@ -54,7 +61,7 @@ var nextStep = map[Name]string{
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, NeedsOwner, Planned, Building, Built, Filing, Shipped}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -100,8 +107,11 @@ type Engine struct {
 	Items   map[string]items.Item
 	// BaseItems are the items as the base holds them, before any branch.
 	BaseItems map[string]items.Item
-	LookupPR  PRLookup
-	branches  []string
+	// Broken are the item files that do not parse, as the base or the
+	// item's own branch holds them; Of reads each as unready (BUG-002).
+	Broken   items.Broken
+	LookupPR PRLookup
+	branches []string
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -110,7 +120,14 @@ type Engine struct {
 // in-progress on its own branch is seen before it merges, and an
 // uncommitted edit in some checkout changes nothing.
 func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
-	its, err := items.LoadRef(root, a.Base, a.ItemsDir)
+	// From here Base is a full refs/remotes/ name, so no tag or local branch
+	// called origin/<branch> can stand in for it in any later git call.
+	full, err := adapter.ResolveBase(root, a.Base)
+	if err != nil {
+		return nil, err
+	}
+	a.Base = full
+	its, broken, err := items.LoadRef(root, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -135,18 +152,17 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 	for k, v := range its {
 		base[k] = v
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, LookupPR: lookup, branches: brs}
-	if err := e.overlayBranches(); err != nil {
-		return nil, err
-	}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs}
+	e.overlayBranches()
 	return e, nil
 }
 
 var itemFileRe = regexp.MustCompile(`([A-Z]+-\d+)\.md$`)
 
 // overlayBranches takes, for each branch, the version of its own item that
-// the branch holds, when that differs from the base's.
-func (e *Engine) overlayBranches() error {
+// the branch holds, when that differs from the base's. A version that does
+// not parse makes the item broken; one that does mends a broken base file.
+func (e *Engine) overlayBranches() {
 	seen := map[string]bool{}
 	for _, b := range e.branches {
 		short := strings.TrimPrefix(b, "origin/")
@@ -167,18 +183,20 @@ func (e *Engine) overlayBranches() error {
 			if err != nil {
 				continue // deleted on the branch
 			}
+			seen[m[1]] = true
 			it, err := items.Parse(body)
 			if err != nil {
-				return fmt.Errorf("%s:%s: %w", b, f, err)
+				e.Broken[m[1]] = fmt.Errorf("%s:%s: %w", b, f, err)
+				delete(e.Items, m[1])
+				continue
 			}
 			if it.ID == "" {
 				it.ID = m[1]
 			}
+			delete(e.Broken, m[1])
 			e.Items[it.ID] = it
-			seen[m[1]] = true
 		}
 	}
-	return nil
 }
 
 // branchFor finds the item's branch: a remote one (the claim) before a
@@ -244,6 +262,13 @@ func (e *Engine) Show(ref, path string) ([]byte, bool) {
 
 // Of derives one item's state.
 func (e *Engine) Of(id string) (s State, err error) {
+	if perr, ok := e.Broken[id]; ok {
+		// Nothing else about the item can be read; the fix is an edit to
+		// its file, on the branch that claims it if one does.
+		_, name := e.branchFor(id)
+		return State{ID: id, State: Unready, Next: nextStep[Unready], Branch: name,
+			Notes: []string{"work item does not parse: " + perr.Error()}}, nil
+	}
 	it, ok := e.Items[id]
 	if !ok {
 		return State{}, fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
@@ -278,7 +303,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	noForge := e.Adapter.Forge == "none"
 	switch {
 	case it.Status == "done" && noForge && e.BaseItems[id].Status != "done":
-		s.Notes = append(s.Notes, "done on its branch, not yet in "+e.Adapter.Base)
+		s.Notes = append(s.Notes, "done on its branch, not yet in "+adapter.Short(e.Adapter.Base))
 	case it.Status == "done" && !open:
 		s.State = Done
 		return s, nil
@@ -301,11 +326,8 @@ func (e *Engine) Of(id string) (s State, err error) {
 		case len(criteria) == 0 && it.Kind != "chore":
 			s.State = Unready
 			s.Notes = append(s.Notes, "no AC-n criteria")
-		case e.exists(e.Adapter.Base, planPath) && e.openQuestions(e.Adapter.Base, id):
-			s.State = NeedsOwner
-			s.Notes = append(s.Notes, "plan.md has open owner questions")
 		case e.exists(e.Adapter.Base, planPath):
-			s.State = Planned
+			s.State = e.planned(&s, e.Adapter.Base, e.Adapter.Base, id)
 		default:
 			s.State = Ready
 			if it.Status == "in-progress" && pr == nil {
@@ -315,7 +337,11 @@ func (e *Engine) Of(id string) (s State, err error) {
 		return s, nil
 	}
 
-	plan := e.exists(ref, planPath) || e.exists(e.Adapter.Base, planPath)
+	planRef := ref
+	if !e.exists(ref, planPath) {
+		planRef = e.Adapter.Base
+	}
+	plan := e.exists(planRef, planPath)
 	work := e.hasWork(ref)
 	s.Missing = e.missing(ref, id, criteria)
 	switch {
@@ -325,18 +351,196 @@ func (e *Engine) Of(id string) (s State, err error) {
 	case open:
 		s.State = Shipped
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
-		s.State = Built
+		s.State = e.tested(&s, ref, id)
 	case work:
 		s.State = Building
-	case plan && e.openQuestions(ref, id):
-		s.State = NeedsOwner
-		s.Notes = append(s.Notes, "plan.md has open owner questions")
 	case plan:
-		s.State = Planned
+		s.State = e.planned(&s, ref, planRef, id)
 	default:
 		s.State = Claimed
 	}
 	return s, nil
+}
+
+// planned is the state of an item whose plan, read at ref, exists and that
+// has no work yet. The verdict is read at verdictRef (the branch, where the
+// judge commits it) and judged against the plan read at ref, which is the
+// base when the branch holds no copy of the plan. Open owner questions go to the questions judge unless
+// its verdict for this very plan kept them for the owner, or the adapter
+// runs no questions judge (D-005, D-011).
+func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
+	if !e.openQuestions(ref, id) {
+		return Planned
+	}
+	if !e.Adapter.Runs("questions") {
+		s.Notes = append(s.Notes, "plan.md has open owner questions")
+		return NeedsOwner
+	}
+	v, ok := e.Verdict(verdictRef, id, "questions")
+	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+		s.Notes = append(s.Notes, "plan.md has open owner questions and no questions verdict at its sha")
+		return Questioned
+	case !e.current(v.SHA, ref, e.Adapter.ItemsDir+"/"+id+"/plan.md"):
+		s.Notes = append(s.Notes, "plan.md has open owner questions; the questions verdict is stale")
+		return Questioned
+	case v.Verdict == "owner":
+		s.Notes = append(s.Notes, "the questions judge kept questions for the owner")
+		return NeedsOwner
+	case v.Verdict == "pass":
+		s.Notes = append(s.Notes, "plan.md has open owner questions after a pass: the questions judge did not finish")
+		return Questioned
+	}
+	s.Notes = append(s.Notes, "the questions verdict is "+strconv.Quote(v.Verdict)+", not pass or owner: it counts as none")
+	return Questioned
+}
+
+// Verdict is a judge's file, <items_dir>/<ID>/judgments/<judge>.md (D-005 §2).
+type Verdict struct {
+	Judge   string `yaml:"judge"`
+	Verdict string `yaml:"verdict"` // pass, fail or owner
+	SHA     string `yaml:"sha"`     // what the judge judged; each judge picks its subject
+	Body    string `yaml:"-"`       // the findings
+	Note    string `yaml:"-"`       // why a file that exists was not read
+}
+
+// Verdict reads the named judge's verdict on id at ref. A missing file is
+// false; so is one that does not parse, with Note saying why: a broken
+// verdict counts as none, it never fails the engine.
+func (e *Engine) Verdict(ref, id, judge string) (Verdict, bool) {
+	path := e.Adapter.ItemsDir + "/" + id + "/judgments/" + judge + ".md"
+	b, ok := e.Show(ref, path)
+	if !ok {
+		return Verdict{}, false
+	}
+	var v Verdict
+	body, err := items.Frontmatter(b, &v)
+	if err != nil {
+		return Verdict{Note: path + " does not parse, so it counts as none: " + err.Error()}, false
+	}
+	v.Body = string(body)
+	return v, true
+}
+
+// Findings are the lines of the verdict's body that start with "- " or
+// "* ", without the marker: one per finding (D-017 §4).
+func (v Verdict) Findings() []string {
+	var out []string
+	for _, l := range strings.Split(v.Body, "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "* ") {
+			if f := strings.TrimSpace(l[2:]); f != "" {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// maxFindingNotes caps the findings a refuted item carries as notes; the
+// rest are in the verdict file.
+const maxFindingNotes = 10
+
+// tested is the state of a built item: every criterion is named by a test
+// on ref, its branch. With the tests judge running, a current pass is
+// verified and a current fail refuted, with its findings as notes; no
+// verdict, a stale or broken one, or one that is neither pass nor fail
+// leaves it built, owed to the judge (D-005 §2, D-017).
+func (e *Engine) tested(s *State, ref, id string) Name {
+	if !e.Adapter.Runs("tests") {
+		return Built
+	}
+	v, ok := e.Verdict(ref, id, "tests")
+	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+	sha := strings.ToLower(strings.TrimSpace(v.SHA))
+	short := sha
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+		s.Notes = append(s.Notes, "no tests verdict at the branch's head")
+		return Built
+	case !shaRe.MatchString(sha):
+		s.Notes = append(s.Notes, "the tests verdict's sha "+strconv.Quote(v.SHA)+" is not 7 to 64 hex digits: it counts as none")
+		return Built
+	case !e.isCommit(sha):
+		s.Notes = append(s.Notes, "the tests verdict's sha "+short+" names no commit: it counts as none")
+		return Built
+	case !e.OnlyItemsChangedSince(sha, ref):
+		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
+		return Built
+	case verdict == "pass":
+		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
+		return Verified
+	case verdict == "fail":
+		f := v.Findings()
+		if len(f) == 0 {
+			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
+			return Refuted
+		}
+		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
+		if rest := len(f) - maxFindingNotes; rest > 0 {
+			more := fmt.Sprintf("%d more findings", rest)
+			if rest == 1 {
+				more = "1 more finding"
+			}
+			f = append(f[:maxFindingNotes:maxFindingNotes], more+" in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
+		}
+		s.Notes = append(s.Notes, f...)
+		return Refuted
+	}
+	s.Notes = append(s.Notes, "the tests verdict is "+strconv.Quote(v.Verdict)+", not pass or fail: it counts as none")
+	return Built
+}
+
+// OnlyItemsChangedSince: sha, 7 to 64 hex digits, names a commit, and the
+// tree at ref equals the tree at that commit everywhere outside items_dir.
+// It is how a record pinned to a commit stays current across the commits
+// that only file, plan or record (the record's own commit among them):
+// the tests verdict (T-009) and, by the same rule, the spec judge's (T-008)
+// and the gate record (T-013). It compares trees, not history, with
+// hasWork's pathspec, so a base merge that brings code makes it false
+// (D-017 §1).
+func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false // nothing but hex reaches git, never an option
+	}
+	full, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil {
+		return false // no such commit, or an ambiguous prefix
+	}
+	out, err := git(e.Root, "diff", "--name-only", strings.TrimSpace(string(full)), ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	return err == nil && strings.TrimSpace(string(out)) == ""
+}
+
+// isCommit: sha, 7 to 64 hex digits, names exactly one commit.
+func (e *Engine) isCommit(sha string) bool {
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	_, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	return err == nil
+}
+
+var shaRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// current: sha, 7 or more hex digits, is a prefix of path's blob at ref.
+func (e *Engine) current(sha, ref, path string) bool {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	out, err := git(e.Root, "rev-parse", ref+":"+path)
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), sha)
 }
 
 func (e *Engine) next(it items.Item, n Name) string {
@@ -344,15 +548,21 @@ func (e *Engine) next(it items.Item, n Name) string {
 	if (n == Ready || n == Claimed) && slices.Contains(e.Adapter.SkipPlanKinds, it.Kind) {
 		return "sf-build"
 	}
+	if n == Built && !e.Adapter.Runs("tests") {
+		return "sf-ship"
+	}
 	return step
 }
 
 // All derives every item's state, open items only unless all is set,
 // ordered as the adapter says.
 func (e *Engine) All(all bool) ([]State, error) {
-	list := make([]items.Item, 0, len(e.Items))
+	list := make([]items.Item, 0, len(e.Items)+len(e.Broken))
 	for _, it := range e.Items {
 		list = append(list, it)
+	}
+	for id := range e.Broken {
+		list = append(list, items.Item{ID: id}) // no milestone or priority: sorts last
 	}
 	items.Sort(list, e.Adapter.Order)
 	out := make([]State, 0, len(list))

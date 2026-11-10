@@ -1,0 +1,255 @@
+package tools
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/items"
+	"github.com/GermanDZ/software-factory/internal/state"
+)
+
+// claim is the built-in claim <ID> (D-018 §4): the item's branch, made from
+// the base, pushed with status: in-progress, in the item's worktree. The
+// push is the lock: the branch's name follows from the item, so a second
+// clone claiming the same item pushes the same name and is refused.
+type claim struct{}
+
+func (claim) Name() string   { return "claim" }
+func (claim) Source() Source { return BuiltIn }
+
+// branchTypes are the kinds claim knows and the type each branch takes.
+var branchTypes = map[string]string{"feature": "feat", "bug": "fix", "chore": "chore"}
+
+// nonSlug is a run of what a slug does not hold.
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// ClaimBranch is the branch claim makes for it: <type>/<ID>-<slug>, the type
+// from the kind (feature feat, bug fix, chore chore), the slug the title
+// lowercased with every run of other characters one '-', at most 40
+// characters, '-' trimmed from both ends; <type>/<ID> when that is empty.
+func ClaimBranch(it items.Item) (string, error) {
+	typ, ok := branchTypes[it.Kind]
+	if !ok {
+		return "", fmt.Errorf("%s is of kind %q; claim names a branch for feature (feat/), bug (fix/) and chore (chore/) only; a repository with other kinds overrides claim in its adapter's tools:", it.ID, it.Kind)
+	}
+	slug := nonSlug.ReplaceAllString(strings.ToLower(it.Title), "-")
+	slug = strings.Trim(slug, "-")
+	if len(slug) > 40 {
+		slug = strings.Trim(slug[:40], "-")
+	}
+	if slug == "" {
+		return typ + "/" + it.ID, nil
+	}
+	return typ + "/" + it.ID + "-" + slug, nil
+}
+
+// Run fetches the base's remote and reads the item again, so a branch
+// another clone pushed a moment ago is seen. When a branch claims the item
+// it says which and changes nothing, but pushes one that exists only here
+// (an interrupted claim). Otherwise it makes the branch in the item's
+// worktree (adding the worktree, or switching the runner's detached one
+// onto it), sets status: in-progress, commits that one file as
+// docs(<ID>): claim, and pushes with -u; a refused push (another clone
+// claimed first) removes the branch and worktree this run made. Only fetch,
+// worktree add and remove, and branch -D of the branch it made run in the
+// main worktree; it is never switched, reset or committed in.
+func (claim) Run(env Env) error {
+	id := env.Vars.ID
+	a := *env.Engine.Adapter
+	remote := remoteOf(a.Base)
+	if remote == "" {
+		return fmt.Errorf("base %s is not a remote-tracking branch; claim pushes to the base's remote", a.Base)
+	}
+	if _, err := git(env.Root, "fetch", "--quiet", "--prune", remote); err != nil {
+		return err
+	}
+	e, err := state.New(env.Root, &a, nil)
+	if err != nil {
+		return err
+	}
+	s, err := e.Of(id)
+	if err != nil {
+		return err
+	}
+	wt := a.WorktreePath(env.Root, id)
+
+	if _, branch := e.Ref(id); branch != "" {
+		if !safe.MatchString(branch) {
+			return fmt.Errorf("%s is claimed by branch %q, which claim will not hand to git", id, branch)
+		}
+		local, tracking := "refs/heads/"+branch, "refs/remotes/"+remote+"/"+branch
+		if hasRef(env.Root, local) && hasRef(env.Root, tracking) && !ancestor(env.Root, local, tracking) && !ancestor(env.Root, tracking, local) {
+			return fmt.Errorf("%s is claimed on %s, and this clone's %s has diverged from it: another clone holds the claim. Delete the local branch (git branch -D %s) after saving anything on it, then run factory claim %s again", id, remote, branch, branch, id)
+		}
+		at := "none"
+		if onBranch(wt, branch) {
+			at = wt
+		} else if isDir(wt) {
+			at = "none (" + wt + " is not on it)"
+		}
+		if !hasRef(env.Root, tracking) {
+			if _, err := git(env.Root, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
+				return fmt.Errorf("%s exists only in this clone and could not be pushed: %w", branch, err)
+			}
+			fmt.Fprintf(env.Stdout, "pushed %s, which this clone held and %s did not: an interrupted claim\n", branch, remote)
+		}
+		_, err := fmt.Fprintf(env.Stdout, "claimed: %s (%s), worktree %s\n", branch, s.State, at)
+		return err
+	}
+
+	switch s.State {
+	case state.Done, state.Parked:
+		return fmt.Errorf("%s is %s; claim starts only an item still to do", id, s.State)
+	}
+	it, ok := e.Items[id]
+	if !ok {
+		return fmt.Errorf("no work item %s in %s", id, a.ItemsDir)
+	}
+	branch, err := ClaimBranch(it)
+	if err != nil {
+		return err
+	}
+
+	rel := path.Join(a.ItemsDir, id+".md")
+	// undo puts back what this run made, so a claim that fails, a refused
+	// push above all, leaves no branch or worktree that looks like a claim.
+	var undo func()
+	if isDir(wt) {
+		if err := detachedWorktree(env.Root, wt); err != nil {
+			return err
+		}
+		if err := clean(wt, rel); err != nil {
+			return err
+		}
+		if _, err := git(wt, "switch", "--quiet", "--no-track", "-c", branch, a.Base); err != nil {
+			return err
+		}
+		undo = func() {
+			_, _ = git(wt, "switch", "--quiet", "--detach", a.Base)
+			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
+		}
+	} else {
+		// undo deletes the branch and force-removes the worktree, so both
+		// must be this run's own: refuse a local branch or a path that is
+		// already there rather than adopt it and risk deleting someone's work.
+		if hasRef(env.Root, "refs/heads/"+branch) {
+			return fmt.Errorf("this clone already has a branch %s that no pushed claim names; claim will not adopt or delete it: push it, or delete it after saving anything on it, then run factory claim %s again", branch, id)
+		}
+		if _, err := os.Lstat(wt); err == nil {
+			return fmt.Errorf("%s exists but is not a worktree claim can use; move it aside", wt)
+		}
+		if wt, err = Worktree(env.Root, &a, id, branch); err != nil {
+			return err
+		}
+		undo = func() {
+			_, _ = git(env.Root, "worktree", "remove", "--force", wt)
+			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
+		}
+	}
+
+	changed, err := setStatus(filepath.Join(wt, filepath.FromSlash(rel)), "in-progress")
+	if err != nil {
+		undo()
+		return err
+	}
+	if changed {
+		if _, err := git(wt, "commit", "--quiet", "-m", "docs("+id+"): claim", "--", rel); err != nil {
+			undo()
+			return err
+		}
+	}
+	if _, err := git(wt, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
+		undo()
+		return fmt.Errorf("pushing %s was refused, so this clone's branch and worktree for it were removed; another clone may have claimed %s first (run factory claim %s again to see who): %w", branch, id, id, err)
+	}
+
+	now := "unknown"
+	if e2, err := state.New(env.Root, &a, nil); err == nil {
+		if s2, err := e2.Of(id); err == nil {
+			now = string(s2.State)
+		}
+	}
+	_, err = fmt.Fprintf(env.Stdout, "claimed %s on %s, worktree %s; state %s\n", id, branch, wt, now)
+	return err
+}
+
+// detachedWorktree checks that wt is a worktree git has registered for the
+// repository at root and that its HEAD is detached, as the runner leaves
+// it; claim switches only such a worktree onto the item's branch.
+func detachedWorktree(root, wt string) error {
+	if ok, err := registered(root, wt); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%s exists but is not a worktree of %s; move it aside", wt, root)
+	}
+	if out, err := git(wt, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		return fmt.Errorf("the worktree %s is on branch %s; claim switches only a detached one", wt, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// registered reports whether wt is a linked worktree git lists for the
+// repository at root: never the main worktree (the first entry), and never
+// a symlink, which could lead to it.
+func registered(root, wt string) (bool, error) {
+	if fi, err := os.Lstat(wt); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return false, nil
+	}
+	list, err := worktrees(root)
+	if err != nil || len(list) == 0 {
+		return false, err
+	}
+	if samePath(list[0], wt) || samePath(root, wt) {
+		return false, nil
+	}
+	for _, p := range list[1:] {
+		if samePath(p, wt) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// samePath reports whether a and b are the same directory, symlinks
+// resolved (macOS's /var is /private/var).
+func samePath(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	if err1 != nil || err2 != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return ra == rb
+}
+
+// onBranch reports whether the directory wt is a checkout whose HEAD is
+// branch.
+func onBranch(wt, branch string) bool {
+	if !isDir(wt) {
+		return false
+	}
+	out, err := git(wt, "symbolic-ref", "--quiet", "--short", "HEAD")
+	return err == nil && strings.TrimSpace(string(out)) == branch
+}
+
+// ancestor reports whether ref a is an ancestor of (or the same as) ref b.
+func ancestor(dir, a, b string) bool {
+	_, err := git(dir, "merge-base", "--is-ancestor", a, b)
+	return err == nil
+}
+
+// clean refuses when the file rel in wt has changes not committed, so a
+// tool's commit of it holds only the line the tool sets.
+func clean(wt, rel string) error {
+	out, err := git(wt, "status", "--porcelain", "--", rel)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		return fmt.Errorf("%s has uncommitted changes in %s; commit or discard them first", rel, wt)
+	}
+	return nil
+}

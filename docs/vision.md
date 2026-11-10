@@ -20,7 +20,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 1. **Derives each item's state** from the repository and the forge: frontmatter, branch, plan, tests that name criteria, pull request. Nothing is stored.
 2. **Says what each item needs next**: a step for a session, a merge, or the owner.
 3. **Briefs a session**: renders the step for one item with the repository's commands, the item, its plan, the cited decisions and the files to read first.
-4. **Runs sessions**: one headless `claude -p` per step, in the item's own worktree, judged by the state read afterwards, resumed when the state was not reached, logged.
+4. **Runs sessions**: one headless `claude -p` per step, in the item's own worktree, judged by the state read afterwards, resumed when the state was not reached, logged. This stays a thin way to start one session: anything that can start a session, a person, a routine, a coordinator, is a runner, and `next --json` and `brief` are its interface (D-019).
 5. **Ships the process as a plugin**: the `sf-*` skills and the acceptance reviewer, generated from one step library, installed once and shared by every repository.
 6. **Starts a project from a brief**: vision, first decisions, process, adapter and the first milestone's items, so a new repository works for an agent from its first item.
 7. **Does the known parts with tools, not a model**: claiming, ids, templates, the gate, the evidence table, the pull request, each a deterministic tool a step calls by name and the runner can run before and after a session; each swappable from the adapter (D-007).
@@ -39,6 +39,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 - The engine judging quality. Judges, which are sessions, decide and write their verdict into the repository; the engine only reads it (D-001, D-005, [design.md](design.md)).
 - Stopping for a human by default. A session decides and records the call as a proposed decision; the owner reviews and re-steers afterwards, and is contacted up front only for the short list in D-005.
 - Repository-specific steps such as deployment (kaze's `sf-deploy` stays in kaze).
+- Orchestrating sessions: parallel runs, schedules, queues. The platform does it, and a session started any other way moves the same states (D-019).
 - An ideas lifecycle, dashboards, a hosted service, or any forge other than GitHub and none, until an adopting repository needs one.
 - Copying the process into a repository's tree. A repository holds only its adapter.
 
@@ -46,22 +47,27 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 
 | Measure | Direction and size | Where the number comes from |
 |---|---|---|
-| Steps that reach their target state on the first attempt | at least 4 in 5 | `outcome` and `attempt` in `.git/factory/runs.jsonl` |
+| Pull requests merged as opened, with no commit after they opened | at least 3 in 4 | `factory log --outcomes` (T-019), from the forge |
+| Shipped items reworked: a `fix` commit names the item after its merge | at most 1 in 10, reported apart for items the tests judge passed | `factory log --outcomes` (T-019), from the base's log |
+| Owner time from a pull request opening to its merge | reported per item; no target yet | `factory log --outcomes` (T-019), from the forge |
+| Held-out scenarios the pinned benchmark's result passes, beside the share of its own tests | reported per release; the gap between the two falling | the `make bench` report (T-016) |
 | Items parked for the owner before shipping | at most 1 in 5, and each for a case D-005 lists | `needs-owner` rows in `factory status` and the questions judge's verdicts |
-| Cost per shipped feature item | known, and falling release over release | `cost_usd` summed per item in the run log |
+| Cost per shipped feature item | known, and falling release over release | `cost_usd` summed per item in the run log, on the pinned benchmark (T-016) |
 | Process copies in adopting repositories | zero `sf-*` skills under a repository's `.claude/skills` | a listing of kaze-webapp and studiolo |
 | Time for the owner to learn what is in flight | one command, under 10 seconds for a repository of 200 items | `time factory status` |
 | Repositories running on the factory | this one, then kaze-webapp and studiolo | each repository's adapter and its adoption decision |
 
+Steps that reach their target state on the first attempt (at least 4 in 5, `outcome` and `attempt` in `.git/factory/runs.jsonl`) stays as a number about the harness. It is not a measure of success: the first benchmark met it with every retry a bookkeeping miss (D-019).
+
 ## Milestones
 
-- **M1, the factory runs on itself.** This repository has its adapter, its items and its process, its tests cover every package, the three judges run and record their verdicts, the known parts of plan, build and ship run as tools, and the engine's own gaps found in the first review are fixed. Done when `factory run` can take an item of this repository from ready to shipped with no stop for the owner except the merge.
-- **M2, adoption.** The binary installs alongside the plugin, the run log reports cycle time and cost, and kaze-webapp and studiolo run their process through the factory. The adoption items live in those repositories; each records its own decision.
+- **M1, the factory proves itself.** Done when (a) this repository's run log shows five items taken from ready to shipped by `factory step` or `run`, with no stop for the owner except the merge; (b) a pinned benchmark report, with its holdout, exists for a tagged release (T-016); and (c) studiolo's adapter is merged there and its sessions take their briefs from `factory brief`. On the way: the judges record their verdicts, the known parts of plan, build and ship run as tools, the evidence says what the builder's own tests cannot (T-017, T-018), the owner sees what happened to each pull request after it opened (T-019), and a brief names what to read for its step and its item (T-020, T-021). Studiolo's adoption item lives in studiolo and records its own decision (D-019).
+- **M2, adoption.** kaze-webapp runs its process through the factory, and neither repository holds a copy of the process. The adoption item lives in kaze-webapp and records its own decision.
 
 ## Risks
 
 - **Judges turn into gates.** Kaze retired two engines for this. The guard is in the design: a verdict routes, it never blocks; the owner can edit any verdict; no rule becomes a regex.
-- **The factory mostly works on itself.** OpenUP's retrospectives found a framework debugging itself for twelve iterations. M2's adoption by two real repositories is the counter, and the success measures read from those repositories.
+- **The factory mostly works on itself.** OpenUP's retrospectives found a framework debugging itself for twelve iterations. Studiolo's adoption inside M1 and kaze-webapp's in M2 are the counter (D-019), and the success measures read from those repositories and from a benchmark whose holdout no session sees.
 - **Cost per item grows with every judge and retry.** The run log and `factory log` (T-004) make it visible per item; the adapter caps each session and each run.
 
 ## Key terms
