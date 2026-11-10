@@ -5,7 +5,7 @@ description: Build one stage of a planned work item test-first, or fix a filed b
 argument_hint: <ID> [stage]
 model: opus
 effort: medium
-from: [ready, claimed, planned, building]
+from: [ready, claimed, planned, building, refuted]
 to: [built]
 reads: [item, plan, decisions, items, read_first, missing]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
@@ -27,6 +27,12 @@ pushed.
 The stage is the one named, or else the first stage in the plan whose criteria
 no test names yet. For a bug, state the cause in two sentences with file:line
 before changing code.
+
+If the item is refuted, the tests judge's findings, in the notes above or in
+{{.Items}}/{{.ID}}/judgments/tests.md, are the stage: fix each one, or answer
+it with a proposed decision. Delete {{.Items}}/{{.ID}}/judgments/tests.md in
+the same commit: a fix inside {{.Items}} alone leaves the verdict current, and
+the deleted verdict sends the item back to the judge.
 
 For each AC-n in the stage, write the test named "{{.ID}} AC-n: …" first, watch
 it fail, then make it pass. The name goes in the test's declaration; a comment

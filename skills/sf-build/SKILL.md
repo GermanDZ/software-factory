@@ -24,6 +24,12 @@ The stage is the one named, or else the first stage in the plan whose criteria
 no test names yet. For a bug, state the cause in two sentences with file:line
 before changing code.
 
+If the item is refuted, the tests judge's findings, in the notes above or in
+<items_dir>/$0/judgments/tests.md, are the stage: fix each one, or answer
+it with a proposed decision. Delete <items_dir>/$0/judgments/tests.md in
+the same commit: a fix inside <items_dir> alone leaves the verdict current, and
+the deleted verdict sends the item back to the judge.
+
 For each AC-n in the stage, write the test named "$0 AC-n: …" first, watch
 it fail, then make it pass. The name goes in the test's declaration; a comment
 doesn't count. The test must reach the system (a request, a persisted record, a

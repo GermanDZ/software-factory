@@ -37,13 +37,13 @@ A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `doc
 
 ## 4. Steps
 
-A session runs one step on one item: `sf-plan`, `sf-build`, `sf-ship`, as [the design](design.md#the-graph) orders them. Bugs and chores skip the plan. The brief for the next step is `bin/factory brief <ID>`; `bin/factory step <ID>` runs it headless. When you finish a step, `bin/factory state <ID>` must read the step's target state; that is the only judgment the engine makes.
+A session runs one step on one item: `sf-plan`, `sf-build`, `sf-ship`, as [the design](design.md#the-graph) orders them, with judges between them where the route needs a judgment (`sf-judge-questions` on a plan's open owner questions, `sf-judge-tests` on a built branch before ship; a refuted build goes back to `sf-build` with the findings). Bugs and chores skip the plan. The brief for the next step is `bin/factory brief <ID>`; `bin/factory step <ID>` runs it headless. When you finish a step, `bin/factory state <ID>` must read the step's target state; that is the only judgment the engine makes.
 
 Before planning or building, read [the architecture](architecture/README.md): the [scenarios](architecture/scenarios.md) and the view the change lives in. A plan names the invariants it keeps and the extension point it uses, both from the view's "For the next milestones". A change the views don't cover, or one that breaks an invariant, is a decision (§6) before it is code.
 
 ## 5. Ship and merge
 
-The ship step merges the base, runs the acceptance reviewer and `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
+The ship step merges the base, reads the tests verdict, or runs the acceptance reviewer when none holds for the head, runs `/code-review`, runs `make check`, and opens a pull request with an evidence table (one row per `AC-n`, the test by file:line, its result). The owner merges (`merge: owner`, D-004). Never open a pull request red.
 
 ## 6. Decisions
 

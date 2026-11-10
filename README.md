@@ -9,7 +9,7 @@ It grew out of the process two repositories already follow (kaze-webapp's `docs/
 | Part | Where | Status |
 |---|---|---|
 | The engine, `factory` | `cmd/factory`, `internal/` | `status`, `state`, `next`, `brief` read; `step`, `run`, `inception` start sessions; `log` reports the run log per item: steps, retries, cost, cycle time |
-| The step library | `steps/*.md` | `plan`, `build`, `ship`, `inception`: the one source for each step's instructions and "what good looks like" |
+| The step library | `steps/*.md` | `plan`, `build`, `ship`, `inception`, and the judges `judge-questions` and `judge-tests`: the one source for each step's instructions and "what good looks like" |
 | The skills | `skills/sf-*` | generated from `steps/` (`make skills`); a test fails on drift |
 | The acceptance reviewer, `sf-ac-reviewer` | `agents/` | ported from kaze |
 | A repository's adapter | `<repo>/.claude/factory.yml` | this repository's in `.claude/`; kaze's and studiolo's drafted in `examples/` |
