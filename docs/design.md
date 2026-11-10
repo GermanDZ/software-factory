@@ -75,7 +75,7 @@ Each step is one file in `steps/`, in the shape of OpenUP's task library: the st
 
 The files are the only source. The skills are generated from them, and a test fails when the two drift. `factory brief` renders the same body with the adapter's real commands. The judgment bullets go to the session and the reviewer; the engine never grades them (kaze's loom and OpenUP turned judgment into gates, and both were retired).
 
-## Judges (proposed, D-005)
+## Judges (D-005)
 
 The engine never judges; sessions do. Where the route depends on a judgment the graph cannot derive (are these criteria good enough to build, must the owner answer this question, do these tests prove the criteria), a **judge** runs: a fresh session with one question, a rubric of 3 to 8 bullets in its step file, and a model at least as strong as the work it judges. Its verdict is a file on the item's branch, `<items_dir>/<ID>/judgments/<judge>.md`, with `verdict: pass | fail | owner`, the `sha` it judged at, and its findings. The engine reads it as it reads any other file and routes: `pass` lets the item on, `fail` sends it back to the step that can fix it with the findings in the brief, `owner` parks it. A verdict older than what it judged is stale, and the judge is owed again. A verdict committed on the branch moves the branch past its own sha, so each judge pins its `sha` to its subject: the questions judge to the blob of `plan.md` as it left it (`git hash-object`), so only an edit to the plan makes it stale (D-011); the tests judge to the commit it reviewed, and its verdict holds while the tree outside `items_dir` is the same as at that commit, so the verdict's own commit, a plan edit or a gate record keep it current and any change to the work, a base merge included, makes it stale (D-017).
 
@@ -93,7 +93,7 @@ The owner is contacted up front only for the cases D-005 lists: scope or success
 
 Each step declares `model` and `effort` in its frontmatter; the runner passes them to `claude -p` as `--model` and `--effort`, and the generated skill carries the same frontmatter so a session run by hand gets the same. The choice follows OpenUP's tiers: mechanical writes and coordination on the cheapest model, template-and-rubric authoring on sonnet, judgment and open-ended implementation on the strongest, and a judge never on a weaker model than the work it judges. Today plan and build run opus at medium effort, ship runs sonnet, and inception runs opus at high effort. The tier is declared, never advised in prose: OpenUP's audit of kaze found 1 of 88 runs on the cheap model when the guidance was a sentence. T-010 adds the adapter's override per step, so a repository trades cost for quality in one place (D-006).
 
-## Harness: tools for the known parts (proposed, D-007)
+## Harness: tools for the known parts (D-007)
 
 Most of what a step does is not judgment. Claiming an item is a branch name, a frontmatter edit, a commit and a push. Shipping is a merge of the base, the gate command, a table of criteria and the tests that name them, a pull request from a template. Today a session does these by hand from prose, and every run can do them a little differently. OpenUP's reference driver made the point: the deterministic steps are code the driver runs, so enforcement never depends on the model remembering.
 
@@ -132,4 +132,4 @@ What came from where, and what each source taught.
 
 ## What comes next
 
-The roadmap is `docs/work-items/` (`make roadmap`): M1 makes the factory run on itself, with the judges; M2 installs it beside the plugin and brings kaze-webapp and studiolo onto it ([vision.md](vision.md#milestones)).
+The roadmap is `docs/work-items/` (`make roadmap`), in the order D-019 sets. M1 proves the factory: it runs its own items, a pinned benchmark with a holdout reports each release, the evidence and the outcome reports say what the builder's tests cannot, and studiolo takes its briefs from it. M2 brings kaze-webapp on ([vision.md](vision.md#milestones)). The factory is the protocol and the reader; `step` and `run` stay a thin way to start one session, and parallel runs are left to the platform (D-019, [landscape.md](landscape.md#the-differential)).

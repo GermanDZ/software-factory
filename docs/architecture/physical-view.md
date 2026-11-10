@@ -67,7 +67,7 @@ flowchart LR
 |---|---|---|
 | software-factory (this one) | `.claude/factory.yml` | Develops itself through the factory (D-004), M1 |
 | kaze-webapp | `examples/kaze.factory.yml` | Adoption is M2, decided in that repository |
-| studiolo | `examples/studiolo.factory.yml` | Adoption is M2, decided in that repository |
+| studiolo | `examples/studiolo.factory.yml` | Adoption is part of M1 (D-019), decided in that repository |
 
 ## For the next milestones
 

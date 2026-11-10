@@ -61,7 +61,7 @@ Read for D-019: Factory's *How Missions Work* (2026-04-10) and *Introducing Miss
 - Eight of those pull requests waited about 43 hours for the merge; the sessions that made them took minutes. Two fixes followed merged items (pull requests 17 and 18).
 - 14 of 17 decisions are still `proposed`.
 
-D-019 proposes what to do about it; T-016 to T-020 are the items.
+D-019 decides what to do about it; T-016 to T-021 are the items.
 
 ## Rejected, and why
 

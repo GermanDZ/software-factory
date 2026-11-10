@@ -183,7 +183,7 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 
 ## For the next milestones
 
-M1 adds judges (T-007, T-008, T-009), per-step model overrides (T-010) and tools (T-011 to T-014); M2 brings other repositories onto the factory ([vision.md § Milestones](../vision.md#milestones)).
+M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), per-step model overrides (T-010), tools (T-011 to T-014), the evidence and outcome reports and the per-step read lists (T-016 to T-021, D-019) and studiolo's adoption; M2 brings kaze-webapp onto the factory ([vision.md § Milestones](../vision.md#milestones)).
 
 ### Invariants a change must not break
 
