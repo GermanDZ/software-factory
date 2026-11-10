@@ -181,7 +181,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	prompt := b.Text
 	briefBytes := len(b.Text)
 	sessionID := ""
-	var prev *Session // what the session reported on the previous attempt
+	var prev *Session         // what the session reported on the previous attempt
+	var sessionTokens *Tokens // the session's cumulative token sums, as last reported
 	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, b.State.State, attempt, wt)
 		start := time.Now()
@@ -193,8 +194,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
 			res.CostUSD += entry.CostUSD
 			if now := sess.tokens(); now != nil {
-				t := attemptTokens(*now, prev.tokens())
-				entry.Tokens = &t
+				t := attemptTokens(*now, sessionTokens)
+				entry.Tokens, sessionTokens = &t, now
 			}
 			prev = sess
 		}
