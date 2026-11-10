@@ -108,8 +108,28 @@ func TestBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(b.Text, "this step starts from built: check") || !strings.Contains(b.Text, "Don't merge: the owner does.") {
+		if !strings.Contains(b.Text, "this step starts from built or verified: check") || !strings.Contains(b.Text, "Don't merge: the owner does.") {
 			t.Errorf("no warning or merge rule:\n%s", b.Text)
+		}
+	})
+
+	t.Run("BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory", func(t *testing.T) {
+		b, err := Build(e, "T-2", "plan")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-plan" {
+			t.Fatalf("briefed %s, want sf-plan", b.Step.Skill)
+		}
+		text := strings.Join(strings.Fields(b.Text), " ")
+		for _, want := range []string{
+			"- `## For the build session`:",
+			"A trap found while planning goes into the plan's `## For the build session` section, not into a doc",
+			"the plan branch changes nothing outside docs/work-items",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("sf-plan brief lacks %q:\n%s", want, b.Text)
+			}
 		}
 	})
 
@@ -344,4 +364,172 @@ func mustSkill(t *testing.T, st steps.Step) string {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// testsFixture: a clone with T-7 claimed and planned on its pushed branch and
+// built locally, not pushed, as the build step leaves it. The adapter is read
+// by the real parser, so every known judge runs.
+func testsFixture(t *testing.T) (*state.Engine, string) {
+	t.Helper()
+	root := t.TempDir()
+	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
+	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
+	run(t, root, "git", "clone", "-q", up, dir)
+	run(t, dir, "git", "config", "user.email", "t@example.com")
+	run(t, dir, "git", "config", "user.name", "t")
+	write(t, dir, "docs/work-items/T-7.md", "---\nid: T-7\ntitle: seventh\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n\n# T-7\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "init")
+	run(t, dir, "git", "push", "-q", "origin", "main")
+	run(t, dir, "git", "switch", "-q", "-c", "feat/T-7-seventh")
+	write(t, dir, "docs/work-items/T-7/plan.md", "# plan\n\n## Owner questions\n\nNone.\n\n## Stages\n\n1. AC-1\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "plan")
+	run(t, dir, "git", "push", "-q", "-u", "origin", "feat/T-7-seventh")
+	write(t, dir, "x.go", "package x\n\nfunc X() int { return 1 }\n")
+	write(t, dir, "x_test.go", "package x\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {\n\tt.Run(\"T-7 AC-1: X is one\", func(t *testing.T) {})\n}\n")
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "commit", "-qm", "build")
+	return engine(t, dir), dir
+}
+
+func engine(t *testing.T, dir string) *state.Engine {
+	t.Helper()
+	a, err := adapter.Parse([]byte("items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\nread_first: [CLAUDE.md]\ncommands:\n  test: go test {packages}\n  gate: make check\n"), "factory.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := state.New(dir, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// judge commits a tests verdict at the head, touching only the verdict file.
+func judge(t *testing.T, dir, verdict, finding string) *state.Engine {
+	t.Helper()
+	head, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "docs/work-items/T-7/judgments/tests.md", "---\njudge: tests\nverdict: "+verdict+"\nsha: "+strings.TrimSpace(string(head))+"\n---\n\n## Findings\n\n- "+finding+"\n")
+	run(t, dir, "git", "add", "docs/work-items/T-7/judgments/tests.md")
+	run(t, dir, "git", "commit", "-qm", "docs(T-7): tests judged")
+	return engine(t, dir)
+}
+
+func TestTestsJudgeBrief(t *testing.T) {
+	t.Run("T-009 AC-1: the judge's brief tells the session to write judgments/tests.md with verdict, sha and one line per finding", func(t *testing.T) {
+		e, _ := testsFixture(t)
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-judge-tests" || b.Step.Model != "opus" || b.State.State != state.Built {
+			t.Fatalf("step %s on %s from %s, want sf-judge-tests on opus from built", b.Step.Skill, b.Step.Model, b.State.State)
+		}
+		want := []string{
+			"`docs/work-items/T-7/judgments/tests.md`",
+			"judge: tests",
+			"`verdict: pass`",
+			"`verdict: fail`",
+			"`git rev-parse HEAD`",
+			"one line per finding",
+			"`docs(T-7): tests judged`",
+			"don't push",
+			// The reviewer's rubric, with the repository's test command.
+			"Find the test whose declaration names \"<ID> AC-n\"",
+			"`go test {packages}`",
+		}
+		for _, w := range want {
+			if !strings.Contains(b.Text, w) {
+				t.Errorf("judge's brief lacks %q", w)
+			}
+		}
+		if strings.Contains(b.Text, "this step starts from") {
+			t.Errorf("a built item should be in the judge's from:\n%s", b.Text)
+		}
+		skill, err := os.ReadFile("../../skills/sf-judge-tests/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range []string{"`<items_dir>/$0/judgments/tests.md`", "`git rev-parse HEAD`", "one line per finding", "`docs($0): tests judged`"} {
+			if !strings.Contains(string(skill), w) {
+				t.Errorf("skills/sf-judge-tests/SKILL.md lacks %q", w)
+			}
+		}
+	})
+
+	t.Run("T-009 AC-2: a refuted item is briefed for sf-build with the judge's findings", func(t *testing.T) {
+		_, dir := testsFixture(t)
+		finding := "x_test.go:6: the subtest asserts nothing; call X() and compare with 1"
+		e := judge(t, dir, "fail", finding)
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-build" || b.State.State != state.Refuted {
+			t.Fatalf("step %s from %s, want sf-build from refuted", b.Step.Skill, b.State.State)
+		}
+		if !strings.Contains(b.Text, "- Note: "+finding+"\n") || !strings.Contains(b.Text, "the tests judge's findings") {
+			t.Errorf("the build's brief lacks the finding or what to do with it:\n%s", b.Text)
+		}
+		if strings.Contains(b.Text, "this step starts from") {
+			t.Errorf("a refuted item should be in the build's from:\n%s", b.Text)
+		}
+
+		// A pass at the head is verified, and goes to ship.
+		_, dir = testsFixture(t)
+		e = judge(t, dir, "pass", "no findings")
+		b, err = Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-ship" || b.State.State != state.Verified || strings.Contains(b.Text, "this step starts from") {
+			t.Fatalf("step %s from %s, want sf-ship from verified:\n%s", b.Step.Skill, b.State.State, b.Text)
+		}
+	})
+
+	t.Run("T-009 AC-3: the ship brief reads a current tests verdict instead of starting the reviewer", func(t *testing.T) {
+		_, dir := testsFixture(t)
+		e := judge(t, dir, "pass", "no findings")
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-ship" || b.State.State != state.Verified {
+			t.Fatalf("step %s from %s, want sf-ship from verified", b.Step.Skill, b.State.State)
+		}
+		// The check follows the merge of the base, which can make the verdict stale.
+		// The brief's preamble names `factory state T-7` too, so look only after the merge.
+		merge := strings.Index(b.Text, "git merge origin/main")
+		if merge < 0 || !strings.Contains(b.Text[merge:], "`factory state T-7`") {
+			t.Errorf("the ship brief should run `factory state T-7` after merging the base:\n%s", b.Text)
+		}
+		want := []string{
+			"reads `verified`",
+			"`docs/work-items/T-7/judgments/tests.md`",
+			"don't start the sf-ac-reviewer agent",
+			// The other case: no verdict holds for the head.
+			"Otherwise",
+			"start the sf-ac-reviewer agent with the item id",
+			// Code review runs either way.
+			"Either way, run `/code-review`",
+		}
+		for _, w := range want {
+			if !strings.Contains(b.Text, w) {
+				t.Errorf("ship brief lacks %q:\n%s", w, b.Text)
+			}
+		}
+		skill, err := os.ReadFile("../../skills/sf-ship/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range []string{"`factory state $0`", "reads `verified`", "`<items_dir>/$0/judgments/tests.md`", "don't start the sf-ac-reviewer agent", "start the sf-ac-reviewer agent with the item id", "Either way, run `/code-review`"} {
+			if !strings.Contains(string(skill), w) {
+				t.Errorf("skills/sf-ship/SKILL.md lacks %q", w)
+			}
+		}
+	})
 }

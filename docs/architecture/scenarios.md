@@ -20,7 +20,10 @@ flowchart LR
     QU -->|sf-judge-questions, kept| NO[needs-owner] -->|owner answers| PL
     RD -->|sf-build for bug, chore| BU
     PL -->|sf-build| BU[building] -->|sf-build| BT[built]
-    BT -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    BT -->|sf-judge-tests, pass| VE[verified]
+    BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
+    VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    BT -.->|sf-ship, no tests judge| SH
     RD -.->|PR that only files| FI[filing] -.->|merge| RD
 ```
 
@@ -43,6 +46,7 @@ flowchart LR
 | 13 | The owner reads cost and retries per item | `runner` (report), `cmd/factory` | D-003, D-013 |
 | 14 | An installed `factory` finds the installed plugin | `cmd/factory` | D-014 |
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
+| 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -62,6 +66,9 @@ flowchart LR
 - `internal/state/state_test.go` `TestStates`
 - `internal/state/state_test.go` `TestStates` "next is the first ready item in order"
 - `internal/state/state_test.go` `TestStates` "an uncommitted edit in the checkout changes nothing"
+- `internal/items/items_test.go` `TestLoadRef` "T-001 AC-4: LoadRef reads an item as the ref holds it while the working tree holds another version"
+- `internal/items/items_test.go` `TestSort` "T-001 AC-3: milestone, then priority, then id by number with prefixes kept apart"
+- `internal/adapter/adapter_test.go` `TestParse` "T-001 AC-1: an adapter that names only commands gets every default"
 - `cmd/factory/main_test.go` `TestTheAdapterIsReadFromItsBase`
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-1: factory status lists every other item and the unparsable one as unready with its parse error"
 - `cmd/factory/main_test.go` `TestBrokenItem` "BUG-002 AC-2: factory next skips an item that does not parse and returns the next ready one"
@@ -104,11 +111,13 @@ flowchart LR
 3. A fresh engine reads `claimed`, not `built`: the run log gets `retry`, and the session is resumed with `retryPrompt` naming the state, the branch and the missing criteria.
 4. The second attempt names the criterion in a test; the engine reads `built`; the run log gets `advanced`.
 
-**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged. Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
+**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
 
 **Tests.**
 
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached`
+- `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge`
+- `internal/runner/runner_test.go` `TestRunReportsAStepTheEngineCannotJudge`
 - `internal/runner/runner_test.go` `TestAWorktreeIsOnlyMadeForAnItemID`
 
 ## 4. A build is committed but not pushed yet
@@ -129,17 +138,19 @@ flowchart LR
 
 **Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`.
 
-**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item.
+**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a PR that only files an item is filing; once merged the item is ready"
+- `internal/brief/brief_test.go` `TestBrief` "BUG-005 AC-1: the sf-plan brief sends a trap found while planning to the plan and keeps the plan branch inside the items directory"
+- `tools/process/process_test.go` `TestProcessDoc` "BUG-005 AC-2: process.md §8 says that before the build what a session learns goes into the item's plan, and the build moves it to gotchas.md"
 
 ## 6. Ship, merge, done
 
-**Trigger.** `sf-ship` on a `built` item.
+**Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
-**Steps.** The ship step merges the base, runs the reviewer and `/code-review`, runs the gate, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step merges the base, then runs `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer, otherwise (the merge brought code, or no judge ran) it starts `sf-ac-reviewer`. It runs `/code-review` either way, runs the gate, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), pushes and opens the pull request with the evidence table. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
 **Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
 
@@ -284,7 +295,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 4. With `--json` the rows are printed as an indented JSON array, `[]` for none and no totals object; with `--raw` the file is copied to stdout as it is. `--raw` with `--json` is a usage error.
 5. A missing log is an empty log: the header and a zero totals line, `[]`, or nothing for `--raw`, all exit 0. The report never creates the file or its directory.
 
-**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds; an attempt the runner did not log is missing (BUG-003).
+**Guarantees.** Read-only: the log is never written or rewritten, and nothing reads it as state. The same lines in any order give the same rows, so lines interleaved by parallel workers report the same (T-006). The report counts what the log holds, and every attempt is in it: one the engine could not judge afterwards is logged `stuck` with its cost and the error (BUG-003).
 
 **Tests.**
 
@@ -293,6 +304,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `cmd/factory/log_test.go` `TestLogJSON` "T-004 AC-3: factory log --json prints the same rows, and no run log prints an empty table or list"
 - `cmd/factory/log_test.go` `TestLogJSON` "--raw with --json is a usage error"
 - `internal/runner/runner_test.go` `TestStepResumesUntilTheStateIsReached` "the report folds the log the step wrote"
+- `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge` "BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error"
 - `internal/runner/report_test.go` `TestReport` "rows are ordered by first session, ties by id, whatever the line order"
 
 ## 14. An installed `factory` finds the installed plugin
@@ -338,12 +350,38 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 **Not proved by a test.** The workflow itself, which review reads and the owner's first tag runs (T-005's scope).
 
+## 16. A built item is judged before ship
+
+**Trigger.** A build names every criterion of the item in a test and commits; the state reads `built`.
+
+**Steps.**
+
+1. `Engine.Of` reads `built` and calls `Engine.tested`. With the adapter's `judges` including `tests` (the default), `Engine.Verdict` reads `judgments/tests.md` on the branch (the local branch when it is ahead of its remote, as the build leaves it). With no verdict, or one `Engine.OnlyItemsChangedSince` finds stale, the item stays `built`, next `sf-judge-tests`.
+2. `factory brief <ID>` (or `factory step`, or the `sf-judge-tests` skill) briefs a read-only session with `sf-ac-reviewer`'s rubric: the four refutation questions per criterion, the diff checks. It takes `git rev-parse HEAD` first, writes `judgments/tests.md` with `verdict: pass` or `fail`, that sha, and one `- file:line: …` line per finding, and commits only that file without pushing (D-017).
+3. A current `fail` is `refuted`, next `sf-build`; the findings are the state's notes, so the build's brief and `factory status` show them (at most ten, then the file). The build fixes them or answers them with a proposed decision, and deletes `judgments/tests.md` in the same commit, since a fix inside `items_dir` alone would leave the verdict current; the item is `built` again, owed to the judge. A `fail` with no `- ` lines carries one note naming the file.
+4. A current `pass` is `verified`, next `sf-ship` (scenario 6). Commits that touch only `items_dir` (a plan edit, a gate record, `status: done`) keep the verdict current; a base merge that brings code makes it stale.
+5. The ship session merges the base and runs `factory state <ID>`. On `verified` it carries the verdict's findings into the pull request and does not start `sf-ac-reviewer`; otherwise it starts the reviewer. `/code-review` runs either way.
+
+With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship` and any verdict file is ignored.
+
+**Guarantees.** The engine never grades: it reads `verdict` and `sha`, compares two trees with `git diff`, and copies the findings. A missing, stale or unparseable verdict, a sha that is not 7 to 64 hex digits or names no commit (each with its own note), and a verdict that is neither `pass` nor `fail` count as none, with a note, and never fail a command. A sha never reaches git unless it is hex. Nothing caps the rounds between `refuted` and `built`; `factory run`'s bounds do. The judge step carries the reviewer's rubric word for word.
+
+**Tests.**
+
+- `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-1: a built item with no tests verdict at the branch's head is next-stepped to the tests judge"
+- `internal/state/state_test.go` `TestTestsJudge` "T-009 AC-2: a fail verdict at the head is refuted, next sf-build, with its findings in the notes; a pass is verified, next sf-ship"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-1: the judge's brief tells the session to write judgments/tests.md with verdict, sha and one line per finding"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-2: a refuted item is briefed for sf-build with the judge's findings"
+- `internal/brief/brief_test.go` `TestTestsJudgeBrief` "T-009 AC-3: the ship brief reads a current tests verdict instead of starting the reviewer"
+- `steps/steps_test.go` `TestTheTestsJudgeCarriesTheReviewersRubric`
+
+**Not proved by a test.** The judge session itself and the ship session's choice between the verdict and the reviewer (a session's work).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
-| A tests judge passes or fails a built item at its sha before ship | Between `built` and `sf-ship`; stale verdicts owed again | T-009 | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |

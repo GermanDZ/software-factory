@@ -34,7 +34,9 @@ const (
 	NeedsOwner Name = "needs-owner" // open owner questions the judge kept, or no questions judge
 	Planned    Name = "planned"     // plan.md, no work yet
 	Building   Name = "building"    // work on the branch, criteria not all named
-	Built      Name = "built"       // every criterion named by a test on the branch
+	Built      Name = "built"       // every criterion named by a test on the branch, no current tests verdict
+	Verified   Name = "verified"    // built, and the tests judge passed the work at the branch's head
+	Refuted    Name = "refuted"     // built, and the tests judge failed the work at the branch's head
 	Filing     Name = "filing"      // a pull request that only files or plans the item
 	Shipped    Name = "shipped"     // pull request open with the work
 )
@@ -46,7 +48,9 @@ var nextStep = map[Name]string{
 	Claimed:    "sf-plan",
 	Planned:    "sf-build",
 	Building:   "sf-build",
-	Built:      "sf-ship",
+	Built:      "sf-judge-tests", // sf-ship when the adapter runs no tests judge (next)
+	Verified:   "sf-ship",
+	Refuted:    "sf-build",
 	Filing:     "merge",
 	Shipped:    "merge",
 	Questioned: "sf-judge-questions",
@@ -57,7 +61,7 @@ var nextStep = map[Name]string{
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Filing, Shipped}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -347,7 +351,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	case open:
 		s.State = Shipped
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
-		s.State = Built
+		s.State = e.tested(&s, ref, id)
 	case work:
 		s.State = Building
 	case plan:
@@ -422,6 +426,111 @@ func (e *Engine) Verdict(ref, id, judge string) (Verdict, bool) {
 	return v, true
 }
 
+// Findings are the lines of the verdict's body that start with "- " or
+// "* ", without the marker: one per finding (D-017 §4).
+func (v Verdict) Findings() []string {
+	var out []string
+	for _, l := range strings.Split(v.Body, "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "* ") {
+			if f := strings.TrimSpace(l[2:]); f != "" {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// maxFindingNotes caps the findings a refuted item carries as notes; the
+// rest are in the verdict file.
+const maxFindingNotes = 10
+
+// tested is the state of a built item: every criterion is named by a test
+// on ref, its branch. With the tests judge running, a current pass is
+// verified and a current fail refuted, with its findings as notes; no
+// verdict, a stale or broken one, or one that is neither pass nor fail
+// leaves it built, owed to the judge (D-005 §2, D-017).
+func (e *Engine) tested(s *State, ref, id string) Name {
+	if !e.Adapter.Runs("tests") {
+		return Built
+	}
+	v, ok := e.Verdict(ref, id, "tests")
+	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+	sha := strings.ToLower(strings.TrimSpace(v.SHA))
+	short := sha
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+		s.Notes = append(s.Notes, "no tests verdict at the branch's head")
+		return Built
+	case !shaRe.MatchString(sha):
+		s.Notes = append(s.Notes, "the tests verdict's sha "+strconv.Quote(v.SHA)+" is not 7 to 64 hex digits: it counts as none")
+		return Built
+	case !e.isCommit(sha):
+		s.Notes = append(s.Notes, "the tests verdict's sha "+short+" names no commit: it counts as none")
+		return Built
+	case !e.OnlyItemsChangedSince(sha, ref):
+		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
+		return Built
+	case verdict == "pass":
+		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
+		return Verified
+	case verdict == "fail":
+		f := v.Findings()
+		if len(f) == 0 {
+			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
+			return Refuted
+		}
+		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
+		if rest := len(f) - maxFindingNotes; rest > 0 {
+			more := fmt.Sprintf("%d more findings", rest)
+			if rest == 1 {
+				more = "1 more finding"
+			}
+			f = append(f[:maxFindingNotes:maxFindingNotes], more+" in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
+		}
+		s.Notes = append(s.Notes, f...)
+		return Refuted
+	}
+	s.Notes = append(s.Notes, "the tests verdict is "+strconv.Quote(v.Verdict)+", not pass or fail: it counts as none")
+	return Built
+}
+
+// OnlyItemsChangedSince: sha, 7 to 64 hex digits, names a commit, and the
+// tree at ref equals the tree at that commit everywhere outside items_dir.
+// It is how a record pinned to a commit stays current across the commits
+// that only file, plan or record (the record's own commit among them):
+// the tests verdict (T-009) and, by the same rule, the spec judge's (T-008)
+// and the gate record (T-013). It compares trees, not history, with
+// hasWork's pathspec, so a base merge that brings code makes it false
+// (D-017 §1).
+func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false // nothing but hex reaches git, never an option
+	}
+	full, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil {
+		return false // no such commit, or an ambiguous prefix
+	}
+	out, err := git(e.Root, "diff", "--name-only", strings.TrimSpace(string(full)), ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	return err == nil && strings.TrimSpace(string(out)) == ""
+}
+
+// isCommit: sha, 7 to 64 hex digits, names exactly one commit.
+func (e *Engine) isCommit(sha string) bool {
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	_, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	return err == nil
+}
+
 var shaRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
 // current: sha, 7 or more hex digits, is a prefix of path's blob at ref.
@@ -438,6 +547,9 @@ func (e *Engine) next(it items.Item, n Name) string {
 	step := nextStep[n]
 	if (n == Ready || n == Claimed) && slices.Contains(e.Adapter.SkipPlanKinds, it.Kind) {
 		return "sf-build"
+	}
+	if n == Built && !e.Adapter.Runs("tests") {
+		return "sf-ship"
 	}
 	return step
 }

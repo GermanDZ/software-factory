@@ -62,8 +62,9 @@ type Adapter struct {
 
 // KnownJudges are the judges the engine reads a verdict from:
 // <items_dir>/<ID>/judgments/<judge>.md. questions picks which of a plan's
-// owner questions reach the owner (T-007).
-var KnownJudges = []string{"questions"}
+// owner questions reach the owner (T-007); tests tries to refute a built
+// item's criteria before it ships (T-009).
+var KnownJudges = []string{"questions", "tests"}
 
 // Runs says whether the repository runs the named judge.
 func (a *Adapter) Runs(judge string) bool { return slices.Contains(a.Judges, judge) }
