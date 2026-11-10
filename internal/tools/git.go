@@ -101,6 +101,18 @@ func toplevel(dir string) (string, error) {
 // committed. Nothing else staged or changed in dir goes into the commit.
 func commitFile(dir, rel string, body []byte, msg string) (bool, error) {
 	p := filepath.Join(dir, filepath.FromSlash(rel))
+	// Never write through a symlink a branch committed: every component
+	// of rel below dir must be a real directory or file, or not exist yet.
+	cur := dir
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." || part == ".." {
+			return false, fmt.Errorf("%q is not a path a tool writes", rel)
+		}
+		cur = filepath.Join(cur, part)
+		if fi, err := os.Lstat(cur); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return false, fmt.Errorf("%s is a symlink; a tool writes no file through one", cur)
+		}
+	}
 	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, body) {
 		if out, err := git(dir, "status", "--porcelain", "--", rel); err == nil && len(bytes.TrimSpace(out)) == 0 {
 			return false, nil

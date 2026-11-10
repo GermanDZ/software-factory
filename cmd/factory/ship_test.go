@@ -485,3 +485,20 @@ func TestPR(t *testing.T) {
 		}
 	})
 }
+
+func TestShipRecordsRefuseSymlinks(t *testing.T) {
+	w, wt, _ := shipRepo(t, shipGateCmd)
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.Symlink(outside, filepath.Join(wt, "docs/work-items/T-1")); err != nil {
+		t.Fatal(err)
+	}
+	toolsGit(t, wt, "add", "-A")
+	toolsGit(t, wt, "commit", "-qm", "a symlinked record directory")
+	out, errs, code, _ := shipGate(t, w)
+	if code != 1 || !strings.Contains(errs, "symlink") {
+		t.Errorf("exit %d, want a refusal naming the symlink:\n%s%s", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "gate.md")); err == nil {
+		t.Errorf("gate wrote through the symlink")
+	}
+}

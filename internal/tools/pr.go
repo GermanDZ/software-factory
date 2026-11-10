@@ -133,7 +133,13 @@ func gateSection(env Env, wt, head string) (string, bool) {
 	if i := strings.Index(string(rest), "```"); i >= 0 {
 		text += "\n\n" + strings.TrimSpace(string(rest[i:]))
 	}
-	return text + "\n", current && rec.Result == "pass"
+	// A record the gate tool did not write for the adapter's own gate
+	// command is shown, never counted as a pass.
+	ours := rec.Tool == "gate" && rec.Command == strings.TrimSpace(env.Engine.Adapter.Commands["gate"])
+	if !ours {
+		text += " It is not a gate record for the adapter's gate command."
+	}
+	return text + "\n", current && ours && rec.Result == "pass"
 }
 
 var notCheckedRe = regexp.MustCompile(`(?im)^##\s*not checked\s*$`)
