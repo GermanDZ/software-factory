@@ -477,3 +477,9 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
 | A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
 | A repository's smoke command runs at the gate and its result is in the pull request | The adapter's `commands`; `gate` and `pr` | T-018 | D-019 |
+| A session files an item, so a tool's or a session's finding has one way in | A step outside the item graph; `factory file` | T-003, first since D-029 | D-029 |
+| A review thread on an open pull request sends the item back to the build, and the fix to the tests judge | One more forge read in `Engine.Of`; a new state; `steps/build.md` | T-023 | D-029 |
+| A branch that no longer merges into the base sends its item back to ship | A git read in `Engine.Of`; a detail in `status` | T-024, after T-023 | D-029 |
+| The base's tip is gated after a merge and carries a `factory/gate` status | `gate --base`; the forge's status post | T-025 | D-029, D-022 |
+| A retrospective reads the run log and the outcomes and files what it finds | A step outside the item graph; `factory retro` | T-026, M2, after T-003 | D-029 |
+| A pull request lists the decisions its branch proposes | `pr`'s body and `shipped.md` | T-027 | D-029 |

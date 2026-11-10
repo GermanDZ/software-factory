@@ -11,7 +11,7 @@ A human states intent as a spec. An agent plans it into small tasks, builds each
 | Idea | From | Here |
 |---|---|---|
 | A spec per task with small measurable outcomes | all | work items with `AC-n` criteria, a plan per item |
-| A failure becomes a permanent constraint | InterCode ("harness") | a stuck or retried step goes to the retrospective; its fix is a test or a gotcha in the repository, never a rule in the engine |
+| A failure becomes a permanent constraint | InterCode ("harness") | in part: a session writes a trap into `gotchas.md` or a test, never a rule in the engine. The retrospective this row named until 2026-11-10 was never built: the runner keeps each session's output and no step reads it (T-026) |
 | A repository has to be ready for agents first | Factory (readiness levels) | the inception step makes the gate command, offline tests and the process doc before any feature |
 | Cost per task, capped | InterCode, Factory | `session.max_budget_usd`, `run --budget`, the run log's cost per item and step |
 | A plan approved before code | Factory Missions, Spec Kit | `sf-plan`'s owner questions go to the questions judge, which parks in needs-owner only the cases D-005 lists |
@@ -62,6 +62,51 @@ Read for D-019: Factory's *How Missions Work* (2026-04-10) and *Introducing Miss
 - 14 of 17 decisions are still `proposed`.
 
 D-019 decides what to do about it; T-016 to T-021 are the items.
+
+## Third read, 2026-11-10: a factory made of loops
+
+Read for D-029: ZenML's LLMOps Database entry *Building a Software Factory with AI Agents and Automation Loops* (2026), a summary of the fourth day of a video series in which Ona builds Memo, a note-taking application, with scheduled agents. It is a summary of a video nobody here watched, and it gives one number, 52 pull requests merged by that day; no cost, model, failure rate or team size. Everything below is from that summary.
+
+### What it describes
+
+Ten scheduled sessions, each with one job, around GitHub issues and pull requests:
+
+| Loop | Runs | Does |
+|---|---|---|
+| Feature planner | on reports | turns user reports into labelled, structured issues |
+| Feature builder | hourly | takes an issue, opens a pull request |
+| Pull request reviewer | on each pull request | checks the change against the issue, opens review threads that must be resolved before the merge; each open thread starts the builder again |
+| Reviewers by concern | on each pull request | correctness, security, architecture, test coverage, interface, one session each |
+| Pull request shepherd | hourly | takes stale pull requests and those labelled "needs human": rebases, resolves conflicts, fixes the build |
+| Post-merge verification | after each merge | smoke tests the deployed result; a failure files a high-priority bug |
+| Incident responder | every 15 minutes | reads errors from Sentry, files prioritised bugs |
+| Metrics, daily post | daily | lines, merges, coverage; a progress post |
+| Automation auditor | planned | reads the automations' code and run logs, proposes changes to them |
+
+A person presses the merge button, reads summaries, diagrams and decisions rather than diffs, and changes an automation's prompt when it gets stuck. Low-risk changes (docs, non-critical paths) are approved automatically with an audit trail. The team says its quality bar is not met: interface bugs still reach production, and "needs human" is applied where it is not needed.
+
+### What it shows about this factory
+
+Ona's factory is weaker than this one on evidence (no criteria named by tests, no check that a test fails without the change, no holdout, no cost per item) and it is a set of loops where this one is a line. Every loop it has and this factory lacks starts after the pull request opens, which is where the second read found this repository's slow step: eight pull requests waiting about 43 hours.
+
+| After the pull request opens | Ona | Here today | Gap |
+|---|---|---|---|
+| Review comments | each open thread starts the builder again | the engine asks the forge for `number,state,url` (`GitHubPR`, `internal/state/state.go`); `shipped` has one next step, the merge, and D-024 left standing that an open pull request keeps an item `shipped` whatever is pushed | no route (T-023) |
+| A pull request that goes stale | the shepherd rebases and fixes | nothing reads whether the branch still merges into the base, or how far the base has moved since the gate ran | no route (T-024) |
+| The base after a merge | post-merge verification files a bug | the gate of record runs locally on the branch (D-022), each against the base of its day; GitHub Actions starts no job; two green branches can make a red base and nothing runs there | not checked (T-025) |
+| Where found work goes | every loop ends in "file an issue" | T-003, the step that files an item, was last but three in D-019's order; "work the agents file" has been under "not yet" since the first read | intake is last (T-003 moved up) |
+| Improving the harness from its own logs | an auditor, planned | the run log (six retries in 36 steps on 2026-11-10), `log --outcomes` and the verdict files exist; no step reads them; the first read's table claimed a retrospective that was never built | no step (T-026) |
+| What the owner reads at the merge | summaries and key decisions | the pull request body has the evidence, the gate, the tests judge and Not checked; not the decisions the branch proposes (14 of 17 were unreviewed at the second read) | missing (T-027) |
+| Who merges | by risk: automatic for low-risk, a person for the rest | `merge:` is one value for the repository | the owner's call (D-029 §8) |
+| Production errors | Sentry to bugs | out of scope until a project deploys; kaze-webapp does, in M2 | the factory's part is T-003; the reader of errors is the repository's own |
+
+### Not taken
+
+- **A reviewer per concern.** D-019 §5 holds: judges are measured before more are added. Ona's own auditor is planned to find reviewers that repeat each other, and its interface bugs still get through five of them.
+- **Schedules in the engine.** D-019 §1 holds. An hourly trigger is a routine that calls `factory next --json` and `factory step`, and it is the platform's to run. This repository's run log, empty at the second read, held nine items and 36 steps by the end of the same day ($43.90, 30 of 36 right on the first attempt), each started by hand with `factory step` or `run`.
+- **Thread resolution by ruleset, merging most changes without a person, dashboards and daily posts.**
+
+D-029 decides what to do about it; T-023 to T-027 are the items.
 
 ## Rejected, and why
 
