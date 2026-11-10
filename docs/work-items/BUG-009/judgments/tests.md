@@ -1,19 +1,19 @@
 ---
 judge: tests
-verdict: pass
-sha: 539d046194b8cf3cb9c8b1702c35edb55675b59c
+verdict: fail
+sha: 5064ffa0d74e584e29de523eb09237a5400eb51a
 ---
 
 ## Criteria
 
 | AC | Test (file:line) | Result line |
 |----|------------------|-------------|
-| AC-1 | `internal/runner/cost_test.go:15` (`TestARetriedStepCountsItsCostOnce`) | `--- PASS: TestARetriedStepCountsItsCostOnce (4.22s)`; on base red: attempt 2 `cost_usd 0.9, want 0.4`, result `1.4, want 0.9`, report `$1.4, want $0.9` |
+| AC-1 | `internal/runner/cost_test.go:15` (`TestARetriedStepCountsItsCostOnce`) | `--- PASS: TestARetriedStepCountsItsCostOnce (2.67s)`; on base red: attempt 2 `cost_usd 0.9, want 0.4`, result `1.4, want 0.9`, report `$1.4, want $0.9`; same total `cost_usd 0.5, want 0` |
 
-AC-1 is tried as follows. On base it fails on its assertions, not on a build: the base logs the session's total. The test runs the real `Runner.Step` against a fake `claude` on a temp git repository, reads back the run log file the runner wrote, and folds it with `Report`. The expected per-attempt costs (0.4, 0, 0.3) are differences the code has to compute from the fake's cumulative totals, not values handed to it, and the fallback case (total going down) is covered. `TestStepResumesUntilTheStateIsReached` (`internal/runner/runner_test.go:77`) changes from $1.00 to $0.50, as the item's scope says; it passes on the branch.
+How AC-1 was tested: on the base it fails on its assertions, so it is not a build failure. The base logs the session's total. The test runs the real `Runner.Step` against a fake `claude` in a temp git repository. It then reads back the run log the runner wrote and folds it with `Report`. The code has to compute the expected per-attempt costs (0.4, 0, 0.3) from the fake's cumulative totals; the test does not hand them in. The "went down" subtest passes on the base too, since the base already logs each total as it is. That is the fallback the criterion keeps, and the other two subtests are red on the base. `TestStepResumesUntilTheStateIsReached` (`internal/runner/runner_test.go:77`) now expects $0.50 instead of $1.00, as the item's scope says. It is red on the base and passes on the branch. `go test -count=1 ./internal/runner/` passes: `ok  github.com/GermanDZ/software-factory/internal/runner 12.573s`.
 
-The diff appends no decision and edits none. The logical view's run log, the development view's test table and the gotcha on cumulative `total_cost_usd` are brought up to date. The item stays `in-progress`, and its fix notes claim no more than the tests show.
+The diff adds no decision and edits none. The logical view, the development view and the gotcha are up to date. Since 539d046, `5064ffa` moved the token baseline back into its own `sessionTokens`. The item's fix notes were not updated to match.
 
 ## Findings
 
-- no findings
+- docs/work-items/BUG-009.md:33: the fix notes say `runner.Step` "takes both an attempt's tokens and its cost from" `prev`, but since 5064ffa the tokens come from a separate `sessionTokens` baseline, so an attempt with no `modelUsage` does not reset it (`internal/runner/runner.go:185`, `:197`); reword it to say `prev` carries the cost baseline and `sessionTokens` the token baseline.
