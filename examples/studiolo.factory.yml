@@ -8,6 +8,7 @@ commands:
   gate: make check
   lint: make lint
   test: go test -count=1 {packages}
+  test_build: go test -count=1 -vet=off -run '^$' {packages}
   fast: make lint test
   next_id: make next-id P={prefix}
   roadmap: make roadmap

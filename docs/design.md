@@ -105,7 +105,7 @@ The factory moves the known parts into **tools**: named, deterministic operation
 | `next-id <prefix>` | the next free id across files and every branch | each repository's own script |
 | `new item\|plan\|decision` | a valid file from the template, id and frontmatter filled; the session writes the prose | hand-written frontmatter |
 | `gate <ID>` | fetch, merge the base, run the adapter's `gate`, record the result and the sha | ship steps 1 and 3 |
-| `evidence <ID>` | the table of every `AC-n`, the test that names it by file:line, its result at the sha | the table the ship session types |
+| `evidence <ID>` | the table of every `AC-n`, the test that names it by file:line, its result at the sha, and its result on the base's code with the branch's tests over it (`On base`) | the table the ship session types |
 | `pr <ID>` | push and open the pull request from the template with the evidence, or write `shipped.md` with no forge | ship step 5 |
 | `done <ID>` | `status: done` in the item, committed | ship step 4 |
 | `verdict <ID> <judge>` | the verdict file's frontmatter from the judge's output, with the sha | a judge writing frontmatter |

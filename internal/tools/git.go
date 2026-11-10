@@ -15,8 +15,14 @@ import (
 // file name is data whatever it holds (D-012 §2). The error carries git's
 // stderr.
 func git(dir string, args ...string) ([]byte, error) {
+	return gitInput(dir, nil, args...)
+}
+
+// gitInput is git with stdin, as git runs it.
+func gitInput(dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Stdin = bytes.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
