@@ -59,4 +59,57 @@ func TestRender(t *testing.T) {
 	if got := Render(&adapter.Adapter{}, "claim", v); got != "`factory claim T-7`" {
 		t.Errorf("an adapter with no tools renders %q", got)
 	}
+	if got := Render(&adapter.Adapter{}, "new", v, "plan", "T-7"); got != "`factory new plan T-7`" {
+		t.Errorf("a built-in with arguments renders %q", got)
+	}
+	a.Tools["next-id"] = `bin/next-id "$1" --fetch`
+	if got := Render(a, "next-id", v, "D"); got != "`factory next-id D` (the adapter's override: `bin/next-id \"$1\" --fetch`)" {
+		t.Errorf("an override called with arguments renders %q", got)
+	}
+	a.Tools["claim"] = `bin/worktree "$FACTORY_ID" "$FACTORY_CLAIM_BRANCH"`
+	if got := Render(a, "claim", v); got != "`factory claim T-7` (the adapter's override: `bin/worktree \"$FACTORY_ID\" \"$FACTORY_CLAIM_BRANCH\"`)" {
+		t.Errorf("an override reading $FACTORY_ renders %q", got)
+	}
+	a.Tools["claim"] = `bin/claim "$1"`
+	if got := Render(a, "claim", v); got != "`factory claim T-7` (the adapter's override: `bin/claim \"$1\"`)" {
+		t.Errorf("an override reading $1 renders %q", got)
+	}
+}
+
+func TestRemoteOf(t *testing.T) {
+	for base, want := range map[string]string{
+		"refs/remotes/origin/main":    "origin",
+		"refs/remotes/upstream/trunk": "upstream",
+		"refs/remotes/-x/main":        "", // git would read it as an option
+		"refs/remotes/origin":         "",
+		"origin/main":                 "",
+		"refs/heads/main":             "",
+	} {
+		if got := remoteOf(base); got != want {
+			t.Errorf("remoteOf(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+func TestArgsOf(t *testing.T) {
+	if a := ArgsOf("noop"); !a.Item || a.Check != nil || a.Usage != "<ID>" {
+		t.Errorf("noop takes %+v, want one item", a)
+	}
+	if a := ArgsOf("hello"); !a.Item || a.Usage != "<ID>" {
+		t.Errorf("a name no built-in has takes %+v, want one item (D-012 §7)", a)
+	}
+	a := ArgsOf("next-id")
+	if a.Item || a.Check == nil || a.Usage != "<PREFIX>" {
+		t.Fatalf("next-id takes %+v, want its own check", a)
+	}
+	for _, args := range [][]string{{"T"}, {"BUG"}} {
+		if id, err := a.Check(args); err != nil || id != "" {
+			t.Errorf("next-id's check of %q: %q, %v", args, id, err)
+		}
+	}
+	for _, args := range [][]string{nil, {"t"}, {"T-1"}, {"T", "D"}, {"$(x)"}, {""}} {
+		if _, err := a.Check(args); err == nil {
+			t.Errorf("next-id's check passed %q", args)
+		}
+	}
 }

@@ -28,8 +28,10 @@ Nothing else is recorded, so stopping the engine loses nothing, and a session th
             ┌──────── blocked (a dependency isn't done)
             │         unready (no testable criteria, or its file does not parse)
 pending ────┤
-            └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ shipped ─▶ done
-                  │        │          ▲  ▲
+            └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ verified ─▶ shipped ─▶ done
+                  │        │          ▲  ▲                    │  ▲  (pass)
+                  │        │          │  │                    │  └── refuted (fail: sf-build fixes it)
+                  │        │          │  │                    └──▶ (the tests judge)
                   │        │          │  └─────────────── needs-owner (the owner answers)
                   │        │          │                       ▲
                   │        │      (none kept)                 │ (some kept for the owner)
@@ -46,7 +48,9 @@ pending ────┤
 | needs-owner | the questions judge kept questions for the owner (or the adapter runs no questions judge) | owner |
 | planned | plan.md, no work yet | `sf-build` |
 | building | work on the branch, some criteria not named by a test | `sf-build` |
-| built | every criterion named by a test on the branch | `sf-ship` |
+| built | every criterion named by a test on the branch, and no tests verdict holds for its head | `sf-judge-tests` (`sf-ship` when the adapter runs no tests judge) |
+| verified | built, and the tests judge passed the branch's head | `sf-ship` |
+| refuted | built, and the tests judge failed the branch's head; the findings are its notes | `sf-build` |
 | filing | an open PR that only files or plans the item | merge |
 | shipped | an open PR with the work | merge |
 | done | status done and no open PR carries it | |
@@ -71,9 +75,9 @@ Each step is one file in `steps/`, in the shape of OpenUP's task library: the st
 
 The files are the only source. The skills are generated from them, and a test fails when the two drift. `factory brief` renders the same body with the adapter's real commands. The judgment bullets go to the session and the reviewer; the engine never grades them (kaze's loom and OpenUP turned judgment into gates, and both were retired).
 
-## Judges (proposed, D-005)
+## Judges (D-005)
 
-The engine never judges; sessions do. Where the route depends on a judgment the graph cannot derive (are these criteria good enough to build, must the owner answer this question, do these tests prove the criteria), a **judge** runs: a fresh session with one question, a rubric of 3 to 8 bullets in its step file, and a model at least as strong as the work it judges. Its verdict is a file on the item's branch, `<items_dir>/<ID>/judgments/<judge>.md`, with `verdict: pass | fail | owner`, the `sha` it judged at, and its findings. The engine reads it as it reads any other file and routes: `pass` lets the item on, `fail` sends it back to the step that can fix it with the findings in the brief, `owner` parks it. A verdict older than what it judged is stale, and the judge is owed again. A verdict committed on the branch moves the branch past its own sha, so each judge pins its `sha` to its subject: the questions judge to the blob of `plan.md` as it left it (`git hash-object`), so only an edit to the plan makes it stale (D-011).
+The engine never judges; sessions do. Where the route depends on a judgment the graph cannot derive (are these criteria good enough to build, must the owner answer this question, do these tests prove the criteria), a **judge** runs: a fresh session with one question, a rubric of 3 to 8 bullets in its step file, and a model at least as strong as the work it judges. Its verdict is a file on the item's branch, `<items_dir>/<ID>/judgments/<judge>.md`, with `verdict: pass | fail | owner`, the `sha` it judged at, and its findings. The engine reads it as it reads any other file and routes: `pass` lets the item on, `fail` sends it back to the step that can fix it with the findings in the brief, `owner` parks it. A verdict older than what it judged is stale, and the judge is owed again. A verdict committed on the branch moves the branch past its own sha, so each judge pins its `sha` to its subject: the questions judge to the blob of `plan.md` as it left it (`git hash-object`), so only an edit to the plan makes it stale (D-011); the tests judge to the commit it reviewed, and its verdict holds while the tree outside `items_dir` is the same as at that commit, so the verdict's own commit, a plan edit or a gate record keep it current and any change to the work, a base merge included, makes it stale (D-017).
 
 ```
 ready ──▶ [spec judge] ──▶ sf-plan / sf-build          fail ──▶ sf-item (rewrite the criteria)
@@ -83,13 +87,13 @@ built ──▶ [tests judge] ──▶ sf-ship                     fail ──�
 
 Why this is not the gate kaze retired (D-036): a judge never stops the line, since `fail` routes and the owner can edit or delete any verdict; verdicts are evidence in git, not state in a database; a rubric is prose for a model, never a regex bar (kaze D-027 calls that a treadmill); one judge is one bounded session; and ceremony scales with the change while evidence does not: bugs and chores skip the spec judge as they skip the plan, nothing skips the tests judge.
 
-The owner is contacted up front only for the cases D-005 lists: scope or success measures, money beyond the adapter's budgets, actions that cannot be undone or reach outside the repository, safety, privacy or legal exposure, and what the owner asked to be asked. Every other call is the agent's choice, written as a `proposed` decision with its reasons, and the work goes on. The owner re-steers afterwards by accepting the decision or superseding it. The work is T-007, T-008 and T-009. The questions judge's step, `steps/judge-questions.md`, is the one place this list is written, so its brief and its skill carry the same text; it writes only `pass` or `owner`, and it edits the plan it judges, since it is a decider, not an independent reviewer (D-011). A plan with open questions is `questioned` until a verdict holds for the plan as it is; a current `owner` verdict makes it `needs-owner`. Which judges run is the adapter's `judges:`, every known judge when unset; `judges: []` sends open questions straight to the owner, as before.
+The owner is contacted up front only for the cases D-005 lists: scope or success measures, money beyond the adapter's budgets, actions that cannot be undone or reach outside the repository, safety, privacy or legal exposure, and what the owner asked to be asked. Every other call is the agent's choice, written as a `proposed` decision with its reasons, and the work goes on. The owner re-steers afterwards by accepting the decision or superseding it. The work is T-007, T-008 and T-009. The questions judge's step, `steps/judge-questions.md`, is the one place this list is written, so its brief and its skill carry the same text; it writes only `pass` or `owner`, and it edits the plan it judges, since it is a decider, not an independent reviewer (D-011). A plan with open questions is `questioned` until a verdict holds for the plan as it is; a current `owner` verdict makes it `needs-owner`. Which judges run is the adapter's `judges:`, every known judge when unset; `judges: []` sends open questions straight to the owner and a built item straight to ship, as before. The tests judge, `steps/judge-tests.md`, carries `sf-ac-reviewer`'s rubric word for word (a test fails when the two drift), reads the code and never edits it, and writes only `pass` or `fail`. Its routes are two states, `verified` and `refuted`, rather than `built` with a different next: the runner counts a step done only when it reaches a state in the step's `to`, so a judge or a fix-up build that started and ended at `built` would read as done before it ran (D-017).
 
 ## Models
 
 Each step declares `model` and `effort` in its frontmatter; the runner passes them to `claude -p` as `--model` and `--effort`, and the generated skill carries the same frontmatter so a session run by hand gets the same. The choice follows OpenUP's tiers: mechanical writes and coordination on the cheapest model, template-and-rubric authoring on sonnet, judgment and open-ended implementation on the strongest, and a judge never on a weaker model than the work it judges. Today plan and build run opus at medium effort, ship runs sonnet, and inception runs opus at high effort. The tier is declared, never advised in prose: OpenUP's audit of kaze found 1 of 88 runs on the cheap model when the guidance was a sentence. T-010 adds the adapter's override per step, so a repository trades cost for quality in one place (D-006).
 
-## Harness: tools for the known parts (proposed, D-007)
+## Harness: tools for the known parts (D-007)
 
 Most of what a step does is not judgment. Claiming an item is a branch name, a frontmatter edit, a commit and a push. Shipping is a merge of the base, the gate command, a table of criteria and the tests that name them, a pull request from a template. Today a session does these by hand from prose, and every run can do them a little differently. OpenUP's reference driver made the point: the deterministic steps are code the driver runs, so enforcement never depends on the model remembering.
 
@@ -110,7 +114,7 @@ A step's body calls a tool as `{{tool "claim"}}`, which renders to the command t
 
 **Pluggable by design.** Every tool has a default in Go and three ways to swap or extend it:
 
-1. **The adapter overrides by name**: `tools: {claim: "bin/claim {id}"}` makes `{{tool "claim"}}` render the repository's command, and the runner runs that instead. This is how kaze keeps `bin/worktree` and studiolo keeps `make next-id`.
+1. **The adapter overrides by name**: `tools: {claim: "bin/claim {id}"}` makes `{{tool "claim"}}` render the repository's command, and the runner runs that instead. An override that reads `$FACTORY_*` or `$1`, or a call with arguments, renders as `factory claim <ID>` with the line beside it, since only `factory` sets those (D-018 §7). This is how kaze keeps `bin/worktree` and studiolo keeps `make next-id`.
 2. **The forge is an interface**: look a pull request up, open one, merge one. GitHub and none exist; another forge is one implementation chosen by `forge:`.
 3. **An executable on the path** named `factory-tool-<name>` is picked up as a tool, for a tool no repository's adapter should have to name.
 
@@ -128,4 +132,4 @@ What came from where, and what each source taught.
 
 ## What comes next
 
-The roadmap is `docs/work-items/` (`make roadmap`): M1 makes the factory run on itself, with the judges; M2 installs it beside the plugin and brings kaze-webapp and studiolo onto it ([vision.md](vision.md#milestones)).
+The roadmap is `docs/work-items/` (`make roadmap`), in the order D-019 sets. M1 proves the factory: it runs its own items, a pinned benchmark with a holdout reports each release, the evidence and the outcome reports say what the builder's tests cannot, and studiolo takes its briefs from it. M2 brings kaze-webapp on ([vision.md](vision.md#milestones)). The factory is the protocol and the reader; `step` and `run` stay a thin way to start one session, and parallel runs are left to the platform (D-019, [landscape.md](landscape.md#the-differential)).

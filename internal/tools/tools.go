@@ -4,13 +4,16 @@
 // its adapter's tools: map.
 //
 // A tool reports what it did; it never decides whether work is good
-// (D-001). The registry knows nothing of git: the values a tool needs (the
-// item, its branch, the base) come from the engine it is handed.
+// (D-001). The registry reads no item from git: the values a tool needs
+// (the item, its branch, the base) come from the engine it is handed; it
+// asks git only where the main worktree is. Built-ins run git through
+// git.go, every value as its own argument.
 package tools
 
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 )
@@ -84,17 +87,33 @@ func envName(placeholder string) string {
 	return "ITEMS_DIR"
 }
 
-// Render is what {{tool "name"}} shows in a brief: the adapter's override,
-// expanded, when the adapter has one, else `factory <name> <ID>`. A value
-// Expand refuses shows as its placeholder. It does not check that the tool
-// exists; running it does.
-func Render(a *adapter.Adapter, name string, v Vars) string {
-	if line, ok := a.Tools[name]; ok {
-		out, err := Expand(line, v)
-		if err != nil {
-			return "`" + out + "` (refused: a value is empty or not safe to put in a shell line; run factory tools for the line)"
-		}
-		return "`" + out + "`"
+// readsArgs is a line that reads what only factory hands it: a FACTORY_*
+// variable or a positional parameter.
+var readsArgs = regexp.MustCompile(`\$\{?(FACTORY_|[0-9@*#])`)
+
+// Render is what {{tool "name" args…}} shows in a brief (D-018 §7). The
+// command is `factory <name> <args>`, or `factory <name> <ID>` with no
+// arguments. An adapter's override is shown as its own line, expanded, only
+// when the call has no arguments and the line reads no $FACTORY_* or $1…:
+// only factory sets those, so a session running the line itself would run
+// it without them. Otherwise the brief shows factory's command with the
+// override's line beside it. A value Expand refuses shows as its
+// placeholder. It does not check that the tool exists; running it does.
+func Render(a *adapter.Adapter, name string, v Vars, args ...string) string {
+	cmd := "`factory " + name + " " + v.ID + "`"
+	if len(args) > 0 {
+		cmd = "`factory " + name + " " + strings.Join(args, " ") + "`"
 	}
-	return "`factory " + name + " " + v.ID + "`"
+	line, ok := a.Tools[name]
+	switch {
+	case !ok:
+		return cmd
+	case len(args) > 0 || readsArgs.MatchString(line):
+		return cmd + " (the adapter's override: `" + line + "`)"
+	}
+	out, err := Expand(line, v)
+	if err != nil {
+		return "`" + out + "` (refused: a value is empty or not safe to put in a shell line; run factory tools for the line)"
+	}
+	return "`" + out + "`"
 }

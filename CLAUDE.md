@@ -23,4 +23,4 @@ Rules that bite:
 - **Work in your own worktree** (`../software-factory-worktrees/<ID>`), branch `<type>/<ID>-<slug>` from the latest `origin/main`, commits `type(scope): description` naming the item.
 - **The owner merges** (`merge: owner`). Open the pull request green, with the evidence table.
 
-Commands: `make build` (`bin/factory`), `make test`, `make lint`, `make check` (lint, test, build), `make skills` (regenerate from steps), `make roadmap`, `make next-id P=T|BUG|D`. The engine on this repository: `bin/factory status`, `bin/factory next`, `bin/factory brief <ID>`, `bin/factory step <ID>`.
+Commands: `make build` (`bin/factory`), `make test`, `make lint`, `make check` (lint, test, build), `make skills` (regenerate from steps), `make roadmap`, `make next-id P=T|BUG|D`. The engine on this repository: `bin/factory status`, `bin/factory next`, `bin/factory brief <ID>`, `bin/factory step <ID>`; its tools `bin/factory claim <ID>`, `bin/factory new item|plan|decision <ID>`, `bin/factory next-id <PREFIX>`, `bin/factory done <ID>`.

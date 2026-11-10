@@ -26,6 +26,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -67,7 +68,7 @@ type Entry struct {
 	Seconds  float64   `json:"seconds"`
 	From     string    `json:"from"`
 	Reached  string    `json:"reached"`
-	Outcome  string    `json:"outcome"` // advanced, retry, stuck, error
+	Outcome  string    `json:"outcome"` // advanced, retry or stuck; Error says what failed
 	Missing  []string  `json:"missing,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Worktree string    `json:"worktree,omitempty"`
@@ -118,20 +119,22 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.CostUSD += sess.Cost
 		}
 		res.Attempts = attempt
-
-		e2, err := r.Engine()
-		if err != nil {
-			return res, err
+		if runErr != nil {
+			entry.Error = runErr.Error()
 		}
-		now, err := e2.Of(id)
+
+		now, err := r.reread(id)
 		if err != nil {
+			// The session ran and cost money: log it before giving up, so
+			// factory log counts it (BUG-003). Nothing was reached.
+			err = fmt.Errorf("reading %s after the session: %w", id, err)
+			entry.Outcome = "stuck"
+			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+			r.record(entry)
 			return res, err
 		}
 		res.To = now.State
 		entry.Reached, entry.Missing = string(now.State), now.Missing
-		if runErr != nil {
-			entry.Error = runErr.Error()
-		}
 		if slices.Contains(st.To, string(now.State)) {
 			entry.Outcome = "advanced"
 			res.Advanced = true
@@ -151,6 +154,16 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		r.logf("%s: reads %s, not %s; resuming the session", id, now.State, strings.Join(st.To, " or "))
 	}
 	return res, nil
+}
+
+// reread derives the item's state with a fresh engine, as the judge of the
+// session just run.
+func (r *Runner) reread(id string) (state.State, error) {
+	e, err := r.Engine()
+	if err != nil {
+		return state.State{}, err
+	}
+	return e.Of(id)
 }
 
 // retryPrompt names what the engine found, in the session that was meant
@@ -203,10 +216,12 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 			break
 		}
 		res, err := r.Step(id, "")
+		if res != nil {
+			out = append(out, *res) // a step that failed after its session still cost money
+		}
 		if err != nil {
 			return out, err
 		}
-		out = append(out, *res)
 		spent += res.CostUSD
 		if !res.Advanced {
 			skip[id] = true
@@ -373,8 +388,6 @@ var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
 // never by the repository alone.
 var SafeCommands = []string{"make", "go", "gofmt", "git", "npm", "cargo", "mvn", "gradle", "ls", "cat", "grep", "mkdir"}
 
-var idRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
-
 // checkSession refuses session settings that would let the repository
 // itself widen what its sessions may do. The adapter is a file any merged
 // branch can change, so it may pick a supervised mode and name scoped
@@ -398,33 +411,13 @@ func checkSession(s adapter.Session, extra []string) (kept, dropped []string, er
 	return kept, dropped, nil
 }
 
-// worktree is the item's own worktree: reused when it exists, made on the
-// item's branch when one claims it, else detached at the base for the
-// session to branch in.
+// worktree is the item's own worktree, made by tools.Worktree: reused when
+// it exists, made on the item's branch when one claims it, else detached
+// at the base for the session to claim in (factory claim switches it onto
+// the branch).
 func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
-	if !idRe.MatchString(id) {
-		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
-	}
-	path := e.Adapter.WorktreePath(r.Root, id)
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
-	}
 	_, branch := e.Ref(id)
-	args := []string{"worktree", "add", "--detach", path, e.Adapter.Base}
-	if branch != "" {
-		if _, err := gitOut(r.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
-			args = []string{"worktree", "add", path, branch}
-		} else {
-			args = []string{"worktree", "add", "--track", "-b", branch, path, "origin/" + branch}
-		}
-	}
-	if _, err := gitOut(r.Root, args...); err != nil {
-		return "", err
-	}
-	return path, nil
+	return tools.Worktree(r.Root, e.Adapter, id, branch)
 }
 
 func (r *Runner) logDir() (string, error) {

@@ -15,3 +15,14 @@ commands:
 merge: owner  # the owner merges (kaze D-076)
 decisions: docs/decisions.md     # one file, a "## D-NNN" heading each
 read_first: [AGENTS.md, docs/process.md]
+# Tools kaze runs its own way (D-012, D-018). factory claim T-12 runs the
+# line with FACTORY_* set and the tool's arguments as $1…, so a brief shows
+# `factory claim T-12` with the line beside it rather than the line alone.
+# An override of claim must leave what the built-in leaves: the branch
+# pushed with status: in-progress committed, since the steps no longer tell
+# the session to do it. kaze's bin/worktree alone makes only the branch and
+# the worktree, so kaze would wrap it with that commit and push before
+# adopting this line (kaze's choice; D-018).
+tools:
+  claim: 'bin/worktree "$FACTORY_ID" "$FACTORY_CLAIM_BRANCH"'
+  next-id: 'bin/next-id "$1" --fetch'
