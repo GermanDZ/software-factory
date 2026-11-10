@@ -81,6 +81,9 @@ sequenceDiagram
             Note over R: the step returns the error (BUG-003)
         else state in step.to
             R->>L: runs.jsonl outcome advanced
+        else state in step.back, not the one it started at
+            R->>L: runs.jsonl outcome sent back
+            Note over R: Advanced and SentBack: run goes on to the item's next step (BUG-008, D-024)
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
             Note over R: retryPrompt names the state read, the branch, missing criteria, notes, the error
@@ -107,7 +110,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | `factory` killed at any point | Nothing was stored, so nothing is half-written. A session may have committed. | Run the command again; the state is re-derived from what the session left. |
 | `claude` exits with an error or prints no JSON | The attempt is logged with `error`. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
 | The fresh engine cannot be built, or cannot read the item, after a session | The attempt is logged `stuck` with its session, turns and cost, `reached` empty, and the engine's error (after the session's own, if any) in `error`; then `factory step` fails with `reading <ID> after the session: …`, and `factory run` stops, its table still showing that step and its cost (BUG-003). | Fix the cause (a fetch, a work item gone from the base), then run `factory step` again; the state is re-derived from what the session left. |
-| The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. | The run log names the state reached and the missing criteria; a person or a new step takes over. |
+| The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. A `back` state other than the one it started at is not this row: the step ends `sent back` (D-024 §3). | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
 | One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
 | No plugin is found for `step`, `run` or `inception` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |

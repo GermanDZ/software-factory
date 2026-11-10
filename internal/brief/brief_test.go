@@ -567,6 +567,9 @@ func TestTestsJudgeBrief(t *testing.T) {
 		if b.Step.Skill != "sf-ship" || b.State.State != state.Verified || strings.Contains(b.Text, "this step starts from") {
 			t.Fatalf("step %s from %s, want sf-ship from verified:\n%s", b.Step.Skill, b.State.State, b.Text)
 		}
+		if !strings.Contains(b.Text, "`factory state T-7` must read shipped or done, or built when the step below sends it back;") {
+			t.Errorf("BUG-008 AC-3: the ship brief does not say the step may end at built:\n%s", b.Text)
+		}
 	})
 
 	t.Run("T-009 AC-3: the ship brief reads a current tests verdict instead of starting the reviewer", func(t *testing.T) {

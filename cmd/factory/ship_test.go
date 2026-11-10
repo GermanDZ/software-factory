@@ -671,10 +671,23 @@ func shipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
 	toolsWrite(t, wt, "docs/work-items/T-1/ship-notes.md", "## Summary\n\nNOTES-MARKER\n\n## Not checked\n\n- the colour of the button\n", 0o644)
 	toolsGit(t, wt, "add", "-A")
 	toolsGit(t, wt, "commit", "-qm", "work")
+	shipVerdict(t, wt, "pass")
 	if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); (code != 0) != (gate == "false") {
 		t.Fatalf("factory gate T-1 (%s) exited %d:\n%s%s", gate, code, out, errs)
 	}
 	return w, wt, branch
+}
+
+// shipVerdict commits T-1's tests verdict, the given result at the
+// worktree's head, as the tests judge would (D-017 §1, §6); it returns the
+// sha the verdict names.
+func shipVerdict(t *testing.T, wt, verdict string) string {
+	t.Helper()
+	sha := claimGit(wt, "rev-parse", "HEAD")
+	toolsWrite(t, wt, "docs/work-items/T-1/judgments/tests.md", "---\njudge: tests\nverdict: "+verdict+"\nsha: "+sha+"\n---\n\n| Criterion | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |\n", 0o644)
+	toolsGit(t, wt, "add", "-A")
+	toolsGit(t, wt, "commit", "-qm", "docs(T-1): tests judged")
+	return sha
 }
 
 // shipStatusCalls are the gh api calls in the fake gh's log.
@@ -750,6 +763,145 @@ func TestPR(t *testing.T) {
 		}
 		if !strings.Contains(calls, "pr edit 7 --body-file") {
 			t.Errorf("the second run did not edit the pull request:\n%s", calls)
+		}
+	})
+
+	t.Run("BUG-008 AC-1: with the tests judge running, factory pr opens or updates the pull request as a draft, naming under Not checked the commits outside items_dir since the verdict's sha, when no passing verdict is current at the head", func(t *testing.T) {
+		// The fix lands after the judge's pass and the gate is run again,
+		// as the ship step did on T-013 and T-017: the gate is a current
+		// pass, the verdict is not.
+		w, wt, _ := shipPRRepo(t, "")
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); strings.Contains(calls, "--draft") {
+			t.Fatalf("a branch with a current passing verdict opened a draft:\n%s", calls)
+		}
+		if body := shipRead(t, bodyFile); strings.Contains(body, "Tests judge: no") || strings.Contains(body, "since the tests verdict") {
+			t.Errorf("a current verdict is listed under Not checked:\n%s", body)
+		}
+		toolsWrite(t, wt, "a/fix.txt", "the fix\n", 0o644)
+		toolsGit(t, wt, "add", "-A")
+		toolsGit(t, wt, "commit", "-qm", "fix(T-1): what the review found")
+		fix := claimGit(wt, "rev-parse", "--short=7", "HEAD")
+		toolsWrite(t, wt, "docs/work-items/T-1/ship-notes.md", "## Summary\n\nNOTES-MARKER\n", 0o644)
+		toolsGit(t, wt, "commit", "-qam", "docs(T-1): ship notes")
+		notes := claimGit(wt, "rev-parse", "--short=7", "HEAD")
+		if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
+			t.Fatalf("factory gate exited %d:\n%s%s", code, out, errs)
+		}
+		out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
+		if code != 0 {
+			t.Fatalf("factory pr after the fix exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); !strings.Contains(calls, "pr ready --undo 7") {
+			t.Errorf("the pull request was not turned back into a draft:\n%s", calls)
+		}
+		if !strings.Contains(out, "draft") {
+			t.Errorf("pr does not say it left a draft:\n%s", out)
+		}
+		body := shipRead(t, bodyFile)
+		_, nc, _ := strings.Cut(body, "## Not checked")
+		line := ""
+		for _, l := range strings.Split(nc, "\n") {
+			if strings.Contains(l, "tests judge") {
+				line = l
+			}
+		}
+		if !strings.Contains(line, fix) || !strings.Contains(line, "what the review found") {
+			t.Errorf("Not checked does not name the fix %s the judge never saw:\n%s", fix, nc)
+		}
+		if strings.Contains(line, notes) {
+			t.Errorf("Not checked names %s, a commit inside items_dir:\n%s", notes, nc)
+		}
+	})
+
+	t.Run("BUG-008 AC-1: a draft when the verdict is missing, a current fail, or stale through a base merge; not one when the adapter runs no tests judge", func(t *testing.T) {
+		cases := []struct {
+			name, extra string
+			setup       func(t *testing.T, w, wt string)
+			draft       bool
+			want        string
+		}{
+			{"no verdict", "", func(t *testing.T, w, wt string) {
+				toolsGit(t, wt, "rm", "-q", "docs/work-items/T-1/judgments/tests.md")
+				toolsGit(t, wt, "commit", "-qm", "no verdict")
+			}, true, "no tests verdict"},
+			{"a current fail", "", func(t *testing.T, w, wt string) {
+				shipVerdict(t, wt, "fail")
+			}, true, "the tests judge failed"},
+			{"a base merge that brings code", "", func(t *testing.T, w, wt string) {
+				toolsWrite(t, w, "base.txt", "from main\n", 0o644)
+				toolsGit(t, w, "add", "-A")
+				toolsGit(t, w, "commit", "-qm", "code on main")
+				toolsGit(t, w, "push", "-q", "origin", "main")
+				if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
+					t.Fatalf("factory gate exited %d:\n%s%s", code, out, errs)
+				}
+			}, true, "code on main"},
+			{"no tests judge", "judges: [questions]\n", func(t *testing.T, w, wt string) {
+				toolsGit(t, wt, "rm", "-q", "docs/work-items/T-1/judgments/tests.md")
+				toolsGit(t, wt, "commit", "-qm", "no verdict")
+			}, false, ""},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				w, wt, _ := shipPRRepo(t, c.extra)
+				c.setup(t, w, wt)
+				env, logFile, bodyFile := shipGH(t)
+				if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+					t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+				}
+				if got := strings.Contains(shipRead(t, logFile), "--draft"); got != c.draft {
+					t.Errorf("draft %v, want %v:\n%s", got, c.draft, shipRead(t, logFile))
+				}
+				_, nc, _ := strings.Cut(shipRead(t, bodyFile), "## Not checked")
+				if c.want != "" && !strings.Contains(nc, c.want) {
+					t.Errorf("Not checked lacks %q:\n%s", c.want, nc)
+				}
+				if c.want == "" && strings.Contains(nc, "tests judge") {
+					t.Errorf("with no tests judge, Not checked names it:\n%s", nc)
+				}
+			})
+		}
+	})
+
+	t.Run("BUG-008 AC-2: the body names the tests verdict's sha and says whether it covers the pushed head", func(t *testing.T) {
+		w, wt, _ := shipPRRepo(t, "")
+		verdictSHA := claimGit(wt, "show", "HEAD^:docs/work-items/T-1/judgments/tests.md")
+		_, after, _ := strings.Cut(verdictSHA, "sha: ")
+		verdictSHA, _, _ = strings.Cut(after, "\n")
+		env, _, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		// The head's code is its last commit outside items_dir: the work
+		// commit, below the verdict and the gate record.
+		code := claimGit(wt, "rev-parse", "--short=7", "HEAD~2")
+		section := func(body string) string {
+			_, s, _ := strings.Cut(body, "## Tests judge\n")
+			s, _, _ = strings.Cut(s, "\n## ")
+			return s
+		}
+		got := section(shipRead(t, bodyFile))
+		for _, want := range []string{verdictSHA[:7], "pass", "It covers the pushed head (its code at " + code + ")"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("the Tests judge section lacks %q:\n%s", want, got)
+			}
+		}
+		toolsWrite(t, wt, "a/fix.txt", "the fix\n", 0o644)
+		toolsGit(t, wt, "add", "-A")
+		toolsGit(t, wt, "commit", "-qm", "fix after the verdict")
+		code = claimGit(wt, "rev-parse", "--short=7", "HEAD")
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		got = section(shipRead(t, bodyFile))
+		for _, want := range []string{verdictSHA[:7], "It does not cover the pushed head (its code at " + code + ")"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("the Tests judge section lacks %q:\n%s", want, got)
+			}
 		}
 	})
 

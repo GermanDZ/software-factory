@@ -524,7 +524,7 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 	case !shaRe.MatchString(sha):
 		s.Notes = append(s.Notes, "the tests verdict's sha "+strconv.Quote(v.SHA)+" is not 7 to 64 hex digits: it counts as none")
 		return Built
-	case !e.isCommit(sha):
+	case !e.IsCommit(sha):
 		s.Notes = append(s.Notes, "the tests verdict's sha "+short+" names no commit: it counts as none")
 		return Built
 	case !e.OnlyItemsChangedSince(sha, ref):
@@ -575,8 +575,8 @@ func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == ""
 }
 
-// isCommit: sha, 7 to 64 hex digits, names exactly one commit.
-func (e *Engine) isCommit(sha string) bool {
+// IsCommit: sha, 7 to 64 hex digits, names exactly one commit.
+func (e *Engine) IsCommit(sha string) bool {
 	if !shaRe.MatchString(sha) {
 		return false
 	}
