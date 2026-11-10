@@ -157,6 +157,5 @@ Not covered yet: the rest of `cmd/factory` end to end beyond its tools, `log`, `
 ### Known limits
 
 - `cmd/factory`'s tests cover only its tools (`tools_test.go`), `log` (`log_test.go`), `version` (`version_test.go`), `make dist` (`dist_test.go`), finding the plugin (`plugin_test.go`), where the adapter comes from and an unparsable item; the rest of its flag parsing and output is checked by hand (T-002). Its test files share package `main`: each names its helpers for itself (`log*` in `log_test.go`, `tools*` in `tools_test.go`, `plug*`, `ver*`, `dist*` in theirs) so files from parallel branches compile together.
-- An attempt whose engine re-read fails after the session returns before `record`, so the run log and `factory log` miss its cost (BUG-003).
 - One module holds the engine and the plugin; the installed plugin and the binary's embedded steps match only when they come from the same release.
 - The install record's JSON is read as seen (`"version": 2`); Claude Code documents its fields, not its shape (D-014).
