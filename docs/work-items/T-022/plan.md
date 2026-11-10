@@ -4,7 +4,7 @@
 
 ## Owner questions
 
-None. The owner made the one call that changes scope (local gate of record, registered on GitHub, D-022 §1). Committing the full output, not only the tail, widens D-021 §2's accepted exposure (a gate that prints a secret now puts all of it on the branch); this is a private repository whose gate is `make check`, so it is a default written below, not a question.
+None.
 
 ## Answers taken
 
@@ -14,6 +14,7 @@ None. The owner made the one call that changes scope (local gate of record, regi
 - "Current" is `state.Engine.OnlyItemsChangedSince(rec.SHA, head)` plus `tool: gate` and the adapter's own command, exactly as `pr` already decides draft-ness (D-021 §4).
 - The tools never configure signing and never refuse an unsigned commit (D-001; item scope).
 - Not taken: a self-hosted runner, Rekor, check runs (D-022, "Not taken").
+- Committing the full output, not only the tail, widens D-021 §2's accepted exposure (a gate that prints a secret puts all of it on the branch). This is a private repository whose gate is `make check`, so it is a default, draft point 5 (agent's choice), not an owner question.
 
 ## Facts
 
