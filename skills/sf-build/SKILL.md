@@ -12,7 +12,9 @@ The item is $0. The repository's adapter, `.claude/factory.yml`, gives
 `<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,
 and the `commands` named below. If the `factory` command is installed,
 `factory brief $0 --step build` prints this step with all of them filled
-in, plus the item, its plan and the decisions it cites.
+in, plus the item, its plan and the decisions it cites, and what to read first:
+the adapter's `read_first` for this step, the item's `reads` and, after the plan,
+the plan's `## Read first`. Without `factory`, read those lists yourself.
 
 Build $0 on its branch, in its own worktree. The plan is
 <items_dir>/$0/plan.md; for a bug or chore with no plan, the item is the

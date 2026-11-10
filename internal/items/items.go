@@ -31,6 +31,10 @@ type Item struct {
 	Milestone  string   `yaml:"milestone"`
 	DependsOn  []string `yaml:"depends_on"`
 	Acceptance []string `yaml:"acceptance"`
+	// Reads are what every step of this item reads first, after the
+	// adapter's read_first: paths or path#heading sections (T-021, D-027 §5).
+	// Not a step's reads, which names parts of the brief.
+	Reads []string `yaml:"reads"`
 }
 
 // ACRe finds a criterion's AC-n id at the start of its acceptance line.

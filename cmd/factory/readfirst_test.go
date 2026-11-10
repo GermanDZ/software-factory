@@ -12,7 +12,9 @@ import (
 // with readFirst, and returns the decoded output.
 func readFirstBrief(t *testing.T, files map[string]string, readFirst, step string) briefJSON {
 	t.Helper()
-	files["docs/work-items/T-1.md"] = item("T-1", "pending")
+	if _, ok := files["docs/work-items/T-1.md"]; !ok {
+		files["docs/work-items/T-1.md"] = item("T-1", "pending")
+	}
 	dir := clone(t, files)
 	tmp := t.TempDir()
 	write(t, tmp, "factory.yml", "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\nforge: none\n"+readFirst)
@@ -142,6 +144,70 @@ func TestReadFirstSections(t *testing.T) {
 			if !strings.Contains(part["read_first"], "`"+e+"` (missing") {
 				t.Errorf("%s is not shown as missing:\n%s", e, part["read_first"])
 			}
+		}
+	})
+}
+
+const readsDoc = "# Doc\n\n## A\n\na text\n\n## B\n\nb text\n\n## C\n\nc text\n"
+
+// readsItem is an item of kind with extra frontmatter lines.
+func readsItem(kind, extra string) string {
+	return "---\nid: T-1\ntitle: reads\nstatus: pending\nkind: " + kind + "\npriority: medium\nmilestone: M1\n" + extra + "acceptance:\n  - \"AC-1 something\"\n---\n\n# T-1\n"
+}
+
+func TestReadsByItem(t *testing.T) {
+	t.Run("T-021 AC-4: an item's reads frontmatter, a list of the same entries, is added to the brief of every step of that item, so a bug or a chore that skips the plan still has its own set", func(t *testing.T) {
+		rf := "read_first:\n  all: [docs/doc.md#A]\n"
+		for _, c := range []struct{ kind, step string }{{"bug", "build"}, {"bug", "ship"}, {"chore", "judge-tests"}, {"feature", "plan"}} {
+			got := readFirstBrief(t, map[string]string{
+				"docs/doc.md":            readsDoc,
+				"docs/work-items/T-1.md": readsItem(c.kind, "reads: [docs/doc.md#B, docs/doc.md#A]\n"),
+			}, rf, c.step)
+			if p := readFirstPaths(got); !slices.Equal(p, []string{"docs/doc.md#A", "docs/doc.md#B"}) {
+				t.Errorf("%s --step %s: read_first %v, want the adapter's then the item's, each once", c.kind, c.step, p)
+			}
+			part := readFirstTiles(t, got)
+			if !strings.Contains(part["section docs/doc.md#B"], "b text") || strings.Contains(got.Brief, "c text") {
+				t.Errorf("%s --step %s: section B not inlined, or C is:\n%s", c.kind, c.step, got.Brief)
+			}
+		}
+		// With no read_first in the adapter, the item's reads still make the list.
+		got := readFirstBrief(t, map[string]string{
+			"docs/doc.md":            readsDoc,
+			"docs/work-items/T-1.md": readsItem("bug", "reads: [docs/doc.md#C]\n"),
+		}, "", "build")
+		if p := readFirstPaths(got); !slices.Equal(p, []string{"docs/doc.md#C"}) || !strings.Contains(got.Brief, "c text") {
+			t.Errorf("no adapter read_first: read_first %v", p)
+		}
+	})
+}
+
+func TestReadsByPlan(t *testing.T) {
+	const plan = "# T-1 plan\n\n## Stages\n\nStage 1.\n\n## Read first\n\n- `docs/doc.md#C`: the third part\n- docs/doc.md#B\n\n## Later\n\n- `docs/doc.md#A`\n"
+	t.Run("T-021 AC-3: a plan's Read first section, a list of path#heading entries the plan session chose for this item, is added to the brief of every later step of that item, and the rendered plan step tells the session to write it", func(t *testing.T) {
+		files := func() map[string]string {
+			return map[string]string{
+				"docs/doc.md":                 readsDoc,
+				"docs/work-items/T-1.md":      readsItem("feature", "reads: [docs/doc.md#B]\n"),
+				"docs/work-items/T-1/plan.md": plan,
+			}
+		}
+		for _, step := range []string{"build", "judge-tests", "judge-questions", "ship"} {
+			got := readFirstBrief(t, files(), "", step)
+			if p := readFirstPaths(got); !slices.Equal(p, []string{"docs/doc.md#B", "docs/doc.md#C"}) {
+				t.Errorf("--step %s: read_first %v, want the item's then the plan's, each once, and nothing from other sections", step, p)
+			}
+			if part := readFirstTiles(t, got); !strings.Contains(part["section docs/doc.md#C"], "c text") {
+				t.Errorf("--step %s: the plan's section C is not inlined", step)
+			}
+		}
+		got := readFirstBrief(t, files(), "", "plan")
+		if p := readFirstPaths(got); !slices.Equal(p, []string{"docs/doc.md#B"}) {
+			t.Errorf("--step plan: read_first %v, want the item's only", p)
+		}
+		part := readFirstTiles(t, got)
+		if !strings.Contains(part["step"], "`## Read first`") || !strings.Contains(part["step"], "path#heading") {
+			t.Errorf("the plan step does not tell the session to write ## Read first:\n%s", part["step"])
 		}
 	})
 }

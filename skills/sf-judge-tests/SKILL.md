@@ -12,7 +12,9 @@ The item is $0. The repository's adapter, `.claude/factory.yml`, gives
 `<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,
 and the `commands` named below. If the `factory` command is installed,
 `factory brief $0 --step judge-tests` prints this step with all of them filled
-in, plus the item, its plan and the decisions it cites.
+in, plus the item, its plan and the decisions it cites, and what to read first:
+the adapter's `read_first` for this step, the item's `reads` and, after the plan,
+the plan's `## Read first`. Without `factory`, read those lists yourself.
 
 Judge $0's built branch: try to refute each of its criteria. You review
 and never edit: a reviewer that can change what it reviews is not

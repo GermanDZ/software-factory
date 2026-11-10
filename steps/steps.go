@@ -207,7 +207,9 @@ func (s Step) SkillFile() (string, error) {
 	b.WriteString("`<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,\n")
 	b.WriteString("and the `commands` named below. If the `factory` command is installed,\n")
 	b.WriteString("`factory brief $0 --step " + s.Step + "` prints this step with all of them filled\n")
-	b.WriteString("in, plus the item, its plan and the decisions it cites.\n\n")
+	b.WriteString("in, plus the item, its plan and the decisions it cites, and what to read first:\n")
+	b.WriteString("the adapter's `read_first` for this step, the item's `reads` and, after the plan,\n")
+	b.WriteString("the plan's `## Read first`. Without `factory`, read those lists yourself.\n\n")
 	b.WriteString(body)
 	b.WriteString("\n\n## What good looks like\n\n")
 	for _, j := range s.Judgment {

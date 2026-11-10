@@ -141,8 +141,8 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	mark("step")
 	readFirst := []File{}
 	var sections []sectionAt
-	if entries := a.ReadFirst.For(st.Step); wants(st, "read_first") && len(entries) > 0 {
-		b.WriteString("\n## Read first\n\nThe repository's rules; read them before changing anything. A `path#heading` entry is that section only, copied below.\n\n")
+	if entries := readList(e, id, st.Step, planText); wants(st, "read_first") && len(entries) > 0 {
+		b.WriteString("\n## Read first\n\nThe repository's rules and what this item needs; read them before changing anything. A `path#heading` entry is that section only, copied below.\n\n")
 		for _, p := range entries {
 			f, sec := entryAt(e, ref, p)
 			readFirst = append(readFirst, f)
@@ -258,6 +258,51 @@ func merge(parts []Part) []Part {
 			continue
 		}
 		out = append(out, p)
+	}
+	return out
+}
+
+// readList is what a step of id reads first: the adapter's read_first for
+// the step, the item's reads, then, after the plan step, the plan's
+// "## Read first" bullets; each entry once, the first kept (D-027 §5).
+func readList(e *state.Engine, id, step string, plan []byte) []string {
+	entries := e.Adapter.ReadFirst.For(step)
+	entries = append(entries, e.Items[id].Reads...)
+	if step != "plan" {
+		entries = append(entries, PlanReads(plan)...)
+	}
+	var out []string
+	for _, x := range entries {
+		if x != "" && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// PlanReads are the entries a plan's "## Read first" section lists: each
+// bullet's first backticked span, or else its first word.
+func PlanReads(plan []byte) []string {
+	sec, ok := Heading(plan, "Read first")
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, l := range strings.Split(sec, "\n")[1:] {
+		l = strings.TrimSpace(l)
+		if !strings.HasPrefix(l, "- ") && !strings.HasPrefix(l, "* ") {
+			continue
+		}
+		l = strings.TrimSpace(l[2:])
+		var entry string
+		if strings.HasPrefix(l, "`") {
+			entry, _, _ = strings.Cut(l[1:], "`")
+		} else if f := strings.Fields(l); len(f) > 0 {
+			entry = strings.TrimRight(f[0], ":,;.")
+		}
+		if entry != "" {
+			out = append(out, entry)
+		}
 	}
 	return out
 }
