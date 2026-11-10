@@ -74,7 +74,7 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Advanced || res.To != state.Built || res.Attempts != 2 || res.CostUSD != 1.0 {
+	if !res.Advanced || res.To != state.Built || res.Attempts != 2 || res.CostUSD != 0.5 {
 		t.Fatalf("result %+v, want built on the second attempt", res)
 	}
 	p, _ := r.LogPath()
@@ -104,8 +104,8 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 			t.Fatalf("rows %+v, want one for BUG-1", rows)
 		}
 		got := rows[0]
-		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 1.0 || got.Shipped != nil || got.CycleSeconds != nil {
-			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $1.00, not shipped", got)
+		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 0.5 || got.Shipped != nil || got.CycleSeconds != nil {
+			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $0.50 (the resumed session added nothing), not shipped", got)
 		}
 	})
 }
