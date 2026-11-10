@@ -387,8 +387,14 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
-| A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008 | D-005 |
+| A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008, after T-016 and T-019 (D-019) | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools; steps call `{{tool}}` (the registry is scenario 12) | T-012 to T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
-| `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006 | |
-| kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | M2 | D-014 |
+| `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
+| kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
+| The evidence table says whether each criterion's test fails on the base's code | `evidence` runs the naming tests in a scratch worktree at the base | T-017 | D-019 |
+| The owner sees time to merge, commits after opening and fixes after the merge, split by the tests verdict | A report derived from the forge and the base's log | T-019 | D-019 |
+| The run log records tokens and the brief's size by part | `runner.Entry`, `factory brief --json`, `factory log` | T-020 | D-019 |
+| A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
+| A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
+| A repository's smoke command runs at the gate and its result is in the pull request | The adapter's `commands`; `gate` and `pr` | T-018 | D-019 |
