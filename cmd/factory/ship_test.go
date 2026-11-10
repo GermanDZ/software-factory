@@ -22,7 +22,8 @@ const shipGateScript = "#!/bin/sh\npwd > \"$SHIP_PWD\"\ni=1\nwhile [ $i -le 40 ]
 // adapter with the given commands: lines (indented two spaces each), T-1
 // and ci/gate.sh. T-1 is claimed with the real binary, so its branch is
 // pushed and its worktree wt registered. A later commit on origin/main
-// (later.txt) is not yet on the branch.
+// (later.txt) is not yet on the branch, and w's refs/remotes/origin/main
+// (shared with wt) is put back to before it, so only a fetch brings it.
 func shipRepo(t *testing.T, commands string) (w, wt, branch string) {
 	t.Helper()
 	w, _ = claimRepo(t, commands, map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
@@ -38,8 +39,10 @@ func shipRepo(t *testing.T, commands string) (w, wt, branch string) {
 	wt = filepath.Join(filepath.Dir(w), "w-worktrees", "T-1")
 	toolsWrite(t, w, "later.txt", "later\n", 0o644)
 	toolsGit(t, w, "add", "-A")
+	old := claimGit(w, "rev-parse", "refs/remotes/origin/main")
 	toolsGit(t, w, "commit", "-qm", "later on main")
 	toolsGit(t, w, "push", "-q", "origin", "main")
+	toolsGit(t, w, "update-ref", "refs/remotes/origin/main", old)
 	return w, wt, branch
 }
 
@@ -78,12 +81,19 @@ const shipGateCmd = "commands:\n  gate: sh ci/gate.sh\n"
 func TestGate(t *testing.T) {
 	t.Run("T-013 AC-1: factory gate merges the base, runs the gate in the worktree and commits gate.md with the command, the sha and the last lines", func(t *testing.T) {
 		w, wt, branch := shipRepo(t, shipGateCmd)
+		later := claimGit(w, "rev-parse", "main")
+		if shipAncestor(w, later, "origin/main") {
+			t.Fatalf("origin/main in the clone already holds the later commit; the test would not prove gate fetches")
+		}
 		out, errs, code, pwdFile := shipGate(t, w)
 		if code != 0 {
 			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
 		}
+		if !shipAncestor(w, later, branch) {
+			t.Errorf("%s does not hold origin/main's later commit after the gate: gate did not fetch and merge it", branch)
+		}
 		if !shipAncestor(w, "origin/main", branch) {
-			t.Errorf("%s does not hold origin/main's later commit after the gate", branch)
+			t.Errorf("%s does not hold origin/main after the gate", branch)
 		}
 		merge := claimGit(w, "rev-parse", branch+"^")
 		if parents := strings.Fields(claimGit(w, "rev-list", "--parents", "-n1", merge)); len(parents) != 3 {
