@@ -120,21 +120,24 @@ func attemptCost(now float64, prev *Session) float64 {
 
 // Entry is one line of the run log.
 type Entry struct {
-	Time     time.Time `json:"time"`
-	Item     string    `json:"item"`
-	Step     string    `json:"step"`
-	Attempt  int       `json:"attempt"`
-	Model    string    `json:"model"`
-	Session  string    `json:"session,omitempty"`
-	Turns    int       `json:"turns"`
-	CostUSD  float64   `json:"cost_usd"`
-	Seconds  float64   `json:"seconds"`
-	From     string    `json:"from"`
-	Reached  string    `json:"reached"`
-	Outcome  string    `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
-	Missing  []string  `json:"missing,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Worktree string    `json:"worktree,omitempty"`
+	Time    time.Time `json:"time"`
+	Item    string    `json:"item"`
+	Step    string    `json:"step"`
+	Attempt int       `json:"attempt"`
+	Model   string    `json:"model"`
+	// Effort is the --effort the session ran with; absent on a line
+	// written before T-010 (D-040 §8).
+	Effort   string   `json:"effort,omitempty"`
+	Session  string   `json:"session,omitempty"`
+	Turns    int      `json:"turns"`
+	CostUSD  float64  `json:"cost_usd"`
+	Seconds  float64  `json:"seconds"`
+	From     string   `json:"from"`
+	Reached  string   `json:"reached"`
+	Outcome  string   `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
+	Missing  []string `json:"missing,omitempty"`
+	Error    string   `json:"error,omitempty"`
+	Worktree string   `json:"worktree,omitempty"`
 	// Tokens: what the session reported for this attempt; nil for an entry
 	// written before T-020 or a session that printed no modelUsage.
 	Tokens *Tokens `json:"tokens,omitempty"`
@@ -187,7 +190,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, b.State.State, attempt, wt)
 		start := time.Now()
 		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
-		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model,
+		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(b.State.State), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if sess != nil {
 			sessionID = sess.ID
@@ -371,7 +374,7 @@ func (r *Runner) Inception(input string) error {
 	r.logf("inception in %s", r.Root)
 	sess, runErr := r.claude(a, r.Root, st, b.String(), "", "inception")
 	promptBytes := b.Len()
-	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
@@ -445,7 +448,7 @@ func (r *Runner) File(text string) (string, error) {
 	r.logf("filing in %s", r.Root)
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "file")
 	promptBytes := len(prompt)
-	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
