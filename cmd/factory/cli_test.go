@@ -17,9 +17,10 @@ import (
 // here are prefixed cli*; clone, item, sh and write are main_test.go's.
 
 // cliAdapter is the adapter --config names. It differs from the one clone
-// commits only in skip_plan_kinds, so a feature's next step reads sf-build
-// only when --config is the adapter read.
-const cliAdapter = "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\norder: [priority, id]\nforge: none\nskip_plan_kinds: [feature]\n"
+// commits in skip_plan_kinds and in judges, which leaves out spec, so a
+// feature's next step reads sf-build only when --config is the adapter read
+// (the committed one sends it to sf-judge-spec).
+const cliAdapter = "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\norder: [priority, id]\nforge: none\nskip_plan_kinds: [feature]\njudges: [questions, tests]\n"
 
 // cliClaim is the branch that claims T-1 in cliRepo.
 const cliClaim = "feat/T-1-claimed"

@@ -3,7 +3,8 @@
 # directory and runs it the way a user would, against a temporary
 # repository: a bare origin and a clone whose origin/main holds an adapter
 # and one item, T-1. It checks that status, next and brief name T-1 and
-# the state and step the engine derives for it, and removes everything it
+# the state and step the engine derives for it (the spec judge,
+# a default judge since T-008), and removes everything it
 # made. It writes nothing into this checkout.
 set -eu
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,10 +51,10 @@ expect() { # name, output, words...
 }
 
 out=$("$tmp/factory" --offline status --all) || fail "factory status --all exited $?" "$out"
-expect "status --all" "$out" T-1 ready sf-plan
+expect "status --all" "$out" T-1 ready sf-judge-spec
 out=$("$tmp/factory" --offline next) || fail "factory next exited $?" "$out"
 [ "$out" = T-1 ] || fail "factory next is not T-1" "$out"
 echo "smoke: factory next is T-1"
 out=$("$tmp/factory" --offline brief T-1) || fail "factory brief T-1 exited $?" "$out"
-expect "brief T-1" "$out" "sf-plan T-1" "A smoke item"
+expect "brief T-1" "$out" "sf-judge-spec T-1" "A smoke item"
 echo "smoke: pass"

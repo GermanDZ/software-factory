@@ -68,6 +68,7 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 	a.Defaults()
+	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 
 	res, err := r.Step("BUG-1", "")
@@ -151,6 +152,7 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 				t.Setenv("FAKE_IS_ERROR", c.isError)
 				a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 				a.Defaults()
+				a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 				calls := 0
 				r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
 					if calls++; calls == 1 {
@@ -204,6 +206,7 @@ func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
 	t.Setenv("FAKE_IS_ERROR", "")
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 	a.Defaults()
+	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	calls := 0
 	r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
 		if calls++; calls <= 2 { // Run's pick and Step's brief
@@ -243,6 +246,7 @@ func TestAWorktreeIsOnlyMadeForAnItemID(t *testing.T) {
 	r := &Runner{Root: t.TempDir()}
 	a := &adapter.Adapter{}
 	a.Defaults()
+	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	if _, err := r.worktree(&state.Engine{Adapter: a}, "../../etc"); err == nil {
 		t.Error("a path was accepted as an id")
 	}

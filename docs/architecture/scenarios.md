@@ -14,11 +14,14 @@ flowchart LR
     R -->|dependency open| BL[blocked]
     R -->|no criteria| UN[unready] -->|owner writes criteria| R
     R --> RD[ready]
-    RD -->|sf-plan| PL[planned]
+    RD -->|sf-judge-spec, fail| UN
+    UN -->|sf-revise-item| RD
+    RD -->|sf-judge-spec, owner| NO
+    RD -->|sf-judge-spec, pass; then sf-plan| PL[planned]
     RD -->|sf-plan, open questions| QU[questioned]
     QU -->|sf-judge-questions, none kept| PL
     QU -->|sf-judge-questions, kept| NO[needs-owner] -->|owner answers| PL
-    RD -->|sf-build for bug, chore| BU
+    RD -->|sf-judge-spec, pass; then sf-build for bug, chore| BU
     PL -->|sf-build| BU[building] -->|sf-build| BT[built]
     BT -->|sf-judge-tests, pass| VE[verified]
     BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
@@ -51,6 +54,7 @@ flowchart LR
 | 18 | The owner sees what happened to each pull request after it opened | `outcome`, `cmd/factory` | D-019, D-025 |
 | 19 | The owner runs the pinned benchmark | `tools/bench`, `runner` (log and report), `adapter`, the `Makefile` | D-019, D-030, D-031, D-032 |
 | 20 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
+| 21 | An item's criteria are judged before a plan is spent on it | `state`, `adapter`, `runner`, `brief`, `steps` (judge-spec, revise-item) | D-005, D-036, D-037, D-038 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -541,11 +545,39 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Not proved by a test.** That a real opus session finds a covering item, writes criteria a test can reach and opens the pull request; the fake session only writes and pushes one item.
 
+## 21. An item's criteria are judged before a plan is spent on it
+
+**Trigger.** An item with criteria, its dependencies done, reads `ready` (no branch) or `claimed` (a branch, no plan, no work), and the adapter's `judges` includes `spec` (the default).
+
+**Steps.**
+
+1. `Engine.Of` reaches the place it would say `ready` or `claimed` and calls `Engine.spec` with the ref the item is read from: the base, or the branch. `Engine.Verdict` reads `judgments/spec.md` there. With none, or one whose `sha` is not a prefix of the item file's blob at that ref (`Engine.current`), the state stays and its next is `sf-judge-spec`, with a note. Every kind goes there, bugs and chores included (D-036 §4).
+2. `factory brief <ID>` (or `factory step`, or `/sf-judge-spec`) briefs an opus session. It claims the item (`factory claim`), checks the item against the five rubric points (testable from outside, one session's worth, scope in and out, no open call, within the vision), and writes the verdict with `sha` from `git hash-object` of the item after the claim commit, the points in a table and one `- ` line per finding. It commits only the verdict and pushes.
+3. `runner.Step` reads a fresh engine. `claimed` is in the judge's `to`, but the step counts as advanced only once `sf-judge-spec` is no longer next (D-037): a judge that wrote no verdict, or a stale one, is resumed and then stuck.
+4. A current `pass` keeps `ready` or `claimed` with the usual next, `sf-plan` or `sf-build`. A current `owner` is `needs-owner`. A current `fail` is `unready`, next `sf-revise-item`, its findings the notes (at most ten, then a line naming the file).
+5. `sf-revise-item` (sonnet) rewrites only the item file from the findings and pushes. The edit changes the blob, so the verdict is stale and the item reads `claimed`, next `sf-judge-spec`: the judge runs again.
+
+With `judges` leaving out `spec`, the item goes to its usual next and any spec verdict is ignored.
+
+**Guarantees.** The engine never grades: it reads `verdict` and `sha` and compares a blob. A broken, stale or unknown verdict counts as none with a note and never fails a command. No new state: `pick` and `NextReady` take a `ready` item as before. An item with no criteria, or a file that does not parse, still goes to the owner.
+
+**Tests.**
+
+- `internal/state/spec_test.go` `TestSpecJudge` "T-008 AC-1: a ready item with no spec verdict at its file's sha goes to the spec judge before sf-plan or sf-build"
+- `internal/state/spec_test.go` `TestSpecJudge` "T-008 AC-2: a fail at the item's sha leaves it unready with the findings in its notes and the item step next"
+- `internal/state/spec_test.go` `TestSpecJudge` "T-008 AC-3: a pass at the item's sha gives the usual next step, and an edit to the item makes it stale"
+- `internal/runner/spec_test.go` `TestAJudgeThatLeavesItselfNextHasNotAdvanced` "a spec judge that only claims leaves the item claimed with sf-judge-spec next: retried, then stuck"
+- `internal/runner/spec_test.go` `TestAJudgeThatLeavesItselfNextHasNotAdvanced` "a spec judge that writes a current pass advances to claimed, next sf-build"
+- `internal/brief/spec_test.go` `TestSpecJudgeBrief` "a ready item is briefed for the spec judge, which must reach claimed, unready or needs-owner"
+- `internal/brief/spec_test.go` `TestSpecJudgeBrief` "a failed item is briefed for sf-revise-item with the judge's findings"
+- `steps/steps_test.go` `TestStepsMatchTheGraph`
+
+**Not proved by a test.** Whether a real judge's findings are right, and whether a revision answers them (a session's work). How much the judge saves is measured by two benchmark runs, with and without it, on its first release (D-038).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
-| A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008, after T-016 and T-019 (D-019) | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools (the tools are scenarios 12 and 17) | T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |

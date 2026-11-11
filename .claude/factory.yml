@@ -28,6 +28,11 @@ read_first:
     - docs/gotchas.md#writing-tests
   judge-questions:
     - docs/process.md#6-decisions
+  judge-spec:
+    - docs/process.md#1-work-items
+    - docs/process.md#6-decisions
+  revise-item:
+    - docs/process.md#1-work-items
   judge-tests:
     - docs/process.md#2-criteria-are-named-by-tests
     - docs/gotchas.md#writing-tests
