@@ -14,6 +14,7 @@ judgment:
   - The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
   - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
   - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
+  - "`/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked."
   - The reviewer's findings are fixed, or listed with the reason they were left; none is dropped.
   - The pull request says what it did not check.
   - "The item's status tells the truth: done only when every criterion is met."
@@ -36,7 +37,8 @@ review, fix and decide.
    `/code-review` before the judge, so review only what neither has seen:
    list the branch's own commits outside `{{.Items}}` since the verdict's `sha`,
    `git log --first-parent --no-merges --oneline <sha>..HEAD -- . ':(exclude){{.Items}}'`.
-   With none (the usual case), don't run `/code-review`, and say so in
+   With none (`verified` all but ensures it: the judge saw this head's code),
+   don't run `/code-review`, and say so in
    ship-notes.md's summary. With some, run `/code-review` on the commits since
    the verdict's `sha` only, naming the range (`<sha>..HEAD`).
    If it reads `built` and its notes name the tests verdict (stale, or none

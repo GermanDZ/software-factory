@@ -596,10 +596,11 @@ func TestTestsJudgeBrief(t *testing.T) {
 			"Otherwise",
 			"start the sf-ac-reviewer agent with the item id",
 			// With no judge, the ship reviews the whole branch (T-028).
-			"start the sf-ac-reviewer agent with the item id, and run `/code-review` on\n   the branch",
+			"start the sf-ac-reviewer agent with the item id, and run `/code-review` on the branch",
 		}
+		flatText := strings.Join(strings.Fields(b.Text), " ") // a reflowed step still matches
 		for _, w := range want {
-			if !strings.Contains(b.Text, w) {
+			if !strings.Contains(flatText, w) {
 				t.Errorf("ship brief lacks %q:\n%s", w, b.Text)
 			}
 		}
@@ -607,8 +608,8 @@ func TestTestsJudgeBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range []string{"`factory state $0`", "reads `verified`", "`<items_dir>/$0/judgments/tests.md`", "don't start the sf-ac-reviewer agent", "start the sf-ac-reviewer agent with the item id", "run `/code-review` on\n   the branch"} {
-			if !strings.Contains(string(skill), w) {
+		for _, w := range []string{"`factory state $0`", "reads `verified`", "`<items_dir>/$0/judgments/tests.md`", "don't start the sf-ac-reviewer agent", "start the sf-ac-reviewer agent with the item id", "run `/code-review` on the branch"} {
+			if !strings.Contains(strings.Join(strings.Fields(string(skill)), " "), w) {
 				t.Errorf("skills/sf-ship/SKILL.md lacks %q", w)
 			}
 		}
@@ -635,7 +636,7 @@ func TestTestsJudgeBrief(t *testing.T) {
 		for _, w := range []string{
 			"since the verdict's `sha`",
 			"`git log --first-parent --no-merges --oneline <sha>..HEAD -- . ':(exclude)docs/work-items'`",
-			"With none (the usual case), don't run `/code-review`",
+			"the judge saw this head's code), don't run `/code-review`, and say so",
 			"run `/code-review` on the commits since the verdict's `sha` only",
 		} {
 			if !strings.Contains(onVerified, w) {

@@ -30,18 +30,21 @@ func TestTheBuildReviewsItsBranch(t *testing.T) {
 		}
 		para := step[finish:done] // the review paragraph sits between them
 		for _, want := range []string{
-			"the branch's diff against the base (origin/main)", // the rendered base
+			"run `/code-review` on the branch's diff against the base (`origin/main...HEAD`)", // three dots: the branch's own changes
 			"before the session ends",
-			"test-first",                        // fixes like any other change
-			"docs/work-items/T-1/ship-notes.md", // what it leaves
-			"## Not checked",
-			"the commits since",           // a refuted round
-			"sha",                         // the verdict's
-			"before deleting the verdict", // the boundary is read first
+			"Fix what it finds test-first",
+			"under `## Not checked` in docs/work-items/T-1/ship-notes.md",
+			"add to that section when the file has one", // a second round keeps one section
+			"review only the commits since the refuted verdict's `sha`",
 		} {
 			if !strings.Contains(para, want) {
 				t.Errorf("the build's review paragraph lacks %q:\n%s", want, para)
 			}
+		}
+		// The sha is read where the step says to delete the verdict, before the fix commit.
+		refuted := strings.Index(step, "If the item is refuted")
+		if refuted < 0 || !strings.Contains(step[refuted:finish], "Before that commit, note the verdict's `sha`") {
+			t.Errorf("the refuted paragraph does not say to note the verdict's sha before deleting it:\n%s", step)
 		}
 
 		skill, err := os.ReadFile(filepath.Join("..", "..", "skills", "sf-build", "SKILL.md"))
@@ -49,7 +52,7 @@ func TestTheBuildReviewsItsBranch(t *testing.T) {
 			t.Fatal(err)
 		}
 		flat := reviewFlat(string(skill))
-		for _, want := range []string{"/code-review", "the branch's diff against the base (<base>)", "<items_dir>/$0/ship-notes.md"} {
+		for _, want := range []string{"/code-review", "the branch's diff against the base (`<base>...HEAD`)", "<items_dir>/$0/ship-notes.md"} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("skills/sf-build/SKILL.md lacks %q", want)
 			}
