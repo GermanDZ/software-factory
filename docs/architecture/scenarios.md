@@ -49,7 +49,8 @@ flowchart LR
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 | 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 | 18 | The owner sees what happened to each pull request after it opened | `outcome`, `cmd/factory` | D-019, D-025 |
-| 19 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
+| 19 | The owner runs the pinned benchmark | `tools/bench`, `runner` (log and report), `adapter`, the `Makefile` | D-019, D-030, D-031, D-032 |
+| 20 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -150,11 +151,14 @@ flowchart LR
 
 **Steps.** The overlay reads the item from the branch; the branch has no work beyond `items_dir`; the open pull request makes it `filing`, next `merge`. Once merged, the pull request releases the branch and the item is `ready`; offline, git says the same, since the base holds the branch's head and has moved past it. When a build branch for the item exists, a merged filing branch that sorts before it is skipped and the build branch is read (BUG-006).
 
-**Guarantees.** Filing or planning is not work. A merged or closed pull request never keeps claiming an item, and neither does a branch the base already holds, online or offline. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
+**Guarantees.** Filing or planning is not work, nor is a decision filed beside the item, nor a merge of the base into a plan branch once the base moves on (D-028). A merged or closed pull request never keeps claiming an item, and neither does a branch the base already holds, online or offline. The `sf-plan` brief keeps the plan branch inside `items_dir`: a trap found while planning goes into the plan's `## For the build session` section, and the build writes it into the docs (process.md §8, BUG-005).
 
 **Tests.**
 
 - `internal/state/state_test.go` `TestStates` "a PR that only files an item is filing; once merged the item is ready"
+- `internal/state/state_test.go` `TestWork` "BUG-007 AC-1: a plan branch that merged the base reads planned, not building, after the base moves on"
+- `internal/state/state_test.go` `TestWork` "BUG-007 AC-2: a branch with a commit of its own outside items_dir still reads building after it merges the base and the base moves on"
+- `internal/state/state_test.go` `TestWork` "BUG-007 AC-3: a branch that only adds decisions outside items_dir reads filing, not shipped, while its pull request is open"
 - `internal/state/state_test.go` `TestBranchChoice` "BUG-006 AC-1: a merged filing branch does not hide the unmerged branch building the item"
 - `internal/state/state_test.go` `TestBranchChoice` "BUG-006 AC-2: with only a merged branch named after it, the item is read from the base"
 - `internal/state/state_test.go` `TestBranchChoice` "of two unmerged branches the one with work is read, and the note names the other"
@@ -242,6 +246,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 **Tests.**
 
 - `internal/runner/runner_test.go` `TestInceptionUsesTheRepositorysDefaultBranch`
+- `steps/steps_test.go` `TestTheInceptionStepAsksForASmokeCommand` "T-018 AC-3: the rendered inception step tells the session to write a smoke command for a project that serves requests or renders pages, one that starts the application and makes at least one request a user would make"
 - `internal/runner/runner_test.go` `TestInceptionTurnEndsTheSession` "BUG-010 AC-2: the inception prompt, the project step's brief, says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on"
 
 **Not proved by a test.** That a real opus session writes a good vision and items; the fake session only pushes an adapter and one item.
@@ -410,16 +415,20 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Steps.**
 
-1. `factory gate <ID>` (`internal/tools/gate.go`) checks the item's worktree as `done` does (`itemWorktree`) and that no tracked file there is modified, and that the adapter has `commands.gate`. It fetches the base's remote and merges the base's full ref with `--no-edit`; a conflict is aborted and named, and nothing is recorded. It runs the gate command with `/bin/sh -c` in the worktree and commits `<items_dir>/<ID>/gate.md` (`tool`, `command`, `sha` the merged head, `result`, `exit`, `tree`, `host`, `log`, `log_sha256`, `signed`, the last 30 lines) and the full output as `gate.log` beside it, in one commit, exiting 1 when the command failed. `signed` is read from the commit object (a `gpgsig` header) after the commit; when it differs from what `commit.gpgsign` predicted, that commit is amended with the corrected gate.md.
+1. `factory gate <ID>` (`internal/tools/gate.go`) checks the item's worktree as `done` does (`itemWorktree`) and that no tracked file there is modified, and that the adapter has `commands.gate`. It fetches the base's remote and merges the base's full ref with `--no-edit`; a conflict is aborted and named, and nothing is recorded. It runs the gate command with `/bin/sh -c` in the worktree and commits `<items_dir>/<ID>/gate.md` (`tool`, `command`, `sha` the merged head, `result`, `exit`, `tree`, `host`, `log`, `log_sha256`, `signed`, the last 30 lines) and the full output as `gate.log` beside it, in one commit, exiting 1 when the command failed. `signed` is read from the commit object (a `gpgsig` header) after the commit; when it differs from what `commit.gpgsign` predicted, that commit is amended with the corrected gate.md. Before the commit, whatever the gate's result, it runs `commands.smoke` when the adapter sets it, the same way, and records `smoke_command`, `smoke_sha`, `smoke_result`, `smoke_exit`, `smoke_log`, `smoke_log_sha256` and a `## Smoke` section with the last 30 lines, the full output as `smoke.log` in the same commit; with none set, `smoke_result: none` and "No smoke command is declared (commands.smoke)." The exit is the gate command's alone (D-033).
 2. `factory evidence <ID>` (`internal/tools/evidence.go`) checks the same, reads the item at the worktree's `HEAD`, finds each criterion's tests with `git grep` of `state.CriterionPattern` over `test_globs` (the names `built` counts), runs `commands.test` once per distinct line with `{paths}` or `{packages}` filled, and prints one row per `AC-n`: `file:line`s or `none`, and `pass`, `fail`, `none` or `not run (…)`. Then (`internal/tools/onbase.go`) it makes a detached scratch worktree in the temporary directory at `git merge-base HEAD <base>`, checks out over it every file at `HEAD` matching `test_globs` (listed with `git ls-files`), runs the same lines there and fills the `On base` column: `green`, `red (fails)` or `red (does not build)` (a failed line is run again as `commands.test_build` when the adapter has it), else `red (fails or does not build)`; a row the head could not run keeps its word. Under the table it lists the criteria green on the base as passing without the change, and the column's limits. It exits 1 when a row's head result is not `pass`; the base column never changes the exit.
-3. `factory pr <ID>` (`internal/tools/pr.go`, `forge.go`) builds the body from the template, `ship-notes.md`, the evidence, `gate.md` (current by `OnlyItemsChangedSince`), the tests verdict (`## Tests judge`: its sha and whether it covers the pushed head; with the judge running and no current pass, a draft whose Not checked names the commits outside `items_dir` since the verdict's sha, D-024) and Not checked, then through `tools.Forge`: with `github` it pushes and creates or edits the branch's open pull request with `gh` (a draft while anything is not green), then posts the `factory/gate` commit status on the pushed sha with `gh api`: `success` for a current pass, `failure` for a current fail, else `pending` with the reason, the description naming the command and the gate's sha7 (at most 140 bytes), the `target_url` gate.md at that sha; with `none` it commits `shipped.md` when it changed and pushes.
+3. `factory pr <ID>` (`internal/tools/pr.go`, `forge.go`) builds the body from the template, `ship-notes.md`, the evidence, `gate.md` (current by `OnlyItemsChangedSince`; the Gate section stops at the gate tail's closing fence), the smoke result (`## Smoke`, between Gate and Tests judge, from gate.md's `smoke_*` fields and Smoke section: a current pass of the adapter's own `commands.smoke` is green; none declared is said under Smoke and Not checked and is not a draft; a fail, a stale record, another command's or a record without `smoke_*` fields is a draft with a Not checked line, D-033 §4), the tests verdict (`## Tests judge`: its sha and whether it covers the pushed head; with the judge running and no current pass, a draft whose Not checked names the commits outside `items_dir` since the verdict's sha, D-024) and Not checked, then through `tools.Forge`: with `github` it pushes and creates or edits the branch's open pull request with `gh` (a draft while anything is not green), then posts the `factory/gate` commit status on the pushed sha with `gh api`: `success` for a current pass, `failure` for a current fail, else `pending` with the reason, the description naming the command and the gate's sha7 (at most 140 bytes), the `target_url` gate.md at that sha; with `none` it commits `shipped.md` when it changed and pushes.
 
-**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir` (gate.md and gate.log), so a current tests verdict stays current. Anyone with the branch can recompute gate.log's sha256, check `tree` against `git rev-parse <sha>^{tree}`, and verify a signed record with their own allowed signers; the tools never configure signing nor refuse an unsigned commit. The tools report the repository's own result; they grade nothing, and read no CI: `factory/gate` is written, never read, and `Engine.Of` reads no status; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted. The scratch worktree is removed (`git worktree remove --force`, then `prune`) on every path out, a failing test included; the item's worktree, branch and index are never touched.
+**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir` (gate.md, gate.log and smoke.log), so a current tests verdict stays current. Anyone with the branch can recompute gate.log's sha256, check `tree` against `git rev-parse <sha>^{tree}`, and verify a signed record with their own allowed signers; the tools never configure signing nor refuse an unsigned commit. The tools report the repository's own result; they grade nothing, and read no CI: `factory/gate` is written, never read, and `Engine.Of` reads no status; only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result, a failing smoke included: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted. The scratch worktree is removed (`git worktree remove --force`, then `prune`) on every path out, a failing test included; the item's worktree, branch and index are never touched.
 
 **Tests.**
 
 - `cmd/factory/ship_test.go` `TestGate` "T-013 AC-1: factory gate merges the base, runs the gate in the worktree and commits gate.md with the command, the sha and the last lines"
 - `cmd/factory/ship_test.go` `TestGate` "a failing gate is recorded as fail with its exit, committed, and exits 1"
+- `cmd/factory/ship_test.go` `TestGate` "T-018 AC-1: with commands.smoke set, factory gate runs it in the worktree after the gate and records the command, the sha, pass or fail and the last lines"
+- `cmd/factory/ship_test.go` `TestGate` "T-018 AC-1: with no smoke command declared, the gate record says so"
+- `cmd/factory/ship_test.go` `TestGate` "a smoke after a failing gate still runs and is recorded, and the gate exits 1"
+- `cmd/factory/ship_test.go` `TestGate` "a smoke command that leaves a child holding its output does not hang the gate"
 - `cmd/factory/ship_test.go` `TestGate` "T-022 AC-2: factory gate commits gate.log beside gate.md with the full output, and gate.md records its sha256, the tree and the host"
 - `cmd/factory/ship_test.go` `TestGate` "a gate that prints nothing records an empty log and no lines"
 - `cmd/factory/ship_test.go` `TestGate` "T-022 AC-3: with SSH signing configured, the gate record's commit passes git verify-commit and gate.md says signed: yes"
@@ -432,6 +441,10 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates"
 - `cmd/factory/ship_test.go` `TestPR` "T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit"
 - `cmd/factory/ship_test.go` `TestPR` "a stale gate record opens a draft and says so"
+- `cmd/factory/ship_test.go` `TestPR` "T-018 AC-2: factory pr carries the smoke result beside the evidence table, and a failing smoke still opens the pull request"
+- `cmd/factory/ship_test.go` `TestPR` "with no smoke command declared, the pull request says so under Smoke and Not checked"
+- `cmd/factory/ship_test.go` `TestPR` "a gate record from before the smoke, or for another smoke command, opens a draft"
+- `steps/steps_test.go` `TestTheTestsJudgeRunsTheSmokeCommand`
 - `cmd/factory/ship_test.go` `TestPR` "BUG-008 AC-1: with the tests judge running, factory pr opens or updates the pull request as a draft, naming under Not checked the commits outside items_dir since the verdict's sha, when no passing verdict is current at the head"
 - `cmd/factory/ship_test.go` `TestPR` "BUG-008 AC-1: a draft when the verdict is missing, a current fail, or stale through a base merge; not one when the adapter runs no tests judge"
 - `cmd/factory/ship_test.go` `TestPR` "BUG-008 AC-2: the body names the tests verdict's sha and says whether it covers the pushed head"
@@ -471,7 +484,37 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Not proved by a test.** The real GitHub query (the tests answer with a fake `gh`; checked by hand on this repository, where T-001 and T-015 read reworked by `4713978` and `a72f944`); a pull request with more than 100 commits, which under-counts.
 
-## 19. A session files a work item through the factory
+## 19. The owner runs the pinned benchmark
+
+**Trigger.** `make bench B=shareshed [O=dir] [BUDGET=80] [MAX=200]`.
+
+**Steps.**
+
+1. The `Makefile` builds `bin/factory` with `-X main.version=$(VERSION)` (a tag or `git describe`), then runs `go run ./tools/bench`.
+2. `bench` refuses an output directory inside the checkout that holds the benchmarks or inside its clone's main checkout, and one that is not empty (D-030 §2).
+3. It makes `origin.git` bare with one empty commit on `main`, clones it to `repo` (so `origin/HEAD` exists for inception's base), and gives the clone a git identity when the operator's git has none.
+4. It copies `benchmarks/<name>/brief.md`, and nothing else, beside the repository, and runs `factory --repo repo inception brief.md` (scenario 10).
+5. It reads inception's cost from the run log and runs `factory --repo repo --offline run --max MAX --budget <BUDGET less that cost>` (scenario 11); with nothing left it runs no step. Item worktrees land in `repo-worktrees` beside the repository.
+6. It clones origin's `main` to `result` and runs `benchmarks/<name>/holdout/run <result>` from the holdout directory, with `BENCH_SCRATCH=<out>/holdout-scratch` and a timeout (`-holdout-timeout`, 10m) that kills the holdout's process group. Its stdout is TAP: the plan line `1..N` is the total, a check it never reports is failed, and its exit status is recorded (D-030 §5).
+7. Then the result's own tests: its adapter's `commands.gate` with `sh -c`, and `go test -json ./...` counted when it is a Go module (D-031).
+8. It writes `report.json` (`benchmark`, `factory_version` from `factory version`, `started`, `finished`, `budget_usd`, `models` per step from the log, `items` and `total` from `runner.Report` and `runner.Totals`, the total's cycle time being the run's, from its first session to the end of its last `ship` that advanced (none when nothing shipped), `own_tests`, `holdout`, `error`) and prints `factory log`'s ITEM, STEPS, FIRST, RETRIES, COST and CYCLE per item and in total, a footnote when any step retried (BUG-009), `factory <version>`, `models: …`, and `own tests p/t  holdout p/t` on one line.
+
+**Guarantees.** No file of `benchmarks/<name>/holdout` is in the output directory, its repository, its origin or its worktrees. Nothing in the engine reads what the tool writes (D-001). It exits 0 once the report is written, whatever the holdout and the tests say; a failed inception or result clone still writes the report with `error` and exits 1 (D-032).
+
+**Tests.**
+
+- `tools/bench/bench_test.go` `TestBench` "T-016 AC-1: make bench builds a fresh repository and bare origin from the brief, runs inception and factory run within the budget, and never copies the holdout"
+- `tools/bench/bench_test.go` `TestBench` "the run gets the budget inception left"
+- `tools/bench/bench_test.go` `TestBench` "a budget inception spends runs no step"
+- `tools/bench/bench_test.go` `TestBench` "an output directory inside the factory checkout, or not empty, is refused and left alone"
+- `tools/bench/bench_test.go` `TestBenchReport` "T-016 AC-2: the run writes report.json and prints per item and in total steps, first-attempt steps, retries, cost and cycle time, the factory version, each step's model and the holdout's passed and total checks"
+- `tools/bench/bench_test.go` `TestBenchReport` "T-016 AC-3: a result whose own tests pass and whose holdout has a failing check shows both numbers side by side and exits 0"
+- `tools/bench/bench_test.go` `TestBenchReport` "a check the holdout never reports counts as failed, with its exit status"
+- `tools/bench/bench_test.go` `TestBenchReport` "an inception that fails still writes the report with its error and exits non-zero"
+
+**Not proved by a test.** A real run (about $52 plus the judges), which the owner runs when cutting a release; the `Makefile` target itself (checked by hand with the fake `claude` and `BENCH_DIR=tools/bench/testdata`). The ShareShed benchmark and its holdout are T-016's third stage; a holdout's timeout is not tested.
+
+## 20. A session files a work item through the factory
 
 **Trigger.** `bin/factory --allow-cmd gh --allow-cmd factory file "tea shops want a loyalty card"`, or `/sf-item <sentence>` run by hand in Claude Code.
 
@@ -508,5 +551,3 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
-| A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
-| A repository's smoke command runs at the gate and its result is in the pull request | The adapter's `commands`; `gate` and `pr` | T-018 | D-019 |

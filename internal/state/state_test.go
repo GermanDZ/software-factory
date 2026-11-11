@@ -620,3 +620,137 @@ func TestTestsJudge(t *testing.T) {
 		}
 	})
 }
+
+// TestWork is what counts as work on a branch (BUG-007, D-028): the
+// branch's tree against its merge-base with the base, outside items_dir,
+// less the files it adds under the adapter's decisions directory.
+func TestWork(t *testing.T) {
+	// setup files T-7 on main and pushes a claim with a plan on
+	// feat/T-7-x; withQuestions picks the plan.
+	setup := func(t *testing.T, plan string) *repo {
+		r := newRepo(t)
+		r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
+		r.commit("file")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "-c", "feat/T-7-x")
+		r.write("docs/work-items/T-7.md", item("T-7", "in-progress", "feature", "", "AC-1"))
+		r.write(planPath, plan)
+		r.commit("plan")
+		r.git("push", "-q", "-u", "origin", "feat/T-7-x")
+		return r
+	}
+	// onMain commits a code change on main and pushes it.
+	onMain := func(r *repo, path string) {
+		r.t.Helper()
+		r.git("switch", "-q", "main")
+		r.write(path, "package x\n")
+		r.commit("base " + path)
+		r.git("push", "-q", "origin", "main")
+	}
+	// mergeBase merges origin/main into the branch and pushes it.
+	mergeBase := func(r *repo) {
+		r.t.Helper()
+		r.git("switch", "-q", "feat/T-7-x")
+		r.git("fetch", "-q")
+		r.git("merge", "-q", "--no-ff", "-m", "merge base", "origin/main")
+		r.git("push", "-q")
+	}
+	const decisions = "decisions: docs/decisions\n"
+
+	t.Run("BUG-007 AC-1: a plan branch that merged the base reads planned, not building, after the base moves on", func(t *testing.T) {
+		r := setup(t, closedPlan)
+		onMain(r, "a.go")
+		mergeBase(r)
+		if s := r.state(r.parsed(decisions), "T-7"); s.State != Planned {
+			t.Fatalf("base at the merged commit: %+v", s)
+		}
+		onMain(r, "b.go") // the base gains a commit outside items_dir the branch lacks
+		if s := r.state(r.parsed(decisions), "T-7"); s.State != Planned || s.Next != "sf-build" {
+			t.Fatalf("base moved on: %+v", s)
+		}
+
+		// With owner questions open, the plan still goes to the questions
+		// judge rather than straight to the build.
+		q := setup(t, openPlan)
+		onMain(q, "a.go")
+		mergeBase(q)
+		onMain(q, "b.go")
+		if s := q.state(q.parsed(decisions), "T-7"); s.State != Questioned || s.Next != "sf-judge-questions" {
+			t.Fatalf("open questions, base moved on: %+v", s)
+		}
+	})
+
+	t.Run("BUG-007 AC-2: a branch with a commit of its own outside items_dir still reads building after it merges the base and the base moves on", func(t *testing.T) {
+		r := setup(t, closedPlan)
+		r.write("x.go", "package x\n")
+		r.commit("build")
+		r.git("push", "-q")
+		onMain(r, "a.go")
+		mergeBase(r)
+		onMain(r, "b.go")
+		if s := r.state(r.parsed(decisions), "T-7"); s.State != Building || s.Next != "sf-build" {
+			t.Fatalf("own work, base merged and moved on: %+v", s)
+		}
+	})
+
+	t.Run("BUG-007 AC-3: a branch that only adds decisions outside items_dir reads filing, not shipped, while its pull request is open", func(t *testing.T) {
+		r := newRepo(t)
+		r.write("docs/decisions/D-1.md", "# D-1\n")
+		r.commit("a decision")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "-c", "docs/T-9-file")
+		r.write("docs/work-items/T-9.md", item("T-9", "pending", "feature", "", "AC-1"))
+		r.write("docs/decisions/D-2.md", "# D-2\n")
+		r.commit("file T-9 with D-2")
+		r.git("push", "-q", "-u", "origin", "docs/T-9-file")
+		open := func(yml string) State {
+			a, err := adapter.Parse([]byte("items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+yml), "factory.yml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, err := New(r.dir, a, func(b string) (*PR, error) {
+				if b == "docs/T-9-file" {
+					return &PR{Number: 9, State: "OPEN", URL: "u9"}, nil
+				}
+				return nil, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r.state(e, "T-9")
+		}
+		if s := open(decisions); s.State != Filing {
+			t.Fatalf("an added decision: %+v", s)
+		}
+		// With no decisions directory in the adapter, the file is work.
+		if s := open(""); s.State != Shipped {
+			t.Fatalf("no decisions directory: %+v", s)
+		}
+		// Editing a decision the base already has is work.
+		r.write("docs/decisions/D-1.md", "# D-1, changed\n")
+		r.commit("edit D-1")
+		r.git("push", "-q")
+		if s := open(decisions); s.State != Shipped {
+			t.Fatalf("an edited decision: %+v", s)
+		}
+		// So is code beside an added decision.
+		r.git("reset", "-q", "--hard", "HEAD~1")
+		r.write("x.go", "package x\n")
+		r.commit("code")
+		r.git("push", "-q", "-f")
+		if s := open(decisions); s.State != Shipped {
+			t.Fatalf("a decision and code: %+v", s)
+		}
+	})
+
+	t.Run("a commit and its revert outside items_dir are not work", func(t *testing.T) {
+		r := setup(t, closedPlan)
+		r.write("docs/gotchas.md", "a trap\n")
+		r.commit("note")
+		r.git("revert", "--no-edit", "HEAD")
+		r.git("push", "-q")
+		if s := r.state(r.parsed(decisions), "T-7"); s.State != Planned {
+			t.Fatalf("commit and revert: %+v", s)
+		}
+	})
+}

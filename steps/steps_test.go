@@ -258,3 +258,65 @@ func TestTheTestsJudgeCarriesTheReviewersRubric(t *testing.T) {
 		}
 	}
 }
+
+// The tests judge runs the repository's smoke command itself, since it
+// usually judges before a gate record exists, and reads gate.md's Smoke
+// section when there is one (T-018, D-033 §5).
+func TestTheTestsJudgeRunsTheSmokeCommand(t *testing.T) {
+	s, err := Get("judge-tests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Render(Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items",
+		Cmd:  func(n string) string { return "`make " + n + "`" },
+		Tool: func(n string, args ...string) string { return "`factory " + n + " T-7`" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Run the smoke command, `make smoke`, from the worktree", "`docs/work-items/T-7/gate.md`", "`## Smoke`", "as a `smoke` row of the Criteria\ntable", "A failing smoke is a finding"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered judge-tests step lacks %q:\n%s", want, out)
+		}
+	}
+	if !slices.ContainsFunc(s.Judgment, func(j string) bool { return strings.Contains(j, "smoke command's result line") }) {
+		t.Errorf("the judge's judgment does not ask for the smoke's result line: %v", s.Judgment)
+	}
+}
+
+func TestTheInceptionStepAsksForASmokeCommand(t *testing.T) {
+	t.Run("T-018 AC-3: the rendered inception step tells the session to write a smoke command for a project that serves requests or renders pages, one that starts the application and makes at least one request a user would make", func(t *testing.T) {
+		s, err := Get("inception")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The Ctx Runner.Inception renders it with (internal/runner/runner.go).
+		out, err := s.Render(Ctx{ID: "", Base: "origin/main", Items: "docs/work-items",
+			Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: "main", Input: "brief.md"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		flat := strings.Join(strings.Fields(out), " ")
+		start, end := strings.Index(out, "```yaml"), strings.Index(out, "session:")
+		if start < 0 || end < start {
+			t.Fatalf("the rendered inception step has no adapter block:\n%s", out)
+		}
+		block := out[start:end]
+		for _, want := range []string{"\n     smoke: <for a project that serves requests or renders pages: start the application, make at least one request a user would make,", "stop what it started"} {
+			if !strings.Contains(block, want) {
+				t.Errorf("the adapter block lacks %q:\n%s", want, block)
+			}
+		}
+		for _, want := range []string{"and the smoke command. For a project that serves requests or renders pages, the smoke command starts the application and makes at least one request a user would make"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("the T-001 paragraph lacks %q:\n%s", want, out)
+			}
+		}
+		skill, err := os.ReadFile(filepath.Join("..", "skills", "sf-inception", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(skill), "smoke: <for a project that serves requests or renders pages") || !strings.Contains(string(skill), "makes a request a user would make") {
+			t.Errorf("skills/sf-inception/SKILL.md does not carry the smoke command")
+		}
+	})
+}

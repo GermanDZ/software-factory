@@ -30,6 +30,13 @@ Run `factory evidence $0` first and read its `On base` column: each criterion's
 tests run again on the base's code with the branch's tests laid over it. It
 answers what reading cannot; reason only about what it does not show.
 
+Run the smoke command, the adapter's `smoke` command, from the worktree (if that says the adapter names none, there is nothing to run). If the branch was cut before the command existed and lacks what it calls (a missing `make` target, say), that is not a failing smoke: say so in the verdict. The smoke command starts the
+application and makes a request a user would make. When
+`<items_dir>/$0/gate.md` is at the head, read its `## Smoke` section too.
+Put the smoke's result line in the verdict as a `smoke` row of the Criteria
+table, or say there that none is declared. A failing smoke is a finding unless
+the plan or the item says why it fails.
+
 For each AC-n of the item, try to refute it:
 
 1. Read its `On base` result in the evidence table. A test green on the base
@@ -102,3 +109,4 @@ ship step pushes after the gate. Change nothing else.
 - The verdict is fail exactly when a finding stands, and a pass says "no findings".
 - The sha is the head the judge reviewed, taken before the review began.
 - Only the verdict file changes, in one commit, not pushed; the judge reviews, it does not build.
+- The smoke command's result line is in the verdict, or the verdict says none is declared.

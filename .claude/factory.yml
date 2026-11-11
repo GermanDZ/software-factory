@@ -38,6 +38,7 @@ forge: github
 merge: owner
 commands:
   gate: make check
+  smoke: make smoke
   fast: make lint test
   test: go test -count=1 {packages}
   test_build: go test -count=1 -vet=off -run '^$' {packages}

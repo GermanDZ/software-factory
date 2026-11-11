@@ -675,11 +675,27 @@ func (e *Engine) exists(ref, path string) bool {
 	return err == nil
 }
 
-// hasWork: the branch has commits beyond the base that change anything
-// besides the work items themselves (filing and claiming an item is not work).
+// hasWork: the branch's tree differs from its merge-base with the base
+// outside items_dir, files it adds under the adapter's decisions directory
+// aside (D-028). It compares trees, not history, as OnlyItemsChangedSince
+// does: a merge of the base brings nothing the merge-base lacks, so it is
+// never work, and a commit with its revert is none either. Filing,
+// claiming or planning an item, or filing a decision beside it, is not work;
+// editing a decision the base has is.
 func (e *Engine) hasWork(ref string) bool {
-	out, err := git(e.Root, "rev-list", "--count", e.Adapter.Base+".."+ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
-	return err == nil && strings.TrimSpace(string(out)) != "0"
+	out, err := git(e.Root, "diff", "--no-renames", "--name-status", "-z", e.Adapter.Base+"..."+ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	if err != nil {
+		return false
+	}
+	dir := strings.Trim(e.Adapter.Decisions, "/")
+	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	for i := 0; i+1 < len(f); i += 2 {
+		if f[i] == "A" && dir != "" && strings.HasPrefix(f[i+1], dir+"/") {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // CriterionPattern is the extended regular expression a test file must

@@ -56,6 +56,7 @@ func (pr) Run(env Env) error {
 		ev.SHA = strings.TrimSpace(string(out))
 	}
 	gateText, gateOK, status := gateSection(env, wt, head)
+	smokeText, smokeOK, smokeLine := smokeSection(env, wt, head)
 	testsText, testsOK, testsLine := testsSection(env, wt, head, ev.SHA)
 	body, notChecked := "", []string{}
 	for _, p := range templatePaths {
@@ -80,12 +81,15 @@ func (pr) Run(env Env) error {
 	if !gateOK {
 		mine = append(mine, "- The gate: not a current pass (see Gate)")
 	}
+	if smokeLine != "" {
+		mine = append(mine, smokeLine)
+	}
 	if !testsOK {
 		mine = append(mine, "- The tests judge: "+testsLine)
 	}
 	mine = append(mine, "- CI on the forge: not read by the factory")
 	notChecked = append(mine, notChecked...)
-	body += "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+	body += "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
 
 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
 	s := Shipment{
@@ -93,7 +97,7 @@ func (pr) Run(env Env) error {
 		Base:   strings.TrimPrefix(adapter.Short(a.Base), remote+"/"),
 		Title:  fmt.Sprintf("%s: %s (%s)", typ, ev.Title, id),
 		Body:   body,
-		Draft:  !gateOK || !testsOK || ev.NotPassing() > 0,
+		Draft:  !gateOK || !smokeOK || !testsOK || ev.NotPassing() > 0,
 		SHA:    head,
 		Gate:   status,
 	}
@@ -109,7 +113,7 @@ func (pr) Run(env Env) error {
 	}
 	state := "ready"
 	if s.Draft {
-		state = "draft: the gate, the tests judge or a criterion is not green; see Not checked"
+		state = "draft: the gate, the smoke, the tests judge or a criterion is not green; see Not checked"
 	}
 	_, err = fmt.Fprintf(env.Stdout, "pr: pushed %s; %s (%s)\n", s.Branch, where, state)
 	return err
@@ -169,8 +173,8 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 	if !current {
 		text += " The record is stale: the branch changed since " + short + "."
 	}
-	if i := strings.Index(string(rest), "```"); i >= 0 {
-		text += "\n\n" + strings.TrimSpace(string(rest[i:]))
+	if tail, _ := splitGateBody(string(rest)); tail != "" {
+		text += "\n\n" + tail
 	}
 	// A record the gate tool did not write for the adapter's own gate
 	// command is shown, never counted as a pass.
@@ -193,6 +197,88 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 		st.Description = "result " + rec.Result + " is neither pass nor fail"
 	}
 	return text + "\n", current && ours && rec.Result == "pass", st
+}
+
+// splitGateBody splits gate.md's body into the gate's fenced tail and
+// what follows its closing fence (the ## Smoke section, T-018). The
+// closing fence is found by the opening one's length, which is longer
+// than any backtick run in the tail, so output that prints "## Smoke"
+// stays in the tail. A body with no fence gives two empties.
+func splitGateBody(rest string) (tail, after string) {
+	i := strings.Index(rest, "```")
+	if i < 0 {
+		return "", ""
+	}
+	n := i
+	for n < len(rest) && rest[n] == '`' {
+		n++
+	}
+	fence := rest[i:n]
+	j := strings.Index(rest[n:], "\n"+fence+"\n")
+	if j < 0 {
+		return strings.TrimSpace(rest[i:]), ""
+	}
+	end := n + j + 1 + len(fence)
+	return rest[i:end], strings.TrimSpace(rest[end:])
+}
+
+// smokeSection is the Smoke section from gate.md at head (T-018, D-033
+// §4), whether it lets the pull request be ready, and the Not checked
+// line, if any. A current pass of the adapter's own smoke command is ok;
+// no smoke declared, recorded as none, is ok with a Not checked line
+// saying so; anything else (a fail, a stale record, another command's,
+// no record, or a record from before the smoke) is not ok. Like the gate,
+// it only makes the pull request a draft; pr never refuses for it.
+func smokeSection(env Env, wt, head string) (text string, ok bool, line string) {
+	a := env.Engine.Adapter
+	rel := path.Join(a.ItemsDir, env.Vars.ID, "gate.md")
+	declared := strings.TrimSpace(a.Commands["smoke"])
+	b, err := git(wt, "show", head+":"+rel)
+	if err != nil {
+		if declared == "" {
+			return "No smoke command is declared (commands.smoke).\n", true, "- The running application: no smoke command is declared"
+		}
+		return "No gate record (" + rel + "), so no smoke result: run factory gate " + env.Vars.ID + ".\n", false, "- The smoke: no result (no gate record)"
+	}
+	var rec GateRecord
+	rest, err := items.Frontmatter(b, &rec)
+	if err != nil {
+		return "The gate record " + rel + " does not parse: " + err.Error() + ".\n", false, "- The smoke: the gate record does not parse"
+	}
+	if rec.SmokeResult == "" {
+		return "The gate record has no smoke result: it predates commands.smoke; run factory gate " + env.Vars.ID + " again.\n", false, "- The smoke: the gate record has no smoke result"
+	}
+	if rec.SmokeResult == "none" {
+		if declared == "" {
+			return "No smoke command is declared (commands.smoke).\n", true, "- The running application: no smoke command is declared"
+		}
+		return "The gate record ran no smoke, but the adapter declares `" + declared + "`: run factory gate " + env.Vars.ID + " again.\n", false, "- The smoke: not run by the gate record"
+	}
+	short := rec.SmokeSHA
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	text = fmt.Sprintf("`%s` at %s: %s (exit %d).", rec.SmokeCommand, rec.SmokeSHA, rec.SmokeResult, rec.SmokeExit)
+	current := env.Engine.OnlyItemsChangedSince(rec.SmokeSHA, head)
+	ours := rec.Tool == "gate" && rec.SmokeCommand == declared
+	switch {
+	case !ours:
+		text += " It is not a record of the adapter's smoke command."
+		line = "- The smoke: the gate record is not a record of the adapter's smoke command"
+	case !current:
+		text += " The record is stale: the branch changed since " + short + "."
+		line = "- The smoke: the record is stale (the branch changed since " + short + ")"
+	case rec.SmokeResult == "pass":
+		ok = true
+	default:
+		line = fmt.Sprintf("- The smoke: `%s` %s (exit %d) at %s", cell(rec.SmokeCommand), rec.SmokeResult, rec.SmokeExit, short)
+	}
+	if _, after := splitGateBody(string(rest)); after != "" {
+		if i := strings.Index(after, "```"); i >= 0 {
+			text += "\n\n" + strings.TrimSpace(after[i:])
+		}
+	}
+	return text + "\n", ok, line
 }
 
 // maxUnjudged caps the commits a stale verdict's Not checked line names.

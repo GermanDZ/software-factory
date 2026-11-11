@@ -20,7 +20,7 @@ Second `/code-review`, left for follow-up work (each is a behaviour gap or clean
 - The step never says what to do when the push of `docs/<ID>-file` is refused because another filer took the id (`steps/item.md`). Left: needs a step change and re-judging; worth an item.
 - `filed` takes the sorted-first new id, so concurrent filers can report the same id (`runner.go:476`). Left: concurrent filers out of scope, as above.
 - The session runs in `--repo`, not necessarily the main checkout (`runner.go:433`). Left: tests use the main clone; `Step` uses `mainWorktree`, so a follow-up should do the same.
-- The session may be denied writes to a worktree outside its cwd under non-auto permission modes (`steps/item.md:41`). Left: no real session was run (scenario 19, Not proved by a test); check on first real use.
+- The session may be denied writes to a worktree outside its cwd under non-auto permission modes (`steps/item.md:41`). Left: no real session was run (scenario 20, Not proved by a test); check on first real use.
 - A fetch or engine-read error after the session is reported as "did not leave a new item" (`runner.go:441`). Left: the retry is a manual `factory file`, which the step's duplicate check covers.
 - The filing log entry carries the new id, so `factory log` counts it in that item's row and cycle (`runner.go:446`). Left: D-013 definition to revisit; worth an item.
 - With no `next_id` command the rendered step 2 reads awkwardly (`steps/item.md:34`). Left: the fallback is still in the sentence; wording fix.
