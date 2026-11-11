@@ -26,7 +26,8 @@ Work in the worktree it names.
 
 Build every stage the plan has left, in the plan's order: each stage whose
 criteria no test names yet. `built` needs a test naming every criterion, so a
-session that stops after one stage leaves the item short. When a stage is named, build only that stage. For a bug, state the
+session that stops after one stage leaves the item short. When a stage is named, build only that stage.
+For a bug, state the
 cause in two sentences with file:line before changing code.
 
 If the item is refuted, the tests judge's findings, in the notes above or in
@@ -41,7 +42,7 @@ doesn't count. The test must reach the system (a request, a persisted record, a
 real file, the real binary) and assert on output the code produced, not on a
 value the test supplied.
 
-Finish every stage before you end the turn, committing as each one goes green.
+Finish every stage you were asked to build before you end the turn, committing as each one goes green.
 Don't stop between criteria or stages to report progress or offer to carry
 on. Stop early only for an owner question the plan doesn't answer or a check
 you can't make green, and say which.
