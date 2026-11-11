@@ -20,7 +20,7 @@ A human states intent as a spec. An agent plans it into small tasks, builds each
 ## Not yet, worth doing
 
 - **Evidence from the running app**: Playwright screenshots, preview URLs (Microsoft); per-feature QA against the running app (Factory). A `smoke` command in the adapter, and screenshots in the ship evidence.
-- **Work the agents file**: follow-ups and tech debt found while building (InterCode). An `sf-item` step that a session may call, landing as `pending` items the owner orders.
+- **Work the agents file**: follow-ups and tech debt found while building (InterCode). The `sf-item` step (T-003) is the start: a session files one `pending` item on a pushed `docs/<ID>-file` branch, with a free id, for the owner to order; a session calling it on its own while building is not done yet.
 - **Feedback from production** (Microsoft's SRE agent, InterCode's incident stage): out of scope until a project deploys.
 
 ## Second read, 2026-11-10: where the field moved, and where this factory stands

@@ -226,7 +226,9 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 **Tests.**
 
 - `steps/steps_test.go` `TestSkillsInSync`
+- `steps/steps_test.go` `TestSkillsInSync` "T-003 AC-1: skills/sf-item/SKILL.md is generated from steps/item.md, and go test ./steps fails when they differ"
 - `steps/steps_test.go` `TestStepsMatchTheGraph`
+- `steps/steps_test.go` `TestTheItemStepTakesAFreeID` "T-003 AC-2: the rendered step tells the session to take the id from the adapter's next_id command when it names one, and otherwise from the highest id in items_dir plus one across the base and every branch"
 
 ## 10. A new repository starts from a stakeholder brief
 
@@ -472,6 +474,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
+| `factory file "<sentence>"` runs the `sf-item` step in the main checkout and is judged by a new item on the base or a pushed branch named after it | `runner.File`, `cmd/factory`, a project-step brief | T-003 stage 2 | D-035 |
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008, after T-016 and T-019 (D-019) | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools (the tools are scenarios 12 and 17) | T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
