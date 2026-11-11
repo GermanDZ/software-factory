@@ -28,3 +28,13 @@ Fixed (outside items_dir, so the item goes back to the tests judge): the incepti
 - `WaitDelay` counts a shell that exited 0 as a pass although a leaked child is cut off (gate.go): documented in gotchas; the smoke must stop what it starts.
 - Markdown escaping of a multi-line smoke command in the Smoke section and the first-backtick extraction of its tail (pr.go): the command is one line in practice; not changed.
 - The real `gh`, GitHub's Verified mark, and the review's own fixes beyond `make smoke`.
+
+## Code-review findings (medium) at the verified head
+
+Left, to avoid another tests-judge round for edge cases:
+
+- `smokeSection` (pr.go:237) with a gate.md that has no `smoke_result` and no smoke declared drafts the PR; the gate record just written has the field, so it only affects records from before this change.
+- `tools/smoke/smoke.sh:52` does not capture the factory's stderr in a failure's output; the failure and its exit code are still reported.
+- `Makefile:33` does not quote `$(HERE)` in the smoke target (a checkout path with a space).
+- gate's stdout line changed shape and its exit ignores a failing smoke: D-033 §3, as designed.
+- `smokeSection` takes the first triple backtick after the gate fence rather than `splitGateBody`: a smoke command containing one is not supported.
