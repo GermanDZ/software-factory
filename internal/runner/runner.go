@@ -216,7 +216,10 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		res.To = now.State
 		entry.Reached, entry.Missing = string(now.State), now.Missing
-		if slices.Contains(st.To, string(now.State)) {
+		// A to state counts only once the engine no longer names this
+		// step as next: a judge routed through the next step leaves the
+		// state as it found it, verdict or not (D-037).
+		if slices.Contains(st.To, string(now.State)) && now.Next != st.Skill {
 			entry.Outcome = "advanced"
 			res.Advanced = true
 			r.record(entry)

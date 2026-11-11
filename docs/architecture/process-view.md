@@ -80,7 +80,7 @@ sequenceDiagram
         alt the engine or Of fails
             R->>L: runs.jsonl outcome stuck, error, nothing reached
             Note over R: the step returns the error (BUG-003)
-        else state in step.to
+        else state in step.to, and next is not the step's own skill (D-037)
             R->>L: runs.jsonl outcome advanced
         else state in step.back, not the one it started at
             R->>L: runs.jsonl outcome sent back
@@ -135,7 +135,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 ### Invariants a change must not break
 
 - **Stateless processes.** Killing any `factory` process at any point loses nothing; the next run re-derives everything. New features keep their memory in the repository or the forge, not in a process.
-- **Judge after, by state.** The runner decides whether a step worked only by reading a fresh engine after the session (D-003).
+- **Judge after, by state.** The runner decides whether a step worked only by reading a fresh engine after the session (D-003): its `State`, and its `Next`, since a step whose own skill is still next has not advanced even at a `to` state (D-037).
 - **The engine runs no repository command.** The state function never runs a test, linter or gate; sessions and (planned) tools do, and the engine reads what they leave (D-001, D-007).
 - **One session per item at a time, in its own worktree.** Two sessions never share a worktree.
 - **Optional.** Any skill runs by hand in Claude Code, and a fix in an outage may skip the factory entirely; the engine reads the result the same way.
@@ -147,7 +147,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | To add | Plug in at |
 |---|---|
 | Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
-| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017) |
+| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
 | Parallel steps in one run (T-006, parked by D-019: the platform runs sessions in parallel) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
 | Per-step model overrides (T-010) | Where `claude` builds `--model` and `--effort`, from the adapter |
 
