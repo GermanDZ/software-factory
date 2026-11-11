@@ -14,6 +14,7 @@ judgment:
   - The first milestone is the smallest set of items that lets a real user get the core value end to end; everything else is a later milestone or left in the vision.
   - Each item fits one session and has 1–5 criteria a test can reach from outside (an HTTP request, a persisted record, a page the server renders), stated from the user's side.
   - The repository works for an agent from the first item, with one command for the gate, tests that run offline, and a written process.
+  - A project that serves requests or renders pages has a smoke command that starts it and makes a request a user would make.
   - Every call a later session would reopen (stack, storage, auth) is a decision with its reasons, marked "(agent's choice)" when the brief didn't make it.
 ---
 
@@ -61,6 +62,7 @@ write application code; the first work item does that.
      gate: <the one command that runs lint, every test and the build>
      fast: <a quick check: lint and the unit tests>
      test: <run the tests in {paths}>
+     smoke: <for a project that serves requests or renders pages: start the application, make at least one request a user would make, check the answer, stop what it started; exit non-zero on a wrong answer and bound its own wait>
    session:
      allowed_tools: [<Bash patterns for the stack's tools, e.g. "Bash(make:*)">]
      max_budget_usd: 10
@@ -68,8 +70,12 @@ write application code; the first work item does that.
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,
    dependencies set. `T-001` is a chore that creates the skeleton: the app that
-   starts and serves one page, the gate command, and one test that reaches the
-   running server. Each later item is one capability a user can see, small
+   starts and serves one page, the gate command, one test that reaches the
+   running server, and the smoke command. For a project that serves requests or
+   renders pages, the smoke command starts the application and makes at least
+   one request a user would make, as a user would make it, and checks the
+   answer; it stops what it started (`trap 'kill $pid' EXIT`) and bounds its
+   own wait, since `factory gate` runs it after the gate and sets no timeout. Each later item is one capability a user can see, small
    enough for one session. Put what M1 leaves out in later milestones only when
    it is clear; otherwise leave it in the vision.
 6. Commit as `docs: inception from the stakeholder brief` and push:

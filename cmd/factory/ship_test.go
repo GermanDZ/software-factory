@@ -1176,6 +1176,97 @@ func TestPR(t *testing.T) {
 		}
 	})
 
+	t.Run("T-018 AC-2: factory pr carries the smoke result beside the evidence table, and a failing smoke still opens the pull request", func(t *testing.T) {
+		for _, c := range []struct {
+			name, smoke, marker, result string
+			draft                       bool
+		}{
+			{"a passing smoke", "echo SMOKE-OK", "SMOKE-OK", "pass (exit 0)", false},
+			{"a failing smoke", "echo SMOKE-BAD; exit 4", "SMOKE-BAD", "fail (exit 4)", true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				w, _, branch := shipPRRepo(t, "  smoke: \""+c.smoke+"\"\n")
+				gateSHA := claimGit(w, "rev-parse", branch+"^")
+				env, logFile, bodyFile := shipGH(t)
+				out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
+				if code != 0 {
+					t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+				}
+				calls := shipRead(t, logFile)
+				if !strings.Contains(calls, "pr create --head "+branch) {
+					t.Fatalf("the pull request was not opened:\n%s", calls)
+				}
+				if strings.Contains(calls, "--draft") != c.draft {
+					t.Errorf("draft is %v, want %v:\n%s", !c.draft, c.draft, calls)
+				}
+				body := shipRead(t, bodyFile)
+				ev, gate, smoke, tests := strings.Index(body, "## Evidence"), strings.Index(body, "## Gate"), strings.Index(body, "## Smoke"), strings.Index(body, "## Tests judge")
+				if ev < 0 || gate < ev || smoke < gate || tests < smoke {
+					t.Fatalf("the body's sections are not Evidence, Gate, Smoke, Tests judge in order (%d %d %d %d):\n%s", ev, gate, smoke, tests, body)
+				}
+				if strings.Contains(body[gate:smoke], c.marker) {
+					t.Errorf("the Gate section holds the smoke's output:\n%s", body[gate:smoke])
+				}
+				sec := body[smoke:tests]
+				for _, want := range []string{"`" + c.smoke + "`", gateSHA, c.result, c.marker} {
+					if !strings.Contains(sec, want) {
+						t.Errorf("the Smoke section lacks %q:\n%s", want, sec)
+					}
+				}
+				notChecked := body[strings.Index(body, "## Not checked"):]
+				if strings.Contains(notChecked, "The smoke") != c.draft {
+					t.Errorf("Not checked names the smoke: %v, want %v:\n%s", !c.draft, c.draft, notChecked)
+				}
+			})
+		}
+		t.Run("forge none: shipped.md holds the same Smoke section", func(t *testing.T) {
+			w, _, branch := shipPRRepo(t, "  smoke: \"echo SMOKE-BAD; exit 4\"\nforge: none\n")
+			if out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1"); code != 0 {
+				t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+			}
+			rec := claimGit(w, "show", branch+":docs/work-items/T-1/shipped.md")
+			sec := rec[strings.Index(rec, "## Smoke"):]
+			if !strings.Contains(sec, "SMOKE-BAD") || !strings.Contains(sec, "fail (exit 4)") || !strings.Contains(rec, "- The smoke:") {
+				t.Errorf("shipped.md lacks the failing smoke:\n%s", rec)
+			}
+		})
+	})
+
+	t.Run("with no smoke command declared, the pull request says so under Smoke and Not checked", func(t *testing.T) {
+		w, _, _ := shipPRRepo(t, "")
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); strings.Contains(calls, "--draft") {
+			t.Errorf("no smoke declared opened a draft:\n%s", calls)
+		}
+		body := shipRead(t, bodyFile)
+		for _, want := range []string{"## Smoke\n\nNo smoke command is declared (commands.smoke).", "- The running application: no smoke command is declared"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the body lacks %q:\n%s", want, body)
+			}
+		}
+	})
+
+	t.Run("a gate record from before the smoke, or for another smoke command, opens a draft", func(t *testing.T) {
+		w, wt, _ := shipPRRepo(t, "  smoke: \"echo SMOKE-OK\"\n")
+		rel := "docs/work-items/T-1/gate.md"
+		b := shipRead(t, filepath.Join(wt, rel))
+		toolsWrite(t, wt, rel, strings.Replace(b, "smoke_command: echo SMOKE-OK", "smoke_command: echo OTHER", 1), 0o644)
+		toolsGit(t, wt, "commit", "-qam", "docs(T-1): another smoke")
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); !strings.Contains(calls, "--draft") {
+			t.Errorf("a record of another smoke command did not open a draft:\n%s", calls)
+		}
+		if body := shipRead(t, bodyFile); !strings.Contains(body, "not a record of the adapter's smoke command") {
+			t.Errorf("the Smoke section does not say the record is another command's:\n%s", body)
+		}
+	})
+
 	t.Run("T-013 AC-3: with forge none, factory pr commits shipped.md with the same sections and pushes; run again it adds no commit", func(t *testing.T) {
 		w, wt, branch := shipPRRepo(t, "forge: none\n")
 		env, logFile, _ := shipGH(t)
