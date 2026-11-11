@@ -1020,7 +1020,7 @@ func TestPR(t *testing.T) {
 				shipVerdict(t, wt, "fail")
 			}, true, "the tests judge failed"},
 			// A clean base merge alone keeps the verdict current (T-029,
-			// D-040); a commit of the branch's own after it does not.
+			// D-041); a commit of the branch's own after it does not.
 			{"a commit of the branch's own after a base merge", "", func(t *testing.T, w, wt string) {
 				shipCodeOnMain(t, w, "base.txt", "code on main")
 				if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {

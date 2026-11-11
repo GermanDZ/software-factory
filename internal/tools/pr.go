@@ -350,7 +350,7 @@ func cleanMergeOf(env Env, wt, c string, parents []string) bool {
 // leaves the body as it was. It reads the verdict as Engine.tested does: Engine.Verdict,
 // and current while the branch's own change outside items_dir is the one
 // the judge saw, a clean merge of the base included
-// (Engine.OwnWorkUnchangedSince, D-040). With the adapter's judges not
+// (Engine.OwnWorkUnchangedSince, D-041). With the adapter's judges not
 // naming tests no verdict is read and it counts as ok, as for the state.
 // Like the gate record, it only makes the pull request a draft; pr never
 // refuses for it (D-001, D-021 §4).

@@ -730,7 +730,7 @@ func TestTestsJudge(t *testing.T) {
 			stale(t, r, "the base's side")
 		})
 		// A resolution that leaves the tree outside items_dir the one the
-		// judge saw is that code, as a revert to it is (D-017 §1, D-040 §2).
+		// judge saw is that code, as a revert to it is (D-017 §1, D-041 §2).
 		t.Run("a conflict resolved to the judged tree stays current", func(t *testing.T) {
 			r := conflict(t, "package x\n// two, the branch's\n// three\n// four\n// five\n// six\n")
 			if s := r.state(r.parsed(""), "T-7"); s.State != Verified {

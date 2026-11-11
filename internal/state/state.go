@@ -577,7 +577,7 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 // that only file, plan or record (the record's own commit among them): the
 // gate and smoke records (T-013, T-018) and the spec judge's (T-008). It
 // compares trees, not history, with hasWork's pathspec, so a base merge that
-// brings code makes it false (D-017 §1, D-040 §4). The tests verdict's rule
+// brings code makes it false (D-017 §1, D-041 §4). The tests verdict's rule
 // is OwnWorkUnchangedSince, which starts from this one.
 func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	sha = strings.ToLower(strings.TrimSpace(sha))
@@ -592,7 +592,7 @@ func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == ""
 }
 
-// OwnWorkUnchangedSince is the tests verdict's currency (D-040): sha, 7 to
+// OwnWorkUnchangedSince is the tests verdict's currency (D-041): sha, 7 to
 // 64 hex digits, names a commit, and what the branch itself changed outside
 // items_dir is what the judge saw there. It holds when
 // OnlyItemsChangedSince does, and when ref's tree outside items_dir equals
