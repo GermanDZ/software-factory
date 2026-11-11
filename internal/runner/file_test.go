@@ -133,6 +133,28 @@ func TestFileReadsANewItem(t *testing.T) {
 		}
 	})
 
+	t.Run("an item another clone pushed before the session is known, not taken for the session's filing", func(t *testing.T) {
+		r, root := setup(t, "nothing")
+		other := filepath.Join(root, "other")
+		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		sh(t, other, "git", "config", "user.email", "t@example.com")
+		sh(t, other, "git", "config", "user.name", "t")
+		if err := os.WriteFile(filepath.Join(other, "docs/work-items/T-3.md"), []byte("---\nid: T-3\ntitle: filed elsewhere\nstatus: pending\nkind: feature\npriority: low\nacceptance: [\"AC-1 something\"]\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, other, "git", "add", "-A")
+		sh(t, other, "git", "commit", "-qm", "docs(T-3): file work item")
+		sh(t, other, "git", "push", "-q", "origin", "main")
+
+		id, err := r.File("an idea already covered")
+		if err == nil || !strings.Contains(err.Error(), "no new item") {
+			t.Fatalf("file: %q, %v; want stuck with \"no new item\", not T-3 advanced", id, err)
+		}
+		if e := lastEntry(t, r); e.Item != "-" || e.Outcome != "stuck" {
+			t.Errorf("run log entry %+v: want - stuck", e)
+		}
+	})
+
 	t.Run("a new item file that does not parse is stuck with the parse error", func(t *testing.T) {
 		r, root := setup(t, "branch")
 		bad := strings.Replace(fakeFile, "kind: feature", "kind: [", 1)

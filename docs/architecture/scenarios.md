@@ -478,7 +478,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 **Steps.**
 
 1. `cmd/factory` loads the adapter and builds the engine, as `step` does, then finds the plugin (`withPlugin`).
-2. `runner.File` notes every id the engine reads and renders the `item` step with `brief.Project`: `brief.TurnEnds`, the step with the sentence, the adapter's commands and tools, the judgment, the adapter's `read_first` for `all` and `item` read at the base, the commands.
+2. `runner.File` fetches, builds the engine, notes every id it reads and renders the `item` step with `brief.Project`: `brief.TurnEnds`, the step with the sentence, the adapter's commands and tools, the judgment, the adapter's `read_first` for `all` and `item` read at the base, the commands.
 3. One opus session at medium effort runs in the main checkout. It reads the vision and the roadmap and stops if an item covers it; takes the id from the adapter's `next_id` command, else `factory next-id <PREFIX>` (the highest id in `items_dir` plus one across the base, every branch and every worktree); adds a worktree of its own for `docs/<ID>-file` from the base, outside `<worktrees>/<ID>`; writes the item with its questions and draft decisions in Notes; commits, pushes, opens the pull request; removes the worktree.
 4. `runner.File` fetches, builds a fresh engine, and succeeds only when an id it did not read before is on the base or held by a branch under `refs/remotes/origin/` named after it; `factory file` prints it. Anything else is stuck, logged, and an error. With the pull request open the item reads `filing` (scenario 5).
 
@@ -488,6 +488,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 - `internal/runner/file_test.go` `TestFileReadsANewItem` "T-003 AC-3: factory file runs the step in the main checkout and succeeds only when the engine afterwards reads a new item on the base or on a pushed branch named after it"
 - `internal/runner/file_test.go` `TestFileReadsANewItem` "a new item file that does not parse is stuck with the parse error"
+- `internal/runner/file_test.go` `TestFileReadsANewItem` "an item another clone pushed before the session is known, not taken for the session's filing"
 - `cmd/factory/file_test.go` `TestFileCommand` "T-003 AC-3: factory file runs the step in the repository's main checkout, prints the new id, and status then reads the item on its pushed branch"
 - `cmd/factory/file_test.go` `TestFileCommand` "a session that files nothing makes factory file fail"
 - `cmd/factory/file_test.go` `TestFileCommand` "file takes exactly one sentence"
