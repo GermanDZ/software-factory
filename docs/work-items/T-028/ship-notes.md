@@ -1,3 +1,11 @@
+# T-028 ship notes
+
+The build now runs `/code-review` before it ends, and a verified ship reviews only the commits the tests judge has not seen (D-039).
+
+Test plan: `factory gate T-028` (make check and make smoke, both pass at 09ef1ad). The tests verdict (pass at 7872edc) holds for the head. No commit outside `docs/work-items` follows it, so the ship ran no `/code-review` and no `sf-ac-reviewer`. The verdict has no findings.
+
+Gotchas: see the steps-and-skills entry on the build reviewing and the ship reviewing only what the judge has not seen.
+
 ## Not checked
 
 - The build's `/code-review` (medium) found that a fix the ship commits after its own review gets no `/code-review` later. A verified ship sees no commit since the new verdict's sha. Left: the tests judge sees that fix before the ship runs again, and the next items' run log will show whether it matters (D-039 §4).
