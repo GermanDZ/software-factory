@@ -595,11 +595,12 @@ func TestTestsJudgeBrief(t *testing.T) {
 			// The other case: no verdict holds for the head.
 			"Otherwise",
 			"start the sf-ac-reviewer agent with the item id",
-			// Code review runs either way.
-			"Either way, run `/code-review`",
+			// With no judge, the ship reviews the whole branch (T-028).
+			"start the sf-ac-reviewer agent with the item id, and run `/code-review` on the branch",
 		}
+		flatText := strings.Join(strings.Fields(b.Text), " ") // a reflowed step still matches
 		for _, w := range want {
-			if !strings.Contains(b.Text, w) {
+			if !strings.Contains(flatText, w) {
 				t.Errorf("ship brief lacks %q:\n%s", w, b.Text)
 			}
 		}
@@ -607,10 +608,69 @@ func TestTestsJudgeBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range []string{"`factory state $0`", "reads `verified`", "`<items_dir>/$0/judgments/tests.md`", "don't start the sf-ac-reviewer agent", "start the sf-ac-reviewer agent with the item id", "Either way, run `/code-review`"} {
-			if !strings.Contains(string(skill), w) {
+		for _, w := range []string{"`factory state $0`", "reads `verified`", "`<items_dir>/$0/judgments/tests.md`", "don't start the sf-ac-reviewer agent", "start the sf-ac-reviewer agent with the item id", "run `/code-review` on the branch"} {
+			if !strings.Contains(strings.Join(strings.Fields(string(skill)), " "), w) {
 				t.Errorf("skills/sf-ship/SKILL.md lacks %q", w)
 			}
+		}
+	})
+
+	t.Run("T-028 AC-2: The ship brief reviews only what the tests judge has not seen as reviewed: it runs /code-review on the commits since the build's review, and says that a finding it leaves rather than fixes goes under Not checked without sending the branch back.", func(t *testing.T) {
+		_, dir := testsFixture(t)
+		e := judge(t, dir, "pass", "no findings")
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-ship" || b.State.State != state.Verified {
+			t.Fatalf("step %s from %s, want sf-ship from verified", b.Step.Skill, b.State.State)
+		}
+		flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+		text := flat(b.Text)
+		verified := strings.Index(text, "If it reads `verified`")
+		otherwise := strings.Index(text, "Otherwise (no judge runs here)")
+		if verified < 0 || otherwise < verified {
+			t.Fatalf("the ship brief lacks the verified and no-judge cases in order (%d, %d):\n%s", verified, otherwise, b.Text)
+		}
+		onVerified := text[verified:otherwise]
+		for _, w := range []string{
+			"since the verdict's `sha`",
+			"`git log --first-parent --no-merges --oneline <sha>..HEAD -- . ':(exclude)docs/work-items'`",
+			"the judge saw this head's code), don't run `/code-review`, and say so",
+			"run `/code-review` on the commits since the verdict's `sha` only",
+		} {
+			if !strings.Contains(onVerified, w) {
+				t.Errorf("the ship brief's verified case lacks %q:\n%s", w, onVerified)
+			}
+		}
+		for _, w := range []string{
+			"A finding you leave rather than fix goes, with the reason, as a list item under `## Not checked` in `docs/work-items/T-7/ship-notes.md`, and does not send the branch back",
+			"keeping the build's `## Not checked` lines",
+		} {
+			if !strings.Contains(text, w) {
+				t.Errorf("the ship brief lacks %q:\n%s", w, b.Text)
+			}
+		}
+		if strings.Contains(text, "Either way, run `/code-review`") {
+			t.Errorf("the ship brief still reviews the whole branch either way:\n%s", b.Text)
+		}
+
+		raw, err := os.ReadFile("../../skills/sf-ship/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		skill := flat(string(raw))
+		for _, w := range []string{
+			"`git log --first-parent --no-merges --oneline <sha>..HEAD -- . ':(exclude)<items_dir>'`",
+			"don't run `/code-review`",
+			"under `## Not checked` in `<items_dir>/$0/ship-notes.md`, and does not send the branch back",
+		} {
+			if !strings.Contains(skill, w) {
+				t.Errorf("skills/sf-ship/SKILL.md lacks %q", w)
+			}
+		}
+		if strings.Contains(skill, "Either way, run `/code-review`") {
+			t.Errorf("skills/sf-ship/SKILL.md still reviews the whole branch either way")
 		}
 	})
 }
@@ -631,5 +691,40 @@ func TestHeading(t *testing.T) {
 		if ok != c.ok || got != c.want {
 			t.Errorf("Heading(%q) = %q, %v; want %q, %v", c.frag, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+func TestProjectBrief(t *testing.T) {
+	e := fixture(t, "docs/decisions")
+	e.Adapter.Commands["next_id"] = "make next-id P={prefix}"
+	e.Adapter.ReadFirst = adapter.ReadList{"all": {"CLAUDE.md"}, "item": {"docs/decisions.md#D-2 — another"}}
+	st, text, err := Project(e, "item", "tea shops want a loyalty card")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Skill != "sf-item" {
+		t.Errorf("step %q, want sf-item", st.Skill)
+	}
+	for _, want := range []string{
+		"# sf-item\n\n" + TurnEnds,
+		"File a work item for: tea shops want a loyalty card",
+		"Take the id from `make next-id P={prefix}` with that prefix",
+		"## What good looks like",
+		"- `CLAUDE.md`\n",
+		"### `docs/decisions.md#D-2 — another`",
+		"- next_id: `make next-id P={prefix}`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the item step's brief lacks %q:\n%s", want, text)
+		}
+	}
+	if _, _, err := Project(e, "build", "x"); err == nil {
+		t.Error("an item's step rendered as a project step")
+	}
+	if _, err := Build(e, "T-2", "item"); err == nil || !strings.Contains(err.Error(), `run factory file "<sentence>"`) {
+		t.Errorf("brief --step item: %v, want it to name factory file", err)
+	}
+	if _, err := Build(e, "T-2", "inception"); err == nil || !strings.Contains(err.Error(), "run factory inception <brief.md>") {
+		t.Errorf("brief --step inception: %v, want it to name factory inception", err)
 	}
 }

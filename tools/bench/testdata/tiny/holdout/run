@@ -1,0 +1,13 @@
+#!/bin/sh
+# The tiny benchmark's holdout, a fixture for tools/bench's tests: three
+# checks against the result whose path is $1, the second of which no build
+# of the tiny brief passes. FAKE_HOLDOUT=short stops after two checks with
+# exit 3. Its marker file must never reach the generated repository.
+r=$1
+cat secret.txt > /dev/null || exit 9
+: > "$BENCH_SCRATCH/ran" || exit 8
+echo '1..3'
+if [ -f "$r/go.mod" ]; then echo 'ok 1 - the result is a Go module'; else echo 'not ok 1 - the result is a Go module'; fi
+if [ -f "$r/docs/teas.md" ]; then echo 'ok 2 - the tea list is published'; else echo 'not ok 2 - the tea list is published'; fi
+[ "$FAKE_HOLDOUT" = short ] && exit 3
+if grep -q 'status: done' "$r/docs/work-items/T-001.md"; then echo 'ok 3 - the skeleton shipped'; else echo 'not ok 3 - the skeleton shipped'; fi

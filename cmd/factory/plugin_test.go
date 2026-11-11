@@ -344,6 +344,18 @@ func TestPluginDir(t *testing.T) {
 		}
 	})
 
+	t.Run("file with no plugin fails before any session", func(t *testing.T) {
+		fake, argsFile := plugFake(t)
+		repo := plugRepo(t)
+		_, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake), "--repo", repo, "--offline", "file", "an idea")
+		if err == nil || !strings.Contains(stderr, "FACTORY_PLUGIN_DIR") {
+			t.Fatalf("file: err %v, stderr:\n%s", err, stderr)
+		}
+		if args := plugArgs(t, argsFile); args != nil {
+			t.Errorf("claude ran with %q", args)
+		}
+	})
+
 	t.Run("the read-only commands never look for the plugin", func(t *testing.T) {
 		fake, argsFile := plugFake(t)
 		repo := plugRepo(t)

@@ -20,21 +20,31 @@ Ship $0's branch, from its worktree. The tools do the mechanics; you
 review, fix and decide.
 
 1. Run `factory gate $0`. It merges the base into the branch, runs the adapter's `gate` command
-   there and commits the result to `<items_dir>/$0/gate.md`. On a merge
+   there and commits the result to `<items_dir>/$0/gate.md`. It also runs
+   the smoke command after the gate, when the adapter names one (the adapter's `smoke` command) and records it in gate.md's Smoke section; a
+   failing smoke is fixed, or listed under Not checked with the reason; it does
+   not stop `factory pr $0`. On a merge
    conflict it stops: merge <base> by hand (regenerate generated files
    rather than hand-merging them), commit, and run it again.
 2. Review the branch. After the gate, run `factory state $0`.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `<items_dir>/$0/judgments/tests.md`, carry its findings into the
-   pull request, and don't start the sf-ac-reviewer agent.
+   pull request, and don't start the sf-ac-reviewer agent. The build ran
+   `/code-review` before the judge, so review only what neither has seen:
+   list the branch's own commits outside `<items_dir>` since the verdict's `sha`,
+   `git log --first-parent --no-merges --oneline <sha>..HEAD -- . ':(exclude)<items_dir>'`.
+   With none (`verified` all but ensures it: the judge saw this head's code),
+   don't run `/code-review`, and say so in
+   ship-notes.md's summary. With some, run `/code-review` on the commits since
+   the verdict's `sha` only, naming the range (`<sha>..HEAD`).
    If it reads `built` and its notes name the tests verdict (stale, or none
    at the head), the tests judge runs here and has not seen this head: the
    merge brought code. End the session now, before the review and
    `factory pr $0`: the next step is sf-judge-tests, and the ship runs again
    after its pass.
    Otherwise (no judge runs here),
-   start the sf-ac-reviewer agent with the item id.
-   Either way, run `/code-review`.
+   start the sf-ac-reviewer agent with the item id, and run `/code-review` on
+   the branch.
 3. Fix what the reviews and the gate found, and run `factory gate $0` again after
    any fix. A fix outside `<items_dir>` sends the branch back to the tests
    judge when one runs here: if the item read `verified` in step 2,
@@ -44,16 +54,20 @@ review, fix and decide.
    on the item, and the ship step runs again after its pass. Don't write a
    tests verdict yourself. `factory pr $0` opens a draft, with the commits the
    judge never saw under Not checked, whenever no passing verdict holds for
-   the head it pushes. What you leave, list with the reason in
-   `<items_dir>/$0/ship-notes.md` under `## Not checked`; above it, a short
-   summary, the test plan you ran, and one "Gotchas" line if something here
-   would trip the next session. Commit it.
+   the head it pushes. A finding you leave rather than fix goes, with the
+   reason, as a list item under `## Not checked` in
+   `<items_dir>/$0/ship-notes.md`, and does not send the branch back;
+   only a fix outside `<items_dir>` does. The build may have written that file:
+   add to it, keeping the build's `## Not checked` lines. Above that section,
+   a short summary, the test plan you ran, and one "Gotchas" line if
+   something here would trip the next session. Commit it.
 4. Run `factory evidence $0` and read the table. A `fail` or `none` row is fixed,
    or goes under Not checked.
 5. If the item is finished, run `factory done $0`.
 6. Run `factory pr $0`. It pushes the branch and opens or updates the pull request
-   with the evidence table, the gate record and Not checked. It opens a draft
-   while the gate or a row is not green: then the item is not ready; say so.
+   with the evidence table, the gate record, the smoke result and Not checked.
+   It opens a draft while the gate, the smoke or a row is not green: then the
+   item is not ready; say so.
 7. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 
@@ -62,6 +76,7 @@ review, fix and decide.
 - The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
 - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
 - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
+- `/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked.
 - The reviewer's findings are fixed, or listed with the reason they were left; none is dropped.
 - The pull request says what it did not check.
 - The item's status tells the truth: done only when every criterion is met.

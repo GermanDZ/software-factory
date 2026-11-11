@@ -28,6 +28,11 @@ read_first:
     - docs/gotchas.md#writing-tests
   judge-questions:
     - docs/process.md#6-decisions
+  judge-spec:
+    - docs/process.md#1-work-items
+    - docs/process.md#6-decisions
+  revise-item:
+    - docs/process.md#1-work-items
   judge-tests:
     - docs/process.md#2-criteria-are-named-by-tests
     - docs/gotchas.md#writing-tests
@@ -38,6 +43,7 @@ forge: github
 merge: owner
 commands:
   gate: make check
+  smoke: make smoke
   fast: make lint test
   test: go test -count=1 {packages}
   test_build: go test -count=1 -vet=off -run '^$' {packages}

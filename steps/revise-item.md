@@ -1,0 +1,46 @@
+---
+step: revise-item
+skill: sf-revise-item
+description: Rewrite an existing work item's criteria, scope and notes from the spec judge's findings, so the judge can pass it. Use when an item is unready because the spec judge failed it.
+argument_hint: <ID>
+model: sonnet
+effort: medium
+from: [unready]
+to: [ready, claimed]
+reads: [item, decisions, items, read_first]
+source: kaze-webapp .claude/skills/sf-item, its criteria section (2026-11-07); steps/item.md (T-003) and D-035 §4 for questions and draft decisions in the item's Notes; D-005 §5; T-008's plan
+judgment:
+  - Every finding is answered, by a rewrite or by a line in the item's Notes saying why it stands.
+  - Each criterion is one outcome a test can reach from outside, stated from the user's side.
+  - The scope is not widened beyond the item's Why.
+  - Nothing outside the item file changes; the verdict is left for the judge, and the decisions directory is not touched.
+  - No new owner question unless it is one of D-005 §3's cases, written with a recommendation.
+---
+
+The spec judge failed {{.ID}}. Rewrite the item, {{.Items}}/{{.ID}}.md, from
+its findings, so the judge can pass it.
+
+If no branch claims the item, claim it: {{tool "claim"}}. It makes the branch,
+the worktree and the pushed claim, or says which branch already claims it and
+changes nothing. Work in the worktree it names.
+
+Read the verdict, {{.Items}}/{{.ID}}/judgments/spec.md, and the findings in the
+notes above. Then rewrite only the item file:
+
+- its `acceptance` criteria, its scope and its notes; keep its id, kind and
+  milestone;
+- each criterion one outcome a test can reach from outside (a command's output,
+  a file written, a request answered, a record persisted), from the user's
+  side;
+- every finding answered by the rewrite, or by a line in the item's Notes that
+  says why it stands;
+- the scope no wider than the item's Why: a bigger idea goes in Notes as a
+  later item.
+
+A call a later session would reopen goes in the item's Notes as draft decision
+text marked "(agent's choice)", for its plan to record. A question that only
+the owner can answer (D-005 §3) goes there as `Owner question:` with a
+recommendation. Write nothing into the decisions directory.
+
+Commit the item alone as `docs({{.ID}}): criteria revised` and push. Leave the
+verdict where it is: the edit makes it stale, and the spec judge runs again.
