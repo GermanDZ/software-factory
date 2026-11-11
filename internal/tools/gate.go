@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"gopkg.in/yaml.v3"
@@ -21,8 +22,10 @@ import (
 // gate is the built-in gate <ID> (D-007 §1, D-021 §2): in the item's own
 // worktree it fetches the base's remote, merges the base, runs the
 // adapter's gate command and commits what it saw to <items_dir>/<ID>/gate.md.
-// It reports; it never decides: it exits 1 when the command failed, with
-// the record committed, and pushes nothing.
+// After the gate command, pass or fail, it runs the adapter's smoke
+// command when one is declared and records it beside the gate (T-018).
+// It reports; it never decides: it exits 1 when the gate command failed,
+// with the record committed, whatever the smoke did, and pushes nothing.
 type gate struct{}
 
 func (gate) Name() string   { return "gate" }
@@ -38,6 +41,11 @@ const gateTail = 30
 // of the full output beside gate.md, LogSHA256 the hex sha256 of its bytes,
 // and Signed whether the record's own commit carries a signature (yes or
 // no), so a reader can check the record from the branch (D-022).
+//
+// The smoke_* fields are commands.smoke's run after the gate command, at
+// the same head: SmokeResult is pass, fail, or none when the adapter
+// declares no smoke command, in which case the others are empty (T-018).
+// They are flat scalars, as every reader of the record expects.
 type GateRecord struct {
 	Tool      string `yaml:"tool"`
 	Command   string `yaml:"command"`
@@ -49,10 +57,52 @@ type GateRecord struct {
 	Log       string `yaml:"log"`
 	LogSHA256 string `yaml:"log_sha256"`
 	Signed    string `yaml:"signed"`
+
+	SmokeCommand   string `yaml:"smoke_command"`
+	SmokeSHA       string `yaml:"smoke_sha"`
+	SmokeResult    string `yaml:"smoke_result"`
+	SmokeExit      int    `yaml:"smoke_exit"`
+	SmokeLog       string `yaml:"smoke_log"`
+	SmokeLogSHA256 string `yaml:"smoke_log_sha256"`
 }
 
 // gateLog is the full output's name, beside gate.md.
 const gateLog = "gate.log"
+
+// smokeLog is the smoke command's full output, beside gate.md.
+const smokeLog = "smoke.log"
+
+// gateWaitDelay is how long gate waits, once a command's shell has
+// exited, for a child it left (a server sent to the background) to close
+// the output pipe; then the pipe is closed and the command counts as
+// done. It is not a timeout on the command itself (D-001).
+var gateWaitDelay = 5 * time.Second
+
+// runShell runs line with /bin/sh -c in dir, teeing its output to the
+// tool's stdout and stderr, and returns the output, pass or fail and the
+// exit code. A shell that cannot start is an error.
+func runShell(env Env, dir, line string) (output, result string, exit int, err error) {
+	var buf lockedBuffer
+	cmd := exec.Command("/bin/sh", "-c", line)
+	cmd.Dir = dir
+	cmd.Env = childEnv(env)
+	cmd.Stdout = io.MultiWriter(env.Stdout, &buf)
+	cmd.Stderr = io.MultiWriter(env.Stderr, &buf)
+	cmd.WaitDelay = gateWaitDelay
+	result = "pass"
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		switch {
+		case errors.As(err, &ee):
+			result, exit = "fail", ee.ExitCode()
+		case errors.Is(err, exec.ErrWaitDelay):
+			// The shell exited 0; a child it left held the pipe.
+		default:
+			return "", "", 0, err
+		}
+	}
+	return buf.String(), result, exit, nil
+}
 
 func (gate) Run(env Env) error {
 	id, a := env.Vars.ID, env.Engine.Adapter
@@ -96,35 +146,38 @@ func (gate) Run(env Env) error {
 	}
 	tree := strings.TrimSpace(string(out))
 
-	var buf lockedBuffer
-	cmd := exec.Command("/bin/sh", "-c", command)
-	cmd.Dir = wt
-	cmd.Env = childEnv(env)
-	cmd.Stdout = io.MultiWriter(env.Stdout, &buf)
-	cmd.Stderr = io.MultiWriter(env.Stderr, &buf)
-	rec := GateRecord{Tool: "gate", Command: command, SHA: sha, Result: "pass", Tree: tree, Host: hostName(), Log: gateLog}
-	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) {
-			return fmt.Errorf("running the gate %q: %w", command, err)
-		}
-		rec.Result, rec.Exit = "fail", ee.ExitCode()
+	rec := GateRecord{Tool: "gate", Command: command, SHA: sha, Tree: tree, Host: hostName(), Log: gateLog, SmokeResult: "none"}
+	output, result, exit, err := runShell(env, wt, command)
+	if err != nil {
+		return fmt.Errorf("running the gate %q: %w", command, err)
 	}
-	output := buf.String()
-	sum := sha256.Sum256([]byte(output))
-	rec.LogSHA256 = hex.EncodeToString(sum[:])
+	rec.Result, rec.Exit, rec.LogSHA256 = result, exit, sha256Hex(output)
+	var smokeOut string
+	if smoke := strings.TrimSpace(a.Commands["smoke"]); smoke != "" {
+		smokeOut, result, exit, err = runShell(env, wt, smoke)
+		if err != nil {
+			return fmt.Errorf("running the smoke %q: %w", smoke, err)
+		}
+		rec.SmokeCommand, rec.SmokeSHA, rec.SmokeResult, rec.SmokeExit = smoke, sha, result, exit
+		rec.SmokeLog, rec.SmokeLogSHA256 = smokeLog, sha256Hex(smokeOut)
+	}
 	// Whether the commit will be signed is predicted from commit.gpgsign
 	// and then read from the commit itself; when they differ, gate.md is
 	// corrected by amending that commit alone.
 	rec.Signed = yesNo(gitBool(wt, "commit.gpgsign"))
-	body, err := gateFile(rec, output)
+	body, err := gateFile(rec, output, smokeOut)
 	if err != nil {
 		return err
 	}
 	dir := path.Join(a.ItemsDir, id)
 	rel := path.Join(dir, "gate.md")
 	files := []fileBody{{rel, body}, {path.Join(dir, gateLog), []byte(output)}}
-	if _, err := commitFiles(wt, files, fmt.Sprintf("chore(%s): gate %s at %s", id, rec.Result, sha[:7])); err != nil {
+	msg := fmt.Sprintf("chore(%s): gate %s at %s", id, rec.Result, sha[:7])
+	if rec.SmokeLog != "" {
+		files = append(files, fileBody{path.Join(dir, smokeLog), []byte(smokeOut)})
+		msg += ", smoke " + rec.SmokeResult
+	}
+	if _, err := commitFiles(wt, files, msg); err != nil {
 		return fmt.Errorf("the gate %s at %s, but its record could not be committed, so nothing was recorded: %w", rec.Result, sha[:7], err)
 	}
 	signed, err := signedCommit(wt, "HEAD")
@@ -133,7 +186,7 @@ func (gate) Run(env Env) error {
 	}
 	if s := yesNo(signed); s != rec.Signed {
 		rec.Signed = s
-		if body, err = gateFile(rec, output); err != nil {
+		if body, err = gateFile(rec, output, smokeOut); err != nil {
 			return err
 		}
 		if err := writeFile(wt, rel, body); err != nil {
@@ -146,20 +199,43 @@ func (gate) Run(env Env) error {
 			return err
 		}
 	}
-	fmt.Fprintf(env.Stdout, "gate: %s at %s (%s), recorded in %s; not pushed\n", rec.Result, sha[:7], command, rel)
+	smokeSaid := rec.SmokeResult
+	if rec.SmokeCommand != "" {
+		smokeSaid += " (" + rec.SmokeCommand + ")"
+	}
+	fmt.Fprintf(env.Stdout, "gate: %s at %s (%s); smoke: %s, recorded in %s; not pushed\n", rec.Result, sha[:7], command, smokeSaid, rel)
 	if rec.Result != "pass" {
 		return fmt.Errorf("the gate %q failed with exit %d at %s; recorded in %s", command, rec.Exit, sha[:7], rel)
 	}
 	return nil
 }
 
-// gateFile is gate.md: the record's frontmatter, then the last gateTail
-// lines of output in a fence longer than any backtick run they hold.
-func gateFile(rec GateRecord, output string) ([]byte, error) {
+// gateFile is gate.md: the record's frontmatter, the last gateTail lines
+// of the gate's output, then a ## Smoke section with the smoke's last
+// gateTail lines, or the sentence that none is declared. Each tail is in
+// a fence longer than any backtick run it holds.
+func gateFile(rec GateRecord, output, smokeOut string) ([]byte, error) {
 	fm, err := yaml.Marshal(rec)
 	if err != nil {
 		return nil, err
 	}
+	n, block := tailBlock(output)
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "---\n%s---\n\n# Gate: %s\n\n`%s` at %s, exit %d. The full output is %s, sha256 %s. The last %d lines of it:\n\n%s\n",
+		fm, rec.Result, rec.Command, rec.SHA, rec.Exit, rec.Log, rec.LogSHA256, n, block)
+	b.WriteString("\n## Smoke\n\n")
+	if rec.SmokeCommand == "" {
+		b.WriteString("No smoke command is declared (commands.smoke).\n")
+		return b.Bytes(), nil
+	}
+	n, block = tailBlock(smokeOut)
+	fmt.Fprintf(&b, "`%s` at %s: %s (exit %d). The full output is %s, sha256 %s. The last %d lines of it:\n\n%s\n",
+		rec.SmokeCommand, rec.SmokeSHA, rec.SmokeResult, rec.SmokeExit, rec.SmokeLog, rec.SmokeLogSHA256, n, block)
+	return b.Bytes(), nil
+}
+
+// tailBlock is output's last gateTail lines in a fence, and how many.
+func tailBlock(output string) (int, string) {
 	var lines []string
 	if trimmed := strings.TrimRight(output, "\n"); trimmed != "" {
 		lines = strings.Split(trimmed, "\n")
@@ -172,10 +248,12 @@ func gateFile(rec GateRecord, output string) ([]byte, error) {
 	for strings.Contains(tail, fence) {
 		fence += "`"
 	}
-	var b bytes.Buffer
-	fmt.Fprintf(&b, "---\n%s---\n\n# Gate: %s\n\n`%s` at %s, exit %d. The full output is %s, sha256 %s. The last %d lines of it:\n\n%s\n%s\n%s\n",
-		fm, rec.Result, rec.Command, rec.SHA, rec.Exit, rec.Log, rec.LogSHA256, len(lines), fence, tail, fence)
-	return b.Bytes(), nil
+	return len(lines), fence + "\n" + tail + "\n" + fence
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }
 
 // hostName is uname -srm, the kernel and the machine (not the host's

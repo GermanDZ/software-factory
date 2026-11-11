@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -282,6 +283,154 @@ func TestGate(t *testing.T) {
 		}
 	})
 
+	t.Run("T-018 AC-1: with commands.smoke set, factory gate runs it in the worktree after the gate and records the command, the sha, pass or fail and the last lines", func(t *testing.T) {
+		for _, c := range []struct {
+			name, exit, result string
+			code               int
+		}{
+			{"a passing smoke", "0", "pass", 0},
+			{"a failing smoke", "3", "fail", 3},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				w, wt, branch := shipSmokeRepo(t)
+				smokePwd := filepath.Join(t.TempDir(), "smoke-pwd")
+				out, errs, code, _ := shipGate(t, w, "SHIP_SMOKE_PWD="+smokePwd, "SHIP_SMOKE_EXIT="+c.exit)
+				if code != 0 {
+					t.Fatalf("factory gate T-1 exited %d with a green gate and a %s, want 0:\n%s%s", code, c.name, out, errs)
+				}
+				ran, err := os.ReadFile(smokePwd)
+				if err != nil {
+					t.Fatalf("the smoke command did not run: %v\n%s%s", err, out, errs)
+				}
+				if !claimSame(strings.TrimSpace(string(ran)), wt) {
+					t.Errorf("the smoke ran in %q, want the worktree %s", ran, wt)
+				}
+				merge := claimGit(w, "rev-parse", branch+"^")
+				rec := shipGateRecord(t, w, branch)
+				want := map[string]string{
+					"smoke_command": "sh ci/smoke.sh", "smoke_sha": merge, "sha": merge,
+					"smoke_result": c.result, "smoke_exit": c.exit, "smoke_log": "smoke.log", "result": "pass",
+				}
+				for k, v := range want {
+					if rec[k] != v {
+						t.Errorf("gate.md's %s is %q, want %q", k, rec[k], v)
+					}
+				}
+				log := shipShow(t, w, branch+":docs/work-items/T-1/smoke.log")
+				if !strings.HasPrefix(string(log), "gate ran first\n") {
+					t.Errorf("smoke.log does not show the gate ran before the smoke:\n%s", log)
+				}
+				if sum := sha256.Sum256(log); rec["smoke_log_sha256"] != hex.EncodeToString(sum[:]) {
+					t.Errorf("smoke_log_sha256 is %q, sha256 of smoke.log is %x", rec["smoke_log_sha256"], sum)
+				}
+				if gl := string(shipShow(t, w, branch+":docs/work-items/T-1/gate.log")); strings.Contains(gl, "smoke ") {
+					t.Errorf("gate.log holds the smoke's output:\n%s", gl)
+				}
+				body := claimGit(w, "show", branch+":docs/work-items/T-1/gate.md")
+				i := strings.Index(body, "\n## Smoke\n")
+				if i < 0 {
+					t.Fatalf("gate.md has no Smoke section:\n%s", body)
+				}
+				gatePart, smoke := body[:i], body[i:]
+				if !strings.Contains(gatePart, "\nline 40\n") || strings.Contains(gatePart, "smoke 40") {
+					t.Errorf("the gate's tail is not before ## Smoke, or the smoke's is:\n%s", body)
+				}
+				lines := strings.Split(smoke, "\n")
+				has := func(l string) bool {
+					for _, x := range lines {
+						if x == l {
+							return true
+						}
+					}
+					return false
+				}
+				for n := 11; n <= 40; n++ {
+					if l := "smoke " + strconv.Itoa(n); !has(l) {
+						t.Errorf("the Smoke section lacks %q", l)
+					}
+				}
+				if has("smoke 10") {
+					t.Errorf("the Smoke section holds smoke 10; it keeps the last 30 lines:\n%s", smoke)
+				}
+				for _, w := range []string{"`sh ci/smoke.sh`", merge, c.result, rec["smoke_log_sha256"]} {
+					if !strings.Contains(smoke, w) {
+						t.Errorf("the Smoke section lacks %q:\n%s", w, smoke)
+					}
+				}
+				if files := claimGit(w, "diff", "--name-only", branch+"^", branch); files != "docs/work-items/T-1/gate.log\ndocs/work-items/T-1/gate.md\ndocs/work-items/T-1/smoke.log" {
+					t.Errorf("the record's commit touches %q, want exactly gate.log, gate.md and smoke.log", files)
+				}
+				if msg := claimGit(w, "log", "-1", "--format=%s", branch); msg != "chore(T-1): gate pass at "+merge[:7]+", smoke "+c.result {
+					t.Errorf("the record's commit reads %q", msg)
+				}
+				if !strings.Contains(out, "smoke: "+c.result) {
+					t.Errorf("gate's output does not report the smoke:\n%s", out)
+				}
+			})
+		}
+	})
+
+	t.Run("T-018 AC-1: with no smoke command declared, the gate record says so", func(t *testing.T) {
+		w, _, branch := shipRepo(t, shipGateCmd)
+		out, errs, code, _ := shipGate(t, w)
+		if code != 0 {
+			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		rec := shipGateRecord(t, w, branch)
+		if rec["smoke_result"] != "none" || rec["smoke_command"] != "" || rec["smoke_log"] != "" {
+			t.Errorf("smoke_result %q, smoke_command %q, smoke_log %q; want none and two empties", rec["smoke_result"], rec["smoke_command"], rec["smoke_log"])
+		}
+		if body := claimGit(w, "show", branch+":docs/work-items/T-1/gate.md"); !strings.Contains(body, "## Smoke\n\nNo smoke command is declared (commands.smoke).") {
+			t.Errorf("gate.md does not say no smoke command is declared:\n%s", body)
+		}
+		if files := claimGit(w, "diff", "--name-only", branch+"^", branch); strings.Contains(files, "smoke.log") {
+			t.Errorf("the record's commit holds a smoke.log with no smoke command: %q", files)
+		}
+		if !strings.Contains(out, "smoke: none") {
+			t.Errorf("gate's output does not say no smoke ran:\n%s", out)
+		}
+	})
+
+	t.Run("a smoke after a failing gate still runs and is recorded, and the gate exits 1", func(t *testing.T) {
+		w, _, branch := shipSmokeRepo(t)
+		smokePwd := filepath.Join(t.TempDir(), "smoke-pwd")
+		out, errs, code, _ := shipGate(t, w, "SHIP_EXIT=2", "SHIP_SMOKE_PWD="+smokePwd)
+		if code != 1 {
+			t.Fatalf("factory gate exited %d with a red gate, want 1:\n%s%s", code, out, errs)
+		}
+		if rec := shipGateRecord(t, w, branch); rec["result"] != "fail" || rec["smoke_result"] != "pass" {
+			t.Errorf("result %q, smoke_result %q; want fail and pass", rec["result"], rec["smoke_result"])
+		}
+	})
+
+	t.Run("a smoke command that leaves a child holding its output does not hang the gate", func(t *testing.T) {
+		pidFile := filepath.Join(t.TempDir(), "pid")
+		w, _, branch := shipRepo(t, shipGateCmd+"  smoke: sleep 60 & echo $! > \"$SHIP_PID\"; echo started\n")
+		t.Cleanup(func() {
+			if b, err := os.ReadFile(pidFile); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+					if p, err := os.FindProcess(pid); err == nil {
+						_ = p.Kill()
+					}
+				}
+			}
+		})
+		start := time.Now()
+		out, errs, code, _ := shipGate(t, w, "SHIP_PID="+pidFile)
+		if d := time.Since(start); d > 40*time.Second {
+			t.Errorf("factory gate took %s: the child holding the smoke's output held the gate", d)
+		}
+		if code != 0 {
+			t.Fatalf("factory gate T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		if rec := shipGateRecord(t, w, branch); rec["smoke_result"] != "pass" {
+			t.Errorf("smoke_result is %q, want pass", rec["smoke_result"])
+		}
+		if log := shipShow(t, w, branch+":docs/work-items/T-1/smoke.log"); !strings.Contains(string(log), "started") {
+			t.Errorf("smoke.log lacks the smoke's output: %q", log)
+		}
+	})
+
 	refused := []struct {
 		name, commands, want string
 		setup                func(t *testing.T, w, wt, branch string)
@@ -334,6 +483,22 @@ func TestGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// shipSmokeScript is a smoke that checks the gate ran first ($SHIP_PWD
+// written), writes its directory to $SHIP_SMOKE_PWD, prints 40 numbered
+// lines and exits $SHIP_SMOKE_EXIT (default 0).
+const shipSmokeScript = "#!/bin/sh\ntest -s \"$SHIP_PWD\" || { echo 'the gate has not run'; exit 9; }\necho 'gate ran first'\npwd > \"$SHIP_SMOKE_PWD\"\ni=1\nwhile [ $i -le 40 ]; do echo \"smoke $i\"; i=$((i+1)); done\nexit ${SHIP_SMOKE_EXIT:-0}\n"
+
+// shipSmokeRepo is shipRepo with commands.smoke set to sh ci/smoke.sh,
+// the script committed on the item's branch.
+func shipSmokeRepo(t *testing.T) (w, wt, branch string) {
+	t.Helper()
+	w, wt, branch = shipRepo(t, shipGateCmd+"  smoke: sh ci/smoke.sh\n")
+	toolsWrite(t, wt, "ci/smoke.sh", shipSmokeScript, 0o755)
+	toolsGit(t, wt, "add", "ci/smoke.sh")
+	toolsGit(t, wt, "commit", "-qm", "smoke script")
+	return w, wt, branch
 }
 
 // shipShow is git show's raw bytes for rev:path in dir.
