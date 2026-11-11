@@ -50,8 +50,8 @@ type Runner struct {
 // cumulative over the whole session, while usage counts only the latest
 // invocation and leaves out subagents and other models; the modelUsage
 // costs sum to total_cost_usd (checked against real outputs, T-020's plan).
-// So tokens are summed over ModelUsage, and an attempt's are what the
-// session added since the previous attempt (D-026).
+// So tokens are summed over ModelUsage, and an attempt's tokens and cost
+// are what the session added since the previous attempt (D-026, BUG-009).
 type Session struct {
 	ID         string                `json:"session_id"`
 	Cost       float64               `json:"total_cost_usd"`
@@ -105,6 +105,17 @@ func attemptTokens(now Tokens, prev *Tokens) Tokens {
 		return now
 	}
 	return Tokens{now.Input - prev.Input, now.Output - prev.Output, now.CacheRead - prev.CacheRead, now.CacheCreation - prev.CacheCreation}
+}
+
+// attemptCost is what an attempt added to total_cost_usd, which is
+// cumulative over a resumed session like the tokens: the session's total
+// minus what it reported on the previous attempt, or the total as it is
+// when it went down (BUG-009, D-026 §2).
+func attemptCost(now float64, prev *Session) float64 {
+	if prev == nil || now < prev.Cost {
+		return now
+	}
+	return now - prev.Cost
 }
 
 // Entry is one line of the run log.
@@ -170,7 +181,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	prompt := b.Text
 	briefBytes := len(b.Text)
 	sessionID := ""
-	var sessionTokens *Tokens // the session's cumulative sums so far
+	var prev *Session         // what the session reported on the previous attempt
+	var sessionTokens *Tokens // the session's cumulative token sums, as last reported
 	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, b.State.State, attempt, wt)
 		start := time.Now()
@@ -179,12 +191,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			From: string(b.State.State), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if sess != nil {
 			sessionID = sess.ID
-			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-			res.CostUSD += sess.Cost
+			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
+			res.CostUSD += entry.CostUSD
 			if now := sess.tokens(); now != nil {
 				t := attemptTokens(*now, sessionTokens)
 				entry.Tokens, sessionTokens = &t, now
 			}
+			prev = sess
 		}
 		res.Attempts = attempt
 		if runErr != nil {
