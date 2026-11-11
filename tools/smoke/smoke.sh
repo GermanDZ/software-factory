@@ -8,7 +8,8 @@
 set -eu
 here=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/factory-smoke.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
@@ -19,6 +20,7 @@ export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
 git init -q --bare -b main "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/w" 2>/dev/null
 cd "$tmp/w"
+git checkout -q -B main
 mkdir -p .claude docs/work-items
 printf 'items_dir: docs/work-items\nbase: origin/main\ntest_globs: ["*_test.go"]\n' > .claude/factory.yml
 cat > docs/work-items/T-1.md <<'ITEM'
