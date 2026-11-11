@@ -585,3 +585,8 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
+| A review thread on an open pull request sends the item back to the build, and the fix to the tests judge | One more forge read in `Engine.Of`; a new state; `steps/build.md` | T-023 | D-029 |
+| A branch that no longer merges into the base sends its item back to ship | A git read in `Engine.Of`; a detail in `status` | T-024, after T-023 | D-029 |
+| The base's tip is gated after a merge and carries a `factory/gate` status | `gate --base`; the forge's status post | T-025 | D-029, D-022 |
+| A retrospective reads the run log and the outcomes and files what it finds | A step outside the item graph; `factory retro` | T-026, M2, after T-003 | D-029 |
+| A pull request lists the decisions its branch proposes | `pr`'s body and `shipped.md` | T-027 | D-029 |
