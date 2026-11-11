@@ -77,6 +77,9 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if err != nil {
 		return nil, err
 	}
+	if st.Scope == "project" {
+		return nil, fmt.Errorf("%s is a project step, not an item's: run factory %s", st.Step, st.Step)
+	}
 	a := e.Adapter
 	body, err := st.Render(Ctx(e, id))
 	if err != nil {
@@ -107,6 +110,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	fmt.Fprintf(&b, "You are one session doing one step. When you finish, `factory state %s` must read %s%s; the engine checks that from the repository, not from your report.\n\n",
 		id, orList(st.To), back)
+	b.WriteString(TurnEnds)
 
 	b.WriteString("## Where the item stands\n\n")
 	fmt.Fprintf(&b, "- State: %s", s.State)
@@ -449,6 +453,11 @@ func mergeRule(merge, forge, baseBranch string) string {
 }
 
 func wants(st steps.Step, part string) bool { return slices.Contains(st.Reads, part) }
+
+// TurnEnds is said to every step's session: under `claude -p` the end of the
+// turn is the end of the session, so a check left running in the background
+// is a check the session never reads (BUG-010).
+const TurnEnds = "The end of your turn is the end of this session: nobody answers a question you end it on, and nothing you leave running reports back. Run each check in the foreground with a timeout long enough for it (the Bash tool takes up to 600000 ms), never in the background, and never end your turn waiting on a background task or a Monitor.\n\n"
 
 func orList(xs []string) string {
 	if len(xs) == 1 {
