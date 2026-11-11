@@ -45,6 +45,17 @@ Don't stop between criteria or stages to report progress or offer to carry
 on. Stop early only for an owner question the plan doesn't answer or a check
 you can't make green, and say which.
 
+Once every stage you build is green (the named one, when one is named), and
+before the done checks and before the session ends, run `/code-review` on the
+branch's diff against the base (<base>), so the tests judge sees reviewed
+code. On a refuted item, review only the commits since the refuted verdict's
+`sha` instead: read it from <items_dir>/$0/judgments/tests.md before
+deleting the verdict, and name the range (`<sha>..HEAD`) to the review. Fix
+what it finds test-first like any other change (a failing test first where the
+finding is behaviour), committing as above. What you leave, write as list
+items (`- `), each with the reason, under `## Not checked` in
+<items_dir>/$0/ship-notes.md, and commit it; the ship keeps those lines.
+
 Update the docs the change affects, and write what the plan's `## For the build
 session` section holds where it belongs. A decision the plan drafted is written in
 the stage that makes it true: take its id with `factory next-id D` right
