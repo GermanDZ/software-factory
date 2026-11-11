@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test lint fmt check smoke skills roadmap status next-id dist clean
+.PHONY: build test lint fmt check smoke skills roadmap status next-id dist bench clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -64,6 +64,20 @@ dist:
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath \
 	    -ldflags "-s -w -X main.version=$$v" -o "$$out" ./cmd/factory || exit 1; \
 	done
+
+# make bench B=<name>: the pinned benchmark benchmarks/<name> (T-016): a
+# fresh repository and origin in O, outside this checkout, from its brief;
+# inception and factory run within BUDGET USD and MAX steps. The binary is
+# stamped like a release, so the run says which factory it measured.
+B =
+O = $(HERE)../software-factory-bench/$(B)-$(shell date -u +%Y%m%dT%H%M%SZ)
+BUDGET = 80
+MAX = 200
+BENCH_DIR = $(HERE)benchmarks
+bench:
+	@[ -n '$(B)' ] || { echo 'usage: make bench B=<name> [O=dir] [BUDGET=usd] [MAX=steps]'; exit 2; }
+	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
+	cd '$(HERE)' && $(GO) run ./tools/bench -name '$(B)' -benchmarks '$(BENCH_DIR)' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -factory '$(HERE)$(BIN)'
 
 clean:
 	rm -rf bin dist
