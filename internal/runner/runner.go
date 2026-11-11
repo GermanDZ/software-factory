@@ -408,6 +408,11 @@ func (r *Runner) Inception(input string) error {
 // that does not parse leaves it stuck. One line in the run log; no retry,
 // as inception (D-035).
 func (r *Runner) File(text string) (string, error) {
+	// Fetch first, so ids pushed since the last fetch are known before the
+	// session runs and are not mistaken for its filing.
+	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
+		return "", err
+	}
 	e, err := r.Engine()
 	if err != nil {
 		return "", err
