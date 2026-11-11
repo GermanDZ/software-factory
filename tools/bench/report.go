@@ -218,13 +218,41 @@ func tail(s string, n int) string {
 // fold fills the report's rows, totals and models from the run log.
 func (r *Report) fold(entries []runner.Entry) {
 	r.Items = runner.Report(entries)
-	r.Total = runner.Totals(r.Items)
+	r.Total = runCycle(runner.Totals(r.Items), r.Items)
 	r.Models = map[string][]string{}
 	for _, e := range entries {
 		if e.Model != "" && !contains(r.Models[e.Step], e.Model) {
 			r.Models[e.Step] = append(r.Models[e.Step], e.Model)
 		}
 	}
+}
+
+// runCycle gives the total the run's cycle time: from its first session to
+// the end of its last ship that advanced, none when nothing shipped. Rows are
+// ordered by first session, so the first row's start is the run's.
+func runCycle(t runner.Row, rows []runner.Row) runner.Row {
+	for _, r := range rows {
+		if r.Shipped != nil && (t.Shipped == nil || r.Shipped.After(*t.Shipped)) {
+			s := *r.Shipped
+			t.Shipped = &s
+		}
+	}
+	if len(rows) > 0 {
+		t.Start = rows[0].Start
+	}
+	if t.Shipped != nil {
+		c := t.Shipped.Sub(t.Start).Seconds()
+		t.CycleSeconds = &c
+	}
+	return t
+}
+
+// cycle prints a cycle time to the second, or a dash when there is none.
+func cycle(s *float64) string {
+	if s == nil {
+		return "-"
+	}
+	return time.Duration(*s * float64(time.Second)).Round(time.Second).String()
 }
 
 func contains(xs []string, x string) bool {
@@ -251,14 +279,10 @@ func (r *Report) print(w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tCYCLE")
 	for _, row := range r.Items {
-		cycle := "-"
-		if row.CycleSeconds != nil {
-			cycle = time.Duration(*row.CycleSeconds * float64(time.Second)).Round(time.Second).String()
-		}
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t$%.2f\t%s\n", row.Item, row.Steps, row.First, row.Retries, row.CostUSD, cycle)
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t$%.2f\t%s\n", row.Item, row.Steps, row.First, row.Retries, row.CostUSD, cycle(row.CycleSeconds))
 	}
 	t := r.Total
-	fmt.Fprintf(tw, "%s\t%d\t%d/%d\t%d\t$%.2f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD)
+	fmt.Fprintf(tw, "%s\t%d\t%d/%d\t%d\t$%.2f\t%s\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, cycle(t.CycleSeconds))
 	if err := tw.Flush(); err != nil {
 		return err
 	}

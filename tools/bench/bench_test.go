@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/steps"
@@ -240,6 +241,10 @@ func TestBench(t *testing.T) {
 		if _, ok := got["ship"]; ok {
 			t.Errorf("ship ran past the budget: %+v", got)
 		}
+		// Nothing shipped, so the run has no cycle time, in total or per item.
+		if r := readReport(t, out); r.Total.CycleSeconds != nil || r.Total.Shipped != nil {
+			t.Errorf("total's cycle %v with nothing shipped, want none", r.Total.CycleSeconds)
+		}
 	})
 
 	t.Run("a budget inception spends runs no step", func(t *testing.T) {
@@ -352,6 +357,13 @@ func TestBenchReport(t *testing.T) {
 		if tot := r.Total; tot.Steps != 3 || tot.First != 3 || tot.Retries != 0 || !near(tot.CostUSD, 1.0) {
 			t.Errorf("total %+v, want 3 steps, 3 first, $1.00", tot)
 		}
+		// The total's cycle runs from the run's first session (inception's)
+		// to the end of its last ship that advanced.
+		if tot := r.Total; tot.CycleSeconds == nil || tot.Shipped == nil || !tot.Start.Equal(inc.Start) || !tot.Shipped.Equal(*item.Shipped) {
+			t.Errorf("total's cycle %v from %v to %v, want from inception's start %v to T-001's ship %v", tot.CycleSeconds, tot.Start, tot.Shipped, inc.Start, item.Shipped)
+		} else if want := item.Shipped.Sub(inc.Start).Seconds(); !near(*tot.CycleSeconds, want) || *tot.CycleSeconds < *item.CycleSeconds {
+			t.Errorf("total's cycle %vs, want %vs, at least T-001's %vs", *tot.CycleSeconds, want, *item.CycleSeconds)
+		}
 		for _, name := range []string{"inception", "build", "ship"} {
 			st, err := steps.Get(name)
 			if err != nil {
@@ -375,8 +387,10 @@ func TestBenchReport(t *testing.T) {
 		if _, ok := lineWith(stdout, "T-001", "$0.50"); !ok {
 			t.Errorf("no row for T-001:\n%s", stdout)
 		}
-		if _, ok := lineWith(stdout, "total", "3/3", "$1.00"); !ok {
+		if l, ok := lineWith(stdout, "total", "3/3", "$1.00"); !ok {
 			t.Errorf("no totals line:\n%s", stdout)
+		} else if f := strings.Fields(l); r.Total.CycleSeconds == nil || f[len(f)-1] != time.Duration(*r.Total.CycleSeconds*float64(time.Second)).Round(time.Second).String() {
+			t.Errorf("the totals line %q does not end in the total's cycle time", l)
 		}
 		if _, ok := lineWith(stdout, "factory v0.0.0-bench"); !ok {
 			t.Errorf("no factory version:\n%s", stdout)
