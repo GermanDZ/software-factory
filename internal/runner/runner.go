@@ -346,7 +346,7 @@ func (r *Runner) Inception(input string) error {
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n%s\n\n## What good looks like\n\n", st.Skill, body)
+	fmt.Fprintf(&b, "# %s\n\n%s%s\n\n## What good looks like\n\n", st.Skill, brief.TurnEnds, body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)
 	}

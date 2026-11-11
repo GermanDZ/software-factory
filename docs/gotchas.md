@@ -77,6 +77,10 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Running sessions
 
+- **Under `claude -p` the end of the turn is the end of the session.** A check moved to the background (`make lint test` passes the Bash tool's default 2-minute timeout) and a turn ended on "waiting for it to finish" leaves the check unread; the resume opens on "background shell command tasks didn't finish" and spends a retry (BUG-009's and T-016's builds, BUG-010). Run checks in the foreground with `timeout` up to 600000 ms. Every brief says so (`brief.TurnEnds`, D-034).
+
+- **A build that stops after one stage spends a retry.** `built` needs a test naming every criterion (`state.Missing`), so the build step asks for every stage the plan has left (D-034); `retries` (default 3) is for failures, not for stages.
+
 - **A `read_first` entry `path#heading` must have no space before the `#`.** In YAML, `#` after a space starts a comment, so `docs/process.md #6-decisions` reads as `docs/process.md` and the whole file is listed; `docs/process.md#6-decisions` is the entry. A heading renamed in the document makes the entry a "missing" line in the brief, not an error (D-027 §4): `factory brief` on the step shows it.
 
 - **An adapter's `allowed_tools` can only name scoped `Bash(<cmd>:*)` rules for commands on the safe list** (`runner.SafeCommands`: make, go, gofmt, git, npm, cargo, mvn, gradle, ls, cat, grep, mkdir). Anything else, `Bash(gh:*)` included, is dropped with a log line unless the operator passes `--allow-cmd gh`. The adapter is a file any merged branch can change, so it cannot widen what sessions may do.
