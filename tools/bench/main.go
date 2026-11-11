@@ -4,6 +4,8 @@
 // inception and then factory run within a budget. The benchmark's holdout
 // never leaves benchmarks/<name>/holdout. It is a tool of this repository,
 // run by make bench; nothing in the engine reads what it writes (D-001).
+// Then it clones the result, runs the holdout against it from outside and
+// the result's own tests in it, and writes report.json and a table.
 package main
 
 import (
@@ -16,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
 )
@@ -39,6 +42,7 @@ func bench(args []string, stdout, stderr io.Writer) error {
 	budget := fs.Float64("budget", 80, "USD for inception and the run together (0: no limit)")
 	max := fs.Int("max", 200, "the most steps factory run takes")
 	factory := fs.String("factory", "bin/factory", "the factory binary")
+	holdoutTimeout := fs.Duration("holdout-timeout", 10*time.Minute, "how long the holdout may run")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -84,30 +88,72 @@ func bench(args []string, stdout, stderr io.Writer) error {
 		cmd.Stdout, cmd.Stderr = stderr, stderr
 		return cmd.Run()
 	}
-	logf("factory inception %s", outBrief)
-	if err := factoryCmd("inception", outBrief); err != nil {
-		return fmt.Errorf("factory inception: %w", err)
+	rep := &Report{Benchmark: *name, BudgetUSD: *budget, Started: time.Now().UTC()}
+	if v, err := exec.Command(bin, "version").Output(); err == nil {
+		rep.FactoryVersion = strings.TrimSpace(string(v))
+	}
+	// finish writes the report and prints the table whatever happened;
+	// failed is the tool's own error, if any (D-032).
+	finish := func(failed error) error {
+		entries, err := readLog(repo)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		rep.fold(entries)
+		rep.Finished = time.Now().UTC()
+		if failed != nil {
+			rep.Error = failed.Error()
+		}
+		if err := rep.write(out); err != nil {
+			return fmt.Errorf("writing the report: %w", err)
+		}
+		logf("report %s", filepath.Join(out, "report.json"))
+		if err := rep.print(stdout); err != nil {
+			return err
+		}
+		return failed
 	}
 
-	runBudget := 0.0
+	logf("factory inception %s", outBrief)
+	if err := factoryCmd("inception", outBrief); err != nil {
+		return finish(fmt.Errorf("factory inception: %w", err))
+	}
+
+	runBudget, runIt := 0.0, true
 	if *budget > 0 {
 		spent, err := inceptionCost(repo)
 		if err != nil {
-			return err
+			return finish(err)
 		}
-		runBudget = *budget - spent
-		if runBudget <= 0 {
+		if runBudget = *budget - spent; runBudget <= 0 {
 			logf("inception spent $%.2f of the $%.2f budget; no step runs", spent, *budget)
-			return nil
+			runIt = false
 		}
 	}
-	logf("factory run --max %d --budget %.2f", *max, runBudget)
-	// A run that stops on an error is the benchmark's result, not the tool's
-	// failure (draft decision D): the run log holds what it did.
-	if err := factoryCmd("--offline", "run", "--max", fmt.Sprint(*max), "--budget", fmt.Sprintf("%.4f", runBudget)); err != nil {
-		logf("factory run: %v", err)
+	if runIt {
+		logf("factory run --max %d --budget %.2f", *max, runBudget)
+		// A run that stops on an error is the benchmark's result, not the
+		// tool's failure (D-032): the run log holds what it did.
+		if err := factoryCmd("--offline", "run", "--max", fmt.Sprint(*max), "--budget", fmt.Sprintf("%.4f", runBudget)); err != nil {
+			logf("factory run: %v", err)
+		}
 	}
-	return nil
+
+	// The result is a fresh clone of what origin's main holds; the holdout
+	// reads it first, then its own tests run in it.
+	result := filepath.Join(out, "result")
+	if b, err := exec.Command("git", "clone", "-q", origin, result).CombinedOutput(); err != nil {
+		return finish(fmt.Errorf("git clone of the result: %v: %s", err, strings.TrimSpace(string(b))))
+	}
+	logf("holdout %s against %s", filepath.Join(dir, "holdout"), result)
+	holdDir, err := filepath.Abs(filepath.Join(dir, "holdout"))
+	if err != nil {
+		return finish(err)
+	}
+	rep.Holdout = runHoldout(holdDir, result, filepath.Join(out, "holdout-scratch"), *holdoutTimeout, stderr)
+	logf("own tests in %s", result)
+	rep.OwnTests = ownTests(result)
+	return finish(nil)
 }
 
 // checkouts are the directories a session must not run under: the work

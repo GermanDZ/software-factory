@@ -49,7 +49,7 @@ flowchart LR
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 | 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 | 18 | The owner sees what happened to each pull request after it opened | `outcome`, `cmd/factory` | D-019, D-025 |
-| 19 | The owner runs the pinned benchmark | `tools/bench`, `runner` (log), the `Makefile` | D-019, D-030 |
+| 19 | The owner runs the pinned benchmark | `tools/bench`, `runner` (log and report), `adapter`, the `Makefile` | D-019, D-030, D-031, D-032 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -477,8 +477,11 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 3. It makes `origin.git` bare with one empty commit on `main`, clones it to `repo` (so `origin/HEAD` exists for inception's base), and gives the clone a git identity when the operator's git has none.
 4. It copies `benchmarks/<name>/brief.md`, and nothing else, beside the repository, and runs `factory --repo repo inception brief.md` (scenario 10).
 5. It reads inception's cost from the run log and runs `factory --repo repo --offline run --max MAX --budget <BUDGET less that cost>` (scenario 11); with nothing left it runs no step. Item worktrees land in `repo-worktrees` beside the repository.
+6. It clones origin's `main` to `result` and runs `benchmarks/<name>/holdout/run <result>` from the holdout directory, with `BENCH_SCRATCH=<out>/holdout-scratch` and a timeout (`-holdout-timeout`, 10m) that kills the holdout's process group. Its stdout is TAP: the plan line `1..N` is the total, a check it never reports is failed, and its exit status is recorded (D-030 §5).
+7. Then the result's own tests: its adapter's `commands.gate` with `sh -c`, and `go test -json ./...` counted when it is a Go module (D-031).
+8. It writes `report.json` (`benchmark`, `factory_version` from `factory version`, `started`, `finished`, `budget_usd`, `models` per step from the log, `items` and `total` from `runner.Report` and `runner.Totals`, `own_tests`, `holdout`, `error`) and prints `factory log`'s ITEM, STEPS, FIRST, RETRIES, COST and CYCLE per item and in total, a footnote when any step retried (BUG-009), `factory <version>`, `models: …`, and `own tests p/t  holdout p/t` on one line.
 
-**Guarantees.** No file of `benchmarks/<name>/holdout` is in the output directory, its repository, its origin or its worktrees. Nothing in the engine reads what the tool writes (D-001). A run that stops on an error is in the run log, not the tool's exit status.
+**Guarantees.** No file of `benchmarks/<name>/holdout` is in the output directory, its repository, its origin or its worktrees. Nothing in the engine reads what the tool writes (D-001). It exits 0 once the report is written, whatever the holdout and the tests say; a failed inception or result clone still writes the report with `error` and exits 1 (D-032).
 
 **Tests.**
 
@@ -486,8 +489,12 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `tools/bench/bench_test.go` `TestBench` "the run gets the budget inception left"
 - `tools/bench/bench_test.go` `TestBench` "a budget inception spends runs no step"
 - `tools/bench/bench_test.go` `TestBench` "an output directory inside the factory checkout, or not empty, is refused and left alone"
+- `tools/bench/bench_test.go` `TestBenchReport` "T-016 AC-2: the run writes report.json and prints per item and in total steps, first-attempt steps, retries, cost and cycle time, the factory version, each step's model and the holdout's passed and total checks"
+- `tools/bench/bench_test.go` `TestBenchReport` "T-016 AC-3: a result whose own tests pass and whose holdout has a failing check shows both numbers side by side and exits 0"
+- `tools/bench/bench_test.go` `TestBenchReport` "a check the holdout never reports counts as failed, with its exit status"
+- `tools/bench/bench_test.go` `TestBenchReport` "an inception that fails still writes the report with its error and exits non-zero"
 
-**Not proved by a test.** A real run (about $52 plus the judges), which the owner runs when cutting a release; the `Makefile` target itself (checked by hand with the fake `claude` and `BENCH_DIR=tools/bench/testdata`). The holdout run and the report are T-016's next stage.
+**Not proved by a test.** A real run (about $52 plus the judges), which the owner runs when cutting a release; the `Makefile` target itself (checked by hand with the fake `claude` and `BENCH_DIR=tools/bench/testdata`). The ShareShed benchmark and its holdout are T-016's third stage; a holdout's timeout is not tested.
 
 ## Planned scenarios (not built yet)
 

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 // factoryBin is the factory binary the tests hand to bench, built once with
@@ -28,6 +31,10 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("GIT_CONFIG_GLOBAL", empty)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// The tests move HOME; the result's go test keeps the operator's cache.
+	if c, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
+		os.Setenv("GOCACHE", strings.TrimSpace(string(c)))
+	}
 	if moduleRoot, err = filepath.Abs("../.."); err != nil {
 		panic(err)
 	}
@@ -46,7 +53,8 @@ func TestMain(m *testing.M) {
 // benchFake is a fake claude that plays the whole roadmap of the tiny
 // benchmark through the real graph: inception pushes an adapter with no
 // forge and no judges and one chore, build claims it and writes the test
-// that names its criterion, ship marks it done and fast-forwards main.
+// that names its criterion in a Go module whose test passes, ship marks it
+// done and fast-forwards main. The adapter's gate is go test ./....
 // Inception costs $FAKE_INCEPTION_COST, every other session $0.25.
 const benchFake = `#!/bin/sh
 p=$(cat)
@@ -61,6 +69,8 @@ forge: none
 merge: self
 test_globs: ["*_test.go"]
 judges: []
+commands:
+  gate: go test ./...
 A
   printf -- '---\nid: T-001\ntitle: the skeleton\nstatus: pending\nkind: chore\npriority: high\nmilestone: M1\nacceptance: ["AC-1 the page answers"]\n---\n' > docs/work-items/T-001.md
   git add -A && git commit -qm "docs: inception from the stakeholder brief" && git push -q origin HEAD:main
@@ -68,7 +78,8 @@ A
 "# sf-build "*)
   git switch -q -c chore/T-001-skeleton
   sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/T-001.md && rm docs/work-items/T-001.md.bak
-  printf 'package x\n// t.Run("T-001 AC-1: the page answers")\n' > x_test.go
+  printf 'module x\n\ngo 1.21\n' > go.mod
+  printf 'package x\n\nimport "testing"\n\nfunc TestPage(t *testing.T) {\n\tt.Run("T-001 AC-1: the page answers", func(t *testing.T) {})\n}\n' > x_test.go
   git add -A && git commit -qm "chore(x): T-001 the page" && git push -q -u origin chore/T-001-skeleton ;;
 "# sf-ship "*)
   sed -i.bak 's/status: in-progress/status: done/' docs/work-items/T-001.md && rm docs/work-items/T-001.md.bak
@@ -97,10 +108,16 @@ func benchEnv(t *testing.T, inceptionCost string) {
 
 func runBench(t *testing.T, out string, extra ...string) (string, error) {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
+	stdout, stderr, err := benchOut(t, out, extra...)
+	return stdout + stderr, err
+}
+
+func benchOut(t *testing.T, out string, extra ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	var so, se bytes.Buffer
 	args := append([]string{"-name", "tiny", "-benchmarks", "testdata", "-out", out, "-factory", factoryBin}, extra...)
-	err := bench(args, &stdout, &stderr)
-	return stdout.String() + stderr.String(), err
+	err = bench(args, &so, &se)
+	return so.String(), se.String(), err
 }
 
 // logOf reads the run log the generated repository's runs left.
@@ -118,7 +135,7 @@ func logOf(t *testing.T, out string) []runner.Entry {
 	return entries
 }
 
-func steps(entries []runner.Entry) map[string]runner.Entry {
+func byStep(entries []runner.Entry) map[string]runner.Entry {
 	m := map[string]runner.Entry{}
 	for _, e := range entries {
 		m[e.Step] = e
@@ -192,7 +209,7 @@ func TestBench(t *testing.T) {
 			t.Errorf("the brief beside the repository: %q, %v", b, err)
 		}
 
-		got := steps(logOf(t, out))
+		got := byStep(logOf(t, out))
 		if e, ok := got["inception"]; !ok || e.Item != "-" || e.Outcome != "advanced" {
 			t.Errorf("no inception that advanced in the run log: %+v", got)
 		}
@@ -216,7 +233,7 @@ func TestBench(t *testing.T) {
 		if msgs, err := runBench(t, out, "-budget", "0.7"); err != nil {
 			t.Fatalf("bench: %v\n%s", err, msgs)
 		}
-		got := steps(logOf(t, out))
+		got := byStep(logOf(t, out))
 		if _, ok := got["build"]; !ok {
 			t.Errorf("no build in the run log: %+v", got)
 		}
@@ -231,7 +248,7 @@ func TestBench(t *testing.T) {
 		if msgs, err := runBench(t, out, "-budget", "0.4"); err != nil {
 			t.Fatalf("bench: %v\n%s", err, msgs)
 		}
-		got := steps(logOf(t, out))
+		got := byStep(logOf(t, out))
 		if _, ok := got["inception"]; !ok {
 			t.Errorf("no inception in the run log: %+v", got)
 		}
@@ -272,6 +289,164 @@ func TestBench(t *testing.T) {
 		err := bench([]string{"-name", "none", "-benchmarks", "testdata", "-out", filepath.Join(t.TempDir(), "x"), "-factory", factoryBin}, &so, &se)
 		if err == nil || !strings.Contains(err.Error(), "brief.md") {
 			t.Errorf("bench of a missing benchmark returned %v", err)
+		}
+	})
+}
+
+// readReport decodes the report.json a run wrote.
+func readReport(t *testing.T, out string) Report {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(out, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Report
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatalf("report.json: %v\n%s", err, b)
+	}
+	return r
+}
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+// lineWith is the one line of text holding every one of want.
+func lineWith(text string, want ...string) (string, bool) {
+	for _, l := range strings.Split(text, "\n") {
+		ok := true
+		for _, w := range want {
+			ok = ok && strings.Contains(l, w)
+		}
+		if ok {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+func TestBenchReport(t *testing.T) {
+	t.Run("T-016 AC-2: the run writes report.json and prints per item and in total steps, first-attempt steps, retries, cost and cycle time, the factory version, each step's model and the holdout's passed and total checks", func(t *testing.T) {
+		benchEnv(t, "0.5")
+		out := filepath.Join(t.TempDir(), "run")
+		stdout, stderr, err := benchOut(t, out, "-budget", "10")
+		if err != nil {
+			t.Fatalf("bench: %v\n%s", err, stderr)
+		}
+		r := readReport(t, out)
+		if r.Benchmark != "tiny" || r.FactoryVersion != "v0.0.0-bench" || !near(r.BudgetUSD, 10) {
+			t.Errorf("benchmark %q, version %q, budget %v", r.Benchmark, r.FactoryVersion, r.BudgetUSD)
+		}
+		if r.Started.IsZero() || r.Finished.Before(r.Started) {
+			t.Errorf("started %v, finished %v", r.Started, r.Finished)
+		}
+		rows := map[string]runner.Row{}
+		for _, row := range r.Items {
+			rows[row.Item] = row
+		}
+		inc, item := rows["-"], rows["T-001"]
+		if inc.Steps != 1 || inc.First != 1 || !near(inc.CostUSD, 0.5) {
+			t.Errorf("inception's row %+v, want 1 step, 1 first, $0.50", inc)
+		}
+		if item.Steps != 2 || item.First != 2 || item.Retries != 0 || !near(item.CostUSD, 0.5) || item.CycleSeconds == nil {
+			t.Errorf("T-001's row %+v, want 2 steps, 2 first, no retries, $0.50 and a cycle time", item)
+		}
+		if tot := r.Total; tot.Steps != 3 || tot.First != 3 || tot.Retries != 0 || !near(tot.CostUSD, 1.0) {
+			t.Errorf("total %+v, want 3 steps, 3 first, $1.00", tot)
+		}
+		for _, name := range []string{"inception", "build", "ship"} {
+			st, err := steps.Get(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := r.Models[name]; len(got) != 1 || got[0] != st.Model {
+				t.Errorf("models[%s] = %v, want [%s] from the step", name, got, st.Model)
+			}
+		}
+		h := r.Holdout
+		if h.Passed != 2 || h.Total != 3 || h.Exit != 0 || len(h.Checks) != 3 || h.Checks[1].Pass || h.Checks[1].Name != "the tea list is published" {
+			t.Errorf("holdout %+v, want 2 of 3 with check 2 failing", h)
+		}
+		if _, err := os.Stat(filepath.Join(out, "holdout-scratch", "ran")); err != nil {
+			t.Errorf("the holdout did not get its scratch directory: %v", err)
+		}
+
+		if _, ok := lineWith(stdout, "ITEM", "STEPS", "FIRST", "RETRIES", "COST", "CYCLE"); !ok {
+			t.Errorf("no table header:\n%s", stdout)
+		}
+		if _, ok := lineWith(stdout, "T-001", "$0.50"); !ok {
+			t.Errorf("no row for T-001:\n%s", stdout)
+		}
+		if _, ok := lineWith(stdout, "total", "3/3", "$1.00"); !ok {
+			t.Errorf("no totals line:\n%s", stdout)
+		}
+		if _, ok := lineWith(stdout, "factory v0.0.0-bench"); !ok {
+			t.Errorf("no factory version:\n%s", stdout)
+		}
+		bst, _ := steps.Get("build")
+		if _, ok := lineWith(stdout, "models:", "build "+bst.Model); !ok {
+			t.Errorf("no models line:\n%s", stdout)
+		}
+	})
+
+	t.Run("T-016 AC-3: a result whose own tests pass and whose holdout has a failing check shows both numbers side by side and exits 0", func(t *testing.T) {
+		benchEnv(t, "0.5")
+		out := filepath.Join(t.TempDir(), "run")
+		stdout, stderr, err := benchOut(t, out, "-budget", "10")
+		if err != nil {
+			t.Fatalf("bench returned %v, want nil with a failing holdout check\n%s", err, stderr)
+		}
+		r := readReport(t, out)
+		o := r.OwnTests
+		if o.Command != "go test ./..." || o.Exit != 0 || o.Passed == nil || o.Total == nil || *o.Passed != 2 || *o.Total != 2 {
+			t.Errorf("own tests %+v, want go test ./... passing 2 of 2 (the test and its subtest)", o)
+		}
+		if l, ok := lineWith(stdout, "own tests", "2/2", "holdout", "2/3"); !ok {
+			t.Errorf("no one line with own tests 2/2 and holdout 2/3:\n%s", stdout)
+		} else if strings.Index(l, "2/2") > strings.Index(l, "2/3") {
+			t.Errorf("the line %q puts the holdout before the own tests", l)
+		}
+	})
+
+	t.Run("a check the holdout never reports counts as failed, with its exit status", func(t *testing.T) {
+		benchEnv(t, "0.5")
+		t.Setenv("FAKE_HOLDOUT", "short")
+		out := filepath.Join(t.TempDir(), "run")
+		stdout, stderr, err := benchOut(t, out, "-budget", "10")
+		if err != nil {
+			t.Fatalf("bench: %v\n%s", err, stderr)
+		}
+		h := readReport(t, out).Holdout
+		if h.Passed != 1 || h.Total != 3 || h.Exit != 3 || len(h.Checks) != 3 || h.Checks[2].Pass || h.Error == "" {
+			t.Errorf("holdout %+v, want 1 of 3, check 3 failed as not reported, exit 3", h)
+		}
+		if _, ok := lineWith(stdout, "holdout", "1/3"); !ok {
+			t.Errorf("no holdout 1/3:\n%s", stdout)
+		}
+	})
+
+	t.Run("a holdout with no plan line has no total and says why", func(t *testing.T) {
+		if c := parseTAP("ok 1 - a\nnot ok 2 - b\n"); c.Total != 0 || c.Passed != 0 || c.Error == "" {
+			t.Errorf("parseTAP without a plan: %+v", c)
+		}
+		if c := parseTAP("1..2\n# a comment\nok 1 a\nok 2 - b # TODO\nok 7 - out of range\n"); c.Total != 2 || c.Passed != 2 || c.Checks[0].Name != "a" || c.Checks[1].Name != "b # TODO" {
+			t.Errorf("parseTAP: %+v", c)
+		}
+	})
+
+	t.Run("an inception that fails still writes the report with its error and exits non-zero", func(t *testing.T) {
+		benchEnv(t, "0.5")
+		fakeDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte("#!/bin/sh\ncat >/dev/null\necho '{\"session_id\":\"s\",\"total_cost_usd\":0.1,\"is_error\":false,\"result\":\"nothing\"}'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out := filepath.Join(t.TempDir(), "run")
+		_, stderr, err := benchOut(t, out, "-budget", "10")
+		if err == nil {
+			t.Fatalf("bench returned nil after a failed inception\n%s", stderr)
+		}
+		r := readReport(t, out)
+		if !strings.Contains(r.Error, "inception") || r.Holdout != nil || r.OwnTests != nil || r.Total.Steps != 1 || !near(r.Total.CostUSD, 0.1) {
+			t.Errorf("report %+v, want inception's error, its cost, and no holdout or own tests", r)
 		}
 	})
 }
