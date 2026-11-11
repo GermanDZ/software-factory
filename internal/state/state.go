@@ -60,6 +60,11 @@ var nextStep = map[Name]string{
 	Unready:    "owner",
 }
 
+// routed are the skills only Engine.next returns, not nextStep: the spec
+// judge's route from ready and claimed, and its fail route from unready
+// (T-008). Skills lists them so every one has a step (TestStepsMatchTheGraph).
+var routed = []string{"sf-judge-spec", "sf-revise-item"}
+
 // Names lists every state the engine derives.
 func Names() []Name {
 	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped}
@@ -68,7 +73,7 @@ func Names() []Name {
 // Skills lists the skills the engine names as a next step.
 func Skills() []string {
 	var out []string
-	for s := range maps.Values(nextStep) {
+	for _, s := range append(slices.Collect(maps.Values(nextStep)), routed...) {
 		if strings.HasPrefix(s, "sf-") && !slices.Contains(out, s) {
 			out = append(out, s)
 		}
@@ -341,7 +346,15 @@ func (e *Engine) Of(id string) (s State, err error) {
 		return State{}, fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
 	}
 	s = State{ID: id, Title: it.Title, Priority: it.Priority}
-	defer func() { s.Next = e.next(it, s.State) }()
+	// routedNext, when set, is the next step a verdict chose (the spec
+	// judge's route); otherwise the state's usual next.
+	var routedNext string
+	defer func() {
+		s.Next = e.next(it, s.State)
+		if routedNext != "" {
+			s.Next = routedNext
+		}
+	}()
 
 	ref, name, others := e.claim(id)
 	if len(others) > 0 {
@@ -399,10 +412,10 @@ func (e *Engine) Of(id string) (s State, err error) {
 		case e.exists(e.Adapter.Base, planPath):
 			s.State = e.planned(&s, e.Adapter.Base, e.Adapter.Base, id)
 		default:
-			s.State = Ready
 			if it.Status == "in-progress" && pr == nil {
 				s.Notes = append(s.Notes, "status is in-progress but no branch claims it")
 			}
+			s.State, routedNext = e.spec(&s, Ready, e.Adapter.Base, id)
 		}
 		return s, nil
 	}
@@ -427,7 +440,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	case plan:
 		s.State = e.planned(&s, ref, planRef, id)
 	default:
-		s.State = Claimed
+		s.State, routedNext = e.spec(&s, Claimed, ref, id)
 	}
 	return s, nil
 }
@@ -557,28 +570,86 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 			return Refuted
 		}
 		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
-		if rest := len(f) - maxFindingNotes; rest > 0 {
-			more := fmt.Sprintf("%d more findings", rest)
-			if rest == 1 {
-				more = "1 more finding"
-			}
-			f = append(f[:maxFindingNotes:maxFindingNotes], more+" in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
-		}
-		s.Notes = append(s.Notes, f...)
+		s.Notes = append(s.Notes, findingNotes(f, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")...)
 		return Refuted
 	}
 	s.Notes = append(s.Notes, "the tests verdict is "+strconv.Quote(v.Verdict)+", not pass or fail: it counts as none")
 	return Built
 }
 
+// findingNotes are a verdict's findings as notes: at most maxFindingNotes,
+// then one line naming how many more are in path. The tests and spec judges
+// both carry their findings this way (D-017 §4, T-008).
+func findingNotes(f []string, path string) []string {
+	if rest := len(f) - maxFindingNotes; rest > 0 {
+		more := fmt.Sprintf("%d more findings", rest)
+		if rest == 1 {
+			more = "1 more finding"
+		}
+		f = append(f[:maxFindingNotes:maxFindingNotes], more+" in "+path)
+	}
+	return f
+}
+
+// spec routes an item that would otherwise be usual (Ready or Claimed) by
+// the spec judge's verdict at ref, the ref the item is read from. The
+// verdict is current when its sha is a prefix of the item file's blob at
+// ref (current, as for the questions verdict), so any edit to the item
+// makes it stale. It returns the state and the next step the verdict
+// chooses, "" for the state's usual next. With no current verdict the item
+// keeps its state and is owed the judge; a pass keeps the usual next; a
+// fail is unready, next sf-revise-item, with the findings as notes; owner
+// is needs-owner. Anything else counts as none, with a note (D-005, T-008).
+func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
+	if !e.Adapter.Runs("spec") {
+		return usual, ""
+	}
+	path := e.Adapter.ItemsDir + "/" + id + "/judgments/spec.md"
+	v, ok := e.Verdict(ref, id, "spec")
+	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+	sha := strings.ToLower(strings.TrimSpace(v.SHA))
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+		s.Notes = append(s.Notes, "no spec verdict at the item's sha")
+		return usual, "sf-judge-spec"
+	case !shaRe.MatchString(sha):
+		s.Notes = append(s.Notes, "the spec verdict's sha "+strconv.Quote(v.SHA)+" is not 7 to 64 hex digits: it counts as none")
+		return usual, "sf-judge-spec"
+	case !e.current(sha, ref, e.Adapter.ItemsDir+"/"+id+".md"):
+		s.Notes = append(s.Notes, "the spec verdict is stale: the item changed since it was judged")
+		return usual, "sf-judge-spec"
+	case verdict == "pass":
+		s.Notes = append(s.Notes, "the spec judge passed the item")
+		return usual, ""
+	case verdict == "fail":
+		s.Notes = append(s.Notes, "the spec judge failed the item; its findings:")
+		f := v.Findings()
+		if len(f) == 0 {
+			f = []string{"in " + path}
+		}
+		s.Notes = append(s.Notes, findingNotes(f, path)...)
+		return Unready, "sf-revise-item"
+	case verdict == "owner":
+		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
+		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
+		return NeedsOwner, "owner"
+	}
+	s.Notes = append(s.Notes, "the spec verdict is "+strconv.Quote(v.Verdict)+", not pass, fail or owner: it counts as none")
+	return usual, "sf-judge-spec"
+}
+
 // OnlyItemsChangedSince: sha, 7 to 64 hex digits, names a commit, and the
 // tree at ref equals the tree at that commit everywhere outside items_dir.
 // It is how a record pinned to a commit stays current across the commits
 // that only file, plan or record (the record's own commit among them): the
-// gate and smoke records (T-013, T-018) and the spec judge's (T-008). It
-// compares trees, not history, with hasWork's pathspec, so a base merge that
-// brings code makes it false (D-017 §1, D-041 §4). The tests verdict's rule
-// is OwnWorkUnchangedSince, which starts from this one.
+// gate and smoke records (T-013, T-018). The spec verdict (T-008) pins the
+// item file's blob instead, through current. It compares trees, not history,
+// with hasWork's pathspec, so a base merge that brings code makes it false
+// (D-017 §1, D-041 §4). The tests verdict's rule is OwnWorkUnchangedSince,
+// which starts from this one.
 func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	sha = strings.ToLower(strings.TrimSpace(sha))
 	if !shaRe.MatchString(sha) {

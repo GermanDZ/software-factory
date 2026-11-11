@@ -72,6 +72,7 @@ func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
 			t.Setenv("FAKE_IS_ERROR", "")
 			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 			a.Defaults()
+			a.Judges = []string{"questions", "tests"} // not about the spec judge
 			engine := func() (*state.Engine, error) { return state.New(dir, a, nil) }
 			e, err := engine()
 			if err != nil {
