@@ -633,3 +633,38 @@ func TestHeading(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectBrief(t *testing.T) {
+	e := fixture(t, "docs/decisions")
+	e.Adapter.Commands["next_id"] = "make next-id P={prefix}"
+	e.Adapter.ReadFirst = adapter.ReadList{"all": {"CLAUDE.md"}, "item": {"docs/decisions.md#D-2 — another"}}
+	st, text, err := Project(e, "item", "tea shops want a loyalty card")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Skill != "sf-item" {
+		t.Errorf("step %q, want sf-item", st.Skill)
+	}
+	for _, want := range []string{
+		"# sf-item\n\n" + TurnEnds,
+		"File a work item for: tea shops want a loyalty card",
+		"Take the id from `make next-id P={prefix}` with that prefix",
+		"## What good looks like",
+		"- `CLAUDE.md`\n",
+		"### `docs/decisions.md#D-2 — another`",
+		"- next_id: `make next-id P={prefix}`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the item step's brief lacks %q:\n%s", want, text)
+		}
+	}
+	if _, _, err := Project(e, "build", "x"); err == nil {
+		t.Error("an item's step rendered as a project step")
+	}
+	if _, err := Build(e, "T-2", "item"); err == nil || !strings.Contains(err.Error(), `run factory file "<sentence>"`) {
+		t.Errorf("brief --step item: %v, want it to name factory file", err)
+	}
+	if _, err := Build(e, "T-2", "inception"); err == nil || !strings.Contains(err.Error(), "run factory inception <brief.md>") {
+		t.Errorf("brief --step inception: %v, want it to name factory inception", err)
+	}
+}
