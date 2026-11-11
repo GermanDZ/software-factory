@@ -171,6 +171,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := r.checkModels(e.Adapter); err != nil {
+		return nil, err
+	}
 	b, err := brief.Build(e, id, stepName)
 	if err != nil {
 		return nil, err
@@ -297,6 +300,11 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 		e, err := r.Engine()
 		if err != nil {
 			return out, err
+		}
+		if len(out) == 0 { // before the first pick: a refused adapter picks nothing
+			if err := r.checkModels(e.Adapter); err != nil {
+				return out, err
+			}
 		}
 		id, err := pick(e, skip)
 		if err != nil {
@@ -674,4 +682,38 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// checkModels refuses an adapter whose models: names no step, or that,
+// with the steps' own models, leaves a judge on a weaker model than the
+// step it judges (steps.CheckOrder, D-006 §2, D-040). It runs before any
+// worktree or session; a pair it cannot compare is logged as a note.
+func (r *Runner) checkModels(a *adapter.Adapter) error {
+	all, err := steps.All()
+	if err != nil {
+		return err
+	}
+	names := make([]string, len(all))
+	for i := range all {
+		names[i] = all[i].Step
+		all[i].Model, all[i].Effort = a.ModelFor(all[i].Step, all[i].Model, all[i].Effort)
+	}
+	var unknown []string
+	for k := range a.Models {
+		if !slices.Contains(names, k) {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) > 0 {
+		slices.Sort(unknown)
+		return fmt.Errorf("the adapter's models: names no step %s; the steps are %s", strings.Join(unknown, ", "), strings.Join(names, ", "))
+	}
+	notes, err := steps.CheckOrder(all)
+	for _, n := range notes {
+		r.logf("%s", n)
+	}
+	if err != nil {
+		return fmt.Errorf("no session started: %w", err)
+	}
+	return nil
 }

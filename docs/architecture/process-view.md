@@ -59,7 +59,7 @@ sequenceDiagram
 
 ## One step
 
-`factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run`, `inception` and `file` do the same.
+`factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run`, `inception` and `file` do the same. Then `runner.Step` checks the models (`checkModels`): a `models:` key that names no step, or a judge step whose model, after the adapter's `models:`, ranks below the step it judges (`steps.CheckOrder`), fails the command before the brief, the worktree or any session (D-006 §2, D-040).
 
 ```mermaid
 sequenceDiagram
@@ -68,6 +68,7 @@ sequenceDiagram
     participant W as worktree ../<repo>-worktrees/T-7
     participant C as claude -p
     participant L as .git/factory
+    R->>R: checkModels(adapter): models: names steps, no judge below its work (D-040)
     R->>E: Of(T-7), brief.Build
     R->>W: tools.Worktree: reuse, or git worktree add (branch, or detached at base; factory claim switches it onto the branch)
     loop attempt 1 .. retries+1
@@ -98,7 +99,7 @@ Each attempt runs `claude -p` with `--model` and `--effort` from the step `brief
 
 ## A run
 
-`factory run` (`runner.Run`) loops: build a fresh engine; `pick` the first item, in the adapter's order, that has a branch and whose next step is an `sf-*` skill; failing that, the first `ready` item; run `Step` on it. An item that ends stuck is skipped for the rest of the run. The loop stops when nothing is left to pick, after `--max` steps (default 20), or once the cost of finished steps reaches `--budget`. Items waiting on a merge or the owner are never picked: those edges belong to people.
+`factory run` (`runner.Run`) loops: build a fresh engine; `pick` the first item, in the adapter's order, that has a branch and whose next step is an `sf-*` skill; failing that, the first `ready` item; run `Step` on it. Before the first pick it runs `checkModels` once, so an adapter that puts a judge below its work picks nothing. An item that ends stuck is skipped for the rest of the run. The loop stops when nothing is left to pick, after `--max` steps (default 20), or once the cost of finished steps reaches `--budget`. Items waiting on a merge or the owner are never picked: those edges belong to people.
 
 ## Inception
 

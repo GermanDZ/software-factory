@@ -49,47 +49,52 @@ func TestModelOverrides(t *testing.T) {
 	bin := plugBuild(t)
 	plugin := plugPlugin(t, t.TempDir())
 
-	for _, c := range []struct {
-		name, extra, model, effort string
-	}{
-		{"T-010 AC-1: an adapter's models: entry for build runs the build session on that model and effort, and brief --json reports them", "models: {build: {model: sonnet, effort: low}}\n", "sonnet", "low"},
-		{"an override with only effort keeps the step's model", "models: {build: {effort: high}}\n", "opus", "high"},
-		{"an override for another step leaves build alone", "models: {plan: {model: sonnet, effort: low}}\n", "opus", "medium"},
-		{"no models: keeps the step's frontmatter", "", "opus", "medium"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			repo := modelsRepo(t)
-			cfg := modelsConfig(t, c.extra)
-			fake, argsFile := plugFake(t)
-			env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin)
+	check := func(t *testing.T, extra, model, effort string) {
+		t.Helper()
+		repo := modelsRepo(t)
+		cfg := modelsConfig(t, extra)
+		fake, argsFile := plugFake(t)
+		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin)
 
-			out, stderr, err := plugRun(t, bin, env, "--repo", repo, "--config", cfg, "--offline", "--json", "brief", "BUG-1")
-			if err != nil {
-				t.Fatalf("brief: %v\n%s", err, stderr)
-			}
-			var b struct{ Step, Model, Effort string }
-			if err := json.Unmarshal([]byte(out), &b); err != nil {
-				t.Fatalf("brief --json: %v\n%s", err, out)
-			}
-			if b.Step != "build" || b.Model != c.model || b.Effort != c.effort {
-				t.Errorf("brief --json: step %q model %q effort %q, want build %q %q", b.Step, b.Model, b.Effort, c.model, c.effort)
-			}
+		out, stderr, err := plugRun(t, bin, env, "--repo", repo, "--config", cfg, "--offline", "--json", "brief", "BUG-1")
+		if err != nil {
+			t.Fatalf("brief: %v\n%s", err, stderr)
+		}
+		var b struct{ Step, Model, Effort string }
+		if err := json.Unmarshal([]byte(out), &b); err != nil {
+			t.Fatalf("brief --json: %v\n%s", err, out)
+		}
+		if b.Step != "build" || b.Model != model || b.Effort != effort {
+			t.Errorf("brief --json: step %q model %q effort %q, want build %q %q", b.Step, b.Model, b.Effort, model, effort)
+		}
 
-			if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--config", cfg, "--offline", "step", "BUG-1"); err != nil {
-				t.Fatalf("step: %v\n%s", err, stderr)
-			}
-			args := plugArgs(t, argsFile)
-			if args == nil {
-				t.Fatal("claude never ran")
-			}
-			if got := modelsFlag(args, "--model"); got != c.model {
-				t.Errorf("--model %q, want %q (args %q)", got, c.model, args)
-			}
-			if got := modelsFlag(args, "--effort"); got != c.effort {
-				t.Errorf("--effort %q, want %q (args %q)", got, c.effort, args)
-			}
-		})
+		if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--config", cfg, "--offline", "step", "BUG-1"); err != nil {
+			t.Fatalf("step: %v\n%s", err, stderr)
+		}
+		args := plugArgs(t, argsFile)
+		if args == nil {
+			t.Fatal("claude never ran")
+		}
+		if got := modelsFlag(args, "--model"); got != model {
+			t.Errorf("--model %q, want %q (args %q)", got, model, args)
+		}
+		if got := modelsFlag(args, "--effort"); got != effort {
+			t.Errorf("--effort %q, want %q (args %q)", got, effort, args)
+		}
 	}
+
+	t.Run("T-010 AC-1: an adapter's models: entry for build runs the build session on that model and effort, and brief --json reports them", func(t *testing.T) {
+		check(t, "models: {build: {model: sonnet, effort: low}}\n", "sonnet", "low")
+	})
+	t.Run("an override with only effort keeps the step's model", func(t *testing.T) {
+		check(t, "models: {build: {effort: high}}\n", "opus", "high")
+	})
+	t.Run("an override for another step leaves build alone", func(t *testing.T) {
+		check(t, "models: {plan: {model: sonnet, effort: low}}\n", "opus", "medium")
+	})
+	t.Run("no models: keeps the step's frontmatter", func(t *testing.T) {
+		check(t, "", "opus", "medium")
+	})
 }
 
 // modelsRefused checks that a factory command failed before any session or
@@ -110,4 +115,59 @@ func modelsRefused(t *testing.T, stderr string, err error, argsFile, repo string
 	if _, err := os.Stat(repo + "-worktrees"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a worktree directory was made: %v", err)
 	}
+}
+
+func TestJudgesAreNeverWeaker(t *testing.T) {
+	bin := plugBuild(t)
+	plugin := plugPlugin(t, t.TempDir())
+
+	t.Run("T-010 AC-2: an adapter that sets a judge's model below the step it judges is refused by factory step and factory run, naming both, before any session starts", func(t *testing.T) {
+		for _, cmd := range [][]string{{"step", "BUG-1"}, {"run"}} {
+			t.Run(cmd[0], func(t *testing.T) {
+				repo := modelsRepo(t)
+				cfg := modelsConfig(t, "models: {judge-tests: {model: sonnet}}\n")
+				fake, argsFile := plugFake(t)
+				env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin)
+				_, stderr, err := plugRun(t, bin, env, append([]string{"--repo", repo, "--config", cfg, "--offline"}, cmd...)...)
+				modelsRefused(t, stderr, err, argsFile, repo, "judge-tests", "sonnet", "build", "opus")
+			})
+		}
+	})
+
+	t.Run("a models: key that names no step is refused, naming the steps there are", func(t *testing.T) {
+		repo := modelsRepo(t)
+		cfg := modelsConfig(t, "models: {bulid: {model: haiku}}\n")
+		fake, argsFile := plugFake(t)
+		_, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin), "--repo", repo, "--config", cfg, "--offline", "step", "BUG-1")
+		modelsRefused(t, stderr, err, argsFile, repo, "bulid", "build", "judge-tests")
+	})
+
+	t.Run("a judge above the work it judges runs", func(t *testing.T) {
+		repo := modelsRepo(t)
+		cfg := modelsConfig(t, "models: {build: {model: haiku}, judge-tests: {model: sonnet}}\n")
+		fake, argsFile := plugFake(t)
+		_, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin), "--repo", repo, "--config", cfg, "--offline", "step", "BUG-1")
+		if err != nil {
+			t.Fatalf("step: %v\n%s", err, stderr)
+		}
+		if got := modelsFlag(plugArgs(t, argsFile), "--model"); got != "haiku" {
+			t.Errorf("--model %q, want haiku", got)
+		}
+	})
+
+	t.Run("a full model id skips the check with a note", func(t *testing.T) {
+		repo := modelsRepo(t)
+		cfg := modelsConfig(t, "models: {judge-tests: {model: claude-haiku-5-5}}\n")
+		fake, argsFile := plugFake(t)
+		_, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin), "--repo", repo, "--config", cfg, "--offline", "step", "BUG-1")
+		if err != nil {
+			t.Fatalf("step: %v\n%s", err, stderr)
+		}
+		if plugArgs(t, argsFile) == nil {
+			t.Error("claude never ran")
+		}
+		if !strings.Contains(stderr, "claude-haiku-5-5") {
+			t.Errorf("stderr has no note naming the unordered model:\n%s", stderr)
+		}
+	})
 }

@@ -10,7 +10,9 @@ package steps
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -38,7 +40,12 @@ type Step struct {
 	// it back to, its next step another's (the ship step's built, next the
 	// tests judge, BUG-008). Reaching one ends the step, unless the step
 	// started there: then nothing moved.
-	Back     []string `yaml:"back"`
+	Back []string `yaml:"back"`
+	// Judges is the step whose work this judge step judges (build, for
+	// judge-tests): a judge never runs a weaker model than that step
+	// (CheckOrder, D-006 §2, D-040). Not the adapter's judges:, which
+	// names which judges run.
+	Judges   string   `yaml:"judges"`
 	Reads    []string `yaml:"reads"` // the parts of the brief it needs
 	Source   string   `yaml:"source"`
 	Judgment []string `yaml:"judgment"`
@@ -216,4 +223,40 @@ func (s Step) SkillFile() (string, error) {
 		fmt.Fprintf(&b, "- %s\n", j)
 	}
 	return b.String(), nil
+}
+
+// ModelOrder ranks the model names Claude Code accepts as aliases, weakest
+// first. It is the one place the order is written (D-006 §2).
+var ModelOrder = []string{"haiku", "sonnet", "opus"}
+
+// CheckOrder refuses steps in which a judge runs a weaker model than the
+// step it judges, naming both; every such pair is named. A judges: that
+// names no step in all is an error too. A pair in which either model is not
+// in ModelOrder (a full model id) is not compared: it comes back as a note.
+// It checks configuration before a session starts, never work (D-001).
+func CheckOrder(all []Step) (notes []string, err error) {
+	byName := map[string]Step{}
+	for _, s := range all {
+		byName[s.Step] = s
+	}
+	var errs []error
+	order := strings.Join(ModelOrder, " < ")
+	for _, j := range all {
+		if j.Judges == "" {
+			continue
+		}
+		w, ok := byName[j.Judges]
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s judges %q, which is no step", j.Step, j.Judges))
+			continue
+		}
+		jr, wr := slices.Index(ModelOrder, j.Model), slices.Index(ModelOrder, w.Model)
+		switch {
+		case jr < 0 || wr < 0:
+			notes = append(notes, fmt.Sprintf("not comparing %s's model %s with %s's %s, the work it judges: only %s are ordered", j.Step, j.Model, w.Step, w.Model, order))
+		case jr < wr:
+			errs = append(errs, fmt.Errorf("%s runs %s, weaker than %s's %s, the work it judges (%s, D-006)", j.Step, j.Model, w.Step, w.Model, order))
+		}
+	}
+	return notes, errors.Join(errs...)
 }

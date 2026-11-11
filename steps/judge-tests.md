@@ -5,6 +5,7 @@ description: Try to refute each acceptance criterion of a built branch, read-onl
 argument_hint: <ID>
 model: opus
 effort: medium
+judges: build
 from: [built]
 to: [verified, refuted]
 reads: [item, plan, decisions, read_first]
