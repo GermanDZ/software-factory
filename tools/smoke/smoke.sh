@@ -11,14 +11,15 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/factory-smoke.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
+(cd "$here" && go build -buildvcs=false -o "$tmp/factory" ./cmd/factory)
+
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
 export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
 
-(cd "$here" && go build -o "$tmp/factory" ./cmd/factory)
 
 git init -q --bare -b main "$tmp/origin.git"
-git clone -q "$tmp/origin.git" "$tmp/w" 2>/dev/null
+git clone -q "$tmp/origin.git" "$tmp/w"
 cd "$tmp/w"
 git checkout -q -B main
 mkdir -p .claude docs/work-items
@@ -36,7 +37,7 @@ acceptance: ["AC-1 it is planned"]
 # T-1
 ITEM
 git add -A
-git commit -qm "smoke: one item"
+git -c commit.gpgsign=false commit -qm "smoke: one item"
 git push -q origin main
 
 fail() { echo "smoke: $1" >&2; printf '%s\n' "$2" >&2; exit 1; }

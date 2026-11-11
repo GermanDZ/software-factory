@@ -12,7 +12,16 @@ Review fixes after the verdict: `tools/smoke/smoke.sh` only (INT/TERM now exit i
 
 Gotchas: the adapter is read from `origin/main`, so T-018's own gate record says no smoke command is declared until this merges.
 
+## Code-review findings (xhigh) after the tests verdict
+
+Fixed (outside items_dir, so the item goes back to the tests judge): the inception `smoke:` placeholder now says to omit the line for a project with no server; the ship and judge steps no longer read as running a command the adapter does not name, and the judge does not count a branch that predates the smoke target as a failing smoke; `tools/smoke/smoke.sh` builds with `-buildvcs=false` before the git environment is cleared, no longer hides a clone failure, and commits unsigned; the Makefile target uses `$(HERE)`; the gotcha says smoke.log is unredacted.
+
 ## Not checked
+
+- Committing the gate record before the smoke, or a timeout on the smoke (gate.go): the engine sets none (D-001); a smoke runner error aborting the record is the same as a gate that cannot start.
+- A trace in the output when `WaitDelay` cuts the pipe (gate.go): documented in gotchas; not added.
+- Tests for the other `smokeSection` branches (no `smoke_*` fields, stale, declared but none run, missing gate.md) and a smoke.log symlink case: only the other-command draft case is tested.
+- Reading the smoke tail from `smoke.log` instead of slicing gate.md (pr.go), one shared constant for the "no smoke declared" sentence, and a stale `smoke.log` left when the smoke is later dropped: left as designed; cleanups for a later item.
 
 - Smoke runs after a failing gate (gate.go): the plan's decision (D-033 §2) records it either way; the result is labelled with its own sha and never changes gate's exit.
 - A smoke that cannot start aborts the record (gate.go): same as a gate that cannot start; left as designed.

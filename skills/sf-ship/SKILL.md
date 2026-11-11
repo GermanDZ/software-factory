@@ -21,7 +21,7 @@ review, fix and decide.
 
 1. Run `factory gate $0`. It merges the base into the branch, runs the adapter's `gate` command
    there and commits the result to `<items_dir>/$0/gate.md`. It also runs
-   the adapter's `smoke` command after the gate and records it in gate.md's Smoke section; a
+   the smoke command after the gate, when the adapter names one (the adapter's `smoke` command) and records it in gate.md's Smoke section; a
    failing smoke is fixed, or listed under Not checked with the reason; it does
    not stop `factory pr $0`. On a merge
    conflict it stops: merge <base> by hand (regenerate generated files

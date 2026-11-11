@@ -24,7 +24,7 @@ review, fix and decide.
 
 1. Run {{tool "gate"}}. It merges the base into the branch, runs {{cmd "gate"}}
    there and commits the result to `{{.Items}}/{{.ID}}/gate.md`. It also runs
-   {{cmd "smoke"}} after the gate and records it in gate.md's Smoke section; a
+   the smoke command after the gate, when the adapter names one ({{cmd "smoke"}}) and records it in gate.md's Smoke section; a
    failing smoke is fixed, or listed under Not checked with the reason; it does
    not stop {{tool "pr"}}. On a merge
    conflict it stops: merge {{.Base}} by hand (regenerate generated files

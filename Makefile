@@ -30,7 +30,7 @@ check: lint test build
 # The smoke command (commands.smoke, T-018): the built binary run against a
 # temporary repository; factory gate runs it after the gate.
 smoke:
-	@sh tools/smoke/smoke.sh
+	@sh $(HERE)/tools/smoke/smoke.sh
 
 # Regenerate skills/ from steps/ (D-002).
 skills:

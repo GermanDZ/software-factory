@@ -30,7 +30,7 @@ Run `factory evidence $0` first and read its `On base` column: each criterion's
 tests run again on the base's code with the branch's tests laid over it. It
 answers what reading cannot; reason only about what it does not show.
 
-Run the smoke command, the adapter's `smoke` command, from the worktree: it starts the
+When the adapter names a smoke command (the adapter's `smoke` command; if it says the adapter names none, there is nothing to run), run it from the worktree. If the branch was cut before the command existed and lacks what it calls (a missing `make` target, say), that is not a failing smoke: say so in the verdict. It: it starts the
 application and makes a request a user would make. When
 `<items_dir>/$0/gate.md` is at the head, read its `## Smoke` section too.
 Put the smoke's result line in the verdict as a `smoke` row of the Criteria

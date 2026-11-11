@@ -62,7 +62,7 @@ write application code; the first work item does that.
      gate: <the one command that runs lint, every test and the build>
      fast: <a quick check: lint and the unit tests>
      test: <run the tests in {paths}>
-     smoke: <for a project that serves requests or renders pages: start the application, make at least one request a user would make, check the answer, stop what it started; exit non-zero on a wrong answer and bound its own wait>
+     smoke: <for a project that serves requests or renders pages: start the application, make at least one request a user would make, check the answer, stop what it started; exit non-zero on a wrong answer and bound its own wait; omit this line for a project that serves no requests and renders no pages>
    session:
      allowed_tools: [<Bash patterns for the stack's tools, e.g. "Bash(make:*)">]
      max_budget_usd: 10
