@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -543,7 +544,7 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 	case !e.IsCommit(sha):
 		s.Notes = append(s.Notes, "the tests verdict's sha "+short+" names no commit: it counts as none")
 		return Built
-	case !e.OnlyItemsChangedSince(sha, ref):
+	case !e.OwnWorkUnchangedSince(sha, ref):
 		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
 		return Built
 	case verdict == "pass":
@@ -573,11 +574,11 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 // OnlyItemsChangedSince: sha, 7 to 64 hex digits, names a commit, and the
 // tree at ref equals the tree at that commit everywhere outside items_dir.
 // It is how a record pinned to a commit stays current across the commits
-// that only file, plan or record (the record's own commit among them):
-// the tests verdict (T-009) and, by the same rule, the spec judge's (T-008)
-// and the gate record (T-013). It compares trees, not history, with
-// hasWork's pathspec, so a base merge that brings code makes it false
-// (D-017 §1).
+// that only file, plan or record (the record's own commit among them): the
+// gate and smoke records (T-013, T-018) and the spec judge's (T-008). It
+// compares trees, not history, with hasWork's pathspec, so a base merge that
+// brings code makes it false (D-017 §1, D-040 §4). The tests verdict's rule
+// is OwnWorkUnchangedSince, which starts from this one.
 func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	sha = strings.ToLower(strings.TrimSpace(sha))
 	if !shaRe.MatchString(sha) {
@@ -589,6 +590,64 @@ func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	}
 	out, err := git(e.Root, "diff", "--name-only", strings.TrimSpace(string(full)), ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
 	return err == nil && strings.TrimSpace(string(out)) == ""
+}
+
+// OwnWorkUnchangedSince is the tests verdict's currency (D-040): sha, 7 to
+// 64 hex digits, names a commit, and what the branch itself changed outside
+// items_dir is what the judge saw there. It holds when
+// OnlyItemsChangedSince does, and when ref's tree outside items_dir equals
+// the tree git merge-tree writes for the judged commit merged with the
+// base's commit ref has merged (the merge-base of the base and ref): a
+// clean merge of the base since the verdict. A conflict outside items_dir
+// in that rebuilt merge, or any git error, is false: how the branch
+// resolved it is a change of its own. A conflict only inside items_dir
+// does not count. Comparing the two diffs against their merge-bases as
+// text cannot do this: a base change in a file the branch changed shifts
+// the branch's hunks.
+func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
+	if e.OnlyItemsChangedSince(sha, ref) {
+		return true
+	}
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	full, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil {
+		return false
+	}
+	mb, err := git(e.Root, "merge-base", e.Adapter.Base, ref)
+	if err != nil {
+		return false
+	}
+	tree, ok := e.CleanMerge(strings.TrimSpace(string(full)), strings.TrimSpace(string(mb)))
+	if !ok {
+		return false
+	}
+	_, err = git(e.Root, "diff", "--quiet", tree, ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	return err == nil
+}
+
+// CleanMerge is the tree git merge-tree writes for a merge of commits a
+// and b, and whether every conflict it found, if any, is inside items_dir.
+// a and b reach git as given: pass full shas or refs, never a verdict's text.
+func (e *Engine) CleanMerge(a, b string) (string, bool) {
+	out, err := git(e.Root, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return "", false // not a conflict: a git error
+	}
+	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(f) == 0 || !shaRe.MatchString(f[0]) {
+		return "", false
+	}
+	dir := strings.Trim(e.Adapter.ItemsDir, "/") + "/"
+	for _, p := range f[1:] {
+		if p != "" && !strings.HasPrefix(p, dir) {
+			return "", false
+		}
+	}
+	return f[0], true
 }
 
 // IsCommit: sha, 7 to 64 hex digits, names exactly one commit.

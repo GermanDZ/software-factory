@@ -289,8 +289,9 @@ const maxUnjudged = 10
 // (BUG-008). The head is named by code, its last commit outside
 // items_dir, as the evidence table is, so a record committed after it
 // leaves the body as it was. It reads the verdict as Engine.tested does: Engine.Verdict,
-// and current when only items_dir changed since its sha
-// (Engine.OnlyItemsChangedSince, D-017 §1). With the adapter's judges not
+// and current while the branch's own change outside items_dir is the one
+// the judge saw, a clean merge of the base included
+// (Engine.OwnWorkUnchangedSince, D-040). With the adapter's judges not
 // naming tests no verdict is read and it counts as ok, as for the state.
 // Like the gate record, it only makes the pull request a draft; pr never
 // refuses for it (D-001, D-021 §4).
@@ -320,7 +321,7 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 	case !e.IsCommit(sha):
 		why := "the tests verdict's sha " + strconv.Quote(cell(v.SHA)) + " names no commit, so it counts as none"
 		return "No tests verdict covers " + h + ": " + why + ".\n", false, why
-	case !e.OnlyItemsChangedSince(sha, head):
+	case !e.OwnWorkUnchangedSince(sha, head):
 		var commits []string
 		if out, err := git(wt, "log", "--format=%h %s", "--abbrev=7", sha+".."+head, "--", ".", ":(exclude)"+e.Adapter.ItemsDir); err == nil {
 			commits = strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -338,7 +339,7 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		text = fmt.Sprintf("%s at %s (%s). It does not cover %s: %s.\n", rel, cell(short(sha)), cell(verdict), h, named)
 		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
 	}
-	text = fmt.Sprintf("%s at %s: %s. It covers %s: only %s changed since.\n", rel, short(sha), cell(verdict), h, e.Adapter.ItemsDir)
+	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
 	if verdict == "pass" {
 		return text, true, ""
 	}

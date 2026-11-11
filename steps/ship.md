@@ -34,8 +34,10 @@ review, fix and decide.
    read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the
    pull request, and don't start the sf-ac-reviewer agent.
    If it reads `built` and its notes name the tests verdict (stale, or none
-   at the head), the tests judge runs here and has not seen this head: the
-   merge brought code. End the session now, before the review and
+   at the head), the tests judge runs here and has not seen this head's own
+   code: a commit since its verdict, or how a conflict with {{.Base}} was
+   resolved, changed something outside `{{.Items}}` (a clean merge of
+   {{.Base}} keeps the verdict current). End the session now, before the review and
    {{tool "pr"}}: the next step is sf-judge-tests, and the ship runs again
    after its pass.
    Otherwise (no judge runs here),
