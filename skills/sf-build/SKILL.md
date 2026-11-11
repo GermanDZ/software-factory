@@ -32,7 +32,8 @@ If the item is refuted, the tests judge's findings, in the notes above or in
 <items_dir>/$0/judgments/tests.md, are the whole job: fix each one, or
 answer it with a proposed decision. Delete <items_dir>/$0/judgments/tests.md in
 the same commit: a fix inside <items_dir> alone leaves the verdict current, and
-the deleted verdict sends the item back to the judge.
+the deleted verdict sends the item back to the judge. Before that commit, note the verdict's `sha`:
+the review below covers only the commits since it.
 
 For each AC-n, stage by stage, write the test named "$0 AC-n: …" first, watch
 it fail, then make it pass. The name goes in the test's declaration; a comment
@@ -44,6 +45,16 @@ Finish every stage before you end the turn (only the named one, when one is name
 Don't stop between criteria or stages to report progress or offer to carry
 on. Stop early only for an owner question the plan doesn't answer or a check
 you can't make green, and say which.
+
+Once every stage you build is green (the named one, when one is named), and
+before the done checks and before the session ends, run `/code-review` on the
+branch's diff against the base (`<base>...HEAD`), so the tests judge sees
+reviewed code. On a refuted item, review only the commits since the refuted
+verdict's `sha` you noted (`<sha>..HEAD`). Fix what it finds test-first like
+any other change (a failing test first where the finding is behaviour),
+committing as above. What you leave, write as list items (`- `), each with the
+reason, under `## Not checked` in <items_dir>/$0/ship-notes.md (add to
+that section when the file has one), and commit it; the ship keeps those lines.
 
 Update the docs the change affects, and write what the plan's `## For the build
 session` section holds where it belongs. A decision the plan drafted is written in
