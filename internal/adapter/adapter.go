@@ -60,6 +60,30 @@ type Adapter struct {
 	// skips every judge (D-005 §5, D-011 §5). It names which judges run,
 	// not which step a judge reviews, nor any model.
 	Judges []string `yaml:"judges"`
+	// Models overrides a step's model and effort by step name (build, not
+	// sf-build) for factory step, run and file (D-006 §3, D-040). A skill
+	// run by hand keeps its frontmatter.
+	Models map[string]ModelOverride `yaml:"models"`
+}
+
+// ModelOverride is one step's entry in models:. An empty field keeps the
+// step's own.
+type ModelOverride struct {
+	Model  string `yaml:"model"`
+	Effort string `yaml:"effort"`
+}
+
+// ModelFor is the model and effort step runs with: the step's own, each
+// replaced by the adapter's override when that field is set.
+func (a *Adapter) ModelFor(step, model, effort string) (string, string) {
+	o := a.Models[step]
+	if o.Model != "" {
+		model = o.Model
+	}
+	if o.Effort != "" {
+		effort = o.Effort
+	}
+	return model, effort
 }
 
 // KnownJudges are the judges the engine reads a verdict from:

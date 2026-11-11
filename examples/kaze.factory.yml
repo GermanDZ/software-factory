@@ -26,3 +26,4 @@ read_first: [AGENTS.md, docs/process.md]
 tools:
   claim: 'bin/worktree "$FACTORY_ID" "$FACTORY_CLAIM_BRANCH"'
   next-id: 'bin/next-id "$1" --fetch'
+# models: {build: {model: sonnet, effort: low}}   # a step's model and effort, by step name; unset keeps the step's (D-006, D-040)

@@ -81,6 +81,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		return nil, fmt.Errorf("%s is a project step, not an item's: run %s", st.Step, ProjectCommand(st.Step))
 	}
 	a := e.Adapter
+	st.Model, st.Effort = a.ModelFor(st.Step, st.Model, st.Effort)
 	body, err := st.Render(Ctx(e, id))
 	if err != nil {
 		return nil, err
@@ -436,6 +437,7 @@ func Project(e *state.Engine, stepName, input string) (steps.Step, string, error
 	if st.Scope != "project" {
 		return st, "", fmt.Errorf("%s is an item's step: run factory brief <ID> --step %s", st.Step, st.Step)
 	}
+	st.Model, st.Effort = e.Adapter.ModelFor(st.Step, st.Model, st.Effort)
 	c := Ctx(e, "")
 	c.Input = input
 	body, err := st.Render(c)

@@ -94,7 +94,7 @@ sequenceDiagram
     end
 ```
 
-The session's own `result` text is logged, never believed (D-003). A session that reports success but leaves the state short is resumed; one that reports failure but reached the state has advanced.
+Each attempt runs `claude -p` with `--model` and `--effort` from the step `brief.Build` returned, which has the adapter's `models:` applied (`Adapter.ModelFor`, D-040). The session's own `result` text is logged, never believed (D-003). A session that reports success but leaves the state short is resumed; one that reports failure but reached the state has advanced.
 
 ## A run
 
@@ -106,7 +106,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 ## Filing
 
-`factory file "<sentence>"` (`runner.File`) fetches first, so an id another clone pushed before the session is known and never taken for its filing, then builds the engine, notes every id it reads (items and broken files), and renders the `item` step with `brief.Project`: `brief.TurnEnds`, the step with the adapter's commands and tools and the sentence as its input, the judgment, the adapter's `read_first` for `all` and `item` read at the base, and the commands. It runs one session in the main checkout with the adapter's session settings and the step's model. The session takes an id, adds a worktree of its own for `docs/<ID>-file`, writes the item there, pushes and opens the pull request, and removes the worktree. Then `runner.File` fetches, builds a fresh engine and succeeds only when an id it did not read before is on the base or is held by a branch under `refs/remotes/origin/` named after it; `factory file` prints that id. Anything else is stuck: one run-log line (`item` `-`, `step` `item`), the reason returned, no retry (D-035). `factory run` never files.
+`factory file "<sentence>"` (`runner.File`) fetches first, so an id another clone pushed before the session is known and never taken for its filing, then builds the engine, notes every id it reads (items and broken files), and renders the `item` step with `brief.Project`: `brief.TurnEnds`, the step with the adapter's commands and tools and the sentence as its input, the judgment, the adapter's `read_first` for `all` and `item` read at the base, and the commands. It runs one session in the main checkout with the adapter's session settings and the step's model and effort, after the adapter's `models:`. The session takes an id, adds a worktree of its own for `docs/<ID>-file`, writes the item there, pushes and opens the pull request, and removes the worktree. Then `runner.File` fetches, builds a fresh engine and succeeds only when an id it did not read before is on the base or is held by a branch under `refs/remotes/origin/` named after it; `factory file` prints that id. Anything else is stuck: one run-log line (`item` `-`, `step` `item`), the reason returned, no retry (D-035). `factory run` never files.
 
 ## Failure and recovery
 
@@ -149,7 +149,6 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
 | Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017) |
 | Parallel steps in one run (T-006, parked by D-019: the platform runs sessions in parallel) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
-| Per-step model overrides (T-010) | Where `claude` builds `--model` and `--effort`, from the adapter |
 
 ### Known limits
 

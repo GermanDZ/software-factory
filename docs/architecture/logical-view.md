@@ -130,7 +130,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 |---|---|
 | `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-questions`, `sf-judge-tests`, `sf-inception`, `sf-item`). |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
-| `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). |
+| `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). The adapter's `models:` overrides them for `factory brief`, `step`, `run` and `file`, resolved in `brief.Build` and `brief.Project` through `Adapter.ModelFor`; a skill run by hand keeps the frontmatter (D-040). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |
 | `from`, `to` | States the step starts from, and states that mean it worked. Required for item scope; every name must be in `state.Names()`. |
 | `back` | Optional: states earlier on the route the step may send the item back to (the ship step's `built`, next `sf-judge-tests`). Reaching one ends the step as `sent back` unless the step started there (`runner.Step`, D-024 §3); every name must be in `state.Names()`. |
@@ -163,6 +163,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `forge` | `github` | `github` or `none`. With `none`, ship fast-forwards or hands over the branch, and `done` waits for the base. |
 | `session` | see below | How the runner starts sessions. |
 | `judges` | every judge in `adapter.KnownJudges` (`questions`, `tests`) | The judges this repository runs, by name. Unset means all; `[]` means none: open owner questions go straight to `needs-owner` (D-011) and a `built` item straight to `sf-ship` (D-017). It names which judges run, not which step a judge reviews or on which model. |
+| `models` | none | A step's model and effort by step name (`build`, not `sf-build`): `models: {build: {model: sonnet, effort: low}}` (`adapter.ModelOverride`). Each field overrides on its own; an empty one keeps the step's frontmatter. `brief.Build` and `brief.Project` resolve it with `Adapter.ModelFor`, so `factory brief --json`, `step`, `run` and `file` agree; inception and a skill run by hand keep the frontmatter (D-006 §3, D-040). |
 
 `session` holds `permission_mode` (default `auto`; only `auto`, `acceptEdits`, `default`, `dontAsk`, `plan` are accepted), `allowed_tools` (only scoped `Bash(<cmd>:*)` rules for commands on `runner.SafeCommands` or named by the operator with `--allow-cmd`; others are dropped), `max_budget_usd` (per session), `worktrees` (default `../<repo>-worktrees`) and `retries` (default 3).
 
@@ -186,7 +187,7 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 
 ## For the next milestones
 
-M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), per-step model overrides (T-010), tools (T-011 to T-014), the evidence and outcome reports and the per-step read lists (T-016 to T-021, D-019) and studiolo's adoption; M2 brings kaze-webapp onto the factory ([vision.md § Milestones](../vision.md#milestones)).
+M1 adds judges (T-007, T-009; T-008 waits on the outcome numbers), tools (T-011 to T-014), the evidence and outcome reports and the per-step read lists (T-016 to T-021, D-019) and studiolo's adoption; M2 brings kaze-webapp onto the factory ([vision.md § Milestones](../vision.md#milestones)).
 
 ### Invariants a change must not break
 
