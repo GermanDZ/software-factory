@@ -400,6 +400,111 @@ func (r *Runner) Inception(input string) error {
 	return nil
 }
 
+// File runs the sf-item project step once, in the main checkout, with text
+// as its input and the adapter's session settings, and returns the id it
+// filed. It succeeds only when, after a fetch, a fresh engine reads an id it
+// did not read before, on the base or on a branch under origin named after
+// it: a branch left local, a pushed branch named otherwise or an item file
+// that does not parse leaves it stuck. One line in the run log; no retry,
+// as inception (D-035).
+func (r *Runner) File(text string) (string, error) {
+	e, err := r.Engine()
+	if err != nil {
+		return "", err
+	}
+	st, prompt, err := brief.Project(e, "item", text)
+	if err != nil {
+		return "", err
+	}
+	known := map[string]bool{}
+	for id := range e.Items {
+		known[id] = true
+	}
+	for id := range e.Broken {
+		known[id] = true
+	}
+	start := time.Now()
+	r.logf("filing in %s", r.Root)
+	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "file")
+	promptBytes := len(prompt)
+	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	if sess != nil {
+		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+		entry.Tokens = sess.tokens()
+	}
+	if runErr != nil {
+		entry.Error = runErr.Error()
+	}
+	id, reached, err := r.filed(known)
+	if err != nil {
+		entry.Outcome, entry.Error = "stuck", strings.TrimSpace(entry.Error+" "+err.Error())
+		r.record(entry)
+		return "", fmt.Errorf("filing did not leave a new item: %w", err)
+	}
+	entry.Item, entry.Outcome, entry.Reached = id, "advanced", reached
+	r.record(entry)
+	r.logf("%s filed, %s ($%.2f, %d turns)", id, reached, entry.CostUSD, entry.Turns)
+	return id, nil
+}
+
+// filed finds the one item a filing session left that known lacks, on the
+// base or on a pushed branch named after it, and the state it reads.
+func (r *Runner) filed(known map[string]bool) (id, reached string, err error) {
+	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
+		return "", "", err
+	}
+	e, err := r.Engine()
+	if err != nil {
+		return "", "", err
+	}
+	var news []string
+	for id := range e.Broken {
+		if !known[id] {
+			return "", "", fmt.Errorf("the new item %s does not parse: %v", id, e.Broken[id])
+		}
+	}
+	for id := range e.Items {
+		if !known[id] {
+			news = append(news, id)
+		}
+	}
+	slices.Sort(news)
+	if len(news) == 0 {
+		return "", "", fmt.Errorf("no new item on %s or a branch named after one", adapter.Short(e.Adapter.Base))
+	}
+	var why []string
+	for _, id := range news {
+		if _, ok := e.BaseItems[id]; ok || r.pushedFor(e, id) {
+			s, err := e.Of(id)
+			if err != nil {
+				return "", "", err
+			}
+			return id, string(s.State), nil
+		}
+		why = append(why, id+" is on no branch pushed to origin")
+	}
+	return "", "", fmt.Errorf("%s", strings.Join(why, "; "))
+}
+
+// pushedFor: a branch under origin named after id holds <items_dir>/<id>.md.
+func (r *Runner) pushedFor(e *state.Engine, id string) bool {
+	out, err := gitOut(r.Root, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+	if err != nil {
+		return false
+	}
+	named := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
+	for _, ref := range strings.Fields(string(out)) {
+		short := strings.TrimPrefix(ref, "refs/remotes/origin/")
+		if ref == "refs/remotes/origin/HEAD" || !named.MatchString(short) {
+			continue
+		}
+		if _, ok := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md"); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // claude runs one headless session and returns what it reported.
 func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, resume, tag string) (*Session, error) {
 	bin := r.Claude

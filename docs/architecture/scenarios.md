@@ -49,6 +49,7 @@ flowchart LR
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 | 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 | 18 | The owner sees what happened to each pull request after it opened | `outcome`, `cmd/factory` | D-019, D-025 |
+| 19 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -470,11 +471,36 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Not proved by a test.** The real GitHub query (the tests answer with a fake `gh`; checked by hand on this repository, where T-001 and T-015 read reworked by `4713978` and `a72f944`); a pull request with more than 100 commits, which under-counts.
 
+## 19. A session files a work item through the factory
+
+**Trigger.** `bin/factory --allow-cmd gh --allow-cmd factory file "tea shops want a loyalty card"`, or `/sf-item <sentence>` run by hand in Claude Code.
+
+**Steps.**
+
+1. `cmd/factory` loads the adapter and builds the engine, as `step` does, then finds the plugin (`withPlugin`).
+2. `runner.File` notes every id the engine reads and renders the `item` step with `brief.Project`: `brief.TurnEnds`, the step with the sentence, the adapter's commands and tools, the judgment, the adapter's `read_first` for `all` and `item` read at the base, the commands.
+3. One opus session at medium effort runs in the main checkout. It reads the vision and the roadmap and stops if an item covers it; takes the id from the adapter's `next_id` command, else `factory next-id <PREFIX>` (the highest id in `items_dir` plus one across the base, every branch and every worktree); adds a worktree of its own for `docs/<ID>-file` from the base, outside `<worktrees>/<ID>`; writes the item with its questions and draft decisions in Notes; commits, pushes, opens the pull request; removes the worktree.
+4. `runner.File` fetches, builds a fresh engine, and succeeds only when an id it did not read before is on the base or held by a branch under `refs/remotes/origin/` named after it; `factory file` prints it. Anything else is stuck, logged, and an error. With the pull request open the item reads `filing` (scenario 5).
+
+**Guarantees.** Filing is judged like a step: by what origin holds afterwards, not by the session's report. The filing branch holds only the item, so it is not work. The main checkout's working tree is left as it was. No question is put to someone who is not there: it waits in the item for its plan (D-005, D-035).
+
+**Tests.**
+
+- `internal/runner/file_test.go` `TestFileReadsANewItem` "T-003 AC-3: factory file runs the step in the main checkout and succeeds only when the engine afterwards reads a new item on the base or on a pushed branch named after it"
+- `internal/runner/file_test.go` `TestFileReadsANewItem` "a new item file that does not parse is stuck with the parse error"
+- `cmd/factory/file_test.go` `TestFileCommand` "T-003 AC-3: factory file runs the step in the repository's main checkout, prints the new id, and status then reads the item on its pushed branch"
+- `cmd/factory/file_test.go` `TestFileCommand` "a session that files nothing makes factory file fail"
+- `cmd/factory/file_test.go` `TestFileCommand` "file takes exactly one sentence"
+- `cmd/factory/plugin_test.go` `TestPluginDir` "file with no plugin fails before any session"
+- `internal/brief/brief_test.go` `TestProjectBrief`
+- `steps/steps_test.go` `TestTheItemStepTakesAFreeID` "T-003 AC-2: the rendered step tells the session to take the id from the adapter's next_id command when it names one, and otherwise from the highest id in items_dir plus one across the base and every branch"
+
+**Not proved by a test.** That a real opus session finds a covering item, writes criteria a test can reach and opens the pull request; the fake session only writes and pushes one item.
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
-| `factory file "<sentence>"` runs the `sf-item` step in the main checkout and is judged by a new item on the base or a pushed branch named after it | `runner.File`, `cmd/factory`, a project-step brief | T-003 stage 2 | D-035 |
 | A spec judge sends an item with weak criteria back before a plan is spent on it | A verdict file read by `Engine.Of`; a new route from `ready` | T-008, after T-016 and T-019 (D-019) | D-005 |
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools (the tools are scenarios 12 and 17) | T-014 | D-007 |
 | A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |

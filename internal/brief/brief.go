@@ -78,7 +78,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		return nil, err
 	}
 	if st.Scope == "project" {
-		return nil, fmt.Errorf("%s is a project step, not an item's: run factory %s", st.Step, st.Step)
+		return nil, fmt.Errorf("%s is a project step, not an item's: run %s", st.Step, ProjectCommand(st.Step))
 	}
 	a := e.Adapter
 	body, err := st.Render(Ctx(e, id))
@@ -412,11 +412,83 @@ func fileAt(e *state.Engine, ref, path string) File {
 	return f
 }
 
+// ProjectCommand is the command that runs a project step.
+func ProjectCommand(step string) string {
+	switch step {
+	case "item":
+		return `factory file "<sentence>"`
+	case "inception":
+		return "factory inception <brief.md>"
+	}
+	return "factory " + step
+}
+
+// Project renders a project step that runs in a repository the factory
+// already reads (sf-item): the step with the adapter's commands and tools and
+// input as its free text, after TurnEnds, then its judgment, the adapter's
+// read_first for the step with each path#heading section copied in from the
+// base, and the commands. Inception has no adapter yet and renders its own.
+func Project(e *state.Engine, stepName, input string) (steps.Step, string, error) {
+	st, err := steps.Get(stepName)
+	if err != nil {
+		return st, "", err
+	}
+	if st.Scope != "project" {
+		return st, "", fmt.Errorf("%s is an item's step: run factory brief <ID> --step %s", st.Step, st.Step)
+	}
+	c := Ctx(e, "")
+	c.Input = input
+	body, err := st.Render(c)
+	if err != nil {
+		return st, "", err
+	}
+	a := e.Adapter
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n%s## The step\n\n%s\n\n## What good looks like\n\n", st.Skill, TurnEnds, body)
+	for _, j := range st.Judgment {
+		fmt.Fprintf(&b, "- %s\n", j)
+	}
+	if entries := readList(e, "", st.Step, nil); len(entries) > 0 {
+		b.WriteString("\n## Read first\n\nThe repository's rules; read them before writing anything. A `path#heading` entry is that section only, copied below.\n\n")
+		var sections []sectionAt
+		for _, p := range entries {
+			f, sec := entryAt(e, a.Base, p)
+			switch {
+			case sec != "":
+				fmt.Fprintf(&b, "- `%s` (below)\n", p)
+				sections = append(sections, sectionAt{p, sec})
+			case f.Bytes == nil && strings.Contains(p, "#"):
+				fmt.Fprintf(&b, "- `%s` (%s)\n", p, f.Note)
+			default:
+				fmt.Fprintf(&b, "- `%s`\n", p)
+			}
+		}
+		for _, sec := range sections {
+			fmt.Fprintf(&b, "\n### `%s`\n\n%s\n", sec.entry, fence([]byte(sec.text)))
+		}
+	}
+	if len(a.Commands) > 0 {
+		b.WriteString("\n## Commands\n\n")
+		keys := make([]string, 0, len(a.Commands))
+		for k := range a.Commands {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			fmt.Fprintf(&b, "- %s: `%s`\n", k, a.Commands[k])
+		}
+	}
+	return st, b.String(), nil
+}
+
 // Ctx is what a step's body is rendered with for one item: the adapter's
 // commands, merge rule and forge, and its tools ({{tool "name"}}).
 func Ctx(e *state.Engine, id string) steps.Ctx {
 	a := e.Adapter
-	_, branch := e.Ref(id)
+	branch := ""
+	if id != "" { // a project step has no item, and so no branch
+		_, branch = e.Ref(id)
+	}
 	// A tool gets the base as git should read it, the full ref (D-010); the
 	// step's text shows it as people write it (adapter.Short).
 	v := tools.Vars{ID: id, Branch: branch, Base: a.Base, ItemsDir: a.ItemsDir}

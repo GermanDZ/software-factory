@@ -47,7 +47,7 @@ func main() {
 
 // commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "log", "tools", "version"}
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "log", "tools", "version"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -63,7 +63,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())
@@ -157,6 +157,19 @@ func run(args []string) error {
 			return err
 		}
 		return report([]runner.Result{*res})
+	case "file":
+		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" {
+			return fmt.Errorf(`usage: factory file "<the idea, bug or chore in a sentence or two>"`)
+		}
+		if err := withPlugin(r); err != nil {
+			return err
+		}
+		id, err := r.File(rest[1])
+		if err != nil {
+			return err
+		}
+		fmt.Println(id)
+		return nil
 	case "run":
 		rf := flag.NewFlagSet("run", flag.ContinueOnError)
 		max := rf.Int("max", 20, "the most steps to run")
