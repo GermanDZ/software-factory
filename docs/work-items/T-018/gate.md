@@ -1,13 +1,13 @@
 ---
 tool: gate
 command: make check
-sha: 4dd6affb6a32c9edb26ec8dd354e178244c78424
+sha: 2d46d064847f28d2efc39341bd19ccdb289f433b
 result: pass
 exit: 0
-tree: 7db88a3e7ae70236cc53fe0607ba367d58f1d8eb
+tree: f64e17d2d450e1b722b345c562f10797a25338ed
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 66c9d7d7c7f98783cc2c2803c71cdb709085033248a8b1e8ba5d903363987d9f
+log_sha256: 10a0ad2bbb58fa3e56f131d86509362d245f6f9111267134706d0529543f1725
 signed: "no"
 smoke_command: ""
 smoke_sha: ""
@@ -19,21 +19,21 @@ smoke_log_sha256: ""
 
 # Gate: pass
 
-`make check` at 4dd6affb6a32c9edb26ec8dd354e178244c78424, exit 0. The full output is gate.log, sha256 66c9d7d7c7f98783cc2c2803c71cdb709085033248a8b1e8ba5d903363987d9f. The last 13 lines of it:
+`make check` at 2d46d064847f28d2efc39341bd19ccdb289f433b, exit 0. The full output is gate.log, sha256 10a0ad2bbb58fa3e56f131d86509362d245f6f9111267134706d0529543f1725. The last 13 lines of it:
 
 ```
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	283.490s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.259s
-ok  	github.com/GermanDZ/software-factory/internal/brief	12.977s
-ok  	github.com/GermanDZ/software-factory/internal/items	1.189s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.250s
-ok  	github.com/GermanDZ/software-factory/internal/runner	18.492s
-ok  	github.com/GermanDZ/software-factory/internal/state	30.844s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.677s
-ok  	github.com/GermanDZ/software-factory/steps	0.146s
-ok  	github.com/GermanDZ/software-factory/tools/process	5.457s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	313.368s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.684s
+ok  	github.com/GermanDZ/software-factory/internal/brief	30.735s
+ok  	github.com/GermanDZ/software-factory/internal/items	3.838s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.614s
+ok  	github.com/GermanDZ/software-factory/internal/runner	42.039s
+ok  	github.com/GermanDZ/software-factory/internal/state	71.253s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.874s
+ok  	github.com/GermanDZ/software-factory/steps	0.446s
+ok  	github.com/GermanDZ/software-factory/tools/process	11.693s
 go build -o bin/factory ./cmd/factory
 ```
 
