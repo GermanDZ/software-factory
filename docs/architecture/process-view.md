@@ -48,7 +48,7 @@ sequenceDiagram
         E->>G: show branch:<its own item> (overlay)
     end
     CLI->>E: Of(id) / All / NextReady
-    E->>G: merge-base, rev-list (branchFor, ahead, hasWork)
+    E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
     E->>F: gh pr list --head <branch> (one per item with a branch)
     E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes}
@@ -101,7 +101,7 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 ## Inception
 
-`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`adapter.DefaultBranch`: `git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
+`factory inception <brief.md>` (`runner.Inception`) renders the `inception` step after `brief.TurnEnds` (D-034), with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`adapter.DefaultBranch`: `git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
 
 ## Failure and recovery
 

@@ -49,8 +49,8 @@ Write <items_dir>/$0/plan.md with these sections. Start it with
 
 A trap found while planning goes into the plan's `## For the build session`
 section, not into a doc: the plan branch changes nothing outside <items_dir>.
-Any other commit, a revert included, makes the item read building before
-anything is built.
+Any change left outside it makes the item read building before anything is
+built.
 
 Commit it as `docs($0): plan` and push. Don't build: the next session does.
 

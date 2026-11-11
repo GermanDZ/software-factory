@@ -74,7 +74,7 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Advanced || res.To != state.Built || res.Attempts != 2 || res.CostUSD != 1.0 {
+	if !res.Advanced || res.To != state.Built || res.Attempts != 2 || res.CostUSD != 0.5 {
 		t.Fatalf("result %+v, want built on the second attempt", res)
 	}
 	p, _ := r.LogPath()
@@ -104,8 +104,8 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 			t.Fatalf("rows %+v, want one for BUG-1", rows)
 		}
 		got := rows[0]
-		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 1.0 || got.Shipped != nil || got.CycleSeconds != nil {
-			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $1.00, not shipped", got)
+		if got.Item != "BUG-1" || got.Steps != 1 || got.First != 0 || got.Retries != 1 || got.CostUSD != 0.5 || got.Shipped != nil || got.CycleSeconds != nil {
+			t.Errorf("row %+v, want BUG-1: 1 step, 0 first, 1 retry, $0.50 (the resumed session added nothing), not shipped", got)
 		}
 	})
 }
@@ -454,6 +454,32 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 		}
 		if res.Step != "ship" || res.From != state.Built || res.Advanced || res.SentBack || res.Attempts != 2 {
 			t.Errorf("result %+v, want ship from built retried once and stuck", res)
+		}
+	})
+}
+
+func TestInceptionTurnEndsTheSession(t *testing.T) {
+	t.Run("BUG-010 AC-2: the inception prompt, the project step's brief, says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on", func(t *testing.T) {
+		dir, fake, prompt := newRepo(t, "main")
+		r := &Runner{Root: dir, Claude: fake}
+		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
+			t.Fatalf("inception: %v", err)
+		}
+		b, err := os.ReadFile(prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range []string{
+			"The end of your turn is the end of this session",
+			"in the foreground",
+			"timeout long enough for it",
+			"never in the background",
+			"never end your turn waiting on a background task or a Monitor",
+		} {
+			if !strings.Contains(p, want) {
+				t.Errorf("the inception prompt lacks %q:\n%s", want, b)
+			}
 		}
 	})
 }
