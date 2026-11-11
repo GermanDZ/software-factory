@@ -31,7 +31,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Writing tests
 
-- **`spec` is a default judge, so every adapter from `adapter.Parse` or `Defaults()` sends a ready or claimed item with no plan to `sf-judge-spec`** (T-008). A test that expects `sf-plan` or `sf-build` from such an item and is not about judges sets `a.Judges = []string{"questions", "tests"}` after `Defaults()`, or `judges: [questions, tests]` in its `factory.yml`. Run the whole suite after touching `KnownJudges`, not one package.
+- **`spec` is a default judge, so every adapter from `adapter.Parse` or `Defaults()` sends a ready or claimed item with no plan to `sf-judge-spec`** (T-008). A test that expects `sf-plan` or `sf-build` from such an item and is not about judges sets `a.Judges = []string{"questions", "tests"}` after `Defaults()`, or `judges: [questions, tests]` in its `factory.yml`. Run the whole suite and `make smoke` after touching `KnownJudges`, not one package: the smoke's adapter sets no `judges`, so `tools/smoke/smoke.sh` expects `sf-judge-spec` for its ready `T-1`.
 
 - **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`, and a built item goes to `sf-ship`, not `sf-judge-tests`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
 
