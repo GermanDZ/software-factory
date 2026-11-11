@@ -457,3 +457,29 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 		}
 	})
 }
+
+func TestInceptionTurnEndsTheSession(t *testing.T) {
+	t.Run("BUG-010 AC-2: the inception prompt, the project step's brief, says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on", func(t *testing.T) {
+		dir, fake, prompt := newRepo(t, "main")
+		r := &Runner{Root: dir, Claude: fake}
+		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
+			t.Fatalf("inception: %v", err)
+		}
+		b, err := os.ReadFile(prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range []string{
+			"The end of your turn is the end of this session",
+			"in the foreground",
+			"timeout long enough for it",
+			"never in the background",
+			"never end your turn waiting on a background task or a Monitor",
+		} {
+			if !strings.Contains(p, want) {
+				t.Errorf("the inception prompt lacks %q:\n%s", want, b)
+			}
+		}
+	})
+}
