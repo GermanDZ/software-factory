@@ -1,0 +1,6 @@
+#!/bin/sh
+# The tiny benchmark's holdout, a fixture for tools/bench's tests. Its
+# marker file must never reach the generated repository.
+cat secret.txt > /dev/null
+echo '1..1'
+echo 'ok 1 - the page answers'

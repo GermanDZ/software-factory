@@ -49,6 +49,7 @@ flowchart LR
 | 15 | The owner cuts a release | `cmd/factory`, the `Makefile`, the release workflow | D-015 |
 | 16 | A built item is judged before ship | `state`, `adapter`, `brief`, `steps` (judge-tests, build) | D-005, D-017 |
 | 18 | The owner sees what happened to each pull request after it opened | `outcome`, `cmd/factory` | D-019, D-025 |
+| 19 | The owner runs the pinned benchmark | `tools/bench`, `runner` (log), the `Makefile` | D-019, D-030 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -465,6 +466,29 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 
 **Not proved by a test.** The real GitHub query (the tests answer with a fake `gh`; checked by hand on this repository, where T-001 and T-015 read reworked by `4713978` and `a72f944`); a pull request with more than 100 commits, which under-counts.
 
+## 19. The owner runs the pinned benchmark
+
+**Trigger.** `make bench B=shareshed [O=dir] [BUDGET=80] [MAX=200]`.
+
+**Steps.**
+
+1. The `Makefile` builds `bin/factory` with `-X main.version=$(VERSION)` (a tag or `git describe`), then runs `go run ./tools/bench`.
+2. `bench` refuses an output directory inside the checkout that holds the benchmarks or inside its clone's main checkout, and one that is not empty (D-030 §2).
+3. It makes `origin.git` bare with one empty commit on `main`, clones it to `repo` (so `origin/HEAD` exists for inception's base), and gives the clone a git identity when the operator's git has none.
+4. It copies `benchmarks/<name>/brief.md`, and nothing else, beside the repository, and runs `factory --repo repo inception brief.md` (scenario 10).
+5. It reads inception's cost from the run log and runs `factory --repo repo --offline run --max MAX --budget <BUDGET less that cost>` (scenario 11); with nothing left it runs no step. Item worktrees land in `repo-worktrees` beside the repository.
+
+**Guarantees.** No file of `benchmarks/<name>/holdout` is in the output directory, its repository, its origin or its worktrees. Nothing in the engine reads what the tool writes (D-001). A run that stops on an error is in the run log, not the tool's exit status.
+
+**Tests.**
+
+- `tools/bench/bench_test.go` `TestBench` "T-016 AC-1: make bench builds a fresh repository and bare origin from the brief, runs inception and factory run within the budget, and never copies the holdout"
+- `tools/bench/bench_test.go` `TestBench` "the run gets the budget inception left"
+- `tools/bench/bench_test.go` `TestBench` "a budget inception spends runs no step"
+- `tools/bench/bench_test.go` `TestBench` "an output directory inside the factory checkout, or not empty, is refused and left alone"
+
+**Not proved by a test.** A real run (about $52 plus the judges), which the owner runs when cutting a release; the `Makefile` target itself (checked by hand with the fake `claude` and `BENCH_DIR=tools/bench/testdata`). The holdout run and the report are T-016's next stage.
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -475,5 +499,4 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
-| A pinned benchmark reports cost and a holdout pass rate for a release | A tool of this repository beside `tools/process`; `benchmarks/` | T-016 | D-019 |
 | A repository's smoke command runs at the gate and its result is in the pull request | The adapter's `commands`; `gate` and `pr` | T-018 | D-019 |

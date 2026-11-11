@@ -45,6 +45,7 @@ flowchart LR
 | The repository's main checkout | Wherever the owner cloned it | The engine reads only its git objects and refs (the base, `origin/main` here, and branches). Its working tree matters only to `inception`, which runs there. |
 | Item worktrees | `../<repo>-worktrees/<ID>` (`session.worktrees`) | Made by `tools.Worktree`, for the runner (detached at the base when no branch claims the item) or for `factory claim` (on the new branch, or the runner's detached one switched onto it); always placed from the main worktree, wherever `factory` runs; reused as found. One item, one worktree. |
 | The run log and transcripts | `<git common dir>/factory/` | Shared by all worktrees of the repository; never committed; lost with the clone. |
+| A benchmark run | `make bench`'s output directory, by default `../software-factory-bench/<name>-<UTC stamp>` beside the checkout (D-030) | A fresh `origin.git`, `repo` and `repo-worktrees`, and the copied `brief.md`; never inside the factory checkout, where Claude Code would load its `CLAUDE.md` into the benchmark's sessions and a relative path reaches `benchmarks/<name>/holdout`. Not in git; its run log is the generated repository's own. |
 | `git` | `PATH` | Every read and every claim. Needs `user.name` and `user.email` for sessions that commit. |
 | `gh` | `PATH`, logged in | Pull-request lookups for `shipped`, `filing` and merged or closed branches; `factory pr` runs it from the absolute entries of the operator's `PATH`, in the item's worktree, to create or edit the branch's pull request (D-021), and `gh api` to post the `factory/gate` commit status on the pushed sha and `gh repo view` for its link (the token's `repo` scope covers statuses; D-022); `factory log --outcomes` runs one paginated `gh api graphql` for the merged pull requests (D-025). Optional with `--offline` or `forge: none`. |
 | Path tools | `factory-tool-<name>` executables in an absolute `PATH` directory | The operator's choice, like `--allow-cmd`: picked up by `factory tools` and `factory <name> <ID>` with no adapter change; run as `<file> <args>` (`<file> <ID>` for a tool that takes an item), no shell. The adapter's override of the same name wins; factory's own commands win over both (D-012). |
@@ -86,6 +87,7 @@ flowchart LR
 | Another forge | A `state.PRLookup`, chosen from `forge` (see the [development view](development-view.md#extension-points)) |
 | A command on the safe list | `runner.SafeCommands`, with a reason: it must not be a shell, an interpreter or a wrapper |
 | CI for an adopting repository | That repository's own workflow; the factory adds no CI of its own to it |
+| A benchmark | `benchmarks/<name>/` with `brief.md` and `holdout/`; run by `make bench B=<name>` (D-030) |
 | A release platform | `PLATFORMS` in the `Makefile` and `distPlatforms` in `cmd/factory/dist_test.go`; the README's install line (D-015) |
 
 ### Known limits
