@@ -23,7 +23,10 @@ Ship {{.ID}}'s branch, from its worktree. The tools do the mechanics; you
 review, fix and decide.
 
 1. Run {{tool "gate"}}. It merges the base into the branch, runs {{cmd "gate"}}
-   there and commits the result to `{{.Items}}/{{.ID}}/gate.md`. On a merge
+   there and commits the result to `{{.Items}}/{{.ID}}/gate.md`. It also runs
+   the smoke command after the gate, when the adapter names one ({{cmd "smoke"}}) and records it in gate.md's Smoke section; a
+   failing smoke is fixed, or listed under Not checked with the reason; it does
+   not stop {{tool "pr"}}. On a merge
    conflict it stops: merge {{.Base}} by hand (regenerate generated files
    rather than hand-merging them), commit, and run it again.
 2. Review the branch. After the gate, run `factory state {{.ID}}`.
@@ -57,7 +60,8 @@ review, fix and decide.
 6. Run {{tool "pr"}}.{{if eq .Forge "none"}} With no forge it commits the body to
    `{{.Items}}/{{.ID}}/shipped.md` and pushes the branch.
 7. {{merge}}{{else}} It pushes the branch and opens or updates the pull request
-   with the evidence table, the gate record and Not checked. It opens a draft
-   while the gate or a row is not green: then the item is not ready; say so.
+   with the evidence table, the gate record, the smoke result and Not checked.
+   It opens a draft while the gate, the smoke or a row is not green: then the
+   item is not ready; say so.
 7. {{merge}} If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.{{end}}

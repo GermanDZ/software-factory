@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test lint fmt check skills roadmap status next-id dist clean
+.PHONY: build test lint fmt check smoke skills roadmap status next-id dist clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -26,6 +26,11 @@ fmt:
 	gofmt -w .
 
 check: lint test build
+
+# The smoke command (commands.smoke, T-018): the built binary run against a
+# temporary repository; factory gate runs it after the gate.
+smoke:
+	@sh $(HERE)/tools/smoke/smoke.sh
 
 # Regenerate skills/ from steps/ (D-002).
 skills:

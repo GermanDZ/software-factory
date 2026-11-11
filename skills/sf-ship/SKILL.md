@@ -20,7 +20,10 @@ Ship $0's branch, from its worktree. The tools do the mechanics; you
 review, fix and decide.
 
 1. Run `factory gate $0`. It merges the base into the branch, runs the adapter's `gate` command
-   there and commits the result to `<items_dir>/$0/gate.md`. On a merge
+   there and commits the result to `<items_dir>/$0/gate.md`. It also runs
+   the smoke command after the gate, when the adapter names one (the adapter's `smoke` command) and records it in gate.md's Smoke section; a
+   failing smoke is fixed, or listed under Not checked with the reason; it does
+   not stop `factory pr $0`. On a merge
    conflict it stops: merge <base> by hand (regenerate generated files
    rather than hand-merging them), commit, and run it again.
 2. Review the branch. After the gate, run `factory state $0`.
@@ -52,8 +55,9 @@ review, fix and decide.
    or goes under Not checked.
 5. If the item is finished, run `factory done $0`.
 6. Run `factory pr $0`. It pushes the branch and opens or updates the pull request
-   with the evidence table, the gate record and Not checked. It opens a draft
-   while the gate or a row is not green: then the item is not ready; say so.
+   with the evidence table, the gate record, the smoke result and Not checked.
+   It opens a draft while the gate, the smoke or a row is not green: then the
+   item is not ready; say so.
 7. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 
