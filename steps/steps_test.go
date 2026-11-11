@@ -2,6 +2,7 @@ package steps
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,11 +36,111 @@ func TestSkillsInSync(t *testing.T) {
 			}
 			continue
 		}
-		got, err := os.ReadFile(path)
-		if err != nil || string(got) != want {
-			t.Errorf("%s is out of date with steps/%s.md: run go test ./steps -update", path, s.Step)
+		if err := checkSkill(s, filepath.Join("..", "skills")); err != nil {
+			t.Error(err)
 		}
 	}
+	t.Run("T-003 AC-1: skills/sf-item/SKILL.md is generated from steps/item.md, and go test ./steps fails when they differ", func(t *testing.T) {
+		s, err := Get("item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Skill != "sf-item" || s.Scope != "project" {
+			t.Fatalf("steps/item.md is skill %q, scope %q: want sf-item, project", s.Skill, s.Scope)
+		}
+		if err := checkSkill(s, filepath.Join("..", "skills")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join("..", "skills", "sf-item", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(got), "name: sf-item\n") || !strings.Contains(string(got), "Generated from steps/item.md") {
+			t.Errorf("skills/sf-item/SKILL.md does not say it is sf-item generated from steps/item.md:\n%s", got)
+		}
+		// One byte changed in a copy of the skill: the same check fails.
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "sf-item"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		edited := []byte(string(got))
+		edited[len(edited)/2] ^= 1
+		if err := os.WriteFile(filepath.Join(dir, "sf-item", "SKILL.md"), edited, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkSkill(s, dir); err == nil || !strings.Contains(err.Error(), "out of date with steps/item.md") {
+			t.Errorf("a skill one byte off its step passes the check: %v", err)
+		}
+		if err := checkSkill(s, t.TempDir()); err == nil {
+			t.Error("a missing skill passes the check")
+		}
+	})
+}
+
+// checkSkill fails when <dir>/<skill>/SKILL.md is not what the step
+// generates.
+func checkSkill(s Step, dir string) error {
+	want, err := s.SkillFile()
+	if err != nil {
+		return fmt.Errorf("%s: %v", s.Step, err)
+	}
+	path := filepath.Join(dir, s.Skill, "SKILL.md")
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != want {
+		return fmt.Errorf("%s is out of date with steps/%s.md: run go test ./steps -update", path, s.Step)
+	}
+	return nil
+}
+
+func TestTheItemStepTakesAFreeID(t *testing.T) {
+	t.Run("T-003 AC-2: the rendered step tells the session to take the id from the adapter's next_id command when it names one, and otherwise from the highest id in items_dir plus one across the base and every branch", func(t *testing.T) {
+		s, err := Get("sf-item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := func(cmd func(string) string) Ctx {
+			return Ctx{ID: "", Base: "origin/main", Items: "docs/work-items", Forge: "github",
+				BaseBranch: "main", Input: "a sentence about the idea", Cmd: cmd}
+		}
+		fallback := []string{"`factory next-id <PREFIX>`", "the highest id in `docs/work-items` plus one", "across `origin/main`, every branch and every worktree"}
+		named, err := s.Render(ctx(func(n string) string {
+			if n == "next_id" {
+				return "`make next-id P={prefix}`"
+			}
+			return "`make " + n + "`"
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range append([]string{"Take the id from `make next-id P={prefix}` with that prefix, when the adapter names one", "a sentence about the idea"}, fallback...) {
+			if !strings.Contains(named, want) {
+				t.Errorf("with next_id named, the step lacks %q:\n%s", want, named)
+			}
+		}
+		none, err := s.Render(ctx(func(n string) string {
+			return "the `" + n + "` command (the adapter names none: say so in your report)"
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(none, "make next-id") {
+			t.Errorf("with no next_id, the step still names make next-id:\n%s", none)
+		}
+		for _, want := range append([]string{"when it names none, from `factory next-id <PREFIX>`"}, fallback...) {
+			if !strings.Contains(none, want) {
+				t.Errorf("with no next_id, the step lacks %q:\n%s", want, none)
+			}
+		}
+		skill, err := s.Render(SkillCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Take the id from the adapter's `next_id` command", "`factory next-id <PREFIX>`", "the highest id in `<items_dir>` plus one", "across `<base>`, every branch and every worktree"} {
+			if !strings.Contains(skill, want) {
+				t.Errorf("the skill lacks %q:\n%s", want, skill)
+			}
+		}
+	})
 }
 
 // Every skill the engine names as an item's next step has a step file, and

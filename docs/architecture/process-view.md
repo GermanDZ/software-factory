@@ -10,6 +10,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log; first, the plugin's location (`pluginDir`, D-014) |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
+| `factory file "<sentence>"` | the owner, a session that finds work no item covers | one session | the adapter and the engine, as `step`, after a `git fetch`, so ids already on origin are known; `claude -p` in the main checkout; then `git fetch` again and a fresh engine (D-035) |
 | `factory log [--raw] [--json]` | the owner, a script | one command; read-only | the run log file, folded into one row per item (D-013); no adapter, no engine, no `git` beyond finding the git common dir |
 | `factory log --outcomes` | the owner | one command; read-only | the adapter, the engine, `git log` on the base, and one paginated `gh api graphql` call for the merged pull requests (none offline or with `forge: none`); never the run log (D-025) |
 | `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
@@ -58,7 +59,7 @@ sequenceDiagram
 
 ## One step
 
-`factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run` and `inception` do the same.
+`factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run`, `inception` and `file` do the same.
 
 ```mermaid
 sequenceDiagram
@@ -103,6 +104,10 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 
 `factory inception <brief.md>` (`runner.Inception`) renders the `inception` step after `brief.TurnEnds` (D-034), with the stakeholder brief appended, runs one session in the main checkout with a default adapter (budget $10), then fetches and checks that the base holds `.claude/factory.yml` and at least one work item the engine can read. The base is origin's default branch as the clone recorded it (`adapter.DefaultBranch`: `git symbolic-ref refs/remotes/origin/HEAD`), else `main`; the step's push target and the adapter's `base` it writes are rendered from it. There is no retry: a failed inception is stuck, logged, and returned as an error.
 
+## Filing
+
+`factory file "<sentence>"` (`runner.File`) fetches first, so an id another clone pushed before the session is known and never taken for its filing, then builds the engine, notes every id it reads (items and broken files), and renders the `item` step with `brief.Project`: `brief.TurnEnds`, the step with the adapter's commands and tools and the sentence as its input, the judgment, the adapter's `read_first` for `all` and `item` read at the base, and the commands. It runs one session in the main checkout with the adapter's session settings and the step's model. The session takes an id, adds a worktree of its own for `docs/<ID>-file`, writes the item there, pushes and opens the pull request, and removes the worktree. Then `runner.File` fetches, builds a fresh engine and succeeds only when an id it did not read before is on the base or is held by a branch under `refs/remotes/origin/` named after it; `factory file` prints that id. Anything else is stuck: one run-log line (`item` `-`, `step` `item`), the reason returned, no retry (D-035). `factory run` never files.
+
 ## Failure and recovery
 
 | Failure | What happens | Recovery |
@@ -113,7 +118,8 @@ The session's own `result` text is logged, never believed (D-003). A session tha
 | The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. A `back` state other than the one it started at is not this row: the step ends `sent back` (D-024 §3). | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
 | One work item has broken frontmatter | That item reads `unready`, next owner, with a note naming the file and the parse error; `status` shows it without `--all`; every other item and command works (BUG-002). | Fix the file on the base or on the branch that claims it. |
-| No plugin is found for `step`, `run` or `inception` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |
+| `factory file` leaves no new item the engine reads on the base or on a pushed branch named after it (the session found one that covers it, left its branch local, named it otherwise, or wrote a file that does not parse) | Logged `stuck` with the reason, returned as `filing did not leave a new item: …`, exit 1; no retry. | Read the session's report in `sessions/`; push the branch, rename it `docs/<ID>-file`, or fix the item, and `factory status` reads it. |
+| No plugin is found for `step`, `run`, `inception` or `file` | The command fails at once with a message naming `FACTORY_PLUGIN_DIR` and the install commands; no worktree is made, no session starts. | Install the plugin in Claude Code, or set `FACTORY_PLUGIN_DIR` to a checkout. |
 | The worktree already exists on another branch | The runner reuses it as it is; `factory claim` refuses to switch it and says which branch it is on. | Remove it (`git worktree remove`) and run again. |
 | The adapter asks for `bypassPermissions` or a wide tool rule | The mode is refused before `claude` starts; wide rules are dropped with a log line. | The operator passes `--allow-cmd <cmd>` for a command beyond the safe list. |
 | `factory log --outcomes` offline, with `forge: none`, or `gh` fails | No `gh` runs (offline, `forge: none`), or the failure is `factory: pull requests not read: …` on stderr; PR, HOURS and AFTER are dashes and merged as opened is `-` (`null` in `--json`); TESTS and REWORKED are still read from git; exit 0. | Fix `gh`; the git half is already right. |
