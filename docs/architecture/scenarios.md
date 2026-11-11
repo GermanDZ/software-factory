@@ -453,6 +453,8 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `cmd/factory/ship_test.go` `TestPR` "T-022 AC-1: factory pr posts factory/gate on the pushed sha: success for a current pass, failure for a current fail, pending saying why when none or stale; run again on a new head it posts for that head"
 - `cmd/factory/ship_test.go` `TestPR` "a refused status post exits 1 with the pull request in place"
 - `cmd/factory/ship_test.go` `TestPR` "T-029 AC-1: after factory gate merges a base that brought code, pr opens the pull request ready and the verdict covers the pushed head"
+- `cmd/factory/ship_test.go` `TestPR` "T-029 AC-2: a commit of its own or a conflict resolution after the verdict reads stale, and pr drafts naming those and not the base's commits"
+- `cmd/factory/ship_test.go` `TestPR` "T-029 AC-3: the gate and smoke records still go stale on a clean base merge"
 - `internal/brief/brief_test.go` `TestBrief` "T-013 AC-4: the ship brief calls gate, evidence and pr as tools and keeps only the review, the fixes and the merge rule"
 
 **Not proved by a test.** The real `gh` (the tests put a fake first on `PATH`); the ship session's review and fixes; GitHub's Verified mark on a signed record (the tests verify with `git verify-commit` and a throwaway key); a killed `evidence` leaving its scratch worktree registered (`git worktree prune` clears it once the directory is gone); the amend that corrects `signed` when git signs other than `commit.gpgsign` predicts.

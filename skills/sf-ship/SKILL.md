@@ -47,9 +47,9 @@ review, fix and decide.
    push, and end the session before `factory evidence $0` and `factory pr $0`.
    `factory state $0` then reads `built`, the factory runs sf-judge-tests
    on the item, and the ship step runs again after its pass. Don't write a
-   tests verdict yourself. `factory pr $0` opens a draft, with the commits the
-   judge never saw under Not checked, whenever no passing verdict holds for
-   the head it pushes. What you leave, list with the reason in
+   tests verdict yourself. `factory pr $0` opens a draft, with the branch's own
+   commits the judge never saw under Not checked (never <base>'s),
+   whenever no passing verdict holds for the head it pushes. What you leave, list with the reason in
    `<items_dir>/$0/ship-notes.md` under `## Not checked`; above it, a short
    summary, the test plan you ran, and one "Gotchas" line if something here
    would trip the next session. Commit it.

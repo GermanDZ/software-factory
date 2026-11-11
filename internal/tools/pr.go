@@ -284,6 +284,65 @@ func smokeSection(env Env, wt, head string) (text string, ok bool, line string) 
 // maxUnjudged caps the commits a stale verdict's Not checked line names.
 const maxUnjudged = 10
 
+// unjudged names, newest first, the branch's own changes outside items_dir
+// since the verdict's sha (D-041 §3): its commits not reachable from the
+// base that change something there (merges aside, since a clean one
+// differs from both parents), and its merges whose tree there differs from
+// the one git merge-tree writes for their parents, named "(how it resolved
+// the merge)". The base's commits and a clean merge are never named.
+func unjudged(env Env, wt, sha, head string) []string {
+	e := env.Engine
+	full, err := git(wt, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil {
+		return nil
+	}
+	rng := []string{strings.TrimSpace(string(full)) + ".." + head, "^" + e.Adapter.Base}
+	spec := []string{"--", ".", ":(exclude)" + e.Adapter.ItemsDir}
+	out, err := git(wt, append(append([]string{"log", "--no-merges", "--format=%H"}, rng...), spec...)...)
+	if err != nil {
+		return nil
+	}
+	own := map[string]bool{}
+	for _, h := range strings.Fields(string(out)) {
+		own[h] = true
+	}
+	out, err = git(wt, append([]string{"log", "--format=%H%x00%h%x00%P%x00%s", "--abbrev=7"}, rng...)...)
+	if err != nil {
+		return nil
+	}
+	var named []string
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.SplitN(l, "\x00", 4)
+		if len(f) < 4 {
+			continue
+		}
+		parents := strings.Fields(f[2])
+		switch {
+		case own[f[0]]:
+			named = append(named, f[1]+" "+f[3])
+		case len(parents) > 1 && !cleanMergeOf(env, wt, f[0], parents):
+			named = append(named, f[1]+" "+f[3]+" (how it resolved the merge)")
+		}
+	}
+	return named
+}
+
+// cleanMergeOf: merge commit c's tree outside items_dir is the one git
+// merge-tree writes for its two parents, conflicts only in items_dir
+// allowed. A merge of more than two parents is never counted clean.
+func cleanMergeOf(env Env, wt, c string, parents []string) bool {
+	e := env.Engine
+	if len(parents) != 2 {
+		return false
+	}
+	tree, ok := e.CleanMerge(parents[0], parents[1])
+	if !ok {
+		return false
+	}
+	_, err := git(wt, "diff", "--quiet", tree, c, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	return err == nil
+}
+
 // testsSection is the Tests judge section, whether a passing tests verdict
 // is current at head, and, when not, the Not checked line saying why
 // (BUG-008). The head is named by code, its last commit outside
@@ -322,19 +381,13 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		why := "the tests verdict's sha " + strconv.Quote(cell(v.SHA)) + " names no commit, so it counts as none"
 		return "No tests verdict covers " + h + ": " + why + ".\n", false, why
 	case !e.OwnWorkUnchangedSince(sha, head):
-		var commits []string
-		if out, err := git(wt, "log", "--format=%h %s", "--abbrev=7", sha+".."+head, "--", ".", ":(exclude)"+e.Adapter.ItemsDir); err == nil {
-			commits = strings.Split(strings.TrimSpace(string(out)), "\n")
-			if len(commits) == 1 && commits[0] == "" {
-				commits = nil
-			}
-		}
+		commits := unjudged(env, wt, sha, head)
 		named := "the branch changed outside " + e.Adapter.ItemsDir
 		if n := len(commits); n > 0 {
 			if n > maxUnjudged {
 				commits = append(commits[:maxUnjudged], fmt.Sprintf("and %d more", n-maxUnjudged))
 			}
-			named = "commits outside " + e.Adapter.ItemsDir + " the judge never saw: " + strings.Join(commits, "; ")
+			named = "the branch's own commits outside " + e.Adapter.ItemsDir + " the judge never saw: " + strings.Join(commits, "; ")
 		}
 		text = fmt.Sprintf("%s at %s (%s). It does not cover %s: %s.\n", rel, cell(short(sha)), cell(verdict), h, named)
 		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
