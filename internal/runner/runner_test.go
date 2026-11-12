@@ -462,6 +462,79 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 	})
 }
 
+// fakeJudge is a tests judge that commits the verdict it is given.
+func fakeJudge(verdict string) string {
+	return `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-judge-tests "*)
+  sha=$(git rev-parse HEAD)
+  mkdir -p docs/work-items/BUG-1/judgments
+  printf -- '---\njudge: tests\nverdict: ` + verdict + `\nsha: %s\n---\n\n- x_test.go:2: a finding\n' "$sha" > docs/work-items/BUG-1/judgments/tests.md
+  git add -A && git commit -qm "docs(BUG-1): tests judged" ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+}
+
+func TestTheJudgeOnAnOpenPullRequest(t *testing.T) {
+	t.Run("T-023 AC-6: factory step on a built item with an open pull request runs the judge and counts it done at verified, shipped or refuted", func(t *testing.T) {
+		for _, c := range []struct {
+			verdict string
+			names   bool // the pull request's body names the judged head
+			want    state.Name
+		}{
+			{"pass", false, state.Verified},
+			{"pass", true, state.Shipped},
+			{"fail", true, state.Refuted},
+		} {
+			root, dir := verifiedRepo(t)
+			// The verdict deleted with a code change: the head is owed to the judge.
+			sh(t, dir, "git", "switch", "-q", "fix/BUG-1-thing")
+			if err := os.WriteFile(filepath.Join(dir, "fix.go"), []byte("package x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git", "rm", "-q", "docs/work-items/BUG-1/judgments/tests.md")
+			sh(t, dir, "git", "add", "-A")
+			sh(t, dir, "git", "commit", "-qm", "fix(x): BUG-1 after review")
+			sh(t, dir, "git", "push", "-q")
+			code, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git", "switch", "-q", "--detach", "main")
+			body := ""
+			if c.names {
+				body = "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
+			}
+			fake := filepath.Join(root, "claude")
+			if err := os.WriteFile(fake, []byte(fakeJudge(c.verdict)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner", Judges: []string{"tests"}}
+			a.Defaults()
+			a.Session.Retries = 1
+			lookup := func(branch string) (*state.PR, error) {
+				return &state.PR{Number: 3, State: "OPEN", URL: "u3", Body: body}, nil
+			}
+			eng := func() (*state.Engine, error) { return state.New(dir, a, lookup) }
+			if e, _ := eng(); e != nil {
+				if s, err := e.Of("BUG-1"); err != nil || s.State != state.Built || s.Next != "sf-judge-tests" {
+					t.Fatalf("the fixture reads %+v (%v), want built, next sf-judge-tests", s, err)
+				}
+			}
+			r := &Runner{Root: dir, Claude: fake, Engine: eng}
+			res, err := r.Step("BUG-1", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Step != "judge-tests" || res.From != state.Built || res.To != c.want || !res.Advanced || res.Attempts != 1 {
+				t.Errorf("verdict %s, body naming the head %v: %+v, want the judge done at %s on its one attempt", c.verdict, c.names, res, c.want)
+			}
+		}
+	})
+}
+
 func TestInceptionTurnEndsTheSession(t *testing.T) {
 	t.Run("BUG-010 AC-2: the inception prompt, the project step's brief, says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on", func(t *testing.T) {
 		dir, fake, prompt := newRepo(t, "main")
@@ -483,6 +556,234 @@ func TestInceptionTurnEndsTheSession(t *testing.T) {
 		} {
 			if !strings.Contains(p, want) {
 				t.Errorf("the inception prompt lacks %q:\n%s", want, b)
+			}
+		}
+	})
+}
+
+// reviewFake is a claude whose build either commits a fix (fix), answers
+// the threads (answer: it removes the threads file) or does nothing, and
+// whose ship, standing in for factory pr, writes the body that names the
+// head and, with thread, a new thread.
+func reviewFake(root, build string, thread bool) string {
+	ship := `cp "` + root + `/body.next" "` + root + `/body"`
+	if thread {
+		ship += `; touch "` + root + `/threads"`
+	}
+	return `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-build "*)
+  case "` + build + `" in
+  fix) echo "package x // review" > review.go; git add -A && git commit -qm "fix(x): BUG-1 review" ;;
+  answer) rm -f "` + root + `/threads" ;;
+  esac ;;
+"# sf-ship "*) ` + ship + ` ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+}
+
+// reviewEngine reads BUG-1's pull request as open, its body the file
+// root/body, with one unanswered thread while root/threads exists.
+func reviewEngine(root, dir string, retries int) func() (*state.Engine, error) {
+	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner", Judges: []string{"tests"}}
+	a.Defaults()
+	a.Session.Retries = retries
+	return func() (*state.Engine, error) {
+		e, err := state.New(dir, a, func(string) (*state.PR, error) {
+			b, _ := os.ReadFile(filepath.Join(root, "body"))
+			return &state.PR{Number: 3, State: "OPEN", URL: "u3", Body: string(b)}, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		e.LookupThreads = func(int) ([]state.Thread, error) {
+			if _, err := os.Stat(filepath.Join(root, "threads")); err != nil {
+				return nil, nil
+			}
+			return []state.Thread{{ID: "PRRT_1", Path: "x.go", Line: 1, Comments: []state.Comment{{Author: "owner", Body: "Why?"}}}}, nil
+		}
+		return e, nil
+	}
+}
+
+func TestAReviewRound(t *testing.T) {
+	// setup: verifiedRepo, its pull request's next body naming the judged
+	// head; body is what the pull request says now, threads whether a
+	// thread is open.
+	setup := func(t *testing.T, names, threads bool) (root, dir string) {
+		root, dir = verifiedRepo(t)
+		code, err := exec.Command("git", "-C", dir, "rev-list", "-1", "fix/BUG-1-thing", "--", ".", ":(exclude)docs/work-items").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
+		body := ""
+		if names {
+			body = next
+		}
+		for p, b := range map[string]string{"body.next": next, "body": body} {
+			if err := os.WriteFile(filepath.Join(root, p), []byte(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if threads {
+			if err := os.WriteFile(filepath.Join(root, "threads"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root, dir
+	}
+	run := func(t *testing.T, root, dir string, fake string, retries int, from state.Name) *Result {
+		t.Helper()
+		p := filepath.Join(root, "claude")
+		if err := os.WriteFile(p, []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		eng := reviewEngine(root, dir, retries)
+		e, err := eng()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, err := e.Of("BUG-1"); err != nil || s.State != from {
+			t.Fatalf("the fixture reads %+v (%v), want %s", s, err, from)
+		}
+		r := &Runner{Root: dir, Claude: p, Engine: eng}
+		res, err := r.Step("BUG-1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	t.Run("T-023 AC-7: a build started at commented counts done at built or shipped, and a ship started at verified counts done at shipped or commented; neither is retried", func(t *testing.T) {
+		for _, c := range []struct {
+			what          string
+			names, thread bool
+			from          state.Name
+			build         string
+			shipThread    bool
+			step          string
+			to            state.Name
+		}{
+			{"a build that commits a fix", true, true, state.Commented, "fix", false, "build", state.Built},
+			{"a build that only answers", true, true, state.Commented, "answer", false, "build", state.Shipped},
+			{"a ship that updates the pull request", false, false, state.Verified, "", false, "ship", state.Shipped},
+			{"a ship after which a thread is written", false, false, state.Verified, "", true, "ship", state.Commented},
+		} {
+			root, dir := setup(t, c.names, c.thread)
+			res := run(t, root, dir, reviewFake(root, c.build, c.shipThread), 1, c.from)
+			if res.Step != c.step || res.From != c.from || res.To != c.to || !res.Advanced || res.SentBack || res.Attempts != 1 {
+				t.Errorf("%s: %+v, want %s from %s done at %s on its one attempt", c.what, res, c.step, c.from, c.to)
+			}
+		}
+
+		// A build that leaves the threads unanswered has moved nothing.
+		root, dir := setup(t, true, true)
+		res := run(t, root, dir, reviewFake(root, "", false), 1, state.Commented)
+		if res.Step != "build" || res.To != state.Commented || res.Advanced || res.Attempts != 2 {
+			t.Errorf("a build that does nothing: %+v, want retried once and stuck at commented", res)
+		}
+	})
+}
+
+// conflictFake is a claude whose ship merges the base, which conflicts in
+// path, resolves it with the branch's side and one more line, commits, and pushes when push
+// is set (as factory pr would after a gate on that head).
+func conflictFake(path string, push bool) string {
+	after := ""
+	if push {
+		after = "; git push -q"
+	}
+	return `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-ship "*)
+  git merge -q --no-edit origin/main >/dev/null 2>&1 && exit 3
+  git checkout -q --ours "` + path + `" && echo "// resolved" >> "` + path + `"; git add -A && git commit -q --no-edit` + after + ` ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+}
+
+func TestAShipFromAConflict(t *testing.T) {
+	t.Run("T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs", func(t *testing.T) {
+		for _, c := range []struct {
+			what    string
+			noJudge bool
+			path    string // the file the base and the branch both write
+			push    bool
+			to      state.Name
+			back    bool
+		}{
+			{"a conflict in items_dir, the judge running", false, "docs/work-items/BUG-1/notes.md", true, state.Shipped, false},
+			{"a conflict in code, no tests judge", true, "x_test.go", true, state.Shipped, false},
+			{"a conflict in code, the judge running", false, "x_test.go", false, state.Built, true},
+		} {
+			root, dir := verifiedRepo(t)
+			sh(t, dir, "git", "switch", "-q", "fix/BUG-1-thing")
+			if strings.HasPrefix(c.path, "docs/") {
+				if err := os.WriteFile(filepath.Join(dir, c.path), []byte("the branch's\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				sh(t, dir, "git", "add", "-A")
+				sh(t, dir, "git", "commit", "-qm", "docs(BUG-1): notes")
+				sh(t, dir, "git", "push", "-q")
+			}
+			code, err := exec.Command("git", "-C", dir, "rev-list", "-1", "HEAD", "--", ".", ":(exclude)docs/work-items").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
+			if err := os.WriteFile(filepath.Join(root, "body"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// The base's tip writes the same path another way.
+			sh(t, dir, "git", "switch", "-q", "main")
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, c.path)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, c.path), []byte("the base's\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git", "add", "-A")
+			sh(t, dir, "git", "commit", "-qm", "the base moves")
+			sh(t, dir, "git", "push", "-q", "origin", "main")
+			sh(t, dir, "git", "switch", "-q", "--detach", "main")
+
+			fake := filepath.Join(root, "claude")
+			if err := os.WriteFile(fake, []byte(conflictFake(c.path, c.push)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			eng := reviewEngine(root, dir, 1)
+			if c.noJudge {
+				inner := eng
+				eng = func() (*state.Engine, error) {
+					e, err := inner()
+					if e != nil {
+						e.Adapter.Judges = []string{}
+					}
+					return e, err
+				}
+			}
+			e, err := eng()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.Adapter.Runs("tests") == c.noJudge {
+				t.Fatalf("%s: the adapter's judges are %v", c.what, e.Adapter.Judges)
+			}
+			if s, err := e.Of("BUG-1"); err != nil || s.State != state.Conflicted || s.Next != "sf-ship" {
+				t.Fatalf("%s: the fixture reads %+v (%v), want conflicted, next sf-ship", c.what, s, err)
+			}
+			r := &Runner{Root: dir, Claude: fake, Engine: eng}
+			res, err := r.Step("BUG-1", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Step != "ship" || res.From != state.Conflicted || res.To != c.to || !res.Advanced || res.SentBack != c.back || res.Attempts != 1 {
+				t.Errorf("%s: %+v, want ship from conflicted done at %s (sent back %v) on its one attempt", c.what, res, c.to, c.back)
 			}
 		}
 	})

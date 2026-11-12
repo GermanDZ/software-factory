@@ -26,6 +26,10 @@ flowchart LR
     BT -->|sf-judge-tests, pass| VE[verified]
     BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
     VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    SH -->|a review thread unanswered| CO[commented] -->|sf-build, a fix| BT
+    CO -->|sf-build, answers only| SH
+    SH -->|the base moved, the branch conflicts| CF[conflicted] -->|sf-ship, resolved in items_dir or no judge| SH
+    CF -.->|sf-ship, a resolution in code| BT
     BT -.->|sf-ship, no tests judge| SH
     VE -.->|sf-ship, a fix or a conflict resolution the judge has not seen| BT
     RD -.->|PR that only files| FI[filing] -.->|merge| RD
@@ -56,6 +60,8 @@ flowchart LR
 | 20 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
 | 21 | An item's criteria are judged before a plan is spent on it | `state`, `adapter`, `runner`, `brief`, `steps` (judge-spec, revise-item) | D-005, D-036, D-037, D-038 |
 | 22 | A repository runs a step on another model, and a judge is never below its work | `adapter`, `brief`, `steps`, `runner`, `cmd/factory` | D-006, D-040 |
+| 23 | A review thread on an open pull request sends the item back to the build | `state`, `cmd/factory`, `brief`, `runner`, `steps` (build, ship) | D-042, D-043 |
+| 24 | A branch that no longer merges into the base sends its item back to ship | `state`, `runner`, `steps` (ship), `cmd/factory` | D-024, D-041, D-044 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -177,9 +183,9 @@ flowchart LR
 
 **Trigger.** `sf-ship` on a `verified` item, or a `built` one when the adapter runs no tests judge.
 
-**Steps.** The ship step runs `factory gate <ID>` (it merges the base and runs the gate, scenario 17), then `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer; on `built` with the judge running (a conflict with the base was resolved outside `items_dir`; a clean merge keeps the verdict current, D-041) it ends the session, sent back to the judge; with no judge it starts `sf-ac-reviewer` and runs `/code-review` on the branch. On `verified` it runs `/code-review` only on the branch's own commits outside `items_dir` since the verdict's `sha` (`git log --first-parent --no-merges`), none when there are none, since the build reviewed before the judge (D-039, scenario 2). It fixes what was found and runs the gate again, and adds what it leaves under `## Not checked` in `ship-notes.md`, beside the build's lines, which sends nothing back; with the judge running, a fix outside `items_dir` ends the session there, committed, before `evidence` and `pr`, and `factory run` runs `sf-judge-tests` next (the step's `back: [built]`, D-024). Otherwise it writes `ship-notes.md`, reads `factory evidence <ID>`, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), and runs `factory pr <ID>`, which pushes and opens the pull request with the evidence table and the gate record. The engine reads `shipped` while the pull request is open, even though the branch says `done`. The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
+**Steps.** The ship step runs `factory gate <ID>` (it merges the base and runs the gate, scenario 17), then `factory state <ID>`: on `verified` it reads `judgments/tests.md` instead of starting the reviewer; on `built` with the judge running (a conflict with the base was resolved outside `items_dir`; a clean merge keeps the verdict current, D-041) it ends the session, sent back to the judge; with no judge it starts `sf-ac-reviewer` and runs `/code-review` on the branch. On `verified` it runs `/code-review` only on the branch's own commits outside `items_dir` since the verdict's `sha` (`git log --first-parent --no-merges`), none when there are none, since the build reviewed before the judge (D-039, scenario 2). It fixes what was found and runs the gate again, and adds what it leaves under `## Not checked` in `ship-notes.md`, beside the build's lines, which sends nothing back; with the judge running, a fix outside `items_dir` ends the session there, committed, before `evidence` and `pr`, and `factory run` runs `sf-judge-tests` next (the step's `back: [built]`, D-024). Otherwise it writes `ship-notes.md`, reads `factory evidence <ID>`, sets `status: done` with `factory done <ID>` (a commit in the item's worktree, not pushed), and runs `factory pr <ID>`, which pushes and opens the pull request with the evidence table and the gate record. The engine reads `shipped` while the pull request is open, even though the branch says `done`; with the tests judge running, only while a current pass covers its head and the body names it (scenario 16, step 6). The owner merges (`merge: owner`); the base now says `done` and no open pull request carries the item, so it is `done`.
 
-**Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped`. With `forge: none`, `done` waits for the base.
+**Guarantees.** `done` is never claimed by bookkeeping alone: an open pull request keeps the item `shipped` (or, with work its judge or `pr` has not seen, `built`, `refuted` or `verified`, D-042). With `forge: none`, `done` waits for the base.
 
 **Tests.**
 
@@ -396,6 +402,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 3. A current `fail` is `refuted`, next `sf-build`; the findings are the state's notes, so the build's brief and `factory status` show them (at most ten, then the file). The build fixes them or answers them with a proposed decision, runs `/code-review` on its fix commits only (those since the refuted verdict's `sha`, read before the verdict is deleted; T-028), and deletes `judgments/tests.md` in the same commit as the fix, since a fix inside `items_dir` alone would leave the verdict current; the item is `built` again, owed to the judge. A `fail` with no `- ` lines carries one note naming the file.
 4. A current `pass` is `verified`, next `sf-ship` (scenario 6). Commits that touch only `items_dir` (a plan edit, a gate record, `status: done`) keep the verdict current, and so does a clean merge of the base; a commit of the branch's own outside `items_dir`, or a conflict with the base resolved there, makes it stale (D-041).
 5. The ship session merges the base and runs `factory state <ID>`. On `verified` it carries the verdict's findings into the pull request and does not start `sf-ac-reviewer`. A base merge whose conflict was resolved outside `items_dir`, or a fix it commits outside `items_dir`, ends the session at `built`: the runner reads that as the ship step's `back` (outcome `sent back`), and the judge runs again (D-024). `factory pr` opens a draft, naming the branch's own commits outside `items_dir` since the verdict's sha and its merges that differ from a clean one, never the base's, whenever no passing verdict covers the head it pushes.
+6. Once the pull request is open, the same reads go on (`Engine.openPR`, D-042): a head pushed to it that no current pass covers is `built`, next `sf-judge-tests` (a current `fail` is `refuted`); a covered head is `verified`, next `sf-ship`, until the body's `## Tests judge` section says `state.CoversHead` of the current verdict's sha and the branch's last commit outside `items_dir`, which only `factory pr` writes, and only for a pass; then `shipped`. `factory step` on such a `built` item runs the judge and counts it done at `verified`, `refuted`, `shipped` or `commented`. A stage of several (a criterion unnamed) reads `shipped`. With no tests judge, an open pull request reads `shipped`, or `built`, next `sf-ship`, while its local claim holds code its remote lacks.
 
 With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship` and any verdict file is ignored.
 
@@ -415,6 +422,11 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 - `steps/steps_test.go` `TestTheTestsJudgeCarriesTheReviewersRubric`
 - `internal/state/state_test.go` `TestTestsJudge` "T-029 AC-1: a passing verdict stays verified across a clean merge of the base"
 - `internal/state/state_test.go` `TestTestsJudge` "T-029 AC-2: a commit of its own or a conflict resolved after the verdict reads stale"
+- `internal/state/review_test.go` `TestAnOpenPullRequest` "T-023 AC-5: with the tests judge running, an open pull request whose head no passing verdict covers reads built, next sf-judge-tests, whatever its threads"
+- `internal/state/review_test.go` `TestAnOpenPullRequest` "T-023 AC-6: an open pull request whose head a passing verdict covers reads verified, next sf-ship, until its body's Tests judge section names that head, then shipped"
+- `internal/state/review_test.go` `TestAnOpenPullRequest` "T-023 AC-6: with no tests judge an open pull request reads shipped as today; an unpushed code commit on its local branch reads built, next sf-ship"
+- `internal/runner/runner_test.go` `TestTheJudgeOnAnOpenPullRequest` "T-023 AC-6: factory step on a built item with an open pull request runs the judge and counts it done at verified, shipped or refuted"
+- `cmd/factory/ship_test.go` `TestPR` "T-023 AC-6: the body of a covered head says state.CoversHead of its code, the phrase the engine reads to leave verified"
 
 **Not proved by a test.** The judge session itself and the ship session's choice between the verdict and the reviewer (a session's work).
 
@@ -428,7 +440,7 @@ With `judges: []`, or a list without `tests`, `built` goes straight to `sf-ship`
 2. `factory evidence <ID>` (`internal/tools/evidence.go`) checks the same, reads the item at the worktree's `HEAD`, finds each criterion's tests with `git grep` of `state.CriterionPattern` over `test_globs` (the names `built` counts), runs `commands.test` once per distinct line with `{paths}` or `{packages}` filled, and prints one row per `AC-n`: `file:line`s or `none`, and `pass`, `fail`, `none` or `not run (…)`. Then (`internal/tools/onbase.go`) it makes a detached scratch worktree in the temporary directory at `git merge-base HEAD <base>`, checks out over it every file at `HEAD` matching `test_globs` (listed with `git ls-files`), runs the same lines there and fills the `On base` column: `green`, `red (fails)` or `red (does not build)` (a failed line is run again as `commands.test_build` when the adapter has it), else `red (fails or does not build)`; a row the head could not run keeps its word. Under the table it lists the criteria green on the base as passing without the change, and the column's limits. It exits 1 when a row's head result is not `pass`; the base column never changes the exit.
 3. `factory pr <ID>` (`internal/tools/pr.go`, `forge.go`) builds the body from the template, `ship-notes.md`, the evidence, `gate.md` (current by `OnlyItemsChangedSince`; the Gate section stops at the gate tail's closing fence), the smoke result (`## Smoke`, between Gate and Tests judge, from gate.md's `smoke_*` fields and Smoke section: a current pass of the adapter's own `commands.smoke` is green; none declared is said under Smoke and Not checked and is not a draft; a fail, a stale record, another command's or a record without `smoke_*` fields is a draft with a Not checked line, D-033 §4), the tests verdict (`## Tests judge`: its sha and whether it covers the pushed head; with the judge running and no current pass, current by `OwnWorkUnchangedSince`, so a clean base merge keeps it current; a draft whose Not checked names the branch's own commits outside `items_dir` since the verdict's sha and its merges that differ from a clean one, never the base's, D-024, D-041) and Not checked, then through `tools.Forge`: with `github` it pushes and creates or edits the branch's open pull request with `gh` (a draft while anything is not green), then posts the `factory/gate` commit status on the pushed sha with `gh api`: `success` for a current pass, `failure` for a current fail, else `pending` with the reason, the description naming the command and the gate's sha7 (at most 140 bytes), the `target_url` gate.md at that sha; with `none` it commits `shipped.md` when it changed and pushes.
 
-**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir` (gate.md, gate.log and smoke.log), so a current tests verdict stays current. Anyone with the branch can recompute gate.log's sha256, check `tree` against `git rev-parse <sha>^{tree}`, and verify a signed record with their own allowed signers; the tools never configure signing nor refuse an unsigned commit. The tools report the repository's own result; they grade nothing, and read no CI: `factory/gate` is never read by the engine (`Engine.Of` reads no status; only `gate --base` reads it, for its own printed report, scenario 23); only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result, a failing smoke included: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted. The scratch worktree is removed (`git worktree remove --force`, then `prune`) on every path out, a failing test included; the item's worktree, branch and index are never touched.
+**Guarantees.** The engine reads no tool output as state: `gate.md` and `shipped.md` change no route, the table is stdout, and the record's commit touches only `items_dir` (gate.md, gate.log and smoke.log), so a current tests verdict stays current. Anyone with the branch can recompute gate.log's sha256, check `tree` against `git rev-parse <sha>^{tree}`, and verify a signed record with their own allowed signers; the tools never configure signing nor refuse an unsigned commit. The tools report the repository's own result; they grade nothing, and read no CI: `factory/gate` is never read by the engine (`Engine.Of` reads no status; only `gate --base` reads it, for its own printed report, scenario 25); only `pr` pushes, never forced. A test path outside the safe set is never spliced into the test command. `pr` never refuses for a red result, a failing smoke included: it opens a draft and lists it under Not checked. Anywhere but the item's registered worktree on its branch, with a clean tracked tree, they exit 1 with no commit and the merge, if any, aborted. The scratch worktree is removed (`git worktree remove --force`, then `prune`) on every path out, a failing test included; the item's worktree, branch and index are never touched.
 
 **Tests.**
 
@@ -607,7 +619,57 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 
 **Not proved by a test.** That a real session on the overridden model behaves as one would expect of it; the fake only records its argv.
 
-## 23. The base's tip is gated after a merge and carries a `factory/gate` status
+## 23. A review thread on an open pull request sends the item back to the build
+
+**Trigger.** The owner leaves a comment on a line of an item's open pull request, after `factory pr` has named a head the tests judge passed (scenario 16, step 6).
+
+**Steps.**
+
+1. `Engine.Of` reaches `Engine.openPR`, which would read `shipped`, and calls `Engine.reviewed`. With `forge: github` and online, `cmd/factory`'s `newEngine` set `LookupThreads` to `state.GitHubThreads`: one `gh api graphql` for the pull request's `reviewThreads` (every page of 100, `--paginate`; the last 100 comments of each), resolved ones dropped, and comments from authors that are not `OWNER`, `MEMBER` or `COLLABORATOR`, or from a pending review, dropped (a thread left with none is not listed, unless its last 100 are all a stranger's and it has more: then it routes with a comment saying so), so a stranger's text never reaches a brief.
+2. A thread whose last comment's first non-blank line is `factory: fixed in <sha>` or `factory: no change: <reason>` is answered (`state.Answer`). Any other is unrouted: the item reads `commented`, next `sf-build`, with a note counting open and answered threads and one note per unrouted thread (`review thread <id> at <path>:<line>: <author>: <text>`, each comment since its last answer, at most ten threads). `factory status` shows them in DETAIL and `factory brief` under "Where the item stands".
+3. The build session fixes each thread test-first, or decides nothing changes, and replies on each with the answer form through `gh api graphql` (`addPullRequestReviewThreadReply`); it never resolves a thread. A fix makes the item `built` (its verdict stale, read from the local branch), next `sf-judge-tests`; answers alone leave it `shipped`. `runner.Step` counts the build done at either (`to: [built, shipped]`).
+4. The judge passes the new head (`verified`, the body still names the old one), and ship's `factory pr` pushes and updates the same pull request, so the item reads `shipped`, or `commented` again when a thread was written meanwhile (ship's `to` holds both).
+
+Offline, with `forge: none`, or when the lookup fails (a note), the item reads `shipped` as before. A thread the reviewer resolves is gone on the next read; one answered and never resolved stays counted as answered.
+
+**Guarantees.** The engine never grades a reply: it reads the first line's form, not whether the sha exists or the reason is good, and the reviewer judges that. Nothing blocks the merge; a merged pull request releases the branch as before. Only the form, not the author, tells an answer, since the owner and the sessions share one account (D-043).
+
+**Tests.**
+
+- `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-1: an open pull request with an unrouted thread reads commented, next sf-build, and its notes count open and answered threads; with none unrouted it reads shipped; with no thread lookup it reads shipped"
+- `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-2: a thread whose last comment is an answer counts as answered and does not route; a comment after the answer routes it again; a resolved thread is not counted"
+- `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-5: an unrouted thread on a head no passing verdict covers, or that factory pr has not named, does not route"
+- `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-1: factory status shows a commented item and counts its open and answered threads; with --offline, or forge none, it reads shipped"
+- `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-3: factory brief for a commented item carries each unrouted thread's file and line, author and text" (a stranger's comment and a stranger's answer dropped)
+- `steps/steps_test.go` `TestTheBuildAnswersReviewThreads` "T-023 AC-4: the rendered build step tells a session sent back by review to answer each thread with factory: fixed in <sha> or factory: no change: <reason>, and to leave resolving to the reviewer"
+- `internal/runner/runner_test.go` `TestAReviewRound` "T-023 AC-7: a build started at commented counts done at built or shipped, and a ship started at verified counts done at shipped or commented; neither is retried"
+
+**Not proved by a test.** The real GitHub answer's shape beyond the fake's (the query was read against GitHub's schema, not run here), the build session's fixes and replies, and that a session leaves resolving to the reviewer (prose in the step, never a check).
+
+## 24. A branch that no longer merges into the base sends its item back to ship
+
+**Trigger.** Another pull request merges into the base, and an item whose pull request is open no longer merges into the base's new tip.
+
+**Steps.**
+
+1. `Engine.Of` reaches `Engine.openPR` and `Engine.reviewed` (scenario 23). Where they say `shipped`, `Engine.conflicted` runs `git merge-tree --write-tree --name-only --no-messages -z <base> <ref>` (the full base ref and the branch the engine reads, a local one strictly ahead of its remote included). Exit 0 leaves `shipped`. Exit 1 is `conflicted`, next `sf-ship`, with a note `conflicts with <base> in <paths>` (at most ten, then a count). A conflict only in `items_dir` counts too: the pull request cannot merge either. Any other failure is a note, `could not merge-tree with <base>: …`, and the item stays `shipped`.
+2. `commented`, `built`, `refuted` and `verified` keep their state when the branch also conflicts: each of those rounds ends in a ship, whose gate merges the base (D-044 §2).
+3. `factory step <ID>` (or `factory run`) runs `sf-ship` from `conflicted` (its `from` names it). Step 1's gate merges the base and stops on the conflict; the session resolves it, commits and runs the gate again. Step 2 reads `factory state`: a resolution only in `items_dir`, or with no tests judge, ships again and ends `shipped` (outcome `advanced`); with the judge running, a resolution outside `items_dir` makes the tests verdict stale (D-041 §2), the item reads `built`, and the runner logs `sent back` (ship's `back: [built]`, D-024), so the judge runs next.
+
+4. Whatever the state, an item with an open pull request and work carries how many of the base's commits its gate record has not seen: `Engine.gateBehind` reads `gate.md`'s `sha` on the branch and counts `git rev-list --count <sha>..<base>`. `factory status` shows `gate ran <n> commits behind <base>` after the pull request's URL, and `status --json` has `gate_behind`. At the base's tip, with no record, or with a sha that names no commit, neither shows. A base that moved without a conflict routes nothing; T-025 gates the base's tip.
+
+**Guarantees.** Read from git alone: no call to the forge beyond the pull request lookup every open pull request already has, and nothing stored. It routes; it blocks nothing, and the owner can still merge, or resolve on the forge. A git error never routes.
+
+**Tests.**
+
+- `internal/state/conflict_test.go` `TestAConflictWithTheBase` "T-024 AC-1: an item that would read shipped whose branch conflicts with the base's tip reads conflicted, next sf-ship, with no call to the forge; a clean one reads shipped"
+- `cmd/factory/gate_behind_test.go` `TestGateBehind` "T-024 AC-2: status and status --json show how many base commits an open pull request's gate record has not seen, and nothing at the base's tip, with no record, or with a sha that names no commit"
+- `internal/runner/runner_test.go` `TestAShipFromAConflict` "T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs"
+- `steps/steps_test.go` `TestTheShipStepStartsFromAConflict` "T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge"
+
+**Not proved by a test.** The ship session's own resolution of a real conflict (a session's work), and git older than 2.38 (the read fails, a note).
+
+## 25. The base's tip is gated after a merge and carries a `factory/gate` status
 
 **Trigger.** The owner, a routine or a hook runs `factory gate --base` in a checkout of the repository, after pull requests merged (nothing in the engine schedules it, D-019 §1).
 
@@ -648,7 +710,5 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
-| A review thread on an open pull request sends the item back to the build, and the fix to the tests judge | One more forge read in `Engine.Of`; a new state; `steps/build.md` | T-023 | D-029 |
-| A branch that no longer merges into the base sends its item back to ship | A git read in `Engine.Of`; a detail in `status` | T-024, after T-023 | D-029 |
 | A retrospective reads the run log and the outcomes and files what it finds | A step outside the item graph; `factory retro` | T-026, M2, after T-003 | D-029 |
 | A pull request lists the decisions its branch proposes | `pr`'s body and `shipped.md` | T-027 | D-029 |

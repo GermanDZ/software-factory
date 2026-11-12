@@ -26,6 +26,9 @@ review, fix and decide.
    not stop `factory pr $0`. On a merge
    conflict it stops: merge <base> by hand (regenerate generated files
    rather than hand-merging them), commit, and run it again.
+   If the item read `conflicted`, its branch no longer merges into <base>:
+   the gate's merge meets that conflict, you resolve it as above, and
+   step 2 decides whether the resolution goes to the tests judge.
 2. Review the branch. After the gate, run `factory state $0`.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `<items_dir>/$0/judgments/tests.md`, carry its findings into the
@@ -69,7 +72,9 @@ review, fix and decide.
 6. Run `factory pr $0`. It pushes the branch and opens or updates the pull request
    with the evidence table, the gate record, the smoke result and Not checked.
    It opens a draft while the gate, the smoke or a row is not green: then the
-   item is not ready; say so.
+   item is not ready; say so. With a pull request already open (a fix after
+   review), it updates that one; the item reads `shipped` once the body names
+   the judged head, or `commented` when a review thread was written meanwhile.
 7. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 
