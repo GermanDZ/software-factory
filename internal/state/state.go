@@ -1079,8 +1079,9 @@ const threadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100) {
+        pageInfo { hasNextPage }
         nodes { id isResolved path line originalLine
-          comments(last: 100) { nodes { author { login } authorAssociation body url } } }
+          comments(last: 100) { totalCount nodes { author { login } authorAssociation body url } } }
       }
     }
   }
@@ -1110,6 +1111,9 @@ func GitHubThreads(root string) ThreadLookup {
 				Repository struct {
 					PullRequest struct {
 						ReviewThreads struct {
+							PageInfo struct {
+								HasNextPage bool `json:"hasNextPage"`
+							} `json:"pageInfo"`
 							Nodes []struct {
 								ID           string `json:"id"`
 								IsResolved   bool   `json:"isResolved"`
@@ -1117,7 +1121,8 @@ func GitHubThreads(root string) ThreadLookup {
 								Line         *int   `json:"line"`
 								OriginalLine *int   `json:"originalLine"`
 								Comments     struct {
-									Nodes []struct {
+									TotalCount int `json:"totalCount"`
+									Nodes      []struct {
 										Author *struct {
 											Login string `json:"login"`
 										} `json:"author"`
@@ -1157,9 +1162,18 @@ func GitHubThreads(root string) ThreadLookup {
 				}
 				t.Comments = append(t.Comments, Comment{Author: author, Body: c.Body, URL: c.URL})
 			}
+			// A full window with no trusted comment may hide older trusted
+			// ones: the thread routes, unread, rather than reading shipped.
+			if len(t.Comments) == 0 && n.Comments.TotalCount > len(n.Comments.Nodes) {
+				t.Comments = []Comment{{Author: "factory", Body: fmt.Sprintf("%d comments, none of the last %d by the owner, a member or a collaborator: read the thread on the pull request", n.Comments.TotalCount, len(n.Comments.Nodes))}}
+			}
 			if len(t.Comments) > 0 {
 				threads = append(threads, t)
 			}
+		}
+		if resp.Data.Repository.PullRequest.ReviewThreads.PageInfo.HasNextPage {
+			// Threads past the first 100 are unread: route, never read shipped.
+			threads = append(threads, Thread{ID: "(more)", Comments: []Comment{{Author: "factory", Body: "more than 100 review threads: only the first 100 were read; read the rest on the pull request"}}})
 		}
 		return threads, nil
 	}

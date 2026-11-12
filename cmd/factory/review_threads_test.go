@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,11 +26,16 @@ esac
 // reviewGH writes the fake's answers: T-1's open pull request with body,
 // and threads as GitHub's GraphQL shapes them.
 func reviewGH(t *testing.T, body string, threads []map[string]any) (env []string, logFile string) {
+	return reviewGHMore(t, body, threads, false)
+}
+
+// reviewGHMore is reviewGH with the threads' hasNextPage set to more.
+func reviewGHMore(t *testing.T, body string, threads []map[string]any, more bool) (env []string, logFile string) {
 	t.Helper()
 	d := toolsPathDir(t, map[string]string{"gh": reviewFakeGH})
 	s := t.TempDir()
 	prs, _ := json.Marshal([]map[string]any{{"number": 9, "state": "OPEN", "url": "https://example.com/pr/9", "body": body}})
-	resp, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"nodes": threads}}}}})
+	resp, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"pageInfo": map[string]any{"hasNextPage": more}, "nodes": threads}}}}})
 	for p, b := range map[string][]byte{"prs": prs, "threads": resp} {
 		if err := os.WriteFile(filepath.Join(s, p), b, 0o644); err != nil {
 			t.Fatal(err)
@@ -50,7 +56,7 @@ func reviewThread(id, path string, line int, resolved bool, comments ...[2]strin
 		}
 		cs = append(cs, map[string]any{"author": map[string]any{"login": c[0]}, "authorAssociation": assoc, "body": c[1], "url": "https://example.com/pr/9#c" + id + string(rune('0'+i))})
 	}
-	return map[string]any{"id": id, "isResolved": resolved, "path": path, "line": line, "originalLine": line, "comments": map[string]any{"nodes": cs}}
+	return map[string]any{"id": id, "isResolved": resolved, "path": path, "line": line, "originalLine": line, "comments": map[string]any{"totalCount": len(cs), "nodes": cs}}
 }
 
 // reviewRepo is shipPRRepo (T-1 claimed, built, judged and gated in its
@@ -97,6 +103,24 @@ func TestReviewThreadsOnTheBinary(t *testing.T) {
 		env, _ = reviewGH(t, body, reviewThreads[1:4])
 		if out, _, _ := shipRun(t, w, env, "state", "T-1"); !strings.Contains(out, "shipped") {
 			t.Errorf("every open thread answered: %s", out)
+		}
+
+		// What the window hides routes, unread: more than 100 threads, or a
+		// thread whose last 100 comments are all a stranger's.
+		flooded := reviewThread("PRRT_f", "a/one.go", 2, false, [2]string{"stranger", "spam"})
+		flooded["comments"].(map[string]any)["totalCount"] = 150
+		for _, c := range []struct {
+			more    bool
+			threads []map[string]any
+			note    string
+		}{
+			{true, reviewThreads[1:4], "review thread (more)"},
+			{false, append(slices.Clone(reviewThreads[1:4]), flooded), "review thread PRRT_f at a/one.go:2: factory: 150 comments, none of the last 1"},
+		} {
+			env, _ = reviewGHMore(t, body, c.threads, c.more)
+			if out, _, _ := shipRun(t, w, env, "state", "T-1"); !strings.Contains(out, "commented") || !strings.Contains(out, c.note) {
+				t.Errorf("a window that hides threads or comments, want commented with %q: %s", c.note, out)
+			}
 		}
 
 		env, logFile = reviewGH(t, body, reviewThreads)
