@@ -46,7 +46,7 @@ changes. Commit the fix first, then reply on each thread, through
 thread's id, with a reply whose first line is `factory: fixed in <sha>` (the
 commit that addresses it) or `factory: no change: <reason>`. Never resolve a
 thread: the reviewer does, and a thread answered and left open counts as
-answered. Run `/code-review` on your fix commits only. Don't push: a fix
+answered. The review below covers only your fix commits. Don't push: a fix
 leaves the item `built`, and the tests judge, then the ship, update the same
 pull request; answers with no change leave it `shipped`.
 
@@ -65,7 +65,8 @@ Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the
 branch's diff against the base (`{{.Base}}...HEAD`), so the tests judge sees
 reviewed code. On a refuted item, review only the commits since the refuted
-verdict's `sha` you noted (`<sha>..HEAD`). Fix what it finds test-first like
+verdict's `sha` you noted (`<sha>..HEAD`); on a `commented` item, only the
+commits the pull request does not have yet (`origin/<branch>..HEAD`). Fix what it finds test-first like
 any other change (a failing test first where the finding is behaviour),
 committing as above. What you leave, write as list items (`- `), each with the
 reason, under `## Not checked` in {{.Items}}/{{.ID}}/ship-notes.md (add to
