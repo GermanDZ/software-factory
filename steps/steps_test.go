@@ -363,7 +363,7 @@ func TestTheBuildAnswersReviewThreads(t *testing.T) {
 }
 
 func TestTheShipStepStartsFromAConflict(t *testing.T) {
-	t.Run("T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the judge", func(t *testing.T) {
+	t.Run("T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge", func(t *testing.T) {
 		s, err := Get("sf-ship")
 		if err != nil {
 			t.Fatal(err)
