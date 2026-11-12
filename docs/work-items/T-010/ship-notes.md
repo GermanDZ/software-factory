@@ -1,9 +1,13 @@
 # T-010 ship notes
 
-The tests verdict (pass, 45d6acf, no findings) held when the ship step began. Merging origin/main brought the spec judge (T-008), which sends a ready bug to `sf-judge-spec` before `sf-build`; two of this branch's tests (`internal/runner/models_test.go`, `cmd/factory/models_test.go`) then ran the spec judge instead of the build and failed. The fix (0eea256) makes their adapters list `judges: [questions, tests]`, as the other runner tests do. It touches only tests, but it is outside `docs/work-items`, so the branch goes back to the tests judge before `factory evidence` and `factory pr`. Conflicts in `logical-view.md`, `scenarios.md` and `design.md` were resolved by hand: this item's scenario is now 22, the spec judge's stays 21. The gate passes at db7ba6b, smoke passes.
+The tests verdict (pass, f234a54, no findings) holds for this head: no commit of the branch's own outside `docs/work-items` since its sha, so `/code-review` and the acceptance reviewer did not run here (the build ran `/code-review` before the judge). The gate passes at 0997b89 after merging origin/main, smoke passes.
 
-Gotchas: `cmd/factory`'s tests take 5 to 10 minutes on a loaded machine and the go default timeout is 10 minutes; the gate failed twice on that (a panic at 602s, not an assertion) before passing on a quieter machine.
+Test plan: `factory gate T-010` (`make check`, then `make smoke`), `factory evidence T-010`.
+
+Earlier in this ship: merging origin/main brought the spec judge (T-008); two of this branch's tests then ran it instead of the build, and 0eea256 made their adapters list `judges: [questions, tests]`. The judge has since read that commit.
+
+Gotchas: `cmd/factory`'s tests take 3 to 10 minutes on a loaded machine and go's default timeout is 10 minutes; the gate has failed on that (a panic at 602s, not an assertion).
 
 ## Not checked
 
-- `/code-review` on the one commit since the verdict (0eea256, test setup only): not run, because the branch returns to the tests judge, which reads that commit.
+- Nothing left over: the verdict had no findings and `/code-review` had no commits to read.
