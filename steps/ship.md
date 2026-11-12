@@ -6,7 +6,7 @@ argument_hint: <ID>
 model: sonnet
 effort: medium
 from: [built, verified]
-to: [shipped, done]
+to: [shipped, done, commented]
 back: [built]
 reads: [item, plan, read_first, missing]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)
@@ -75,6 +75,8 @@ review, fix and decide.
 7. {{merge}}{{else}} It pushes the branch and opens or updates the pull request
    with the evidence table, the gate record, the smoke result and Not checked.
    It opens a draft while the gate, the smoke or a row is not green: then the
-   item is not ready; say so.
+   item is not ready; say so. With a pull request already open (a fix after
+   review), it updates that one; the item reads `shipped` once the body names
+   the judged head, or `commented` when a review thread was written meanwhile.
 7. {{merge}} If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.{{end}}

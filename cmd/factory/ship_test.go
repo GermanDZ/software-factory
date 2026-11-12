@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // The helpers here are prefixed ship*, so they sit beside the other test
@@ -1192,6 +1194,20 @@ func TestPR(t *testing.T) {
 		}
 		if l := shipNotCheckedJudge(body); l != "" {
 			t.Errorf("the tests verdict is listed under Not checked after a clean merge: %s", l)
+		}
+	})
+
+	t.Run("T-023 AC-6: the body of a covered head says state.CoversHead of its code, the phrase the engine reads to leave verified", func(t *testing.T) {
+		w, wt, _ := shipPRRepo(t, "")
+		env, _, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		code := claimGit(wt, "rev-parse", "HEAD~2")
+		_, sec, _ := strings.Cut(shipRead(t, bodyFile), "## Tests judge\n")
+		sec, _, _ = strings.Cut(sec, "\n## ")
+		if want := state.CoversHead(code, code); !strings.Contains(sec, want) {
+			t.Errorf("the Tests judge section lacks %q:\n%s", want, sec)
 		}
 	})
 

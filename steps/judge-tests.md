@@ -7,7 +7,7 @@ model: opus
 effort: medium
 judges: build
 from: [built]
-to: [verified, refuted]
+to: [verified, refuted, shipped, commented]
 reads: [item, plan, decisions, read_first]
 source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (the tests judge); D-017
 judgment:

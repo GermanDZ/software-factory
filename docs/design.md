@@ -29,6 +29,9 @@ Nothing else is recorded, so stopping the engine loses nothing, and a session th
             │         unready (no testable criteria, or its file does not parse)
 pending ────┤
             └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ verified ─▶ shipped ─▶ done
+                                                         ▲                      │
+                                                         └──── commented ◀──────┘
+                                                     (sf-build answers the review threads)
                   │        │          ▲  ▲                    │  ▲  (pass)
                   │        │          │  │                    │  └── refuted (fail: sf-build fixes it)
                   │        │          │  │                    └──▶ (the tests judge)
@@ -50,13 +53,16 @@ pending ────┤
 | planned | plan.md, no work yet | `sf-build` |
 | building | work on the branch, some criteria not named by a test | `sf-build` |
 | built | every criterion named by a test on the branch, and no tests verdict holds for its head | `sf-judge-tests` (`sf-ship` when the adapter runs no tests judge) |
-| verified | built, and the tests judge passed the branch's head | `sf-ship` |
+| verified | built, and the tests judge passed the branch's head; with an open PR, until `factory pr` names that head in it | `sf-ship` |
 | refuted | built, and the tests judge failed the branch's head; the findings are its notes | `sf-build` |
+| commented | an open PR, judged and named, with a review thread whose last comment is not a session's answer; the threads are its notes | `sf-build` |
 | filing | an open PR that only files or plans the item | merge |
-| shipped | an open PR with the work | merge |
+| shipped | an open PR with the work, its head judged and named in it (with the tests judge running) | merge |
 | done | status done and no open PR carries it | |
 
 A local branch strictly ahead of its remote counts before the remote: a build that committed but has not pushed has moved the item on. A local branch behind its remote does not.
+
+An open PR does not end the route (D-042): a head pushed to it that no passing verdict covers reads built, owed to the judge, and a covered head reads verified until `factory pr` names it in the PR's body. Then an unresolved review thread whose last comment is not `factory: fixed in <sha>` or `factory: no change: <reason>` reads commented, next `sf-build` (D-043): a route, as a judge's fail is, never a gate; the owner can merge with threads open, and only the reviewer resolves one.
 
 A merged or closed PR releases its branch: after a filing PR merges, the item is ready; after a stage merges, a planned item is planned again.
 

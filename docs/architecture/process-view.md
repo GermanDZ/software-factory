@@ -50,8 +50,11 @@ sequenceDiagram
     end
     CLI->>E: Of(id) / All / NextReady
     E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
-    E->>F: gh pr list --head <branch> (one per item with a branch)
+    E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
     E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
+    opt an open pull request that would read shipped, forge github, online
+        E->>F: gh api graphql reviewThreads (Engine.LookupThreads)
+    end
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes}
 ```
 
@@ -148,12 +151,12 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | To add | Plug in at |
 |---|---|
 | Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
-| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
+| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`, or `shipped` when the item's open pull request already names the head it passes (T-023, D-042); the judge also on `commented`; a review thread (`commented`) names `sf-build`, done again on `built` (a fix, owed to the judge) or `shipped` (answers only), and the ship counts done on `shipped`, `done` or `commented` (a thread written while it ran, D-043); a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
 | Parallel steps in one run (T-006, parked by D-019: the platform runs sessions in parallel) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
 
 ### Known limits
 
-- `status` asks the forge once per item with a branch; many open branches mean many `gh` calls.
+- `status` asks the forge once per item with a branch; many open branches mean many `gh` calls. An open pull request that would read `shipped` costs one more (`gh api graphql` for its review threads, T-023), which reads every page of 100 threads (`--paginate`) and the last 100 comments of each, and keeps only submitted comments by the repository's owner, members and collaborators, and a thread whose last 100 comments are all a stranger's routes unread.
 - `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped.
 - The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item.
