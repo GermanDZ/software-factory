@@ -1,10 +1,10 @@
 ## Summary
 
-`factory gate --base` runs the adapter's gate (and smoke) at the fetched tip of the base in a scratch worktree, posts `factory/gate` on that tip with `forge: github`, and on red lists the merges since the last green tip within 20 first-parent commits (D-045). The tests judge passed at 85c4f07, which is this head's code: no branch commit outside `docs/work-items` came after it, so `/code-review` was not run here. The judge found nothing.
+`factory gate --base` runs the adapter's gate (and smoke) at the fetched tip of the base in a scratch worktree, posts `factory/gate` on that tip with `forge: github`, and on red lists the merges since the last green tip within 20 first-parent commits (D-045). The tests judge passed at 79d6ecc, which is this head's code: no branch commit outside `docs/work-items` came after it, so `/code-review` was not run here. The judge found nothing.
 
 Gotchas: a manual `gate --base` posts a real status on `main`'s tip (gotchas.md).
 
-Ship session: the gate's merge of origin/main conflicted in `physical-view.md` and `scenarios.md` (T-023 and T-024 took scenarios 23 and 24); resolved by hand, this scenario is now 25. The change is docs outside `docs/work-items`, so the tests verdict is stale and the item goes back to sf-judge-tests before `factory pr`.
+Ship session: the gate merged cleanly at 5699bca; make check and smoke pass.
 
 ## Not checked
 
