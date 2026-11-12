@@ -1,0 +1,38 @@
+go vet ./...
+go test -count=1 ./...
+--- FAIL: TestModelOverrides (5.84s)
+    --- FAIL: TestModelOverrides/T-010_AC-1:_an_adapter's_models:_entry_for_build_runs_the_build_session_on_that_model_and_effort,_and_brief_--json_reports_them (1.37s)
+        models_test.go:87: brief --json: step "judge-spec" model "opus" effort "medium", want build "sonnet" "low"
+        models_test.go:87: --model "opus", want "sonnet" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
+        models_test.go:87: --effort "medium", want "low" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
+    --- FAIL: TestModelOverrides/an_override_with_only_effort_keeps_the_step's_model (1.39s)
+        models_test.go:90: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "high"
+        models_test.go:90: --effort "medium", want "high" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
+    --- FAIL: TestModelOverrides/an_override_for_another_step_leaves_build_alone (1.42s)
+        models_test.go:93: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "medium"
+    --- FAIL: TestModelOverrides/no_models:_keeps_the_step's_frontmatter (1.28s)
+        models_test.go:96: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "medium"
+--- FAIL: TestJudgesAreNeverWeaker (4.61s)
+    --- FAIL: TestJudgesAreNeverWeaker/a_judge_above_the_work_it_judges_runs (0.99s)
+        models_test.go:154: --model "opus", want haiku
+FAIL
+FAIL	github.com/GermanDZ/software-factory/cmd/factory	337.718s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.271s
+ok  	github.com/GermanDZ/software-factory/internal/brief	23.449s
+ok  	github.com/GermanDZ/software-factory/internal/items	1.399s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.281s
+--- FAIL: TestTheLogRecordsModelAndEffort (9.38s)
+    --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with (9.38s)
+        --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with/step,_overridden_by_the_adapter (4.01s)
+            models_test.go:73: 4 entries, want two attempts
+        --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with/step,_the_step's_own (3.42s)
+            models_test.go:73: 4 entries, want two attempts
+FAIL
+FAIL	github.com/GermanDZ/software-factory/internal/runner	56.174s
+ok  	github.com/GermanDZ/software-factory/internal/state	81.850s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.785s
+ok  	github.com/GermanDZ/software-factory/steps	0.250s
+ok  	github.com/GermanDZ/software-factory/tools/bench	36.037s
+ok  	github.com/GermanDZ/software-factory/tools/process	6.373s
+FAIL
+make: *** [test] Error 1
