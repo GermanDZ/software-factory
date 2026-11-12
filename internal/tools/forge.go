@@ -109,6 +109,31 @@ func (g github) postStatus(sha string, st GateStatus) error {
 	return err
 }
 
+// gateState is the state of the factory/gate status on sha, from
+// GitHub's combined status (the latest per context), or "" when it has
+// none. gate --base reads it for its own report (D-045 §3).
+func (g github) gateState(sha string) (string, error) {
+	out, err := g.gh("api", "repos/{owner}/{repo}/commits/"+sha+"/status")
+	if err != nil {
+		return "", err
+	}
+	var combined struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			State   string `json:"state"`
+		} `json:"statuses"`
+	}
+	if err := json.Unmarshal(out, &combined); err != nil {
+		return "", fmt.Errorf("the combined status of %s: %w", short7(sha), err)
+	}
+	for _, s := range combined.Statuses {
+		if s.Context == "factory/gate" {
+			return s.State, nil
+		}
+	}
+	return "", nil
+}
+
 func short7(sha string) string {
 	if len(sha) > 7 {
 		return sha[:7]

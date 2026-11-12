@@ -233,3 +233,224 @@ func TestGateBase(t *testing.T) {
 		}
 	})
 }
+
+// bgateFakeGH is a gh that logs each call's arguments to $GH_LOG and
+// answers api repos/{owner}/{repo}/commits/<sha>/status with GitHub's
+// combined status: a factory/gate success when $GH_GREEN/<sha> exists,
+// another context's success when $GH_OTHER/<sha> exists, else no status;
+// it exits 1 on that read when $GH_BROKEN/<sha> exists. A status post
+// exits 0.
+const bgateFakeGH = `#!/bin/sh
+echo "$*" >> "$GH_LOG"
+if [ "$1" = api ]; then
+  case "$2" in
+  repos/*/commits/*/status)
+    sha=${2#*commits/}; sha=${sha%/status}
+    if [ -f "$GH_BROKEN/$sha" ]; then echo "boom" >&2; exit 1; fi
+    if [ -f "$GH_GREEN/$sha" ]; then echo '{"state":"success","statuses":[{"context":"factory/gate","state":"success"}]}'
+    elif [ -f "$GH_OTHER/$sha" ]; then echo '{"state":"success","statuses":[{"context":"ci/other","state":"success"},{"context":"factory/gate","state":"failure"}]}'
+    else echo '{"state":"pending","statuses":[]}'; fi ;;
+  esac
+fi
+exit 0
+`
+
+// bgateGH is the environment that puts bgateFakeGH first on PATH, its log,
+// and a function that marks a sha in one of its directories (GREEN, OTHER
+// or BROKEN).
+func bgateGH(t *testing.T) (env []string, logFile string, mark func(kind, sha string)) {
+	t.Helper()
+	d := toolsPathDir(t, map[string]string{"gh": bgateFakeGH})
+	s := t.TempDir()
+	logFile = filepath.Join(s, "log")
+	env = []string{"PATH=" + d + string(os.PathListSeparator) + os.Getenv("PATH"), "GH_LOG=" + logFile}
+	for _, k := range []string{"GREEN", "OTHER", "BROKEN"} {
+		p := filepath.Join(s, k)
+		if err := os.Mkdir(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "GH_"+k+"="+p)
+	}
+	mark = func(kind, sha string) {
+		toolsWrite(t, filepath.Join(s, kind), sha, "", 0o644)
+	}
+	return env, logFile, mark
+}
+
+// bgateHistory adds to w's main, in order, one first-parent commit per
+// letter of steps: m a --no-ff merge of a short branch, p a plain commit;
+// the last one also adds red.txt. It pushes and returns the commits'
+// shas, oldest first.
+func bgateHistory(t *testing.T, w, steps string) []string {
+	t.Helper()
+	var shas []string
+	for i, s := range steps {
+		n := strconv.Itoa(i)
+		last := i == len(steps)-1
+		switch s {
+		case 'm':
+			toolsGit(t, w, "switch", "-q", "-c", "b"+n)
+			toolsWrite(t, w, "b"+n+".txt", n+"\n", 0o644)
+			if last {
+				toolsWrite(t, w, "red.txt", "red\n", 0o644)
+			}
+			toolsGit(t, w, "add", "-A")
+			toolsGit(t, w, "commit", "-qm", "work "+n)
+			toolsGit(t, w, "switch", "-q", "main")
+			toolsGit(t, w, "merge", "-q", "--no-ff", "-m", "merge b"+n, "b"+n)
+		default:
+			toolsWrite(t, w, "p"+n+".txt", n+"\n", 0o644)
+			if last {
+				toolsWrite(t, w, "red.txt", "red\n", 0o644)
+			}
+			toolsGit(t, w, "add", "-A")
+			toolsGit(t, w, "commit", "-qm", "plain "+n)
+		}
+		shas = append(shas, claimGit(w, "rev-parse", "HEAD"))
+	}
+	toolsGit(t, w, "push", "-q", "origin", "main")
+	return shas
+}
+
+// bgateWalkRepo is a clone whose origin/main ends with the given history
+// on top of the gate script, the tip red.
+func bgateWalkRepo(t *testing.T, extra, steps string) (w string, shas []string) {
+	t.Helper()
+	w, _ = claimRepo(t, "commands:\n  gate: "+bgateCmd+"\n"+extra, nil)
+	toolsWrite(t, w, "ci/bgate.sh", bgateScript, 0o755)
+	toolsGit(t, w, "add", "-A")
+	toolsGit(t, w, "commit", "-qm", "gate script")
+	toolsGit(t, w, "push", "-q", "origin", "main")
+	return w, bgateHistory(t, w, steps)
+}
+
+// bgateReads are the status reads in the fake gh's log.
+func bgateReads(t *testing.T, logFile string) []string {
+	t.Helper()
+	var reads []string
+	for _, l := range strings.Split(shipRead(t, logFile), "\n") {
+		if strings.HasPrefix(l, "api repos/{owner}/{repo}/commits/") {
+			reads = append(reads, l)
+		}
+	}
+	return reads
+}
+
+// bgateAfter is out from the walk's line on, where the merges are listed.
+func bgateAfter(t *testing.T, out string) string {
+	t.Helper()
+	i := strings.Index(out, "walked back")
+	if i < 0 {
+		t.Fatalf("stdout has no walk:\n%s", out)
+	}
+	return out[i:]
+}
+
+func TestGateBaseWalk(t *testing.T) {
+	t.Run("T-025 AC-3: on a red tip with forge github it walks back at most 20 first-parent commits, names the newest with a factory/gate success, and lists exactly the merges above it", func(t *testing.T) {
+		//            0    1    2    3    4    5    6
+		steps := "mpmpmpm" // 3 is green, 6 the red tip
+		w, shas := bgateWalkRepo(t, "", steps)
+		env, logFile, mark := bgateGH(t)
+		mark("GREEN", shas[3])
+		mark("GREEN", shas[1])
+		mark("OTHER", shas[5]) // another context's success is not green
+		out, errs, code, _, _ := bgateRun(t, w, env...)
+		if code != 1 {
+			t.Fatalf("exit %d on a red tip, want 1:\n%s%s", code, out, errs)
+		}
+		walk := bgateAfter(t, out)
+		if !strings.Contains(walk, "20") {
+			t.Errorf("the walk does not print N = 20:\n%s", walk)
+		}
+		if !strings.Contains(walk, "last green tip: "+shas[3][:7]) {
+			t.Errorf("the walk does not name %s as the last green tip:\n%s", shas[3][:7], walk)
+		}
+		for i, sha := range shas {
+			listed := strings.Contains(walk, sha[:7]+" merge b"+strconv.Itoa(i))
+			want := steps[i] == 'm' && i > 3
+			if listed != want {
+				t.Errorf("commit %d (%c): listed %v, want %v:\n%s", i, steps[i], listed, want, walk)
+			}
+			if steps[i] == 'p' && strings.Contains(walk, sha[:7]) && i != 3 {
+				t.Errorf("plain commit %d is listed:\n%s", i, walk)
+			}
+		}
+		if reads := bgateReads(t, logFile); len(reads) != 3 {
+			t.Errorf("%d status reads, want 3 (tip~1 to the green tip~3):\n%s", len(reads), strings.Join(reads, "\n"))
+		}
+	})
+
+	t.Run("T-025 AC-3: with no green tip within 20 it says so and lists the merges among the tip and the 20, none deeper", func(t *testing.T) {
+		steps := strings.Repeat("mp", 13) + "m" // 27 first-parent commits, 26 the red tip
+		w, shas := bgateWalkRepo(t, "", steps)
+		env, logFile, mark := bgateGH(t)
+		mark("GREEN", shas[2]) // tip~24: beyond the window
+		out, errs, code, _, _ := bgateRun(t, w, env...)
+		if code != 1 {
+			t.Fatalf("exit %d on a red tip, want 1:\n%s%s", code, out, errs)
+		}
+		walk := bgateAfter(t, out)
+		if !strings.Contains(walk, "no green tip within 20") {
+			t.Errorf("the walk does not say no green tip was found within 20:\n%s", walk)
+		}
+		tip := len(shas) - 1
+		for i, sha := range shas {
+			listed := strings.Contains(walk, sha[:7]+" merge b"+strconv.Itoa(i))
+			want := steps[i] == 'm' && i >= tip-20
+			if listed != want {
+				t.Errorf("commit %d (tip~%d, %c): listed %v, want %v", i, tip-i, steps[i], listed, want)
+			}
+		}
+		reads := bgateReads(t, logFile)
+		if len(reads) != 20 {
+			t.Errorf("%d status reads, want exactly 20:\n%s", len(reads), strings.Join(reads, "\n"))
+		}
+		if strings.Contains(strings.Join(reads, "\n"), shas[tip][:7]) {
+			t.Errorf("the tip's own status was read; the walk reads tip~1 to tip~20")
+		}
+	})
+
+	t.Run("T-025 AC-3: a failed status read ends the walk, is printed, and the merges walked so far are listed; the exit stays 1", func(t *testing.T) {
+		steps := "mpmpm"
+		w, shas := bgateWalkRepo(t, "", steps)
+		env, logFile, mark := bgateGH(t)
+		mark("BROKEN", shas[2])
+		mark("GREEN", shas[1])
+		out, errs, code, _, _ := bgateRun(t, w, env...)
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s%s", code, out, errs)
+		}
+		walk := bgateAfter(t, out)
+		if !strings.Contains(walk, "could not read") || !strings.Contains(walk, shas[2][:7]) {
+			t.Errorf("the walk does not say which status it could not read:\n%s", walk)
+		}
+		if !strings.Contains(walk, shas[4][:7]+" merge b4") || strings.Contains(walk, "last green tip") {
+			t.Errorf("the walk does not list the merges read so far, or names a green tip it never reached:\n%s", walk)
+		}
+		if reads := bgateReads(t, logFile); len(reads) != 2 {
+			t.Errorf("%d status reads, want 2 (the walk ends at the failed one)", len(reads))
+		}
+	})
+
+	t.Run("T-025 AC-3: a green tip, or forge none, walks nothing", func(t *testing.T) {
+		w, _ := bgateRepo(t, "", false)
+		env, logFile, _ := bgateGH(t)
+		out, errs, code, _, _ := bgateRun(t, w, env...)
+		if code != 0 || strings.Contains(out, "walked back") || len(bgateReads(t, logFile)) != 0 {
+			t.Errorf("a green tip walked or read statuses (exit %d):\n%s%s", code, out, errs)
+		}
+		w, _ = bgateWalkRepo(t, "forge: none\n", "mpm")
+		env, logFile, _ = bgateGH(t)
+		out, errs, code, _, _ = bgateRun(t, w, env...)
+		if code != 1 || strings.Contains(out, "walked back") {
+			t.Errorf("forge none on a red tip: exit %d, or it walked:\n%s%s", code, out, errs)
+		}
+		if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+			t.Errorf("forge none called gh:\n%s", shipRead(t, logFile))
+		}
+		if !strings.Contains(out, "the forge is not read") {
+			t.Errorf("forge none does not say the forge is not read:\n%s", out)
+		}
+	})
+}

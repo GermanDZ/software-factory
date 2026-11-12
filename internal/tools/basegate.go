@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -72,7 +73,7 @@ func gateBase(env Env) error {
 
 	var errs []error
 	if gh == nil {
-		fmt.Fprintf(env.Stdout, "\nforge: none; no status is posted.\n")
+		fmt.Fprintf(env.Stdout, "\nforge: none; no status is posted and the forge is not read.\n")
 	} else {
 		st := GateStatus{State: "success", Description: cutBytes(fmt.Sprintf("%s at %s: %s", command, short7(tip), result), statusLimit)}
 		if result != "pass" {
@@ -83,11 +84,78 @@ func gateBase(env Env) error {
 		} else {
 			fmt.Fprintf(env.Stdout, "\nfactory/gate: %s posted on %s (%s).\n", st.State, short7(tip), base)
 		}
+		if result != "pass" {
+			if err := walkBase(env, *gh, tip); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	if result != "pass" {
 		errs = append([]error{fmt.Errorf("the gate %q failed with exit %d at %s (%s)", command, exit, short7(tip), base)}, errs...)
 	}
 	return errors.Join(errs...)
+}
+
+// baseWalk is how many first-parent commits under a red tip gate --base
+// reads factory/gate on, looking for the last green one (T-025, D-045 §4).
+const baseWalk = 20
+
+// baseCommit is one first-parent commit of the walk.
+type baseCommit struct {
+	sha, subject string
+	merge        bool
+}
+
+// walkBase prints, for a red tip, the first-parent merges since the newest
+// of the baseWalk commits under it that carries a factory/gate success, or
+// the merges among the tip and them when none does. A status it cannot
+// read ends the walk and is printed with the merges walked so far. What
+// it reads is for this report alone; no item's state comes from it.
+func walkBase(env Env, gh github, tip string) error {
+	out, err := git(env.Here, "log", "--first-parent", "--format=%H%x00%P%x00%s", "-n", strconv.Itoa(baseWalk+1), tip)
+	if err != nil {
+		return fmt.Errorf("listing the first-parent commits under %s: %w", short7(tip), err)
+	}
+	var commits []baseCommit
+	for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		f := strings.SplitN(l, "\x00", 3)
+		if len(f) != 3 {
+			continue
+		}
+		commits = append(commits, baseCommit{sha: f[0], subject: f[2], merge: len(strings.Fields(f[1])) > 1})
+	}
+	fmt.Fprintf(env.Stdout, "\nwalked back up to N = %d first-parent commits from %s, reading factory/gate on each:\n", baseWalk, short7(tip))
+	var merges []baseCommit
+	for i, c := range commits {
+		if i > 0 {
+			st, err := gh.gateState(c.sha)
+			if err != nil {
+				fmt.Fprintf(env.Stdout, "could not read the factory/gate status of %s (tip~%d), so the walk ends there: %v\nmerges walked so far, newest first:\n", short7(c.sha), i, err)
+				printMerges(env, merges)
+				return nil
+			}
+			if st == "success" {
+				fmt.Fprintf(env.Stdout, "last green tip: %s %s (tip~%d)\nmerges since, newest first:\n", short7(c.sha), c.subject, i)
+				printMerges(env, merges)
+				return nil
+			}
+		}
+		if c.merge {
+			merges = append(merges, c)
+		}
+	}
+	fmt.Fprintf(env.Stdout, "no green tip within %d first-parent commits; merges among the tip and them, newest first:\n", baseWalk)
+	printMerges(env, merges)
+	return nil
+}
+
+func printMerges(env Env, merges []baseCommit) {
+	if len(merges) == 0 {
+		fmt.Fprintln(env.Stdout, "  none")
+	}
+	for _, m := range merges {
+		fmt.Fprintf(env.Stdout, "  %s %s\n", short7(m.sha), m.subject)
+	}
 }
 
 // baseTree makes a detached worktree of sha in a fresh temporary directory
