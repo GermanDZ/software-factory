@@ -38,8 +38,10 @@ review, fix and decide.
    ship-notes.md's summary. With some, run `/code-review` on the commits since
    the verdict's `sha` only, naming the range (`<sha>..HEAD`).
    If it reads `built` and its notes name the tests verdict (stale, or none
-   at the head), the tests judge runs here and has not seen this head: the
-   merge brought code. End the session now, before the review and
+   at the head), the tests judge runs here and has not seen this head's own
+   code: a commit since its verdict, or how a conflict with <base> was
+   resolved, changed something outside `<items_dir>` (a clean merge of
+   <base> keeps the verdict current). End the session now, before the review and
    `factory pr $0`: the next step is sf-judge-tests, and the ship runs again
    after its pass.
    Otherwise (no judge runs here),
@@ -52,8 +54,8 @@ review, fix and decide.
    push, and end the session before `factory evidence $0` and `factory pr $0`.
    `factory state $0` then reads `built`, the factory runs sf-judge-tests
    on the item, and the ship step runs again after its pass. Don't write a
-   tests verdict yourself. `factory pr $0` opens a draft, with the commits the
-   judge never saw under Not checked, whenever no passing verdict holds for
+   tests verdict yourself. `factory pr $0` opens a draft, with the branch's own
+   commits the judge never saw under Not checked (never <base>'s), whenever no passing verdict holds for
    the head it pushes. A finding you leave rather than fix goes, with the
    reason, as a list item under `## Not checked` in
    `<items_dir>/$0/ship-notes.md`, and does not send the branch back;

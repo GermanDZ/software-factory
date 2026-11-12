@@ -619,6 +619,125 @@ func TestTestsJudge(t *testing.T) {
 			t.Fatalf("after deleting the verdict: %+v", s)
 		}
 	})
+
+	// judgedAfterShare: builtRepo, then lib.go (six lines) on the base, merged
+	// into the branch, the branch's own change to its line 2, and a pass at
+	// that head. It returns the judged sha.
+	judgedAfterShare := func(t *testing.T) (*repo, string) {
+		t.Helper()
+		r := builtRepo(t)
+		r.git("switch", "-q", "main")
+		r.write("lib.go", "package x\n// two\n// three\n// four\n// five\n// six\n")
+		r.commit("lib on main")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "feat/T-7-tested")
+		r.git("merge", "-q", "--no-edit", "origin/main")
+		r.write("lib.go", "package x\n// two, the branch's\n// three\n// four\n// five\n// six\n")
+		r.commit("feat(T-7): the branch's line two")
+		sha := r.out("rev-parse", "HEAD")
+		judge(r, testsVerdict("pass", sha))
+		return r, sha
+	}
+	// onMain commits files on main and pushes it, leaving the branch checked out.
+	onMain := func(r *repo, msg string, files map[string]string) {
+		r.t.Helper()
+		r.git("switch", "-q", "main")
+		for p, b := range files {
+			r.write(p, b)
+		}
+		r.commit(msg)
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "feat/T-7-tested")
+	}
+
+	t.Run("T-029 AC-1: a passing verdict stays verified across a clean merge of the base", func(t *testing.T) {
+		r, sha := judgedAfterShare(t)
+		if s := r.state(r.parsed(""), "T-7"); s.State != Verified {
+			t.Fatalf("before the merge: %+v", s)
+		}
+		// The base changes the file the branch changed, other lines, and adds one.
+		onMain(r, "code on main", map[string]string{
+			"lib.go": "package x\n// two\n// three\n// four\n// five, the base's\n// six\n",
+			"new.go": "package x\n\nfunc New() int { return 3 }\n",
+		})
+		r.git("merge", "-q", "--no-edit", "origin/main")
+		if r.out("rev-parse", "HEAD") == sha {
+			t.Fatal("the merge moved nothing")
+		}
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != Verified || s.Next != "sf-ship" || !hasNote(s, "the tests judge passed the branch at "+sha[:7]) {
+			t.Fatalf("after a clean base merge: %+v", s)
+		}
+
+		// A merge whose only conflict is in items_dir (the item file both
+		// sides edited) is still clean outside it.
+		onMain(r, "park T-7, more code", map[string]string{
+			"docs/work-items/T-7.md": item("T-7", "parked", "feature", "", "AC-1"),
+			"more.go":                "package x\n\nfunc More() int { return 4 }\n",
+		})
+		cmd := exec.Command("git", "merge", "-q", "--no-edit", "origin/main")
+		cmd.Dir = r.dir
+		if err := cmd.Run(); err == nil {
+			t.Fatal("the item file did not conflict")
+		}
+		r.git("checkout", "--ours", "docs/work-items/T-7.md")
+		r.git("add", "docs/work-items/T-7.md")
+		r.git("commit", "-q", "--no-edit")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Verified {
+			t.Fatalf("after a merge conflicting only in items_dir: %+v", s)
+		}
+	})
+
+	t.Run("T-029 AC-2: a commit of its own or a conflict resolved after the verdict reads stale", func(t *testing.T) {
+		stale := func(t *testing.T, r *repo, what string) {
+			t.Helper()
+			if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, "the tests verdict is stale") {
+				t.Fatalf("%s: %+v", what, s)
+			}
+		}
+
+		t.Run("own commit after a clean merge", func(t *testing.T) {
+			r, _ := judgedAfterShare(t)
+			onMain(r, "code on main", map[string]string{"new.go": "package x\n"})
+			r.git("merge", "-q", "--no-edit", "origin/main")
+			r.write("x.go", "package x\n\nfunc X() int { return 1 } // own change\n")
+			r.commit("own change")
+			stale(t, r, "own commit after a clean merge")
+		})
+
+		// conflict: the base changes line two, the one the branch changed;
+		// the merge is resolved by writing lib.go as body.
+		conflict := func(t *testing.T, body string) *repo {
+			t.Helper()
+			r, _ := judgedAfterShare(t)
+			onMain(r, "line two on main", map[string]string{"lib.go": "package x\n// two, the base's\n// three\n// four\n// five\n// six\n"})
+			cmd := exec.Command("git", "merge", "-q", "--no-edit", "origin/main")
+			cmd.Dir = r.dir
+			if err := cmd.Run(); err == nil {
+				t.Fatal("lib.go did not conflict")
+			}
+			r.write("lib.go", body)
+			r.git("add", "lib.go")
+			r.git("commit", "-q", "--no-edit")
+			return r
+		}
+		t.Run("a conflict resolved to a third text", func(t *testing.T) {
+			r := conflict(t, "package x\n// two, both\n// three\n// four\n// five\n// six\n")
+			stale(t, r, "a third text")
+		})
+		t.Run("a conflict resolved to the base's side", func(t *testing.T) {
+			r := conflict(t, "package x\n// two, the base's\n// three\n// four\n// five\n// six\n")
+			stale(t, r, "the base's side")
+		})
+		// A resolution that leaves the tree outside items_dir the one the
+		// judge saw is that code, as a revert to it is (D-017 §1, D-041 §2).
+		t.Run("a conflict resolved to the judged tree stays current", func(t *testing.T) {
+			r := conflict(t, "package x\n// two, the branch's\n// three\n// four\n// five\n// six\n")
+			if s := r.state(r.parsed(""), "T-7"); s.State != Verified {
+				t.Fatalf("the judged tree: %+v", s)
+			}
+		})
+	})
 }
 
 // TestWork is what counts as work on a branch (BUG-007, D-028): the

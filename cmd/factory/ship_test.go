@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -886,6 +887,28 @@ func shipRead(t *testing.T, p string) string {
 	return string(b)
 }
 
+// shipCodeOnMain commits a file on main in w and pushes it: code the
+// branch has not merged yet.
+func shipCodeOnMain(t *testing.T, w, file, msg string) {
+	t.Helper()
+	toolsGit(t, w, "switch", "-q", "main")
+	toolsWrite(t, w, file, msg+"\n", 0o644)
+	toolsGit(t, w, "add", "-A")
+	toolsGit(t, w, "commit", "-qm", msg)
+	toolsGit(t, w, "push", "-q", "origin", "main")
+}
+
+// shipNotCheckedJudge is the Not checked line of body that names the tests judge or verdict.
+func shipNotCheckedJudge(body string) string {
+	_, nc, _ := strings.Cut(body, "## Not checked")
+	for _, l := range strings.Split(nc, "\n") {
+		if strings.Contains(l, "tests judge") || strings.Contains(l, "tests verdict") {
+			return l
+		}
+	}
+	return ""
+}
+
 func TestPR(t *testing.T) {
 	t.Run("T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates", func(t *testing.T) {
 		w, wt, branch := shipPRRepo(t, "")
@@ -982,7 +1005,7 @@ func TestPR(t *testing.T) {
 		}
 	})
 
-	t.Run("BUG-008 AC-1: a draft when the verdict is missing, a current fail, or stale through a base merge; not one when the adapter runs no tests judge", func(t *testing.T) {
+	t.Run("BUG-008 AC-1: a draft when the verdict is missing, a current fail, or stale through a commit of the branch's own after a base merge; not one when the adapter runs no tests judge", func(t *testing.T) {
 		cases := []struct {
 			name, extra string
 			setup       func(t *testing.T, w, wt string)
@@ -996,15 +1019,17 @@ func TestPR(t *testing.T) {
 			{"a current fail", "", func(t *testing.T, w, wt string) {
 				shipVerdict(t, wt, "fail")
 			}, true, "the tests judge failed"},
-			{"a base merge that brings code", "", func(t *testing.T, w, wt string) {
-				toolsWrite(t, w, "base.txt", "from main\n", 0o644)
-				toolsGit(t, w, "add", "-A")
-				toolsGit(t, w, "commit", "-qm", "code on main")
-				toolsGit(t, w, "push", "-q", "origin", "main")
+			// A clean base merge alone keeps the verdict current (T-029,
+			// D-041); a commit of the branch's own after it does not.
+			{"a commit of the branch's own after a base merge", "", func(t *testing.T, w, wt string) {
+				shipCodeOnMain(t, w, "base.txt", "code on main")
 				if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
 					t.Fatalf("factory gate exited %d:\n%s%s", code, out, errs)
 				}
-			}, true, "code on main"},
+				toolsWrite(t, wt, "a/own.txt", "own\n", 0o644)
+				toolsGit(t, wt, "add", "-A")
+				toolsGit(t, wt, "commit", "-qm", "own change")
+			}, true, "own change"},
 			{"no tests judge", "judges: [questions]\n", func(t *testing.T, w, wt string) {
 				toolsGit(t, wt, "rm", "-q", "docs/work-items/T-1/judgments/tests.md")
 				toolsGit(t, wt, "commit", "-qm", "no verdict")
@@ -1029,6 +1054,144 @@ func TestPR(t *testing.T) {
 					t.Errorf("with no tests judge, Not checked names it:\n%s", nc)
 				}
 			})
+		}
+	})
+
+	t.Run("T-029 AC-1: after factory gate merges a base that brought code, pr opens the pull request ready and the verdict covers the pushed head", func(t *testing.T) {
+		w, wt, branch := shipPRRepo(t, "")
+		before := claimGit(wt, "rev-parse", "HEAD")
+		shipCodeOnMain(t, w, "base.txt", "code on main")
+		onMain := claimGit(w, "rev-parse", "main")
+		if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
+			t.Fatalf("factory gate exited %d:\n%s%s", code, out, errs)
+		}
+		if !shipAncestor(w, onMain, branch) {
+			t.Fatalf("the gate did not merge main's code into %s", branch)
+		}
+		if claimGit(w, "diff", "--name-only", before, branch, "--", ".", ":(exclude)docs/work-items") == "" {
+			t.Fatal("the merge brought no code: the test would prove nothing")
+		}
+		if got := states(t, factory(t, w, "--json", "state", "T-1"))["T-1"]; got.State != "verified" || got.Next != "sf-ship" {
+			t.Fatalf("after a clean base merge the item reads %+v, want verified", got)
+		}
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); strings.Contains(calls, "--draft") || strings.Contains(calls, "pr ready --undo") {
+			t.Errorf("a clean base merge opened a draft:\n%s", calls)
+		}
+		body := shipRead(t, bodyFile)
+		_, sec, _ := strings.Cut(body, "## Tests judge\n")
+		sec, _, _ = strings.Cut(sec, "\n## ")
+		if !strings.Contains(sec, "It covers the pushed head") {
+			t.Errorf("the Tests judge section does not say the verdict covers the pushed head:\n%s", sec)
+		}
+		if l := shipNotCheckedJudge(body); l != "" {
+			t.Errorf("Not checked names the tests verdict after a clean base merge: %s", l)
+		}
+	})
+
+	t.Run("T-029 AC-2: a commit of its own or a conflict resolution after the verdict reads stale, and pr drafts naming those and not the base's commits", func(t *testing.T) {
+		// check: the item reads built with a stale verdict, and pr opens a
+		// draft whose tests-verdict line names want and none of not.
+		check := func(t *testing.T, w string, want string, not ...string) {
+			t.Helper()
+			got := states(t, factory(t, w, "--json", "state", "T-1"))["T-1"]
+			if got.State != "built" || got.Next != "sf-judge-tests" || !slices.ContainsFunc(got.Notes, func(n string) bool { return strings.Contains(n, "the tests verdict is stale") }) {
+				t.Fatalf("the item reads %+v, want built with a stale verdict", got)
+			}
+			env, logFile, bodyFile := shipGH(t)
+			if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+				t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+			}
+			if calls := shipRead(t, logFile); !strings.Contains(calls, "--draft") {
+				t.Errorf("a stale verdict did not open a draft:\n%s", calls)
+			}
+			l := shipNotCheckedJudge(shipRead(t, bodyFile))
+			if !strings.Contains(l, want) {
+				t.Errorf("Not checked does not name %q: %s", want, l)
+			}
+			for _, n := range not {
+				if strings.Contains(l, n) {
+					t.Errorf("Not checked names %q, not the branch's own: %s", n, l)
+				}
+			}
+		}
+
+		t.Run("a commit of its own after a clean merge", func(t *testing.T) {
+			w, wt, _ := shipPRRepo(t, "")
+			shipCodeOnMain(t, w, "base.txt", "code on main")
+			if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
+				t.Fatalf("factory gate exited %d:\n%s%s", code, out, errs)
+			}
+			toolsWrite(t, wt, "a/own.txt", "own\n", 0o644)
+			toolsGit(t, wt, "add", "-A")
+			toolsGit(t, wt, "commit", "-qm", "own change")
+			own := claimGit(wt, "rev-parse", "--short=7", "HEAD")
+			check(t, w, own+" own change", "code on main", "Merge")
+		})
+
+		t.Run("a conflict with the base resolved by hand", func(t *testing.T) {
+			w, wt, _ := shipPRRepo(t, "")
+			// lib.txt comes from main; the branch changes its first line and is judged.
+			shipCodeOnMain(t, w, "lib.txt", "first")
+			toolsGit(t, wt, "fetch", "-q", "origin")
+			toolsGit(t, wt, "merge", "-q", "--no-edit", "origin/main")
+			toolsWrite(t, wt, "lib.txt", "first, the branch's\n", 0o644)
+			toolsGit(t, wt, "commit", "-qam", "the branch's first line")
+			shipVerdict(t, wt, "pass")
+			// main changes the same line; the branch resolves to a third text.
+			toolsWrite(t, w, "lib.txt", "first, main's\n", 0o644)
+			toolsGit(t, w, "commit", "-qam", "main's first line")
+			toolsGit(t, w, "push", "-q", "origin", "main")
+			toolsGit(t, wt, "fetch", "-q", "origin")
+			if err := exec.Command("git", "-C", wt, "merge", "-q", "--no-edit", "origin/main").Run(); err == nil {
+				t.Fatal("lib.txt did not conflict")
+			}
+			toolsWrite(t, wt, "lib.txt", "first, both\n", 0o644)
+			toolsGit(t, wt, "add", "lib.txt")
+			toolsGit(t, wt, "commit", "-qm", "merge main, resolved by hand")
+			merge := claimGit(wt, "rev-parse", "--short=7", "HEAD")
+			if out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-1"); code != 0 {
+				t.Fatalf("factory gate exited %d:\n%s%s", code, out, errs)
+			}
+			check(t, w, merge+" merge main, resolved by hand", "main's first line", "the branch's first line")
+		})
+	})
+
+	t.Run("T-029 AC-3: the gate and smoke records still go stale on a clean base merge", func(t *testing.T) {
+		w, wt, _ := shipPRRepo(t, "  smoke: \"true\"\n")
+		shipCodeOnMain(t, w, "base.txt", "code on main")
+		toolsGit(t, wt, "fetch", "-q", "origin")
+		toolsGit(t, wt, "merge", "-q", "--no-edit", "origin/main")
+		if got := states(t, factory(t, w, "--json", "state", "T-1"))["T-1"]; got.State != "verified" {
+			t.Fatalf("the tests verdict after the clean merge: %+v, want verified", got)
+		}
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		calls := shipRead(t, logFile)
+		if !strings.Contains(calls, "--draft") {
+			t.Errorf("stale records did not open a draft:\n%s", calls)
+		}
+		head := claimGit(wt, "rev-parse", "HEAD")
+		if !strings.Contains(calls, "statuses/"+head+" -f state=pending -f context=factory/gate -f description=stale: the branch changed since ") {
+			t.Errorf("factory/gate on %s is not pending stale:\n%s", head, calls)
+		}
+		body := shipRead(t, bodyFile)
+		_, gate, _ := strings.Cut(body, "## Gate\n")
+		gate, _, _ = strings.Cut(gate, "\n## ")
+		if !strings.Contains(gate, "The record is stale") {
+			t.Errorf("the Gate section does not say the record is stale:\n%s", gate)
+		}
+		_, nc, _ := strings.Cut(body, "## Not checked")
+		if !strings.Contains(nc, "The smoke: the record is stale") {
+			t.Errorf("Not checked lacks the stale smoke:\n%s", nc)
+		}
+		if l := shipNotCheckedJudge(body); l != "" {
+			t.Errorf("the tests verdict is listed under Not checked after a clean merge: %s", l)
 		}
 	})
 
