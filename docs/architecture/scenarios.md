@@ -57,6 +57,7 @@ flowchart LR
 | 19 | The owner runs the pinned benchmark | `tools/bench`, `runner` (log and report), `adapter`, the `Makefile` | D-019, D-030, D-031, D-032 |
 | 20 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
 | 21 | An item's criteria are judged before a plan is spent on it | `state`, `adapter`, `runner`, `brief`, `steps` (judge-spec, revise-item) | D-005, D-036, D-037, D-038 |
+| 22 | A repository runs a step on another model, and a judge is never below its work | `adapter`, `brief`, `steps`, `runner`, `cmd/factory` | D-006, D-040 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -589,7 +590,32 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 
 **Not proved by a test.** Whether a real judge's findings are right, and whether a revision answers them (a session's work). How much the judge saves is measured by two benchmark runs, with and without it, on its first release (D-038).
 
-## 22. A review thread on an open pull request sends the item back to the build
+## 22. A repository runs a step on another model, and a judge is never below its work
+
+**Trigger.** A repository's adapter says `models: {build: {model: sonnet, effort: low}}`, then `bin/factory brief <ID>`, `step` or `run`.
+
+**Steps.**
+
+1. `brief.Build` (and `brief.Project`, for `factory file`) takes the step from `steps.Get` and replaces its `model` and `effort` with the adapter's override for that step name, each field on its own (`Adapter.ModelFor`). `factory brief --json` prints the result.
+2. `runner.Step`, and `runner.Run` once before its loop, call `checkModels` before the brief, the worktree or any session: a `models:` key that names no step is refused with the steps listed; every step resolved through the adapter goes to `steps.CheckOrder`, which refuses a step with `judges: <step>` whose model ranks below that step's in `steps.ModelOrder` (haiku < sonnet < opus), naming both. A model outside the order (a full id) is not compared and is logged as a note.
+3. `r.claude` passes the resolved `--model` and `--effort`; every run log line records both (`Entry.Model`, `Entry.Effort`).
+
+**Guarantees.** One place sets a step's model for the engine; `brief --json`, the session's argv and the run log agree. A judge set below the work it judges spends nothing: the command fails before a worktree or a session. A skill run by hand and inception keep the frontmatter. The adapter is read from the base, so a change takes effect when it merges (D-006, D-010, D-040).
+
+**Tests.**
+
+- `cmd/factory/models_test.go` `TestModelOverrides` "T-010 AC-1: an adapter's models: entry for build runs the build session on that model and effort, and brief --json reports them"
+- `cmd/factory/models_test.go` `TestModelOverrides` "an override with only effort keeps the step's model"
+- `cmd/factory/models_test.go` `TestJudgesAreNeverWeaker` "T-010 AC-2: an adapter that sets a judge's model below the step it judges is refused by factory step and factory run, naming both, before any session starts"
+- `cmd/factory/models_test.go` `TestJudgesAreNeverWeaker` "a models: key that names no step is refused, naming the steps there are"
+- `cmd/factory/models_test.go` `TestJudgesAreNeverWeaker` "a full model id skips the check with a note"
+- `steps/order_test.go` `TestCheckOrder` "T-010 AC-2: a step that sets a judge below the step it judges is refused, naming both"
+- `steps/order_test.go` `TestCheckOrder` "the shipped steps keep the order, and every judges: names an item step"
+- `internal/runner/models_test.go` `TestTheLogRecordsModelAndEffort` "T-010 AC-3: every run log entry records the model and the effort the session ran with"
+
+**Not proved by a test.** That a real session on the overridden model behaves as one would expect of it; the fake only records its argv.
+
+## 23. A review thread on an open pull request sends the item back to the build
 
 **Trigger.** The owner leaves a comment on a line of an item's open pull request, after `factory pr` has named a head the tests judge passed (scenario 16, step 6).
 
@@ -621,7 +647,6 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools (the tools are scenarios 12 and 17) | T-014 | D-007 |
-| A repository pays less by running plan on a cheaper model | Adapter override of `model` and `effort` per step | T-010 | D-006 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |

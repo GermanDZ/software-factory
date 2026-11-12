@@ -5,6 +5,7 @@ description: Judge which of a plan's owner questions truly reach the owner (D-00
 argument_hint: <ID>
 model: opus
 effort: medium
+judges: plan
 from: [questioned]
 to: [planned, needs-owner]
 reads: [item, plan, decisions, items, read_first]
