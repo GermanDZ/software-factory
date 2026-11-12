@@ -182,9 +182,11 @@ func TestStates(t *testing.T) {
 	})
 
 	t.Run("an open PR with the work is shipped even when the branch says done", func(t *testing.T) {
+		r.git("switch", "-q", "feat/T-2-thing")
 		r.write("docs/work-items/T-2.md", item("T-2", "done", "feature", "T-1", "AC-1", "AC-10"))
 		r.commit("done")
 		r.git("push", "-q")
+		r.git("switch", "-q", "main")
 		e := r.engine(map[string]PR{"feat/T-2-thing": {Number: 7, State: "OPEN", URL: "u7"}})
 		if got := r.state(e, "T-2"); got.State != Shipped || got.PR != "u7" || got.Next != "merge" {
 			t.Fatalf("%+v", got)

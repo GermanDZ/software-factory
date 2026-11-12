@@ -26,6 +26,9 @@ review, fix and decide.
    not stop `factory pr $0`. On a merge
    conflict it stops: merge <base> by hand (regenerate generated files
    rather than hand-merging them), commit, and run it again.
+   If the item read `conflicted`, its branch no longer merges into <base>:
+   the gate's merge meets that conflict, you resolve it as above, and
+   step 2 decides whether the resolution goes to the tests judge.
 2. Review the branch. After the gate, run `factory state $0`.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `<items_dir>/$0/judgments/tests.md`, carry its findings into the
