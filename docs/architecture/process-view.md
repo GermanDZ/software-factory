@@ -50,7 +50,7 @@ sequenceDiagram
     end
     CLI->>E: Of(id) / All / NextReady
     E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
-    E->>F: gh pr list --head <branch> (one per item with a branch)
+    E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
     E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes}
 ```
@@ -147,7 +147,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | To add | Plug in at |
 |---|---|
 | Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
-| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`; a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
+| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`, or `shipped` when the item's open pull request already names the head it passes (T-023, D-042); a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
 | Parallel steps in one run (T-006, parked by D-019: the platform runs sessions in parallel) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
 | Per-step model overrides (T-010) | Where `claude` builds `--model` and `--effort`, from the adapter |
 

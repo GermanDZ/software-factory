@@ -101,6 +101,7 @@ type PR struct {
 	Number int    `json:"number"`
 	State  string `json:"state"` // OPEN, MERGED, CLOSED
 	URL    string `json:"url"`
+	Body   string `json:"body"` // read for its Tests judge section only (T-023)
 }
 
 // PRLookup finds a branch's pull request; nil means offline.
@@ -432,7 +433,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.State = Filing
 		s.Missing = nil
 	case open:
-		s.State = Shipped
+		s.State = e.openPR(&s, pr, ref, name, id, len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"))
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
 		s.State = e.tested(&s, ref, id)
 	case work:
@@ -575,6 +576,81 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 	}
 	s.Notes = append(s.Notes, "the tests verdict is "+strconv.Quote(v.Verdict)+", not pass or fail: it counts as none")
 	return Built
+}
+
+// PushedHead names the head factory pr pushes by its last commit outside
+// items_dir, code, as pr's Tests judge section names it (D-024 §2).
+func PushedHead(code string) string {
+	if len(code) > 7 {
+		code = code[:7]
+	}
+	return "the pushed head (its code at " + code + ")"
+}
+
+// CoversHead is what factory pr's Tests judge section says when a current
+// verdict covers the head whose code is at code. pr writes it and openPR
+// reads it, so the two cannot drift (T-023).
+func CoversHead(code string) string { return "It covers " + PushedHead(code) }
+
+var (
+	testsSectionRe = regexp.MustCompile(`(?m)^##[ \t]*Tests judge[ \t]*\r?$`)
+	nextSectionRe  = regexp.MustCompile(`(?m)^##[ \t]`)
+	coversRe       = regexp.MustCompile(`It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
+)
+
+// namesHead: the pull request's body, in its Tests judge section, says a
+// current verdict covers the head whose last commit outside items_dir is
+// ref's: factory pr has updated the pull request to it. The draft flag is
+// not read: a pull request drafted for a red gate has been updated too.
+func (e *Engine) namesHead(body, ref string) bool {
+	loc := testsSectionRe.FindStringIndex(body)
+	if loc == nil {
+		return false
+	}
+	sec := body[loc[1]:]
+	if n := nextSectionRe.FindStringIndex(sec); n != nil {
+		sec = sec[:n[0]]
+	}
+	m := coversRe.FindStringSubmatch(sec)
+	if m == nil {
+		return false
+	}
+	out, err := git(e.Root, "rev-list", "-1", ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), m[1])
+}
+
+// openPR is the state of an item with work whose pull request is open
+// (D-A, T-023). With the tests judge running and every criterion named, the
+// head is read as tested reads a branch: no current verdict is built, a
+// current fail refuted; a current pass is verified until factory pr has
+// named that head in the pull request, then shipped. With no tests judge it
+// is shipped, unless its claim is a local branch whose code its remote
+// lacks: built, next sf-ship, so a fix committed after the pull request
+// opened is pushed. A stage of several (a criterion unnamed) is shipped.
+func (e *Engine) openPR(s *State, pr *PR, ref, name, id string, named bool) Name {
+	if !named {
+		return Shipped
+	}
+	if e.Adapter.Runs("tests") {
+		n := e.tested(s, ref, id)
+		if n != Verified {
+			return n
+		}
+		if !e.namesHead(pr.Body, ref) {
+			s.Notes = append(s.Notes, "the pull request does not name this head yet: factory pr updates it")
+			return Verified
+		}
+		return Shipped
+	}
+	remote := "refs/remotes/origin/" + name
+	if _, err := git(e.Root, "rev-parse", "--verify", "--quiet", remote+"^{commit}"); err == nil && !strings.HasPrefix(ref, "origin/") {
+		out, err := git(e.Root, "diff", "--name-only", remote, ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+		if err == nil && strings.TrimSpace(string(out)) != "" {
+			s.Notes = append(s.Notes, "commits outside "+e.Adapter.ItemsDir+" on "+name+" are not pushed to its pull request")
+			return Built
+		}
+	}
+	return Shipped
 }
 
 // findingNotes are a verdict's findings as notes: at most maxFindingNotes,
@@ -888,7 +964,7 @@ func git(dir string, args ...string) ([]byte, error) {
 // GitHubPR looks a branch's pull request up with the gh CLI.
 func GitHubPR(root string) PRLookup {
 	return func(branch string) (*PR, error) {
-		cmd := exec.Command("gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url", "--limit", "1")
+		cmd := exec.Command("gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,body", "--limit", "1")
 		cmd.Dir = root
 		out, err := cmd.Output()
 		if err != nil {

@@ -6,7 +6,7 @@ argument_hint: <ID>
 model: opus
 effort: medium
 from: [built]
-to: [verified, refuted]
+to: [verified, refuted, shipped]
 reads: [item, plan, decisions, read_first]
 source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (the tests judge); D-017
 judgment:

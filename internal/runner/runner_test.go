@@ -462,6 +462,79 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 	})
 }
 
+// fakeJudge is a tests judge that commits the verdict it is given.
+func fakeJudge(verdict string) string {
+	return `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-judge-tests "*)
+  sha=$(git rev-parse HEAD)
+  mkdir -p docs/work-items/BUG-1/judgments
+  printf -- '---\njudge: tests\nverdict: ` + verdict + `\nsha: %s\n---\n\n- x_test.go:2: a finding\n' "$sha" > docs/work-items/BUG-1/judgments/tests.md
+  git add -A && git commit -qm "docs(BUG-1): tests judged" ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+}
+
+func TestTheJudgeOnAnOpenPullRequest(t *testing.T) {
+	t.Run("T-023 AC-6: factory step on a built item with an open pull request runs the judge and counts it done at verified, shipped or refuted", func(t *testing.T) {
+		for _, c := range []struct {
+			verdict string
+			names   bool // the pull request's body names the judged head
+			want    state.Name
+		}{
+			{"pass", false, state.Verified},
+			{"pass", true, state.Shipped},
+			{"fail", true, state.Refuted},
+		} {
+			root, dir := verifiedRepo(t)
+			// The verdict deleted with a code change: the head is owed to the judge.
+			sh(t, dir, "git", "switch", "-q", "fix/BUG-1-thing")
+			if err := os.WriteFile(filepath.Join(dir, "fix.go"), []byte("package x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git", "rm", "-q", "docs/work-items/BUG-1/judgments/tests.md")
+			sh(t, dir, "git", "add", "-A")
+			sh(t, dir, "git", "commit", "-qm", "fix(x): BUG-1 after review")
+			sh(t, dir, "git", "push", "-q")
+			code, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git", "switch", "-q", "--detach", "main")
+			body := ""
+			if c.names {
+				body = "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code))) + ".\n"
+			}
+			fake := filepath.Join(root, "claude")
+			if err := os.WriteFile(fake, []byte(fakeJudge(c.verdict)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner", Judges: []string{"tests"}}
+			a.Defaults()
+			a.Session.Retries = 1
+			lookup := func(branch string) (*state.PR, error) {
+				return &state.PR{Number: 3, State: "OPEN", URL: "u3", Body: body}, nil
+			}
+			eng := func() (*state.Engine, error) { return state.New(dir, a, lookup) }
+			if e, _ := eng(); e != nil {
+				if s, err := e.Of("BUG-1"); err != nil || s.State != state.Built || s.Next != "sf-judge-tests" {
+					t.Fatalf("the fixture reads %+v (%v), want built, next sf-judge-tests", s, err)
+				}
+			}
+			r := &Runner{Root: dir, Claude: fake, Engine: eng}
+			res, err := r.Step("BUG-1", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Step != "judge-tests" || res.From != state.Built || res.To != c.want || !res.Advanced || res.Attempts != 1 {
+				t.Errorf("verdict %s, body naming the head %v: %+v, want the judge done at %s on its one attempt", c.verdict, c.names, res, c.want)
+			}
+		}
+	})
+}
+
 func TestInceptionTurnEndsTheSession(t *testing.T) {
 	t.Run("BUG-010 AC-2: the inception prompt, the project step's brief, says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on", func(t *testing.T) {
 		dir, fake, prompt := newRepo(t, "main")
