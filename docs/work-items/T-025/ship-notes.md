@@ -4,6 +4,8 @@
 
 Gotchas: a manual `gate --base` posts a real status on `main`'s tip (gotchas.md).
 
+Ship session: the gate's merge of origin/main conflicted in `physical-view.md` and `scenarios.md` (T-023 and T-024 took scenarios 23 and 24); resolved by hand, this scenario is now 25. The change is docs outside `docs/work-items`, so the tests verdict is stale and the item goes back to sf-judge-tests before `factory pr`.
+
 ## Not checked
 
 - Squash or rebase merges: the walk counts a merge as a commit with more than one parent (the item's "first-parent merge"), so on a base merged that way it lists none; this repository merges with merge commits. Recorded in D-045 §4.
