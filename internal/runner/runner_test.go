@@ -687,3 +687,104 @@ func TestAReviewRound(t *testing.T) {
 		}
 	})
 }
+
+// conflictFake is a claude whose ship merges the base, which conflicts in
+// path, resolves it with the branch's side and one more line, commits, and pushes when push
+// is set (as factory pr would after a gate on that head).
+func conflictFake(path string, push bool) string {
+	after := ""
+	if push {
+		after = "; git push -q"
+	}
+	return `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-ship "*)
+  git merge -q --no-edit origin/main >/dev/null 2>&1 && exit 3
+  git checkout -q --ours "` + path + `" && echo "// resolved" >> "` + path + `"; git add -A && git commit -q --no-edit` + after + ` ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+}
+
+func TestAShipFromAConflict(t *testing.T) {
+	t.Run("T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs", func(t *testing.T) {
+		for _, c := range []struct {
+			what    string
+			noJudge bool
+			path    string // the file the base and the branch both write
+			push    bool
+			to      state.Name
+			back    bool
+		}{
+			{"a conflict in items_dir, the judge running", false, "docs/work-items/BUG-1/notes.md", true, state.Shipped, false},
+			{"a conflict in code, no tests judge", true, "x_test.go", true, state.Shipped, false},
+			{"a conflict in code, the judge running", false, "x_test.go", false, state.Built, true},
+		} {
+			root, dir := verifiedRepo(t)
+			sh(t, dir, "git", "switch", "-q", "fix/BUG-1-thing")
+			if strings.HasPrefix(c.path, "docs/") {
+				if err := os.WriteFile(filepath.Join(dir, c.path), []byte("the branch's\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				sh(t, dir, "git", "add", "-A")
+				sh(t, dir, "git", "commit", "-qm", "docs(BUG-1): notes")
+				sh(t, dir, "git", "push", "-q")
+			}
+			code, err := exec.Command("git", "-C", dir, "rev-list", "-1", "HEAD", "--", ".", ":(exclude)docs/work-items").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
+			if err := os.WriteFile(filepath.Join(root, "body"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// The base's tip writes the same path another way.
+			sh(t, dir, "git", "switch", "-q", "main")
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, c.path)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, c.path), []byte("the base's\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git", "add", "-A")
+			sh(t, dir, "git", "commit", "-qm", "the base moves")
+			sh(t, dir, "git", "push", "-q", "origin", "main")
+			sh(t, dir, "git", "switch", "-q", "--detach", "main")
+
+			fake := filepath.Join(root, "claude")
+			if err := os.WriteFile(fake, []byte(conflictFake(c.path, c.push)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			eng := reviewEngine(root, dir, 1)
+			if c.noJudge {
+				inner := eng
+				eng = func() (*state.Engine, error) {
+					e, err := inner()
+					if e != nil {
+						e.Adapter.Judges = []string{}
+					}
+					return e, err
+				}
+			}
+			e, err := eng()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.Adapter.Runs("tests") == c.noJudge {
+				t.Fatalf("%s: the adapter's judges are %v", c.what, e.Adapter.Judges)
+			}
+			if s, err := e.Of("BUG-1"); err != nil || s.State != state.Conflicted || s.Next != "sf-ship" {
+				t.Fatalf("%s: the fixture reads %+v (%v), want conflicted, next sf-ship", c.what, s, err)
+			}
+			r := &Runner{Root: dir, Claude: fake, Engine: eng}
+			res, err := r.Step("BUG-1", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Step != "ship" || res.From != state.Conflicted || res.To != c.to || !res.Advanced || res.SentBack != c.back || res.Attempts != 1 {
+				t.Errorf("%s: %+v, want ship from conflicted done at %s (sent back %v) on its one attempt", c.what, res, c.to, c.back)
+			}
+		}
+	})
+}

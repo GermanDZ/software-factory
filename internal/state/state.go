@@ -43,6 +43,7 @@ const (
 	Filing     Name = "filing"      // a pull request that only files or plans the item
 	Shipped    Name = "shipped"     // pull request open with the work
 	Commented  Name = "commented"   // pull request open with review threads to answer (T-023)
+	Conflicted Name = "conflicted"  // pull request open, its branch conflicts with the base's tip (T-024)
 )
 
 // Next is the step that moves an item on: a skill a session runs, or
@@ -58,6 +59,7 @@ var nextStep = map[Name]string{
 	Filing:     "merge",
 	Shipped:    "merge",
 	Commented:  "sf-build",
+	Conflicted: "sf-ship",
 	Questioned: "sf-judge-questions",
 	NeedsOwner: "owner",
 	Blocked:    "",
@@ -71,7 +73,7 @@ var routed = []string{"sf-judge-spec", "sf-revise-item"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -98,6 +100,11 @@ type State struct {
 	Waiting  []string `json:"waiting,omitempty"` // dependencies not done
 	Notes    []string `json:"notes,omitempty"`
 	Priority string   `json:"priority,omitempty"`
+	// GateBehind is how many of the base's commits the gate record's sha
+	// has not seen, for an item with an open pull request and work; 0
+	// when the gate ran at the base's tip or there is no usable record. A
+	// detail: it routes nothing (T-024).
+	GateBehind int `json:"gate_behind,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -459,6 +466,10 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.Missing = nil
 	case open:
 		s.State = e.openPR(&s, pr, ref, name, id, len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"))
+		if s.State == Shipped {
+			s.State = e.conflicted(&s, ref)
+		}
+		s.GateBehind = e.gateBehind(ref, id)
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
 		s.State = e.tested(&s, ref, id)
 	case work:
@@ -906,22 +917,101 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 // and b, and whether every conflict it found, if any, is inside items_dir.
 // a and b reach git as given: pass full shas or refs, never a verdict's text.
 func (e *Engine) CleanMerge(a, b string) (string, bool) {
-	out, err := git(e.Root, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b)
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-		return "", false // not a conflict: a git error
-	}
-	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
-	if len(f) == 0 || !shaRe.MatchString(f[0]) {
-		return "", false
+	tree, paths, conflict, err := e.mergeTree(a, b)
+	if err != nil || (conflict && len(paths) == 0) {
+		return "", false // a conflict git names no path for is not clean
 	}
 	dir := strings.Trim(e.Adapter.ItemsDir, "/") + "/"
-	for _, p := range f[1:] {
-		if p != "" && !strings.HasPrefix(p, dir) {
+	for _, p := range paths {
+		if !strings.HasPrefix(p, dir) {
 			return "", false
 		}
 	}
-	return f[0], true
+	return tree, true
+}
+
+// mergeTree runs git merge-tree --write-tree on a and b, touching no
+// worktree: the tree it writes and the conflicted paths, none for a clean
+// merge. Exit 1 is a conflict (conflict true, with or without a path
+// listed); any other failure is the error. a and b reach git as given:
+// pass full shas or refs, never text from a file.
+func (e *Engine) mergeTree(a, b string) (tree string, paths []string, conflict bool, err error) {
+	out, err := git(e.Root, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return "", nil, false, err
+	}
+	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(f) == 0 || !shaRe.MatchString(f[0]) {
+		return "", nil, false, fmt.Errorf("git merge-tree %s %s: no tree in its output", a, b)
+	}
+	for _, p := range f[1:] {
+		if p != "" && !slices.Contains(paths, p) {
+			paths = append(paths, p)
+		}
+	}
+	return f[0], paths, err != nil, nil
+}
+
+// gateBehind is how many commits of the base the gate record at ref
+// (<items_dir>/<ID>/gate.md, its sha the merged head the gate ran at) has
+// not seen: git rev-list --count <sha>..<base>. A missing record, one that
+// does not parse, or a sha that is not 7 to 64 hex digits naming a commit
+// is 0, with no note: factory pr says when a record is stale or broken.
+func (e *Engine) gateBehind(ref, id string) int {
+	b, ok := e.Show(ref, e.Adapter.ItemsDir+"/"+id+"/gate.md")
+	if !ok {
+		return 0
+	}
+	var rec struct {
+		SHA string `yaml:"sha"`
+	}
+	if _, err := items.Frontmatter(b, &rec); err != nil {
+		return 0
+	}
+	sha := strings.ToLower(strings.TrimSpace(rec.SHA))
+	if !shaRe.MatchString(sha) {
+		return 0 // never text from a file to git unless it is hex
+	}
+	out, err := git(e.Root, "rev-list", "--count", sha+"^{commit}.."+e.Adapter.Base)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+const maxConflictPaths = 10 // conflicted paths named in the note; the rest are counted
+
+// conflicted is the state of an open pull request that would read shipped:
+// conflicted, next sf-ship, when the branch at ref does not merge into the
+// base's tip, with the conflicted paths in a note (any path, items_dir
+// included: the pull request cannot merge either way); otherwise shipped.
+// It reads git alone. A git error is a note, and shipped: an error never
+// routes (T-024).
+func (e *Engine) conflicted(s *State, ref string) Name {
+	base := adapter.Short(e.Adapter.Base)
+	_, paths, conflict, err := e.mergeTree(e.Adapter.Base, ref)
+	if err != nil {
+		s.Notes = append(s.Notes, "could not merge-tree with "+base+": "+err.Error())
+		return Shipped
+	}
+	if !conflict {
+		return Shipped
+	}
+	if len(paths) == 0 {
+		s.Notes = append(s.Notes, "conflicts with "+base)
+		return Conflicted
+	}
+	named := paths
+	if rest := len(paths) - maxConflictPaths; rest > 0 {
+		named = append(paths[:maxConflictPaths:maxConflictPaths], fmt.Sprintf("%d more", rest))
+	}
+	s.Notes = append(s.Notes, "conflicts with "+base+" in "+strings.Join(named, ", "))
+	return Conflicted
 }
 
 // IsCommit: sha, 7 to 64 hex digits, names exactly one commit.

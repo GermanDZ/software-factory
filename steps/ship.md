@@ -5,7 +5,7 @@ description: Ship a built branch through the factory's tools (gate, evidence, pr
 argument_hint: <ID>
 model: sonnet
 effort: medium
-from: [built, verified]
+from: [built, verified, conflicted]
 to: [shipped, done, commented]
 back: [built]
 reads: [item, plan, read_first, missing]
@@ -30,6 +30,9 @@ review, fix and decide.
    not stop {{tool "pr"}}. On a merge
    conflict it stops: merge {{.Base}} by hand (regenerate generated files
    rather than hand-merging them), commit, and run it again.
+   If the item read `conflicted`, its branch no longer merges into {{.Base}}:
+   the gate's merge meets that conflict, you resolve it as above, and
+   step 2 decides whether the resolution goes to the tests judge.
 2. Review the branch. After the gate, run `factory state {{.ID}}`.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the

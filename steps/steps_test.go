@@ -361,3 +361,31 @@ func TestTheBuildAnswersReviewThreads(t *testing.T) {
 		}
 	})
 }
+
+func TestTheShipStepStartsFromAConflict(t *testing.T) {
+	t.Run("T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge", func(t *testing.T) {
+		s, err := Get("sf-ship")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(s.From, "conflicted") {
+			t.Errorf("the ship step's from is %v, want conflicted in it", s.From)
+		}
+		out, err := s.Render(Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items", Forge: "github",
+			Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "Merge it.",
+			Tool: func(n string, args ...string) string { return "`factory " + n + " T-7`" }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		one, two := strings.Index(out, "\n1. "), strings.Index(out, "\n2. ")
+		if one < 0 || two < one {
+			t.Fatalf("the rendered ship step has no steps 1 and 2:\n%s", out)
+		}
+		step1 := strings.Join(strings.Fields(out[one:two]), " ")
+		for _, want := range []string{"If the item read `conflicted`", "no longer merges into origin/main", "step 2 decides whether the resolution goes to the tests judge"} {
+			if !strings.Contains(step1, want) {
+				t.Errorf("the ship step's step 1 lacks %q:\n%s", want, step1)
+			}
+		}
+	})
+}

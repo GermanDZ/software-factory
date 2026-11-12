@@ -189,7 +189,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return print(*asJSON, []state.State{s})
+		return print(*asJSON, e.Adapter.Base, []state.State{s})
 	case "status":
 		// Ready and blocked items are the roadmap's business; status shows
 		// what is in flight, and what waits on the owner (an item that does
@@ -208,7 +208,7 @@ func run(args []string) error {
 			}
 			list = kept
 		}
-		return print(*asJSON, list)
+		return print(*asJSON, e.Adapter.Base, list)
 	case "brief":
 		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
 		step := bf.String("step", "", "the step to brief (default: the item's next)")
@@ -244,7 +244,7 @@ func run(args []string) error {
 			return fmt.Errorf("no item is ready")
 		}
 		if *asJSON {
-			return print(true, []state.State{*s})
+			return print(true, e.Adapter.Base, []state.State{*s})
 		}
 		fmt.Println(s.ID) // bare, for $(factory next)
 		return nil
@@ -503,7 +503,7 @@ func printTools(asJSON bool, list []tools.Listed) error {
 	return w.Flush()
 }
 
-func print(asJSON bool, list []state.State) error {
+func print(asJSON bool, base string, list []state.State) error {
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -524,6 +524,13 @@ func print(asJSON bool, list []state.State) error {
 		}
 		if s.PR != "" {
 			detail = append(detail, s.PR)
+		}
+		if s.GateBehind > 0 {
+			unit := "commits"
+			if s.GateBehind == 1 {
+				unit = "commit"
+			}
+			detail = append(detail, fmt.Sprintf("gate ran %d %s behind %s", s.GateBehind, unit, adapter.Short(base)))
 		}
 		detail = append(detail, s.Notes...)
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.State, s.Next, s.Branch, strings.Join(detail, "; "))

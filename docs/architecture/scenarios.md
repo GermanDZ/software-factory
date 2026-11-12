@@ -28,6 +28,8 @@ flowchart LR
     VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
     SH -->|a review thread unanswered| CO[commented] -->|sf-build, a fix| BT
     CO -->|sf-build, answers only| SH
+    SH -->|the base moved, the branch conflicts| CF[conflicted] -->|sf-ship, resolved in items_dir or no judge| SH
+    CF -.->|sf-ship, a resolution in code| BT
     BT -.->|sf-ship, no tests judge| SH
     VE -.->|sf-ship, a fix or a conflict resolution the judge has not seen| BT
     RD -.->|PR that only files| FI[filing] -.->|merge| RD
@@ -59,6 +61,7 @@ flowchart LR
 | 21 | An item's criteria are judged before a plan is spent on it | `state`, `adapter`, `runner`, `brief`, `steps` (judge-spec, revise-item) | D-005, D-036, D-037, D-038 |
 | 22 | A repository runs a step on another model, and a judge is never below its work | `adapter`, `brief`, `steps`, `runner`, `cmd/factory` | D-006, D-040 |
 | 23 | A review thread on an open pull request sends the item back to the build | `state`, `cmd/factory`, `brief`, `runner`, `steps` (build, ship) | D-042, D-043 |
+| 24 | A branch that no longer merges into the base sends its item back to ship | `state`, `runner`, `steps` (ship), `cmd/factory` | D-024, D-041, D-044 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -643,6 +646,29 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 
 **Not proved by a test.** The real GitHub answer's shape beyond the fake's (the query was read against GitHub's schema, not run here), the build session's fixes and replies, and that a session leaves resolving to the reviewer (prose in the step, never a check).
 
+## 24. A branch that no longer merges into the base sends its item back to ship
+
+**Trigger.** Another pull request merges into the base, and an item whose pull request is open no longer merges into the base's new tip.
+
+**Steps.**
+
+1. `Engine.Of` reaches `Engine.openPR` and `Engine.reviewed` (scenario 23). Where they say `shipped`, `Engine.conflicted` runs `git merge-tree --write-tree --name-only --no-messages -z <base> <ref>` (the full base ref and the branch the engine reads, a local one strictly ahead of its remote included). Exit 0 leaves `shipped`. Exit 1 is `conflicted`, next `sf-ship`, with a note `conflicts with <base> in <paths>` (at most ten, then a count). A conflict only in `items_dir` counts too: the pull request cannot merge either. Any other failure is a note, `could not merge-tree with <base>: …`, and the item stays `shipped`.
+2. `commented`, `built`, `refuted` and `verified` keep their state when the branch also conflicts: each of those rounds ends in a ship, whose gate merges the base (D-044 §2).
+3. `factory step <ID>` (or `factory run`) runs `sf-ship` from `conflicted` (its `from` names it). Step 1's gate merges the base and stops on the conflict; the session resolves it, commits and runs the gate again. Step 2 reads `factory state`: a resolution only in `items_dir`, or with no tests judge, ships again and ends `shipped` (outcome `advanced`); with the judge running, a resolution outside `items_dir` makes the tests verdict stale (D-041 §2), the item reads `built`, and the runner logs `sent back` (ship's `back: [built]`, D-024), so the judge runs next.
+
+4. Whatever the state, an item with an open pull request and work carries how many of the base's commits its gate record has not seen: `Engine.gateBehind` reads `gate.md`'s `sha` on the branch and counts `git rev-list --count <sha>..<base>`. `factory status` shows `gate ran <n> commits behind <base>` after the pull request's URL, and `status --json` has `gate_behind`. At the base's tip, with no record, or with a sha that names no commit, neither shows. A base that moved without a conflict routes nothing; T-025 gates the base's tip.
+
+**Guarantees.** Read from git alone: no call to the forge beyond the pull request lookup every open pull request already has, and nothing stored. It routes; it blocks nothing, and the owner can still merge, or resolve on the forge. A git error never routes.
+
+**Tests.**
+
+- `internal/state/conflict_test.go` `TestAConflictWithTheBase` "T-024 AC-1: an item that would read shipped whose branch conflicts with the base's tip reads conflicted, next sf-ship, with no call to the forge; a clean one reads shipped"
+- `cmd/factory/gate_behind_test.go` `TestGateBehind` "T-024 AC-2: status and status --json show how many base commits an open pull request's gate record has not seen, and nothing at the base's tip, with no record, or with a sha that names no commit"
+- `internal/runner/runner_test.go` `TestAShipFromAConflict` "T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs"
+- `steps/steps_test.go` `TestTheShipStepStartsFromAConflict` "T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge"
+
+**Not proved by a test.** The ship session's own resolution of a real conflict (a session's work), and git older than 2.38 (the read fails, a note).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -651,7 +677,6 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
-| A branch that no longer merges into the base sends its item back to ship | A git read in `Engine.Of`; a detail in `status` | T-024, after T-023 | D-029 |
 | The base's tip is gated after a merge and carries a `factory/gate` status | `gate --base`; the forge's status post | T-025 | D-029, D-022 |
 | A retrospective reads the run log and the outcomes and files what it finds | A step outside the item graph; `factory retro` | T-026, M2, after T-003 | D-029 |
 | A pull request lists the decisions its branch proposes | `pr`'s body and `shipped.md` | T-027 | D-029 |
