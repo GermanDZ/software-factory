@@ -113,7 +113,7 @@ func (g github) postStatus(sha string, st GateStatus) error {
 // GitHub's combined status (the latest per context), or "" when it has
 // none. gate --base reads it for its own report (D-045 §3).
 func (g github) gateState(sha string) (string, error) {
-	out, err := g.gh("api", "repos/{owner}/{repo}/commits/"+sha+"/status")
+	out, err := g.gh("api", "repos/{owner}/{repo}/commits/"+sha+"/status?per_page=100")
 	if err != nil {
 		return "", err
 	}

@@ -30,7 +30,7 @@ type gate struct{}
 
 func (gate) Name() string   { return "gate" }
 func (gate) Source() Source { return BuiltIn }
-func (gate) Args() Args     { return Args{Check: checkGate, Usage: "<ID> | --base"} }
+func (gate) Args() Args     { return Args{Check: checkGate, Known: true, Usage: "<ID> | --base"} }
 
 // baseFlag is gate's argument for the base's tip instead of an item (T-025).
 const baseFlag = "--base"
@@ -128,13 +128,6 @@ func (gate) Run(env Env) error {
 		return gateBase(env)
 	}
 	id, a := env.Vars.ID, env.Engine.Adapter
-	// A Check lets an id the engine does not know through; say what the
-	// engine says, as gate did before it took --base.
-	if env.State.ID == "" {
-		if _, err := env.Engine.Of(id); err != nil {
-			return err
-		}
-	}
 	wt, err := itemWorktree(env)
 	if err != nil {
 		return err

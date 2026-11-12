@@ -56,7 +56,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 - **`log --outcomes`' fake `gh` must answer `api graphql` itself** and fail on anything else: a fake that answers nothing with exit 0 lets the test pass on dashes.
 - **A tool's scratch worktree must not end with a global `git worktree prune`.** `scratchTree` (`internal/tools/onbase.go`, `factory evidence`) prunes, which also drops any other registered worktree whose directory is gone; `factory gate --base` promises `git worktree list` is as it was, so `baseTree` only removes its own (`TestGateBase` registers a worktree with its directory deleted to catch it, T-025).
 - **`factory gate --base` posts a real `factory/gate` status on the base's tip, and reads up to 20 statuses when it is red.** Running it by hand on this repository marks `main`'s tip on GitHub; that is its purpose, and `--offline` does not stop it (only `forge: none` does). Its scratch worktree runs the repository's `post-checkout` hook, as `factory evidence`'s does; a killed run can leave it registered under `$TMPDIR/factory-gate-base-*` (T-025, D-045).
-- **`factory gate`'s arguments now pass a `Check`, which lets an unknown id through to the tool** (`tools.run`): `gate.Run` asks `Engine.Of` itself when the item is not known, so `factory gate T-999` still fails with the engine's error (T-025).
+- **`factory gate`'s arguments now pass a `Check`, which lets an unknown id through to the tool** (`tools.run`): `gate`'s `Args` sets `Known`, so `run` returns `Engine.Of`'s error and `factory gate T-999` still fails as it did, an adapter's override of `gate` included (T-025). A new `Args` whose ids must exist sets `Known` too.
 
 ## Steps and skills
 

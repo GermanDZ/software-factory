@@ -10,30 +10,29 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 )
 
-// gateBase is factory gate --base (T-025): in the checkout factory runs
-// in, it fetches the base's remote and runs the adapter's gate command at
-// the fetched tip, in a detached worktree under the temporary directory,
-// then the smoke command when one is declared. It prints what ran and the
-// last lines; with forge github it posts factory/gate on the tip, with
-// none it posts nothing. It commits nothing and moves no local branch,
-// HEAD or file; only the fetch moves remote-tracking refs. It exits 1 on
-// a red gate command alone, whatever the smoke did. It reports; no item's
-// state reads what it posts (D-022 §2).
+// gateBase is factory gate --base (T-025, D-045): in the checkout factory
+// runs in, it fetches the base's remote and runs the gate command at the
+// fetched tip, in a detached worktree under the temporary directory, then
+// the smoke command when one is declared. Both come from the adapter the
+// tip holds, so a merge that changed them is gated by its own commands.
+// It prints what ran and the last lines; with forge github it posts
+// factory/gate on the tip and, when red, lists the merges since the last
+// green tip; with none it posts and reads nothing. It commits nothing and
+// moves no local branch, HEAD or file; only the fetch moves
+// remote-tracking refs. The result follows the gate command alone,
+// whatever the smoke did; it exits 1 on a red gate command, or when the
+// status could not be posted (as pr does). It reports; no item's state
+// reads what it posts or reads (D-022 §2).
 func gateBase(env Env) error {
 	a := env.Engine.Adapter
-	command := strings.TrimSpace(a.Commands["gate"])
-	if command == "" {
-		return fmt.Errorf("the adapter has no gate command (commands.gate); nothing ran")
-	}
 	remote := remoteOf(a.Base)
 	if remote == "" {
 		return fmt.Errorf("the base %q is not a remote-tracking branch; gate --base fetches its remote", a.Base)
 	}
-	var gh *github
+	useForge := false
 	switch f := a.Forge; f {
 	case "github", "":
-		g := newGitHub(env, env.Here)
-		gh = &g
+		useForge = true
 	case "none":
 	default:
 		return fmt.Errorf("forge %q is neither github nor none; gate --base knows no other", f)
@@ -47,6 +46,11 @@ func gateBase(env Env) error {
 	}
 	tip := strings.TrimSpace(string(out))
 	base := adapter.Short(a.Base)
+	commands := tipCommands(env, a, tip)
+	command := strings.TrimSpace(commands["gate"])
+	if command == "" {
+		return fmt.Errorf("the adapter has no gate command (commands.gate); nothing ran")
+	}
 
 	dir, cleanup, err := baseTree(env, tip)
 	defer cleanup()
@@ -58,42 +62,62 @@ func gateBase(env Env) error {
 	if err != nil {
 		return fmt.Errorf("running the gate %q: %w", command, err)
 	}
+	red := result != "pass"
 	n, block := tailBlock(output)
 	fmt.Fprintf(env.Stdout, "\ngate: %s (exit %d): `%s` at %s (%s). The last %d lines:\n\n%s\n", result, exit, command, tip, base, n, block)
-	if smoke := strings.TrimSpace(a.Commands["smoke"]); smoke != "" {
+	if smoke := strings.TrimSpace(commands["smoke"]); smoke != "" {
 		sOut, sResult, sExit, err := runShell(env, dir, smoke)
 		if err != nil {
-			return fmt.Errorf("running the smoke %q: %w", smoke, err)
+			// The gate's result stands; a smoke that cannot start is said.
+			fmt.Fprintf(env.Stdout, "\nsmoke: not run: `%s` at %s could not start: %v\n", smoke, tip, err)
+		} else {
+			n, block := tailBlock(sOut)
+			fmt.Fprintf(env.Stdout, "\nsmoke: %s (exit %d): `%s` at %s. The last %d lines:\n\n%s\n", sResult, sExit, smoke, tip, n, block)
 		}
-		n, block := tailBlock(sOut)
-		fmt.Fprintf(env.Stdout, "\nsmoke: %s (exit %d): `%s` at %s. The last %d lines:\n\n%s\n", sResult, sExit, smoke, tip, n, block)
 	} else {
 		fmt.Fprintf(env.Stdout, "\nsmoke: none. No smoke command is declared (commands.smoke).\n")
 	}
 
 	var errs []error
-	if gh == nil {
-		fmt.Fprintf(env.Stdout, "\nforge: none; no status is posted and the forge is not read.\n")
-	} else {
-		st := GateStatus{State: "success", Description: cutBytes(fmt.Sprintf("%s at %s: %s", command, short7(tip), result), statusLimit)}
-		if result != "pass" {
-			st.State = "failure"
-		}
-		if err := gh.postStatus(tip, st); err != nil {
-			errs = append(errs, fmt.Errorf("posting the factory/gate status on %s failed: %w", short7(tip), err))
-		} else {
-			fmt.Fprintf(env.Stdout, "\nfactory/gate: %s posted on %s (%s).\n", st.State, short7(tip), base)
-		}
-		if result != "pass" {
-			if err := walkBase(env, *gh, tip); err != nil {
-				errs = append(errs, err)
-			}
-		}
+	if red {
+		errs = append(errs, fmt.Errorf("the gate %q failed with exit %d at %s (%s)", command, exit, short7(tip), base))
 	}
-	if result != "pass" {
-		errs = append([]error{fmt.Errorf("the gate %q failed with exit %d at %s (%s)", command, exit, short7(tip), base)}, errs...)
+	if !useForge {
+		fmt.Fprintf(env.Stdout, "\nforge: none; no status is posted and the forge is not read.\n")
+		return errors.Join(errs...)
+	}
+	gh := newGitHub(env, env.Here)
+	st := GateStatus{State: "success", Description: cutBytes(fmt.Sprintf("%s at %s: %s", result, short7(tip), command), statusLimit)}
+	if red {
+		st.State = "failure"
+	}
+	if err := gh.postStatus(tip, st); err != nil {
+		errs = append(errs, fmt.Errorf("posting the factory/gate status on %s failed: %w", short7(tip), err))
+	} else {
+		fmt.Fprintf(env.Stdout, "\nfactory/gate: %s posted on %s (%s).\n", st.State, short7(tip), base)
+	}
+	if red {
+		if err := walkBase(env, gh, tip); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// tipCommands are the commands of the adapter the tip holds, read after
+// the fetch, since the adapter factory loaded was read before it; the
+// loaded adapter's when the tip has none or it does not parse.
+func tipCommands(env Env, a *adapter.Adapter, tip string) map[string]string {
+	b, err := git(env.Here, "show", tip+":"+adapter.DefaultPath)
+	if err != nil {
+		return a.Commands
+	}
+	t, err := adapter.Parse(b, short7(tip)+":"+adapter.DefaultPath)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "factory: gate --base: the tip's adapter does not parse, so the loaded one's commands run: %v\n", err)
+		return a.Commands
+	}
+	return t.Commands
 }
 
 // baseWalk is how many first-parent commits under a red tip gate --base
@@ -124,7 +148,7 @@ func walkBase(env Env, gh github, tip string) error {
 		}
 		commits = append(commits, baseCommit{sha: f[0], subject: f[2], merge: len(strings.Fields(f[1])) > 1})
 	}
-	fmt.Fprintf(env.Stdout, "\nwalked back up to N = %d first-parent commits from %s, reading factory/gate on each:\n", baseWalk, short7(tip))
+	fmt.Fprintf(env.Stdout, "\nwalked back up to N = %d first-parent commits from %s (%d under it), reading factory/gate on each:\n", baseWalk, short7(tip), len(commits)-1)
 	var merges []baseCommit
 	for i, c := range commits {
 		if i > 0 {
@@ -144,7 +168,11 @@ func walkBase(env Env, gh github, tip string) error {
 			merges = append(merges, c)
 		}
 	}
-	fmt.Fprintf(env.Stdout, "no green tip within %d first-parent commits; merges among the tip and them, newest first:\n", baseWalk)
+	walked := fmt.Sprintf("%d first-parent commits", baseWalk)
+	if len(commits)-1 < baseWalk {
+		walked = fmt.Sprintf("the %d first-parent commits under it, down to the root", len(commits)-1)
+	}
+	fmt.Fprintf(env.Stdout, "no green tip within %s (N = %d); merges among the tip and them, newest first:\n", walked, baseWalk)
 	printMerges(env, merges)
 	return nil
 }
@@ -169,6 +197,10 @@ func baseTree(env Env, sha string) (dir string, cleanup func(), err error) {
 	if err != nil {
 		return "", cleanup, err
 	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	if _, err = git(env.Here, "worktree", "add", "--detach", "--quiet", dir, sha); err != nil {
+		return dir, cleanup, err
+	}
 	cleanup = func() {
 		if _, err := git(env.Here, "worktree", "remove", "--force", dir); err != nil {
 			_ = os.RemoveAll(dir)
@@ -178,6 +210,5 @@ func baseTree(env Env, sha string) (dir string, cleanup func(), err error) {
 		}
 		_ = os.RemoveAll(dir)
 	}
-	_, err = git(env.Here, "worktree", "add", "--detach", "--quiet", dir, sha)
-	return dir, cleanup, err
+	return dir, cleanup, nil
 }

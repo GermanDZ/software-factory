@@ -120,10 +120,25 @@ func TestGateBase(t *testing.T) {
 				if !strings.HasPrefix(filepath.Base(ranDir), "factory-gate-base-") {
 					t.Errorf("the gate ran in %q, want a factory-gate-base-* scratch directory", ranDir)
 				}
-				for _, want := range []string{bgateCmd, tip, "origin/main", wantResult, "line 40", "line 11"} {
-					if !strings.Contains(out, want) {
-						t.Errorf("stdout lacks %q:\n%s", want, out)
+				// The command's own output is streamed too; the last lines are
+				// checked in the summary that follows it.
+				i := strings.Index(out, "\ngate: "+wantResult+" (exit ")
+				j := strings.Index(out, "\nsmoke: ")
+				if i < 0 || j < i {
+					t.Fatalf("stdout has no gate summary before the smoke's:\n%s", out)
+				}
+				summary := out[i:j]
+				first, last := "line 11", "line 40"
+				if red {
+					first, last = "line 12", "RED"
+				}
+				for _, want := range []string{bgateCmd, tip, "origin/main", first, last} {
+					if !strings.Contains(summary, want) {
+						t.Errorf("the summary lacks %q:\n%s", want, summary)
 					}
+				}
+				if prev := "line " + strconv.Itoa(map[bool]int{false: 10, true: 11}[red]); strings.Contains(summary+"\n", "\n"+prev+"\n") {
+					t.Errorf("the summary holds %q; it keeps the last 30 lines:\n%s", prev, summary)
 				}
 				if after := bgateSnapshot(w); after != before {
 					t.Errorf("gate --base changed the clone:\nbefore:\n%s\nafter:\n%s", before, after)
@@ -175,6 +190,29 @@ func TestGateBase(t *testing.T) {
 		}
 	})
 
+	t.Run("the gate and smoke commands come from the adapter at the fetched tip, not the one read before the fetch", func(t *testing.T) {
+		w, _ := bgateWalkRepo(t, "forge: none\n", "p")
+		old := claimGit(w, "rev-parse", "refs/remotes/origin/main")
+		toolsWrite(t, w, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\ncommands:\n  gate: \"echo FROM-TIP\"\nforge: none\n", 0o644)
+		toolsGit(t, w, "commit", "-qam", "a new gate")
+		toolsGit(t, w, "push", "-q", "origin", "main")
+		tip := claimGit(w, "rev-parse", "HEAD")
+		toolsGit(t, w, "reset", "-q", "--hard", old)
+		toolsGit(t, w, "update-ref", "refs/remotes/origin/main", old)
+		out, errs, code, _, _ := bgateRun(t, w)
+		if code != 0 || !strings.Contains(out, "`echo FROM-TIP` at "+tip) || strings.Contains(out, bgateCmd) {
+			t.Errorf("exit %d, want the tip's gate command run at the tip:\n%s%s", code, out, errs)
+		}
+	})
+
+	t.Run("an adapter's override of gate is not run for an item the engine does not know", func(t *testing.T) {
+		w, _ := claimRepo(t, "tools:\n  gate: \"touch override-ran\"\nforge: none\n", map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
+		out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-999")
+		if _, err := os.Stat(filepath.Join(w, "override-ran")); err == nil || code != 1 || !strings.Contains(errs, "T-999") {
+			t.Errorf("exit %d, or the override ran for an unknown item:\n%s%s", code, out, errs)
+		}
+	})
+
 	t.Run("factory gate with an unknown item still fails as the engine says", func(t *testing.T) {
 		w, _ := claimRepo(t, "commands:\n  gate: \"true\"\nforge: none\n", map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
 		out, errs, code := shipRun(t, w, nil, "--offline", "gate", "T-999")
@@ -195,7 +233,7 @@ func TestGateBase(t *testing.T) {
 			if (code == 0) == red {
 				t.Errorf("red=%v: exit %d:\n%s%s", red, code, out, errs)
 			}
-			want := "api --method POST repos/{owner}/{repo}/statuses/" + tip + " -f state=" + state + " -f context=factory/gate -f description=" + bgateCmd + " at " + tip[:7] + ": " + result
+			want := "api --method POST repos/{owner}/{repo}/statuses/" + tip + " -f state=" + state + " -f context=factory/gate -f description=" + result + " at " + tip[:7] + ": " + bgateCmd
 			calls := shipStatusCalls(t, logFile)
 			if len(calls) == 0 || calls[0] != want {
 				t.Errorf("red=%v: gh api calls %q, want first %q", red, calls, want)
@@ -244,8 +282,8 @@ const bgateFakeGH = `#!/bin/sh
 echo "$*" >> "$GH_LOG"
 if [ "$1" = api ]; then
   case "$2" in
-  repos/*/commits/*/status)
-    sha=${2#*commits/}; sha=${sha%/status}
+  repos/*/commits/*/status*)
+    sha=${2#*commits/}; sha=${sha%/status*}
     if [ -f "$GH_BROKEN/$sha" ]; then echo "boom" >&2; exit 1; fi
     if [ -f "$GH_GREEN/$sha" ]; then echo '{"state":"success","statuses":[{"context":"factory/gate","state":"success"}]}'
     elif [ -f "$GH_OTHER/$sha" ]; then echo '{"state":"success","statuses":[{"context":"ci/other","state":"success"},{"context":"factory/gate","state":"failure"}]}'
@@ -430,6 +468,19 @@ func TestGateBaseWalk(t *testing.T) {
 		}
 		if reads := bgateReads(t, logFile); len(reads) != 2 {
 			t.Errorf("%d status reads, want 2 (the walk ends at the failed one)", len(reads))
+		}
+	})
+
+	t.Run("T-025 AC-3: a history shorter than 20 says the walk reached the root", func(t *testing.T) {
+		w, shas := bgateWalkRepo(t, "", "mpm")
+		env, logFile, _ := bgateGH(t)
+		out, errs, code, _, _ := bgateRun(t, w, env...)
+		walk := bgateAfter(t, out)
+		if code != 1 || !strings.Contains(walk, "no green tip within the 4 first-parent commits under it, down to the root (N = 20)") || !strings.Contains(walk, shas[0][:7]+" merge b0") {
+			t.Errorf("exit %d:\n%s%s", code, out, errs)
+		}
+		if reads := bgateReads(t, logFile); len(reads) != 4 {
+			t.Errorf("%d status reads, want 4", len(reads))
 		}
 	})
 
