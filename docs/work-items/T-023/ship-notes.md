@@ -1,3 +1,11 @@
+# T-023 ship notes
+
+Summary: the gate passed at fcbf0aa (make check, smoke pass). The tests judge's verdict (pass, 2015380) holds for this head; the branch has no commits of its own outside `docs/work-items` since it, so `/code-review` was not run again (the build ran it before the judge) and the acceptance reviewer was not started.
+
+Test plan: `factory gate T-023` (make check, make smoke); `factory state T-023` read `verified`; `factory evidence T-023`.
+
+Gotchas: the review-thread query was never run against real GitHub (see below).
+
 ## Not checked
 
 - A stage of several (a criterion no test names) with an open pull request is not checked for unpushed code: a review fix the build commits there, not pushed, can read `shipped`, next merge (code review, finding 1). Every item this repository ships today names all its criteria in one pull request; the fix needs a decision on what such an item reads (it is not `built`).
