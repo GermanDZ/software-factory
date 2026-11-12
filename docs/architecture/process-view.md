@@ -52,6 +52,9 @@ sequenceDiagram
     E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
     E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
     E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
+    opt an open pull request that would read shipped, forge github, online
+        E->>F: gh api graphql reviewThreads (Engine.LookupThreads)
+    end
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes}
 ```
 
@@ -153,7 +156,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 
 ### Known limits
 
-- `status` asks the forge once per item with a branch; many open branches mean many `gh` calls.
+- `status` asks the forge once per item with a branch; many open branches mean many `gh` calls. An open pull request that would read `shipped` costs one more (`gh api graphql` for its review threads, T-023), which reads the first 100 threads and the first 100 comments of each.
 - `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped.
 - The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item.

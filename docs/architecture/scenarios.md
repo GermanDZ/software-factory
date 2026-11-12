@@ -26,6 +26,8 @@ flowchart LR
     BT -->|sf-judge-tests, pass| VE[verified]
     BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
     VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    SH -->|a review thread unanswered| CO[commented] -->|sf-build, a fix| BT
+    CO -->|sf-build, answers only| SH
     BT -.->|sf-ship, no tests judge| SH
     VE -.->|sf-ship, a fix or a conflict resolution the judge has not seen| BT
     RD -.->|PR that only files| FI[filing] -.->|merge| RD
@@ -587,6 +589,31 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 
 **Not proved by a test.** Whether a real judge's findings are right, and whether a revision answers them (a session's work). How much the judge saves is measured by two benchmark runs, with and without it, on its first release (D-038).
 
+## 22. A review thread on an open pull request sends the item back to the build
+
+**Trigger.** The owner leaves a comment on a line of an item's open pull request, after `factory pr` has named a head the tests judge passed (scenario 16, step 6).
+
+**Steps.**
+
+1. `Engine.Of` reaches `Engine.openPR`, which would read `shipped`, and calls `Engine.reviewed`. With `forge: github` and online, `cmd/factory`'s `newEngine` set `LookupThreads` to `state.GitHubThreads`: one `gh api graphql` for the pull request's `reviewThreads` (the first 100, 100 comments each), resolved ones dropped.
+2. A thread whose last comment's first non-blank line is `factory: fixed in <sha>` or `factory: no change: <reason>` is answered (`state.Answer`). Any other is unrouted: the item reads `commented`, next `sf-build`, with a note counting open and answered threads and one note per unrouted thread (`review thread <id> at <path>:<line>: <author>: <text>`, each comment since its last answer, at most ten threads). `factory status` shows them in DETAIL and `factory brief` under "Where the item stands".
+3. The build session fixes each thread test-first, or decides nothing changes, and replies on each with the answer form through `gh api graphql` (`addPullRequestReviewThreadReply`); it never resolves a thread. A fix makes the item `built` (its verdict stale, read from the local branch), next `sf-judge-tests`; answers alone leave it `shipped`. `runner.Step` counts the build done at either (`to: [built, shipped]`).
+4. The judge passes the new head (`verified`, the body still names the old one), and ship's `factory pr` pushes and updates the same pull request, so the item reads `shipped`, or `commented` again when a thread was written meanwhile (ship's `to` holds both).
+
+Offline, with `forge: none`, or when the lookup fails (a note), the item reads `shipped` as before. A thread the reviewer resolves is gone on the next read; one answered and never resolved stays counted as answered.
+
+**Guarantees.** The engine never grades a reply: it reads the first line's form, not whether the sha exists or the reason is good, and the reviewer judges that. Nothing blocks the merge; a merged pull request releases the branch as before. Only the form, not the author, tells an answer, since the owner and the sessions share one account (D-043).
+
+**Tests.**
+
+- `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-1: an open pull request with an unrouted thread reads commented, next sf-build, and its notes count open and answered threads; with none unrouted it reads shipped; with no thread lookup it reads shipped"
+- `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-2: a thread whose last comment is an answer counts as answered and does not route; a comment after the answer routes it again; a resolved thread is not counted"
+- `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-5: an unrouted thread on a head no passing verdict covers, or that factory pr has not named, does not route"
+- `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-1: factory status shows a commented item and counts its open and answered threads; with --offline, or forge none, it reads shipped"
+- `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-3: factory brief for a commented item carries each unrouted thread's file and line, author and text"
+
+**Not proved by a test.** The real GitHub answer's shape beyond the fake's (the query was read against GitHub's schema, not run here), the build session's fixes and replies, and that a session leaves resolving to the reviewer (prose in the step, never a check).
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -596,7 +623,6 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
-| A review thread on an open pull request sends the item back to the build, and the fix to the tests judge | One more forge read in `Engine.Of`; a new state; `steps/build.md` | T-023 | D-029 |
 | A branch that no longer merges into the base sends its item back to ship | A git read in `Engine.Of`; a detail in `status` | T-024, after T-023 | D-029 |
 | The base's tip is gated after a merge and carries a `factory/gate` status | `gate --base`; the forge's status post | T-025 | D-029, D-022 |
 | A retrospective reads the run log and the outcomes and files what it finds | A step outside the item graph; `factory retro` | T-026, M2, after T-003 | D-029 |

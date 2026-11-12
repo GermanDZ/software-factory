@@ -1,6 +1,10 @@
 package state
 
 import (
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -142,6 +146,123 @@ func TestAnOpenPullRequest(t *testing.T) {
 		r.git("push", "-q")
 		if s := r.state(r.parsedPR("judges: []\n", &body), "T-7"); s.State != Shipped {
 			t.Fatalf("no tests judge, the fix pushed: %+v", s)
+		}
+	})
+}
+
+// shippedRepo: builtRepo with a pass at its head, pushed, and a pull
+// request body that names the covered head: it reads shipped.
+func shippedRepo(t *testing.T) (*repo, string) {
+	t.Helper()
+	r := builtRepo(t)
+	r.write(testsPath, testsVerdict("pass", r.out("rev-parse", "HEAD")))
+	r.commit("docs(T-7): tests judged")
+	r.git("push", "-q")
+	return r, prBody(CoversHead(r.codeHead()) + ".")
+}
+
+// threadsEngine is parsedPR with a thread lookup answering threads for
+// pull request 9.
+func (r *repo) threadsEngine(body *string, threads *[]Thread) *Engine {
+	r.t.Helper()
+	e := r.parsedPR("", body)
+	e.LookupThreads = func(n int) ([]Thread, error) {
+		if n != 9 {
+			r.t.Fatalf("threads asked for pull request %d, want 9", n)
+		}
+		return *threads, nil
+	}
+	return e
+}
+
+func comment(author, body string) Comment {
+	return Comment{Author: author, Body: body, URL: "https://example.com/c/" + author}
+}
+
+func TestReviewThreads(t *testing.T) {
+	asked := Thread{ID: "PRRT_1", Path: "x.go", Line: 3, Comments: []Comment{comment("owner", "X should return 2 here.\nSee the spec.")}}
+	answered := Thread{ID: "PRRT_2", Path: "x_test.go", Line: 6, Comments: []Comment{comment("owner", "Rename this?"), comment("owner", "\nfactory: no change: the name follows the criterion.")}}
+
+	t.Run("T-023 AC-1: an open pull request with an unrouted thread reads commented, next sf-build, and its notes count open and answered threads; with none unrouted it reads shipped; with no thread lookup it reads shipped", func(t *testing.T) {
+		r, body := shippedRepo(t)
+		threads := []Thread{asked, answered}
+		s := r.state(r.threadsEngine(&body, &threads), "T-7")
+		if s.State != Commented || s.Next != "sf-build" || s.PR != "u9" || !hasNote(s, "review threads: 2 open, 1 answered") ||
+			!hasNote(s, "review thread PRRT_1 at x.go:3: owner: X should return 2 here. See the spec.") || hasNote(s, "PRRT_2 at") {
+			t.Fatalf("one unrouted thread: %+v", s)
+		}
+		threads = []Thread{answered}
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Shipped || s.Next != "merge" || !hasNote(s, "review threads: 1 open, 1 answered") {
+			t.Fatalf("every thread answered: %+v", s)
+		}
+		threads = nil
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Shipped || hasNote(s, "review threads") {
+			t.Fatalf("no thread: %+v", s)
+		}
+		// No lookup (offline, or forge none): as today.
+		if s := r.state(r.parsedPR("", &body), "T-7"); s.State != Shipped || hasNote(s, "review thread") {
+			t.Fatalf("no thread lookup: %+v", s)
+		}
+		// A failed lookup is a note, and the item reads shipped.
+		e := r.parsedPR("", &body)
+		e.LookupThreads = func(int) ([]Thread, error) { return nil, errors.New("rate limited") }
+		if s := r.state(e, "T-7"); s.State != Shipped || !hasNote(s, "review threads lookup failed: rate limited") {
+			t.Fatalf("failed lookup: %+v", s)
+		}
+		// Eleven unrouted threads: ten notes and one naming the rest; a long
+		// comment is cut and points at its URL.
+		threads = nil
+		for i := range 11 {
+			threads = append(threads, Thread{ID: "PRRT_" + strconv.Itoa(i+10), Path: "x.go", Line: i + 1, Comments: []Comment{comment("owner", strings.Repeat("y", 1500))}})
+		}
+		s = r.state(r.threadsEngine(&body, &threads), "T-7")
+		if s.State != Commented || !hasNote(s, "PRRT_19 at x.go:10") || hasNote(s, "PRRT_20 at") || !hasNote(s, "1 more review thread in u9") ||
+			!hasNote(s, "… (https://example.com/c/owner)") || hasNote(s, strings.Repeat("y", 1001)) {
+			t.Fatalf("eleven threads: %+v", s)
+		}
+	})
+
+	t.Run("T-023 AC-2: a thread whose last comment is an answer counts as answered and does not route; a comment after the answer routes it again; a resolved thread is not counted", func(t *testing.T) {
+		r, body := shippedRepo(t)
+		fixed := Thread{ID: "PRRT_3", Path: "x.go", Line: 3, Comments: []Comment{comment("owner", "Off by one."), comment("owner", "factory: fixed in 0123abc\n\nX returns 2 now.")}}
+		threads := []Thread{fixed, answered}
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Shipped || !hasNote(s, "review threads: 2 open, 2 answered") {
+			t.Fatalf("both answered: %+v", s)
+		}
+		// Not the form: a sha too short, no reason, the marker not first.
+		for _, b := range []string{"factory: fixed in 0123ab", "factory: no change:", "Done. factory: fixed in 0123abc", "factory: fixed in nothing"} {
+			th := []Thread{{ID: "PRRT_4", Path: "x.go", Line: 1, Comments: []Comment{comment("owner", "Why?"), comment("owner", b)}}}
+			if s := r.state(r.threadsEngine(&body, &th), "T-7"); s.State != Commented {
+				t.Fatalf("reply %q counts as an answer: %+v", b, s)
+			}
+		}
+		// A comment after the answer routes it again, with only what came after.
+		again := fixed
+		again.Comments = append(slices.Clone(fixed.Comments), comment("reviewer", "Still off at zero."))
+		threads = []Thread{again, answered}
+		s := r.state(r.threadsEngine(&body, &threads), "T-7")
+		if s.State != Commented || !hasNote(s, "review threads: 2 open, 1 answered") || !hasNote(s, "review thread PRRT_3 at x.go:3: reviewer: Still off at zero.") || hasNote(s, "Off by one") {
+			t.Fatalf("a comment after the answer: %+v", s)
+		}
+		// The lookup returns unresolved threads only; a resolved one is gone.
+		threads = []Thread{answered}
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Shipped || !hasNote(s, "review threads: 1 open, 1 answered") {
+			t.Fatalf("the thread resolved: %+v", s)
+		}
+	})
+
+	t.Run("T-023 AC-5: an unrouted thread on a head no passing verdict covers, or that factory pr has not named, does not route", func(t *testing.T) {
+		r, body := shippedRepo(t)
+		threads := []Thread{asked}
+		r.write("x.go", "package x\n\nfunc X() int { return 2 }\n")
+		r.commit("fix(x): review (T-7)")
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Built || s.Next != "sf-judge-tests" {
+			t.Fatalf("an unjudged head with a thread: %+v", s)
+		}
+		r.write(testsPath, testsVerdict("pass", r.out("rev-parse", "HEAD")))
+		r.commit("docs(T-7): tests judged")
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Verified || s.Next != "sf-ship" {
+			t.Fatalf("a judged head pr has not named, with a thread: %+v", s)
 		}
 	})
 }

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -40,6 +41,7 @@ const (
 	Refuted    Name = "refuted"     // built, and the tests judge failed the work at the branch's head
 	Filing     Name = "filing"      // a pull request that only files or plans the item
 	Shipped    Name = "shipped"     // pull request open with the work
+	Commented  Name = "commented"   // pull request open with review threads to answer (T-023)
 )
 
 // Next is the step that moves an item on: a skill a session runs, or
@@ -54,6 +56,7 @@ var nextStep = map[Name]string{
 	Refuted:    "sf-build",
 	Filing:     "merge",
 	Shipped:    "merge",
+	Commented:  "sf-build",
 	Questioned: "sf-judge-questions",
 	NeedsOwner: "owner",
 	Blocked:    "",
@@ -67,7 +70,7 @@ var routed = []string{"sf-judge-spec", "sf-revise-item"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -107,6 +110,24 @@ type PR struct {
 // PRLookup finds a branch's pull request; nil means offline.
 type PRLookup func(branch string) (*PR, error)
 
+// Thread is an unresolved review thread on a pull request, its comments
+// oldest first (T-023).
+type Thread struct {
+	ID       string
+	Path     string
+	Line     int // 0 for a thread on the file
+	Comments []Comment
+}
+
+// Comment is one comment of a review thread.
+type Comment struct {
+	Author, Body, URL string
+}
+
+// ThreadLookup lists a pull request's unresolved review threads; nil
+// means none are read (offline, or a forge other than github).
+type ThreadLookup func(number int) ([]Thread, error)
+
 // Engine derives states for one repository.
 type Engine struct {
 	Root    string
@@ -118,7 +139,10 @@ type Engine struct {
 	// item's own branch holds them; Of reads each as unready (BUG-002).
 	Broken   items.Broken
 	LookupPR PRLookup
-	branches []string
+	// LookupThreads, set after New, reads an open pull request's review
+	// threads where it would read shipped (T-023); nil reads none.
+	LookupThreads ThreadLookup
+	branches      []string
 	// mergedCache memoises merged: whether the base holds a branch's head.
 	mergedCache map[string]bool
 }
@@ -629,7 +653,7 @@ func (e *Engine) namesHead(body, ref string) bool {
 // opened is pushed. A stage of several (a criterion unnamed) is shipped.
 func (e *Engine) openPR(s *State, pr *PR, ref, name, id string, named bool) Name {
 	if !named {
-		return Shipped
+		return e.reviewed(s, pr)
 	}
 	if e.Adapter.Runs("tests") {
 		n := e.tested(s, ref, id)
@@ -640,7 +664,7 @@ func (e *Engine) openPR(s *State, pr *PR, ref, name, id string, named bool) Name
 			s.Notes = append(s.Notes, "the pull request does not name this head yet: factory pr updates it")
 			return Verified
 		}
-		return Shipped
+		return e.reviewed(s, pr)
 	}
 	remote := "refs/remotes/origin/" + name
 	if _, err := git(e.Root, "rev-parse", "--verify", "--quiet", remote+"^{commit}"); err == nil && !strings.HasPrefix(ref, "origin/") {
@@ -650,7 +674,95 @@ func (e *Engine) openPR(s *State, pr *PR, ref, name, id string, named bool) Name
 			return Built
 		}
 	}
-	return Shipped
+	return e.reviewed(s, pr)
+}
+
+// answerRe is a session's answer to a review thread: the first non-blank
+// line of the thread's last comment (D-043).
+var answerRe = regexp.MustCompile(`(?i)^factory: (fixed in [0-9a-f]{7,40}\b|no change: \S)`)
+
+// Answer: the comment's first non-blank line is in the answer form.
+func Answer(body string) bool {
+	for _, l := range strings.Split(body, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return answerRe.MatchString(l)
+		}
+	}
+	return false
+}
+
+const (
+	maxThreadNotes = 10   // unrouted threads carried as notes; the rest are on the pull request
+	maxCommentText = 1000 // bytes of a comment's text in a note
+)
+
+// reviewed is the state of an open pull request that would read shipped:
+// commented, next sf-build, when an unresolved review thread's last comment
+// is not an answer (unrouted), with one note counting open and answered
+// threads and one per unrouted thread; otherwise shipped. A failed lookup
+// is a note, and shipped (D-043).
+func (e *Engine) reviewed(s *State, pr *PR) Name {
+	if e.LookupThreads == nil {
+		return Shipped
+	}
+	threads, err := e.LookupThreads(pr.Number)
+	if err != nil {
+		s.Notes = append(s.Notes, "review threads lookup failed: "+err.Error())
+		return Shipped
+	}
+	if len(threads) == 0 {
+		return Shipped
+	}
+	var unrouted []string
+	answered := 0
+	for _, t := range threads {
+		last := -1
+		for i, c := range t.Comments {
+			if Answer(c.Body) {
+				last = i
+			}
+		}
+		if len(t.Comments) > 0 && last == len(t.Comments)-1 {
+			answered++
+			continue
+		}
+		at := t.Path
+		if t.Line > 0 {
+			at += ":" + strconv.Itoa(t.Line)
+		}
+		var said []string
+		for _, c := range t.Comments[last+1:] {
+			said = append(said, c.Author+": "+oneLine(c.Body, c.URL))
+		}
+		unrouted = append(unrouted, "review thread "+t.ID+" at "+at+": "+strings.Join(said, "; "))
+	}
+	s.Notes = append(s.Notes, fmt.Sprintf("review threads: %d open, %d answered", len(threads), answered))
+	if len(unrouted) == 0 {
+		return Shipped
+	}
+	if rest := len(unrouted) - maxThreadNotes; rest > 0 {
+		more := fmt.Sprintf("%d more review threads", rest)
+		if rest == 1 {
+			more = "1 more review thread"
+		}
+		unrouted = append(unrouted[:maxThreadNotes:maxThreadNotes], more+" in "+pr.URL)
+	}
+	s.Notes = append(s.Notes, unrouted...)
+	return Commented
+}
+
+// oneLine is a comment's text on one line, cut at maxCommentText bytes
+// (on a rune boundary) with its URL.
+func oneLine(body, url string) string {
+	t := strings.Join(strings.Fields(body), " ")
+	if len(t) <= maxCommentText {
+		return t
+	}
+	cut := maxCommentText
+	for cut > 0 && !utf8.RuneStart(t[cut]) {
+		cut--
+	}
+	return t[:cut] + "… (" + url + ")"
 }
 
 // findingNotes are a verdict's findings as notes: at most maxFindingNotes,
@@ -959,6 +1071,85 @@ func git(dir string, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+// threadsQuery reads a pull request's review threads: the first 100, with
+// the first 100 comments of each.
+const threadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        nodes { id isResolved path line originalLine
+          comments(first: 100) { nodes { author { login } body url } } }
+      }
+    }
+  }
+}`
+
+// GitHubThreads lists a pull request's unresolved review threads with gh
+// api graphql, run from root so gh resolves {owner} and {repo} (T-023).
+func GitHubThreads(root string) ThreadLookup {
+	return func(number int) ([]Thread, error) {
+		cmd := exec.Command("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+strconv.Itoa(number), "-f", "query="+threadsQuery)
+		cmd.Dir = root
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("gh api graphql: %w: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		var resp struct {
+			Data struct {
+				Repository struct {
+					PullRequest struct {
+						ReviewThreads struct {
+							Nodes []struct {
+								ID           string `json:"id"`
+								IsResolved   bool   `json:"isResolved"`
+								Path         string `json:"path"`
+								Line         *int   `json:"line"`
+								OriginalLine *int   `json:"originalLine"`
+								Comments     struct {
+									Nodes []struct {
+										Author *struct {
+											Login string `json:"login"`
+										} `json:"author"`
+										Body string `json:"body"`
+										URL  string `json:"url"`
+									} `json:"nodes"`
+								} `json:"comments"`
+							} `json:"nodes"`
+						} `json:"reviewThreads"`
+					} `json:"pullRequest"`
+				} `json:"repository"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(out, &resp); err != nil {
+			return nil, err
+		}
+		var threads []Thread
+		for _, n := range resp.Data.Repository.PullRequest.ReviewThreads.Nodes {
+			if n.IsResolved {
+				continue
+			}
+			t := Thread{ID: n.ID, Path: n.Path}
+			switch {
+			case n.Line != nil:
+				t.Line = *n.Line
+			case n.OriginalLine != nil:
+				t.Line = *n.OriginalLine
+			}
+			for _, c := range n.Comments.Nodes {
+				author := "ghost"
+				if c.Author != nil {
+					author = c.Author.Login
+				}
+				t.Comments = append(t.Comments, Comment{Author: author, Body: c.Body, URL: c.URL})
+			}
+			threads = append(threads, t)
+		}
+		return threads, nil
+	}
 }
 
 // GitHubPR looks a branch's pull request up with the gh CLI.
