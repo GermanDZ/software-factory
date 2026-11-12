@@ -1,16 +1,16 @@
 ---
 tool: gate
 command: make check
-sha: 559a1536a731bbd4b0fd9db8377456debab109e2
+sha: 0eea25667d47bfdf1da60931f9c3bede9411763a
 result: fail
 exit: 2
-tree: e808cfd8e9f10676a0be39708f9af816e66af94d
+tree: ae9d9346c8f220ce5b3f10f30af23d9c6d0fd86d
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: d21ee98b88ccac72f28beb6a4d2bc85008175b03188486adc837b5c5ed5bd6fd
+log_sha256: a9fd8e97158f2506ca51c91aad40c439c757330472b8ae1fe63ff844c5393108
 signed: "no"
 smoke_command: make smoke
-smoke_sha: 559a1536a731bbd4b0fd9db8377456debab109e2
+smoke_sha: 0eea25667d47bfdf1da60931f9c3bede9411763a
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
@@ -19,44 +19,44 @@ smoke_log_sha256: 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7
 
 # Gate: fail
 
-`make check` at 559a1536a731bbd4b0fd9db8377456debab109e2, exit 2. The full output is gate.log, sha256 d21ee98b88ccac72f28beb6a4d2bc85008175b03188486adc837b5c5ed5bd6fd. The last 30 lines of it:
+`make check` at 0eea25667d47bfdf1da60931f9c3bede9411763a, exit 2. The full output is gate.log, sha256 a9fd8e97158f2506ca51c91aad40c439c757330472b8ae1fe63ff844c5393108. The last 30 lines of it:
 
 ```
-        models_test.go:90: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "high"
-        models_test.go:90: --effort "medium", want "high" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
-    --- FAIL: TestModelOverrides/an_override_for_another_step_leaves_build_alone (1.42s)
-        models_test.go:93: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "medium"
-    --- FAIL: TestModelOverrides/no_models:_keeps_the_step's_frontmatter (1.28s)
-        models_test.go:96: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "medium"
---- FAIL: TestJudgesAreNeverWeaker (4.61s)
-    --- FAIL: TestJudgesAreNeverWeaker/a_judge_above_the_work_it_judges_runs (0.99s)
-        models_test.go:154: --model "opus", want haiku
-FAIL
-FAIL	github.com/GermanDZ/software-factory/cmd/factory	337.718s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.271s
-ok  	github.com/GermanDZ/software-factory/internal/brief	23.449s
-ok  	github.com/GermanDZ/software-factory/internal/items	1.399s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.281s
---- FAIL: TestTheLogRecordsModelAndEffort (9.38s)
-    --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with (9.38s)
-        --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with/step,_overridden_by_the_adapter (4.01s)
-            models_test.go:73: 4 entries, want two attempts
-        --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with/step,_the_step's_own (3.42s)
-            models_test.go:73: 4 entries, want two attempts
-FAIL
-FAIL	github.com/GermanDZ/software-factory/internal/runner	56.174s
-ok  	github.com/GermanDZ/software-factory/internal/state	81.850s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.785s
-ok  	github.com/GermanDZ/software-factory/steps	0.250s
-ok  	github.com/GermanDZ/software-factory/tools/bench	36.037s
-ok  	github.com/GermanDZ/software-factory/tools/process	6.373s
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:632 +0x38
+os/exec.(*Cmd).CombinedOutput(0x1e9833a9cb60)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:1047 +0x7c
+github.com/GermanDZ/software-factory/cmd/factory.toolsGit(0x1e9833adcd88, {0x1e9833bdc480, 0x7d}, {0x1e9833e595c0, 0x6, 0x6})
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/tools_test.go:25 +0x8c
+github.com/GermanDZ/software-factory/cmd/factory.claimRepo(0x1e9833adcd88, {0x1e98339b8400, 0x38}, 0x1e9833e91b48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/claim_test.go:28 +0x174
+github.com/GermanDZ/software-factory/cmd/factory.shipPRRepoGate(0x1e9833adcd88, {0x102612641, 0x4}, {0x1026160c2, 0xc})
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:829 +0x1f8
+github.com/GermanDZ/software-factory/cmd/factory.shipPRRepo(0x1e9833adcd88, {0x1026160c2, 0xc})
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:822 +0x48
+github.com/GermanDZ/software-factory/cmd/factory.TestPR.func14(0x1e9833adcd88)
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:1434 +0x34
+testing.tRunner(0x1e9833adcd88, 0x102923378)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 2414
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+FAIL	github.com/GermanDZ/software-factory/cmd/factory	602.064s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.307s
+ok  	github.com/GermanDZ/software-factory/internal/brief	36.630s
+ok  	github.com/GermanDZ/software-factory/internal/items	3.078s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.278s
+ok  	github.com/GermanDZ/software-factory/internal/runner	76.223s
+ok  	github.com/GermanDZ/software-factory/internal/state	97.277s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.450s
+ok  	github.com/GermanDZ/software-factory/steps	0.374s
+ok  	github.com/GermanDZ/software-factory/tools/bench	61.965s
+ok  	github.com/GermanDZ/software-factory/tools/process	10.573s
 FAIL
 make: *** [test] Error 1
 ```
 
 ## Smoke
 
-`make smoke` at 559a1536a731bbd4b0fd9db8377456debab109e2: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
+`make smoke` at 0eea25667d47bfdf1da60931f9c3bede9411763a: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.

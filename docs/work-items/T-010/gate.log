@@ -1,38 +1,125 @@
 go vet ./...
 go test -count=1 ./...
---- FAIL: TestModelOverrides (5.84s)
-    --- FAIL: TestModelOverrides/T-010_AC-1:_an_adapter's_models:_entry_for_build_runs_the_build_session_on_that_model_and_effort,_and_brief_--json_reports_them (1.37s)
-        models_test.go:87: brief --json: step "judge-spec" model "opus" effort "medium", want build "sonnet" "low"
-        models_test.go:87: --model "opus", want "sonnet" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
-        models_test.go:87: --effort "medium", want "low" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
-    --- FAIL: TestModelOverrides/an_override_with_only_effort_keeps_the_step's_model (1.39s)
-        models_test.go:90: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "high"
-        models_test.go:90: --effort "medium", want "high" (args ["-p" "--output-format" "json" "--model" "opus" "--permission-mode" "auto" "--effort" "medium" "--plugin-dir" "/var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestModelOverrides463821710/002"])
-    --- FAIL: TestModelOverrides/an_override_for_another_step_leaves_build_alone (1.42s)
-        models_test.go:93: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "medium"
-    --- FAIL: TestModelOverrides/no_models:_keeps_the_step's_frontmatter (1.28s)
-        models_test.go:96: brief --json: step "judge-spec" model "opus" effort "medium", want build "opus" "medium"
---- FAIL: TestJudgesAreNeverWeaker (4.61s)
-    --- FAIL: TestJudgesAreNeverWeaker/a_judge_above_the_work_it_judges_runs (0.99s)
-        models_test.go:154: --model "opus", want haiku
-FAIL
-FAIL	github.com/GermanDZ/software-factory/cmd/factory	337.718s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.271s
-ok  	github.com/GermanDZ/software-factory/internal/brief	23.449s
-ok  	github.com/GermanDZ/software-factory/internal/items	1.399s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.281s
---- FAIL: TestTheLogRecordsModelAndEffort (9.38s)
-    --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with (9.38s)
-        --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with/step,_overridden_by_the_adapter (4.01s)
-            models_test.go:73: 4 entries, want two attempts
-        --- FAIL: TestTheLogRecordsModelAndEffort/T-010_AC-3:_every_run_log_entry_records_the_model_and_the_effort_the_session_ran_with/step,_the_step's_own (3.42s)
-            models_test.go:73: 4 entries, want two attempts
-FAIL
-FAIL	github.com/GermanDZ/software-factory/internal/runner	56.174s
-ok  	github.com/GermanDZ/software-factory/internal/state	81.850s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.785s
-ok  	github.com/GermanDZ/software-factory/steps	0.250s
-ok  	github.com/GermanDZ/software-factory/tools/bench	36.037s
-ok  	github.com/GermanDZ/software-factory/tools/process	6.373s
+panic: test timed out after 10m0s
+	running tests:
+		TestPR (4m2s)
+		TestPR/T-013_AC-3:_with_forge_none,_factory_pr_commits_shipped.md_with_the_same_sections_and_pushes;_run_again_it_adds_no_commit (0s)
+
+goroutine 2951 [running]:
+testing.(*M).startAlarm.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2802 +0x2cc
+created by time.goFunc
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/time/sleep.go:215 +0x38
+
+goroutine 1 [chan receive, 4 minutes]:
+testing.(*T).Run(0x1e9833adc6c8, {0x102612d83?, 0x1d6cda280249a6b0?}, 0x102923020)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2109 +0x3bc
+testing.runTests.func1(0x1e9833adc6c8)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2585 +0x40
+testing.tRunner(0x1e9833adc6c8, 0x1e9833b1fb18)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+testing.runTests({0x10262522f, 0x24}, {0x10262c85c, 0x30}, 0x1e98339ac108, {0x102956b00, 0x1e, 0x1e}, {0x1e9833af3b88?, 0x0?, ...})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2583 +0x3f0
+testing.(*M).Run(0x1e9833a93c20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2443 +0x578
+github.com/GermanDZ/software-factory/cmd/factory.TestMain(0x1e9833a93c20)
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/main_test.go:35 +0x190
+main.main()
+	_testmain.go:106 +0x88
+
+goroutine 2414 [chan receive]:
+testing.(*T).Run(0x1e9833b12b48, {0x102635f53?, 0x1e9833a8bf58?}, 0x102923378)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2109 +0x3bc
+github.com/GermanDZ/software-factory/cmd/factory.TestPR(0x1e9833b12b48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:1433 +0x1a0
+testing.tRunner(0x1e9833b12b48, 0x102923020)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 3101 [IO wait]:
+internal/poll.runtime_pollWait(0x104bf1a00, 0x72)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/netpoll.go:351 +0xa0
+internal/poll.(*pollDesc).wait(0x1e9833e59680?, 0x1e9833eb8a00?, 0x1)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x1e9833e59680, {0x1e9833eb8a00, 0x200, 0x200})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:165 +0x234
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0x1e9833b84850, {0x1e9833eb8a00?, 0x102985440?, 0x0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bytes.(*Buffer).ReadFrom(0x1e9833b4ae40, {0x102926798, 0x1e9833b84850})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bytes/buffer.go:229 +0x90
+io.copyBuffer({0x102926940, 0x1e9833b4ae40}, {0x102926798, 0x1e9833b84850}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:415 +0x14c
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os.genericWriteTo(0x1e9833d77718?, {0x102926940?, 0x1e9833b4ae40?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
+os.(*File).WriteTo(0x10294e850?, {0x102926940?, 0x1e9833b4ae40?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
+io.copyBuffer({0x102926940, 0x1e9833b4ae40}, {0x102926880, 0x1e9833b84850}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
+os/exec.(*Cmd).Start.func2(0x1e9833adcd88?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
+created by os/exec.(*Cmd).Start in goroutine 3100
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 3100 [syscall]:
+syscall.syscalln(0x102413090, {0x1e9833e91508, 0x6, 0x6})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall6(0x1339c49a8?, 0x14b77fce0?, 0x104a4f6d8?, 0x90?, 0x1e9833b82808?, 0x1e9833de6ea0?, 0x1e9833e915a8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:407 +0x28
+syscall.wait4(0x1e9833e915d8?, 0x10243713c?, 0x90?, 0x1029163e0?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:44 +0x4c
+syscall.Wait4(0x1e9833d48a10?, 0x1e9833e91614, 0x1e98339c49a8?, 0x1e9833d489a0?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_bsd.go:144 +0x28
+os.(*Process).pidWait.func1(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:64
+os.ignoringEINTR2[...](...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:273
+os.(*Process).pidWait(0x1e98339b1240)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:63 +0x9c
+os.(*Process).wait(0x104a4f6d8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:28 +0x24
+os.(*Process).Wait(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec.go:346
+os/exec.(*Cmd).Wait(0x1e9833a9cb60)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:930 +0x38
+os/exec.(*Cmd).Run(0x1e9833a9cb60)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:632 +0x38
+os/exec.(*Cmd).CombinedOutput(0x1e9833a9cb60)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:1047 +0x7c
+github.com/GermanDZ/software-factory/cmd/factory.toolsGit(0x1e9833adcd88, {0x1e9833bdc480, 0x7d}, {0x1e9833e595c0, 0x6, 0x6})
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/tools_test.go:25 +0x8c
+github.com/GermanDZ/software-factory/cmd/factory.claimRepo(0x1e9833adcd88, {0x1e98339b8400, 0x38}, 0x1e9833e91b48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/claim_test.go:28 +0x174
+github.com/GermanDZ/software-factory/cmd/factory.shipPRRepoGate(0x1e9833adcd88, {0x102612641, 0x4}, {0x1026160c2, 0xc})
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:829 +0x1f8
+github.com/GermanDZ/software-factory/cmd/factory.shipPRRepo(0x1e9833adcd88, {0x1026160c2, 0xc})
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:822 +0x48
+github.com/GermanDZ/software-factory/cmd/factory.TestPR.func14(0x1e9833adcd88)
+	/Users/germandz/personal-code/software-factory-worktrees/T-010/cmd/factory/ship_test.go:1434 +0x34
+testing.tRunner(0x1e9833adcd88, 0x102923378)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 2414
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+FAIL	github.com/GermanDZ/software-factory/cmd/factory	602.064s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.307s
+ok  	github.com/GermanDZ/software-factory/internal/brief	36.630s
+ok  	github.com/GermanDZ/software-factory/internal/items	3.078s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.278s
+ok  	github.com/GermanDZ/software-factory/internal/runner	76.223s
+ok  	github.com/GermanDZ/software-factory/internal/state	97.277s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.450s
+ok  	github.com/GermanDZ/software-factory/steps	0.374s
+ok  	github.com/GermanDZ/software-factory/tools/bench	61.965s
+ok  	github.com/GermanDZ/software-factory/tools/process	10.573s
 FAIL
 make: *** [test] Error 1
