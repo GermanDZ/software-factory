@@ -156,7 +156,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 
 ### Known limits
 
-- `status` asks the forge once per item with a branch; many open branches mean many `gh` calls. An open pull request that would read `shipped` costs one more (`gh api graphql` for its review threads, T-023), which reads the first 100 threads and the first 100 comments of each.
+- `status` asks the forge once per item with a branch; many open branches mean many `gh` calls. An open pull request that would read `shipped` costs one more (`gh api graphql` for its review threads, T-023), which reads the first 100 threads and the last 100 comments of each, and keeps only comments by the repository's owner, members and collaborators.
 - `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped.
 - The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item.

@@ -595,7 +595,7 @@ With `judges` leaving out `spec`, the item goes to its usual next and any spec v
 
 **Steps.**
 
-1. `Engine.Of` reaches `Engine.openPR`, which would read `shipped`, and calls `Engine.reviewed`. With `forge: github` and online, `cmd/factory`'s `newEngine` set `LookupThreads` to `state.GitHubThreads`: one `gh api graphql` for the pull request's `reviewThreads` (the first 100, 100 comments each), resolved ones dropped.
+1. `Engine.Of` reaches `Engine.openPR`, which would read `shipped`, and calls `Engine.reviewed`. With `forge: github` and online, `cmd/factory`'s `newEngine` set `LookupThreads` to `state.GitHubThreads`: one `gh api graphql` for the pull request's `reviewThreads` (the first 100, the last 100 comments of each), resolved ones dropped, and comments from authors that are not `OWNER`, `MEMBER` or `COLLABORATOR` dropped (a thread left with none is not listed), so a stranger's text never reaches a brief.
 2. A thread whose last comment's first non-blank line is `factory: fixed in <sha>` or `factory: no change: <reason>` is answered (`state.Answer`). Any other is unrouted: the item reads `commented`, next `sf-build`, with a note counting open and answered threads and one note per unrouted thread (`review thread <id> at <path>:<line>: <author>: <text>`, each comment since its last answer, at most ten threads). `factory status` shows them in DETAIL and `factory brief` under "Where the item stands".
 3. The build session fixes each thread test-first, or decides nothing changes, and replies on each with the answer form through `gh api graphql` (`addPullRequestReviewThreadReply`); it never resolves a thread. A fix makes the item `built` (its verdict stale, read from the local branch), next `sf-judge-tests`; answers alone leave it `shipped`. `runner.Step` counts the build done at either (`to: [built, shipped]`).
 4. The judge passes the new head (`verified`, the body still names the old one), and ship's `factory pr` pushes and updates the same pull request, so the item reads `shipped`, or `commented` again when a thread was written meanwhile (ship's `to` holds both).
@@ -610,7 +610,7 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 - `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-2: a thread whose last comment is an answer counts as answered and does not route; a comment after the answer routes it again; a resolved thread is not counted"
 - `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-5: an unrouted thread on a head no passing verdict covers, or that factory pr has not named, does not route"
 - `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-1: factory status shows a commented item and counts its open and answered threads; with --offline, or forge none, it reads shipped"
-- `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-3: factory brief for a commented item carries each unrouted thread's file and line, author and text"
+- `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-3: factory brief for a commented item carries each unrouted thread's file and line, author and text" (a stranger's comment and a stranger's answer dropped)
 
 **Not proved by a test.** The real GitHub answer's shape beyond the fake's (the query was read against GitHub's schema, not run here), the build session's fixes and replies, and that a session leaves resolving to the reviewer (prose in the step, never a check).
 

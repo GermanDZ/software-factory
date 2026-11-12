@@ -1074,20 +1074,27 @@ func git(dir string, args ...string) ([]byte, error) {
 }
 
 // threadsQuery reads a pull request's review threads: the first 100, with
-// the first 100 comments of each.
+// the last 100 comments of each, so the newest comment is always read.
 const threadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100) {
         nodes { id isResolved path line originalLine
-          comments(first: 100) { nodes { author { login } body url } } }
+          comments(last: 100) { nodes { author { login } authorAssociation body url } } }
       }
     }
   }
 }`
 
+// trustedAuthors are the author associations whose comments a thread
+// keeps: text from anyone else never reaches a session's brief, and an
+// answer from anyone else answers nothing (D-043 §6).
+var trustedAuthors = []string{"OWNER", "MEMBER", "COLLABORATOR"}
+
 // GitHubThreads lists a pull request's unresolved review threads with gh
 // api graphql, run from root so gh resolves {owner} and {repo} (T-023).
+// Comments by authors outside trustedAuthors are dropped, and a thread left
+// with none is not listed.
 func GitHubThreads(root string) ThreadLookup {
 	return func(number int) ([]Thread, error) {
 		cmd := exec.Command("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+strconv.Itoa(number), "-f", "query="+threadsQuery)
@@ -1114,8 +1121,9 @@ func GitHubThreads(root string) ThreadLookup {
 										Author *struct {
 											Login string `json:"login"`
 										} `json:"author"`
-										Body string `json:"body"`
-										URL  string `json:"url"`
+										Association string `json:"authorAssociation"`
+										Body        string `json:"body"`
+										URL         string `json:"url"`
 									} `json:"nodes"`
 								} `json:"comments"`
 							} `json:"nodes"`
@@ -1140,13 +1148,18 @@ func GitHubThreads(root string) ThreadLookup {
 				t.Line = *n.OriginalLine
 			}
 			for _, c := range n.Comments.Nodes {
+				if !slices.Contains(trustedAuthors, c.Association) {
+					continue
+				}
 				author := "ghost"
 				if c.Author != nil {
 					author = c.Author.Login
 				}
 				t.Comments = append(t.Comments, Comment{Author: author, Body: c.Body, URL: c.URL})
 			}
-			threads = append(threads, t)
+			if len(t.Comments) > 0 {
+				threads = append(threads, t)
+			}
 		}
 		return threads, nil
 	}
