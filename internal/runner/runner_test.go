@@ -560,3 +560,130 @@ func TestInceptionTurnEndsTheSession(t *testing.T) {
 		}
 	})
 }
+
+// reviewFake is a claude whose build either commits a fix (fix), answers
+// the threads (answer: it removes the threads file) or does nothing, and
+// whose ship, standing in for factory pr, writes the body that names the
+// head and, with thread, a new thread.
+func reviewFake(root, build string, thread bool) string {
+	ship := `cp "` + root + `/body.next" "` + root + `/body"`
+	if thread {
+		ship += `; touch "` + root + `/threads"`
+	}
+	return `#!/bin/sh
+p=$(cat)
+case "$p" in
+"# sf-build "*)
+  case "` + build + `" in
+  fix) echo "package x // review" > review.go; git add -A && git commit -qm "fix(x): BUG-1 review" ;;
+  answer) rm -f "` + root + `/threads" ;;
+  esac ;;
+"# sf-ship "*) ` + ship + ` ;;
+esac
+echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
+`
+}
+
+// reviewEngine reads BUG-1's pull request as open, its body the file
+// root/body, with one unanswered thread while root/threads exists.
+func reviewEngine(root, dir string, retries int) func() (*state.Engine, error) {
+	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner", Judges: []string{"tests"}}
+	a.Defaults()
+	a.Session.Retries = retries
+	return func() (*state.Engine, error) {
+		e, err := state.New(dir, a, func(string) (*state.PR, error) {
+			b, _ := os.ReadFile(filepath.Join(root, "body"))
+			return &state.PR{Number: 3, State: "OPEN", URL: "u3", Body: string(b)}, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		e.LookupThreads = func(int) ([]state.Thread, error) {
+			if _, err := os.Stat(filepath.Join(root, "threads")); err != nil {
+				return nil, nil
+			}
+			return []state.Thread{{ID: "PRRT_1", Path: "x.go", Line: 1, Comments: []state.Comment{{Author: "owner", Body: "Why?"}}}}, nil
+		}
+		return e, nil
+	}
+}
+
+func TestAReviewRound(t *testing.T) {
+	// setup: verifiedRepo, its pull request's next body naming the judged
+	// head; body is what the pull request says now, threads whether a
+	// thread is open.
+	setup := func(t *testing.T, names, threads bool) (root, dir string) {
+		root, dir = verifiedRepo(t)
+		code, err := exec.Command("git", "-C", dir, "rev-list", "-1", "fix/BUG-1-thing", "--", ".", ":(exclude)docs/work-items").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code))) + ".\n"
+		body := ""
+		if names {
+			body = next
+		}
+		for p, b := range map[string]string{"body.next": next, "body": body} {
+			if err := os.WriteFile(filepath.Join(root, p), []byte(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if threads {
+			if err := os.WriteFile(filepath.Join(root, "threads"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root, dir
+	}
+	run := func(t *testing.T, root, dir string, fake string, retries int, from state.Name) *Result {
+		t.Helper()
+		p := filepath.Join(root, "claude")
+		if err := os.WriteFile(p, []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		eng := reviewEngine(root, dir, retries)
+		e, err := eng()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, err := e.Of("BUG-1"); err != nil || s.State != from {
+			t.Fatalf("the fixture reads %+v (%v), want %s", s, err, from)
+		}
+		r := &Runner{Root: dir, Claude: p, Engine: eng}
+		res, err := r.Step("BUG-1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	t.Run("T-023 AC-7: a build started at commented counts done at built or shipped, and a ship started at verified counts done at shipped or commented; neither is retried", func(t *testing.T) {
+		for _, c := range []struct {
+			what          string
+			names, thread bool
+			from          state.Name
+			build         string
+			shipThread    bool
+			step          string
+			to            state.Name
+		}{
+			{"a build that commits a fix", true, true, state.Commented, "fix", false, "build", state.Built},
+			{"a build that only answers", true, true, state.Commented, "answer", false, "build", state.Shipped},
+			{"a ship that updates the pull request", false, false, state.Verified, "", false, "ship", state.Shipped},
+			{"a ship after which a thread is written", false, false, state.Verified, "", true, "ship", state.Commented},
+		} {
+			root, dir := setup(t, c.names, c.thread)
+			res := run(t, root, dir, reviewFake(root, c.build, c.shipThread), 1, c.from)
+			if res.Step != c.step || res.From != c.from || res.To != c.to || !res.Advanced || res.SentBack || res.Attempts != 1 {
+				t.Errorf("%s: %+v, want %s from %s done at %s on its one attempt", c.what, res, c.step, c.from, c.to)
+			}
+		}
+
+		// A build that leaves the threads unanswered has moved nothing.
+		root, dir := setup(t, true, true)
+		res := run(t, root, dir, reviewFake(root, "", false), 1, state.Commented)
+		if res.Step != "build" || res.To != state.Commented || res.Advanced || res.Attempts != 2 {
+			t.Errorf("a build that does nothing: %+v, want retried once and stuck at commented", res)
+		}
+	})
+}

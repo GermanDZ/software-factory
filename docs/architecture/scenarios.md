@@ -611,6 +611,8 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 - `internal/state/review_test.go` `TestReviewThreads` "T-023 AC-5: an unrouted thread on a head no passing verdict covers, or that factory pr has not named, does not route"
 - `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-1: factory status shows a commented item and counts its open and answered threads; with --offline, or forge none, it reads shipped"
 - `cmd/factory/review_threads_test.go` `TestReviewThreadsOnTheBinary` "T-023 AC-3: factory brief for a commented item carries each unrouted thread's file and line, author and text" (a stranger's comment and a stranger's answer dropped)
+- `steps/steps_test.go` `TestTheBuildAnswersReviewThreads` "T-023 AC-4: the rendered build step tells a session sent back by review to answer each thread with factory: fixed in <sha> or factory: no change: <reason>, and to leave resolving to the reviewer"
+- `internal/runner/runner_test.go` `TestAReviewRound` "T-023 AC-7: a build started at commented counts done at built or shipped, and a ship started at verified counts done at shipped or commented; neither is retried"
 
 **Not proved by a test.** The real GitHub answer's shape beyond the fake's (the query was read against GitHub's schema, not run here), the build session's fixes and replies, and that a session leaves resolving to the reviewer (prose in the step, never a check).
 
