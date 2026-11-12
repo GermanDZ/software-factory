@@ -27,7 +27,7 @@ func modelsRepo(t *testing.T) string {
 	return dir
 }
 
-const modelsBase = "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n"
+const modelsBase = "forge: none\njudges: [questions, tests]\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n"
 
 // modelsConfig writes an adapter that is the base's plus extra, for --config.
 func modelsConfig(t *testing.T, extra string) string {

@@ -45,7 +45,7 @@ func modelsRunner(t *testing.T, fake string, models map[string]adapter.ModelOver
 	if err := os.WriteFile(bin, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Models: models}
+	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Models: models, Judges: []string{"questions", "tests"}} // not about the spec judge: a ready bug goes to sf-build
 	a.Defaults()
 	return &Runner{Root: dir, Claude: bin, Engine: func() (*state.Engine, error) {
 		c := *a
