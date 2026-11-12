@@ -917,7 +917,7 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 // and b, and whether every conflict it found, if any, is inside items_dir.
 // a and b reach git as given: pass full shas or refs, never a verdict's text.
 func (e *Engine) CleanMerge(a, b string) (string, bool) {
-	tree, paths, err := e.mergeTree(a, b)
+	tree, paths, _, err := e.mergeTree(a, b)
 	if err != nil {
 		return "", false
 	}
@@ -932,27 +932,25 @@ func (e *Engine) CleanMerge(a, b string) (string, bool) {
 
 // mergeTree runs git merge-tree --write-tree on a and b, touching no
 // worktree: the tree it writes and the conflicted paths, none for a clean
-// merge. Exit 1 is a conflict; any other failure is the error. a and b
-// reach git as given: pass full shas or refs, never text from a file.
-func (e *Engine) mergeTree(a, b string) (tree string, conflicts []string, err error) {
+// merge. Exit 1 is a conflict (conflict true, with or without a path
+// listed); any other failure is the error. a and b reach git as given:
+// pass full shas or refs, never text from a file.
+func (e *Engine) mergeTree(a, b string) (tree string, paths []string, conflict bool, err error) {
 	out, err := git(e.Root, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b)
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-		return "", nil, err
+		return "", nil, false, err
 	}
 	f := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	if len(f) == 0 || !shaRe.MatchString(f[0]) {
-		return "", nil, fmt.Errorf("git merge-tree %s %s: no tree in its output", a, b)
+		return "", nil, false, fmt.Errorf("git merge-tree %s %s: no tree in its output", a, b)
 	}
 	for _, p := range f[1:] {
-		if p != "" && !slices.Contains(conflicts, p) {
-			conflicts = append(conflicts, p)
+		if p != "" && !slices.Contains(paths, p) {
+			paths = append(paths, p)
 		}
 	}
-	if err != nil && len(conflicts) == 0 {
-		return "", nil, fmt.Errorf("git merge-tree %s %s: exit 1 with no conflicted path", a, b)
-	}
-	return f[0], conflicts, nil
+	return f[0], paths, err != nil, nil
 }
 
 // gateBehind is how many commits of the base the gate record at ref
@@ -972,8 +970,8 @@ func (e *Engine) gateBehind(ref, id string) int {
 		return 0
 	}
 	sha := strings.ToLower(strings.TrimSpace(rec.SHA))
-	if !e.IsCommit(sha) {
-		return 0
+	if !shaRe.MatchString(sha) {
+		return 0 // never text from a file to git unless it is hex
 	}
 	out, err := git(e.Root, "rev-list", "--count", sha+"^{commit}.."+e.Adapter.Base)
 	if err != nil {
@@ -996,13 +994,17 @@ const maxConflictPaths = 10 // conflicted paths named in the note; the rest are 
 // routes (T-024).
 func (e *Engine) conflicted(s *State, ref string) Name {
 	base := adapter.Short(e.Adapter.Base)
-	_, paths, err := e.mergeTree(e.Adapter.Base, ref)
+	_, paths, conflict, err := e.mergeTree(e.Adapter.Base, ref)
 	if err != nil {
 		s.Notes = append(s.Notes, "could not merge-tree with "+base+": "+err.Error())
 		return Shipped
 	}
-	if len(paths) == 0 {
+	if !conflict {
 		return Shipped
+	}
+	if len(paths) == 0 {
+		s.Notes = append(s.Notes, "conflicts with "+base)
+		return Conflicted
 	}
 	named := paths
 	if rest := len(paths) - maxConflictPaths; rest > 0 {

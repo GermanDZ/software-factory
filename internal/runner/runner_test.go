@@ -710,16 +710,16 @@ echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"re
 func TestAShipFromAConflict(t *testing.T) {
 	t.Run("T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs", func(t *testing.T) {
 		for _, c := range []struct {
-			what   string
-			judges []string
-			path   string // the file the base and the branch both write
-			push   bool
-			to     state.Name
-			back   bool
+			what    string
+			noJudge bool
+			path    string // the file the base and the branch both write
+			push    bool
+			to      state.Name
+			back    bool
 		}{
-			{"a conflict in items_dir, the judge running", []string{"tests"}, "docs/work-items/BUG-1/notes.md", true, state.Shipped, false},
-			{"a conflict in code, no tests judge", []string{}, "x_test.go", true, state.Shipped, false},
-			{"a conflict in code, the judge running", []string{"tests"}, "x_test.go", false, state.Built, true},
+			{"a conflict in items_dir, the judge running", false, "docs/work-items/BUG-1/notes.md", true, state.Shipped, false},
+			{"a conflict in code, no tests judge", true, "x_test.go", true, state.Shipped, false},
+			{"a conflict in code, the judge running", false, "x_test.go", false, state.Built, true},
 		} {
 			root, dir := verifiedRepo(t)
 			sh(t, dir, "git", "switch", "-q", "fix/BUG-1-thing")
@@ -757,7 +757,7 @@ func TestAShipFromAConflict(t *testing.T) {
 				t.Fatal(err)
 			}
 			eng := reviewEngine(root, dir, 1)
-			if c.judges != nil && len(c.judges) == 0 {
+			if c.noJudge {
 				inner := eng
 				eng = func() (*state.Engine, error) {
 					e, err := inner()
@@ -770,6 +770,9 @@ func TestAShipFromAConflict(t *testing.T) {
 			e, err := eng()
 			if err != nil {
 				t.Fatal(err)
+			}
+			if e.Adapter.Runs("tests") == c.noJudge {
+				t.Fatalf("%s: the adapter's judges are %v", c.what, e.Adapter.Judges)
 			}
 			if s, err := e.Of("BUG-1"); err != nil || s.State != state.Conflicted || s.Next != "sf-ship" {
 				t.Fatalf("%s: the fixture reads %+v (%v), want conflicted, next sf-ship", c.what, s, err)
