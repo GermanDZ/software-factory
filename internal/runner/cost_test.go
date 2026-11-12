@@ -23,6 +23,7 @@ func TestARetriedStepCountsItsCostOnce(t *testing.T) {
 			}
 			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 			a.Defaults()
+			a.Judges = []string{"questions", "tests"} // not about the spec judge
 			r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 			res, err := r.Step("BUG-1", "")
 			if err != nil {
