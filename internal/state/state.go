@@ -917,9 +917,9 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 // and b, and whether every conflict it found, if any, is inside items_dir.
 // a and b reach git as given: pass full shas or refs, never a verdict's text.
 func (e *Engine) CleanMerge(a, b string) (string, bool) {
-	tree, paths, _, err := e.mergeTree(a, b)
-	if err != nil {
-		return "", false
+	tree, paths, conflict, err := e.mergeTree(a, b)
+	if err != nil || (conflict && len(paths) == 0) {
+		return "", false // a conflict git names no path for is not clean
 	}
 	dir := strings.Trim(e.Adapter.ItemsDir, "/") + "/"
 	for _, p := range paths {
