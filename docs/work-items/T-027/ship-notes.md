@@ -1,3 +1,13 @@
+## Summary
+
+`factory pr` and `shipped.md` now carry a `## Decisions` section: the decision files the branch adds or changes against the merge-base, the proposed ones first, never drafting the pull request (D-046, proposed). The tests judge passed 45294c6 with no findings; the branch has no commits of its own outside `docs/work-items` since, so `/code-review` was not run again here.
+
+## Test plan
+
+`factory gate T-027` (make check and smoke pass at b04f036); `factory evidence T-027`: AC-1 to AC-3 pass at the head, red on the base.
+
+Gotchas: write a decision before `factory gate`; one added after makes the gate stale and the pull request a draft.
+
 ## Not checked
 
 - Paths in the Decisions list go through `cell` inside a code span: a decision file named with `|` shows a literal backslash, and one with a backtick breaks the span. Decision files are `D-NNN.md`; left as is.
