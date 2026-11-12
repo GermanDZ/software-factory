@@ -1,19 +1,17 @@
 ---
 judge: spec
-verdict: fail
-sha: 57466370577406110078c8388851db1618527d9a
+verdict: pass
+sha: e031004d5a365a108097ad7afc265b6cdc80acd6
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-1, AC-2, AC-3 |
-| 2 one session's worth | yes | a state or note, a status detail and the views; a plan can stage it |
-| 3 scope in and out | yes | Scope's last bullet |
-| 4 no open call | no | AC-1 against T-023's routes |
-| 5 within the vision | yes | |
+| 1 testable from outside | yes | AC-1 the state and next step `factory status` reads for a conflicting and a clean branch; AC-2 the behind-count in `status` and `status --json`, absent at the base's tip and with no gate record; AC-3 the run log's outcome (done or sent back) and the state after `factory step` |
+| 2 one session's worth | yes | a conflict reading beside T-023's `openPR`, a status detail and the views; a plan can stage the status detail apart |
+| 3 scope in and out | yes | Scope's bullets; the last names what is left out (rebasing, closing, a behind-only route, the forge's `mergeable`) |
+| 4 no open call | yes | the order against T-023 and the no-gate-record case are drafted in Notes as the agent's choice; a new state or a note on an existing one is left to the plan, and AC-1 holds either way |
+| 5 within the vision | yes | engine state graph and status, GitHub and plain git; derived on read, no schedule (vision's In scope and Out of scope) |
 
 ## Findings
 
-- 4 no open call, AC-1: an open pull request can conflict with the base and also hold unresolved review threads (T-023 AC-1, next sf-build) or a head no passing tests verdict covers (T-023 AC-4, reads built, next sf-judge-tests); AC-1 says the conflict reads next sf-ship and T-023 says otherwise, so a test of either fails on the other and the plan would reopen the order. Rewrite AC-1 to say which wins, the smallest being: "An item that would otherwise read shipped (open pull request, no unresolved thread, head covered by a passing tests verdict or no tests judge) whose branch conflicts with the base's tip reads a state whose next step is sf-ship ...", and add a Notes line saying why: the build and judge rounds end in a ship, whose step 2 merges the base anyway (T-023's openPR, internal/state/state.go on its branch, is where the check sits).
-- 1 testable from outside, AC-2: the outcome for an item with an open pull request and no gate record (a pull request opened by hand, or gate.md deleted) is not stated, so a test cannot tell right from wrong there; add "and shows nothing, or says no gate record, when there is none" (pick one).
-- 1 testable from outside, AC-3: "sent back when the merge brought code" no longer matches what routes to built: since D-041 a clean base merge keeps the tests verdict current, and only a resolution outside items_dir makes it stale; rewrite as "sent back when the conflict's resolution changed files outside items_dir and the item reads built (with the tests judge running)", so the test sets up the case the engine actually routes.
+None. The previous verdict's three findings are addressed: AC-1 now routes only an item that would otherwise read shipped, AC-2 states the no-gate-record case, and AC-3 sets up the conflict resolved outside items_dir that D-041 sends to built.
