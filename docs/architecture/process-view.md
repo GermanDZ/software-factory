@@ -58,7 +58,10 @@ sequenceDiagram
     opt an open pull request that still reads shipped
         E->>G: merge-tree --write-tree base branch (Engine.conflicted: exit 1 is conflicted, T-024)
     end
-    E-->>CLI: State{state, next, branch, pr, missing, waiting, notes}
+    opt an open pull request with work
+        E->>G: show branch:<items_dir>/<ID>/gate.md, rev-list --count <sha>..base (Engine.gateBehind)
+    end
+    E-->>CLI: State{state, next, branch, pr, missing, waiting, notes, gate_behind}
 ```
 
 `factory brief` then calls `brief.Build`, which reads the same engine and adds the item, plan and cited decisions with `git show`. Nothing is written.

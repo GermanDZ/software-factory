@@ -100,6 +100,11 @@ type State struct {
 	Waiting  []string `json:"waiting,omitempty"` // dependencies not done
 	Notes    []string `json:"notes,omitempty"`
 	Priority string   `json:"priority,omitempty"`
+	// GateBehind is how many of the base's commits the gate record's sha
+	// has not seen, for an item with an open pull request and work; 0
+	// when the gate ran at the base's tip or there is no usable record. A
+	// detail: it routes nothing (T-024).
+	GateBehind int `json:"gate_behind,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -464,6 +469,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 		if s.State == Shipped {
 			s.State = e.conflicted(&s, ref)
 		}
+		s.GateBehind = e.gateBehind(ref, id)
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
 		s.State = e.tested(&s, ref, id)
 	case work:
@@ -947,6 +953,37 @@ func (e *Engine) mergeTree(a, b string) (tree string, conflicts []string, err er
 		return "", nil, fmt.Errorf("git merge-tree %s %s: exit 1 with no conflicted path", a, b)
 	}
 	return f[0], conflicts, nil
+}
+
+// gateBehind is how many commits of the base the gate record at ref
+// (<items_dir>/<ID>/gate.md, its sha the merged head the gate ran at) has
+// not seen: git rev-list --count <sha>..<base>. A missing record, one that
+// does not parse, or a sha that is not 7 to 64 hex digits naming a commit
+// is 0, with no note: factory pr says when a record is stale or broken.
+func (e *Engine) gateBehind(ref, id string) int {
+	b, ok := e.Show(ref, e.Adapter.ItemsDir+"/"+id+"/gate.md")
+	if !ok {
+		return 0
+	}
+	var rec struct {
+		SHA string `yaml:"sha"`
+	}
+	if _, err := items.Frontmatter(b, &rec); err != nil {
+		return 0
+	}
+	sha := strings.ToLower(strings.TrimSpace(rec.SHA))
+	if !e.IsCommit(sha) {
+		return 0
+	}
+	out, err := git(e.Root, "rev-list", "--count", sha+"^{commit}.."+e.Adapter.Base)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 const maxConflictPaths = 10 // conflicted paths named in the note; the rest are counted

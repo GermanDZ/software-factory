@@ -656,11 +656,14 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 2. `commented`, `built`, `refuted` and `verified` keep their state when the branch also conflicts: each of those rounds ends in a ship, whose gate merges the base (D-044 §2).
 3. `factory step <ID>` (or `factory run`) runs `sf-ship` from `conflicted` (its `from` names it). Step 1's gate merges the base and stops on the conflict; the session resolves it, commits and runs the gate again. Step 2 reads `factory state`: a resolution only in `items_dir`, or with no tests judge, ships again and ends `shipped` (outcome `advanced`); with the judge running, a resolution outside `items_dir` makes the tests verdict stale (D-041 §2), the item reads `built`, and the runner logs `sent back` (ship's `back: [built]`, D-024), so the judge runs next.
 
+4. Whatever the state, an item with an open pull request and work carries how many of the base's commits its gate record has not seen: `Engine.gateBehind` reads `gate.md`'s `sha` on the branch and counts `git rev-list --count <sha>..<base>`. `factory status` shows `gate ran <n> commits behind <base>` after the pull request's URL, and `status --json` has `gate_behind`. At the base's tip, with no record, or with a sha that names no commit, neither shows. A base that moved without a conflict routes nothing; T-025 gates the base's tip.
+
 **Guarantees.** Read from git alone: no call to the forge beyond the pull request lookup every open pull request already has, and nothing stored. It routes; it blocks nothing, and the owner can still merge, or resolve on the forge. A git error never routes.
 
 **Tests.**
 
 - `internal/state/conflict_test.go` `TestAConflictWithTheBase` "T-024 AC-1: an item that would read shipped whose branch conflicts with the base's tip reads conflicted, next sf-ship, with no call to the forge; a clean one reads shipped"
+- `cmd/factory/gate_behind_test.go` `TestGateBehind` "T-024 AC-2: status and status --json show how many base commits an open pull request's gate record has not seen, and nothing at the base's tip, with no record, or with a sha that names no commit"
 - `internal/runner/runner_test.go` `TestAShipFromAConflict` "T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs"
 - `steps/steps_test.go` `TestTheShipStepStartsFromAConflict` "T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge"
 
