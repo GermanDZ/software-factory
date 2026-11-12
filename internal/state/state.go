@@ -612,21 +612,29 @@ func PushedHead(code string) string {
 }
 
 // CoversHead is what factory pr's Tests judge section says when a current
-// verdict covers the head whose code is at code. pr writes it and openPR
-// reads it, so the two cannot drift (T-023).
-func CoversHead(code string) string { return "It covers " + PushedHead(code) }
+// passing verdict, pinned at verdict, covers the head whose code is at
+// code. pr writes it and openPR reads it, so the two cannot drift (T-023).
+// Naming the verdict too means a new verdict, or a fail, is not read as
+// the pull request being up to date.
+func CoversHead(verdict, code string) string {
+	if len(verdict) > 7 {
+		verdict = verdict[:7]
+	}
+	return "at " + verdict + ": pass. It covers " + PushedHead(code)
+}
 
 var (
 	testsSectionRe = regexp.MustCompile(`(?m)^##[ \t]*Tests judge[ \t]*\r?$`)
 	nextSectionRe  = regexp.MustCompile(`(?m)^##[ \t]`)
-	coversRe       = regexp.MustCompile(`It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
+	coversRe       = regexp.MustCompile(`at ([0-9a-f]{7,64}): pass\. It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
 )
 
-// namesHead: the pull request's body, in its Tests judge section, says a
-// current verdict covers the head whose last commit outside items_dir is
-// ref's: factory pr has updated the pull request to it. The draft flag is
-// not read: a pull request drafted for a red gate has been updated too.
-func (e *Engine) namesHead(body, ref string) bool {
+// namesHead: the pull request's body, in its Tests judge section, says the
+// passing verdict at verdict covers the head whose last commit outside
+// items_dir is ref's: factory pr has updated the pull request to it. The
+// draft flag is not read: a pull request drafted for a red gate has been
+// updated too.
+func (e *Engine) namesHead(body, ref, verdict string) bool {
 	loc := testsSectionRe.FindStringIndex(body)
 	if loc == nil {
 		return false
@@ -636,11 +644,12 @@ func (e *Engine) namesHead(body, ref string) bool {
 		sec = sec[:n[0]]
 	}
 	m := coversRe.FindStringSubmatch(sec)
-	if m == nil {
+	verdict = strings.ToLower(strings.TrimSpace(verdict))
+	if m == nil || !strings.HasPrefix(verdict, m[1]) && !strings.HasPrefix(m[1], verdict) {
 		return false
 	}
 	out, err := git(e.Root, "rev-list", "-1", ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
-	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), m[1])
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), m[2])
 }
 
 // openPR is the state of an item with work whose pull request is open
@@ -660,7 +669,8 @@ func (e *Engine) openPR(s *State, pr *PR, ref, name, id string, named bool) Name
 		if n != Verified {
 			return n
 		}
-		if !e.namesHead(pr.Body, ref) {
+		v, _ := e.Verdict(ref, id, "tests")
+		if !e.namesHead(pr.Body, ref, v.SHA) {
 			s.Notes = append(s.Notes, "the pull request does not name this head yet: factory pr updates it")
 			return Verified
 		}
@@ -694,6 +704,7 @@ func Answer(body string) bool {
 const (
 	maxThreadNotes = 10   // unrouted threads carried as notes; the rest are on the pull request
 	maxCommentText = 1000 // bytes of a comment's text in a note
+	maxThreadText  = 4000 // bytes of a thread's comments in its note
 )
 
 // reviewed is the state of an open pull request that would read shipped:
@@ -708,7 +719,9 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 	threads, err := e.LookupThreads(pr.Number)
 	if err != nil {
 		s.Notes = append(s.Notes, "review threads lookup failed: "+err.Error())
-		return Shipped
+		if len(threads) == 0 {
+			return Shipped
+		}
 	}
 	if len(threads) == 0 {
 		return Shipped
@@ -734,7 +747,7 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 		for _, c := range t.Comments[last+1:] {
 			said = append(said, c.Author+": "+oneLine(c.Body, c.URL))
 		}
-		unrouted = append(unrouted, "review thread "+t.ID+" at "+at+": "+strings.Join(said, "; "))
+		unrouted = append(unrouted, "review thread "+t.ID+" at "+at+": "+cut(strings.Join(said, "; "), maxThreadText, t.Comments[len(t.Comments)-1].URL))
 	}
 	s.Notes = append(s.Notes, fmt.Sprintf("review threads: %d open, %d answered", len(threads), answered))
 	if len(unrouted) == 0 {
@@ -754,15 +767,18 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 // oneLine is a comment's text on one line, cut at maxCommentText bytes
 // (on a rune boundary) with its URL.
 func oneLine(body, url string) string {
-	t := strings.Join(strings.Fields(body), " ")
-	if len(t) <= maxCommentText {
+	return cut(strings.Join(strings.Fields(body), " "), maxCommentText, url)
+}
+
+// cut is t cut at n bytes on a rune boundary, then "… (url)".
+func cut(t string, n int, url string) string {
+	if len(t) <= n {
 		return t
 	}
-	cut := maxCommentText
-	for cut > 0 && !utf8.RuneStart(t[cut]) {
-		cut--
+	for n > 0 && !utf8.RuneStart(t[n]) {
+		n--
 	}
-	return t[:cut] + "… (" + url + ")"
+	return t[:n] + "… (" + url + ")"
 }
 
 // findingNotes are a verdict's findings as notes: at most maxFindingNotes,
@@ -1081,7 +1097,7 @@ const threadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes { id isResolved path line originalLine
-          comments(last: 100) { totalCount nodes { author { login } authorAssociation body url } } }
+          comments(last: 100) { totalCount nodes { author { login } authorAssociation state body url } } }
       }
     }
   }
@@ -1127,6 +1143,7 @@ func GitHubThreads(root string) ThreadLookup {
 											Login string `json:"login"`
 										} `json:"author"`
 										Association string `json:"authorAssociation"`
+										State       string `json:"state"`
 										Body        string `json:"body"`
 										URL         string `json:"url"`
 									} `json:"nodes"`
@@ -1153,7 +1170,9 @@ func GitHubThreads(root string) ThreadLookup {
 				t.Line = *n.OriginalLine
 			}
 			for _, c := range n.Comments.Nodes {
-				if !slices.Contains(trustedAuthors, c.Association) {
+				// A pending review's comments are the reviewer's draft, which
+				// the API shows its own author: not written until submitted.
+				if !slices.Contains(trustedAuthors, c.Association) || c.State == "PENDING" {
 					continue
 				}
 				author := "ghost"
@@ -1172,8 +1191,9 @@ func GitHubThreads(root string) ThreadLookup {
 			}
 		}
 		if resp.Data.Repository.PullRequest.ReviewThreads.PageInfo.HasNextPage {
-			// Threads past the first 100 are unread: route, never read shipped.
-			threads = append(threads, Thread{ID: "(more)", Comments: []Comment{{Author: "factory", Body: "more than 100 review threads: only the first 100 were read; read the rest on the pull request"}}})
+			// Resolved threads count toward the 100, so this says nothing
+			// about the unresolved ones: a note, not a route.
+			return threads, fmt.Errorf("more than 100 review threads, resolved ones included: only the first 100 were read")
 		}
 		return threads, nil
 	}

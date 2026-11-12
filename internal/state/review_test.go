@@ -54,7 +54,7 @@ func TestAnOpenPullRequest(t *testing.T) {
 	t.Run("T-023 AC-5: with the tests judge running, an open pull request whose head no passing verdict covers reads built, next sf-judge-tests, whatever its threads", func(t *testing.T) {
 		r := builtRepo(t)
 		r.git("push", "-q")
-		body := prBody(CoversHead(r.codeHead()) + ": outside docs/work-items, the branch's own change is the one judged.")
+		body := prBody(CoversHead(r.codeHead(), r.codeHead()) + ": outside docs/work-items, the branch's own change is the one judged.")
 		s := r.state(r.parsedPR("", &body), "T-7")
 		if s.State != Built || s.Next != "sf-judge-tests" || s.PR != "u9" || !hasNote(s, "no tests verdict at the branch's head") {
 			t.Fatalf("open pull request, no verdict: %+v", s)
@@ -65,7 +65,7 @@ func TestAnOpenPullRequest(t *testing.T) {
 		judge(r, testsVerdict("pass", old))
 		r.write("x.go", "package x\n\nfunc X() int { return 2 }\n")
 		r.commit("fix(x): after review (T-7)")
-		body = prBody(CoversHead(r.codeHead()) + ".")
+		body = prBody(CoversHead(old, r.codeHead()) + ".")
 		if s := r.state(r.parsedPR("", &body), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, "stale") {
 			t.Fatalf("open pull request, stale pass: %+v", s)
 		}
@@ -91,7 +91,8 @@ func TestAnOpenPullRequest(t *testing.T) {
 		old := r.codeHead()
 		r.write("x.go", "package x\n\nfunc X() int { return 1 } // reviewed\n")
 		r.commit("fix(x): review (T-7)")
-		judge(r, testsVerdict("pass", r.out("rev-parse", "HEAD")))
+		judged := r.out("rev-parse", "HEAD")
+		judge(r, testsVerdict("pass", judged))
 		code := r.codeHead()
 		if code == old {
 			t.Fatal("the fixture's code head did not move")
@@ -99,9 +100,11 @@ func TestAnOpenPullRequest(t *testing.T) {
 
 		for _, c := range []struct{ what, body string }{
 			{"an empty body", ""},
-			{"a body naming an older head", prBody(CoversHead(old) + ".")},
+			{"a body naming an older head", prBody(CoversHead(judged, old) + ".")},
+			{"a body naming the head with an older verdict", prBody(CoversHead(old, code) + ".")},
+			{"a draft's body naming the head with a failing verdict", prBody("docs/work-items/T-7/judgments/tests.md at " + judged[:7] + ": fail. It covers " + PushedHead(code) + ".")},
 			{"a draft's body naming no covering verdict", prBody("No tests verdict covers the pushed head (its code at " + code[:7] + "): no tests verdict.")},
-			{"the phrase outside the Tests judge section", "## Notes\n\n" + CoversHead(code) + "\n\n" + prBody("No tests verdict covers it.")},
+			{"the phrase outside the Tests judge section", "## Notes\n\n" + CoversHead(judged, code) + "\n\n" + prBody("No tests verdict covers it.")},
 		} {
 			body := c.body
 			s := r.state(r.parsedPR("", &body), "T-7")
@@ -110,7 +113,7 @@ func TestAnOpenPullRequest(t *testing.T) {
 			}
 		}
 
-		body := prBody(CoversHead(code) + ": outside docs/work-items, the branch's own change is the one judged.")
+		body := prBody(CoversHead(judged, code) + ": outside docs/work-items, the branch's own change is the one judged.")
 		s := r.state(r.parsedPR("", &body), "T-7")
 		if s.State != Shipped || s.Next != "merge" || s.PR != "u9" {
 			t.Fatalf("a body naming the covered head: %+v", s)
@@ -119,7 +122,7 @@ func TestAnOpenPullRequest(t *testing.T) {
 		// items_dir), still name the same head.
 		r.write("docs/work-items/T-7/gate.md", "gate\n")
 		r.commit("docs(T-7): gate")
-		body = prBody("It covers the pushed head (its code at " + code + ").")
+		body = prBody("tests.md at " + judged + ": pass. It covers the pushed head (its code at " + code + ").")
 		if s := r.state(r.parsedPR("", &body), "T-7"); s.State != Shipped {
 			t.Fatalf("a full sha, a record after it: %+v", s)
 		}
@@ -155,10 +158,11 @@ func TestAnOpenPullRequest(t *testing.T) {
 func shippedRepo(t *testing.T) (*repo, string) {
 	t.Helper()
 	r := builtRepo(t)
-	r.write(testsPath, testsVerdict("pass", r.out("rev-parse", "HEAD")))
+	judged := r.out("rev-parse", "HEAD")
+	r.write(testsPath, testsVerdict("pass", judged))
 	r.commit("docs(T-7): tests judged")
 	r.git("push", "-q")
-	return r, prBody(CoversHead(r.codeHead()) + ".")
+	return r, prBody(CoversHead(judged, r.codeHead()) + ".")
 }
 
 // threadsEngine is parsedPR with a thread lookup answering threads for

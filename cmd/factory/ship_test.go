@@ -1206,7 +1206,7 @@ func TestPR(t *testing.T) {
 		code := claimGit(wt, "rev-parse", "HEAD~2")
 		_, sec, _ := strings.Cut(shipRead(t, bodyFile), "## Tests judge\n")
 		sec, _, _ = strings.Cut(sec, "\n## ")
-		if want := state.CoversHead(code); !strings.Contains(sec, want) {
+		if want := state.CoversHead(code, code); !strings.Contains(sec, want) {
 			t.Errorf("the Tests judge section lacks %q:\n%s", want, sec)
 		}
 	})

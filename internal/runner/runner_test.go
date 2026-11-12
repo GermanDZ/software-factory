@@ -505,7 +505,7 @@ func TestTheJudgeOnAnOpenPullRequest(t *testing.T) {
 			sh(t, dir, "git", "switch", "-q", "--detach", "main")
 			body := ""
 			if c.names {
-				body = "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code))) + ".\n"
+				body = "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
 			}
 			fake := filepath.Join(root, "claude")
 			if err := os.WriteFile(fake, []byte(fakeJudge(c.verdict)), 0o755); err != nil {
@@ -618,7 +618,7 @@ func TestAReviewRound(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		next := "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code))) + ".\n"
+		next := "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
 		body := ""
 		if names {
 			body = next
