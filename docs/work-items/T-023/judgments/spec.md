@@ -1,19 +1,20 @@
 ---
 judge: spec
 verdict: fail
-sha: acb9658f340faa0b243d3416f3dd73624738bc72
+sha: 4a9228bd971e8a465b76eaa141875e94f1f5b7e5
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-4 |
-| 2 one session's worth | yes | a plan can stage AC-4 (re-judge an open pull request) before AC-1 to AC-3 (threads) |
-| 3 scope in and out | yes | Scope |
-| 4 no open call | no | AC-1, AC-3, AC-4 |
-| 5 within the vision | yes | GitHub is the vision's forge; nothing blocks or orchestrates |
+| 1 testable from outside | yes | every AC-n is a state, a status line, a brief or a rendered step, reachable with a fake gh |
+| 2 one session's worth | yes | a plan can stage AC-5 and AC-6 (re-judge an open pull request) before AC-1 to AC-4 (threads) |
+| 3 scope in and out | no | Scope bullet 2, Notes bullet 3 |
+| 4 no open call | no | AC-4, AC-6 |
+| 5 within the vision | yes | GitHub is the vision's forge; nothing blocks, gates or orchestrates |
+
+The earlier findings (how the route ends, which wins between threads and an uncovered head, what a covered open pull request reads) are answered by AC-2, AC-5 and AC-6.
 
 ## Findings
 
-- 4 no open call, AC-1 and AC-3: nothing says how the item leaves the review state. A thread answered without a change stays unresolved by AC-3, and a thread answered with a commit stays unresolved too unless the plan has the session resolve it, so after the fix is pushed AC-1 still reads "at least one unresolved thread" and sends the item to sf-build again: the build never reaches `built`, the judge never runs, and `factory step`/`run` retries the build as stuck. Since the owner and the sessions are one account, author cannot tell an answer from a new comment. Smallest rewrite: say in AC-1 which unresolved threads route, for example "an unresolved thread whose last comment is not a session's answer (a reply that names a commit or says why nothing changes, in a form the plan fixes)", and add that a thread whose last comment is such an answer is counted by factory status as answered and does not route; or record in Notes which fact ends the route and leave its form to the plan.
-- 4 no open call, AC-1 and AC-4: the item does not say which wins when an open pull request has both unresolved threads and a head no passing tests verdict covers (the common case right after a fix push). Smallest rewrite: add to AC-1 or AC-4 the order, for example "a head no passing verdict covers reads built whatever its threads; threads route only when a passing verdict covers the head".
-- 1 testable from outside, AC-4: the outcome after the judge passes is undefined. AC-4 counts the judge step done "at verified", yet an open pull request whose head a passing verdict covers reads `shipped` today and the item does not say it changes; if it reads `shipped`, `verified` is never reached with a pull request open, and the ship step that Scope says runs `factory pr` to update the same pull request (and lift its draft, D-024 §1) never starts. Smallest rewrite: state in AC-4 what that pull request reads, for example "with a passing verdict at the head and the pull request still a draft or its tests-judge section naming an older head, it reads verified, next sf-ship; once factory pr has updated it, shipped", and add `shipped` to what counts the judge step done if that is the intent.
+- 4 no open call, AC-4 and AC-6: AC-6 says where the judge step counts done, but not the two other steps the new state changes, and `runner.Step` resumes and then calls stuck any step that ends at a state outside its `to` and `back` (internal/runner/runner.go:222-239). A build started at the review state whose session answers every thread with "nothing changes" (AC-2, AC-4) ends at `shipped`, not `built` (`steps/build.md` `to: [built]`), and a ship started at `verified` that ends at the review state (AC-6, a thread written meanwhile) is outside `steps/ship.md`'s `to: [shipped, done]`; `factory run` would retry both as stuck. Smallest rewrite: add to AC-6 (or a new AC-7) "factory step <ID> from the review state counts the build done at built or shipped, and from verified counts the ship done at shipped or the review state", or draft in Notes which steps' `to`/`back` gain which states and leave the names to the plan.
+- 3 scope in and out, Scope bullet 2 and Notes bullet 3: both still cite AC-3 for what the build step tells the session ("says what to do with a thread (AC-3)", "AC-3 is prose for the session, never a check in the engine"), but after the revision that criterion is AC-4 and AC-3 is the brief. Smallest rewrite: change both references to AC-4.
