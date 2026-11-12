@@ -58,6 +58,7 @@ flowchart LR
 | 20 | A session files a work item through the factory | `runner`, `brief`, `steps` (item), `cmd/factory` | D-005, D-035 |
 | 21 | An item's criteria are judged before a plan is spent on it | `state`, `adapter`, `runner`, `brief`, `steps` (judge-spec, revise-item) | D-005, D-036, D-037, D-038 |
 | 22 | A repository runs a step on another model, and a judge is never below its work | `adapter`, `brief`, `steps`, `runner`, `cmd/factory` | D-006, D-040 |
+| 23 | A review thread on an open pull request sends the item back to the build | `state`, `cmd/factory`, `brief`, `runner`, `steps` (build, ship) | D-042, D-043 |
 
 ## 1. The owner asks what is in flight and what is next
 
