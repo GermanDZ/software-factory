@@ -30,6 +30,25 @@ type gate struct{}
 
 func (gate) Name() string   { return "gate" }
 func (gate) Source() Source { return BuiltIn }
+func (gate) Args() Args     { return Args{Check: checkGate, Usage: "<ID> | --base"} }
+
+// baseFlag is gate's argument for the base's tip instead of an item (T-025).
+const baseFlag = "--base"
+
+// checkGate takes exactly one argument: --base, which names no item, or a
+// work item id, which names it.
+func checkGate(args []string) (string, error) {
+	if len(args) != 1 {
+		return "", errors.New("gate takes one item id, or --base")
+	}
+	if args[0] == baseFlag {
+		return "", nil
+	}
+	if !IDRe.MatchString(args[0]) {
+		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12) nor --base", args[0])
+	}
+	return args[0], nil
+}
 
 // gateTail is how many of the command's last output lines the record keeps.
 const gateTail = 30
@@ -105,7 +124,17 @@ func runShell(env Env, dir, line string) (output, result string, exit int, err e
 }
 
 func (gate) Run(env Env) error {
+	if len(env.Args) == 1 && env.Args[0] == baseFlag {
+		return gateBase(env)
+	}
 	id, a := env.Vars.ID, env.Engine.Adapter
+	// A Check lets an id the engine does not know through; say what the
+	// engine says, as gate did before it took --base.
+	if env.State.ID == "" {
+		if _, err := env.Engine.Of(id); err != nil {
+			return err
+		}
+	}
 	wt, err := itemWorktree(env)
 	if err != nil {
 		return err
