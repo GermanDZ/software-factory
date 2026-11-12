@@ -10,6 +10,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // pr is the built-in pr <ID> (D-007 §1, D-021 §4, §5): in the item's own
@@ -366,7 +367,7 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		}
 		return s
 	}
-	h := "the pushed head (its code at " + short(code) + ")"
+	h := state.PushedHead(code)
 	v, found := e.Verdict(head, id, "tests")
 	sha := strings.ToLower(strings.TrimSpace(v.SHA))
 	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
@@ -392,8 +393,10 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		text = fmt.Sprintf("%s at %s (%s). It does not cover %s: %s.\n", rel, cell(short(sha)), cell(verdict), h, named)
 		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
 	}
+	// For a pass the engine reads CoversHead back to tell that pr has named this head (T-023).
 	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
 	if verdict == "pass" {
+		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
 		return text, true, ""
 	}
 	if verdict == "fail" {

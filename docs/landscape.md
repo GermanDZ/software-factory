@@ -91,7 +91,7 @@ Ona's factory is weaker than this one on evidence (no criteria named by tests, n
 
 | After the pull request opens | Ona | Here today | Gap |
 |---|---|---|---|
-| Review comments | each open thread starts the builder again | the engine asks the forge for `number,state,url` (`GitHubPR`, `internal/state/state.go`); `shipped` has one next step, the merge, and D-024 left standing that an open pull request keeps an item `shipped` whatever is pushed | no route (T-023) |
+| Review comments | each open thread starts the builder again | the engine asks the forge for `number,state,url` (`GitHubPR`, `internal/state/state.go`); `shipped` has one next step, the merge, and D-024 left standing that an open pull request keeps an item `shipped` whatever is pushed | `commented`: an unanswered thread routes the item to the build, and the fix goes to the tests judge (T-023, D-043) |
 | A pull request that goes stale | the shepherd rebases and fixes | nothing reads whether the branch still merges into the base, or how far the base has moved since the gate ran | no route (T-024) |
 | The base after a merge | post-merge verification files a bug | the gate of record runs locally on the branch (D-022), each against the base of its day; GitHub Actions starts no job; two green branches can make a red base and nothing runs there | not checked (T-025) |
 | Where found work goes | every loop ends in "file an issue" | T-003, the step that files an item, was last but three in D-019's order; "work the agents file" has been under "not yet" since the first read | intake is last (T-003 moved up) |

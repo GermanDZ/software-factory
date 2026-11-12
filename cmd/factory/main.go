@@ -116,11 +116,7 @@ func run(args []string) error {
 		}
 		return printTools(*asJSON || *j, tools.New(a, os.Getenv("PATH"), commands).List())
 	}
-	var lookup state.PRLookup
-	if !*offline {
-		lookup = state.GitHubPR(*repo)
-	}
-	e, err := state.New(*repo, a, lookup)
+	e, err := newEngine(*repo, a, *offline)
 	if err != nil {
 		return err
 	}
@@ -130,7 +126,7 @@ func run(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		return state.New(*repo, a, lookup)
+		return newEngine(*repo, a, *offline)
 	}
 
 	switch rest[0] {
@@ -533,4 +529,22 @@ func print(asJSON bool, list []state.State) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.State, s.Next, s.Branch, strings.Join(detail, "; "))
 	}
 	return w.Flush()
+}
+
+// newEngine reads the repository with the forge's lookups: the pull
+// request of each branch unless offline, whatever forge says, and the
+// review threads of an open one only online with forge github (T-023).
+func newEngine(repo string, a *adapter.Adapter, offline bool) (*state.Engine, error) {
+	var lookup state.PRLookup
+	if !offline {
+		lookup = state.GitHubPR(repo)
+	}
+	e, err := state.New(repo, a, lookup)
+	if err != nil {
+		return nil, err
+	}
+	if !offline && a.Forge == "github" {
+		e.LookupThreads = state.GitHubThreads(repo)
+	}
+	return e, nil
 }

@@ -320,3 +320,44 @@ func TestTheInceptionStepAsksForASmokeCommand(t *testing.T) {
 		}
 	})
 }
+
+func TestTheBuildAnswersReviewThreads(t *testing.T) {
+	t.Run("T-023 AC-4: the rendered build step tells a session sent back by review to answer each thread with factory: fixed in <sha> or factory: no change: <reason>, and to leave resolving to the reviewer", func(t *testing.T) {
+		s, err := Get("sf-build")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(s.From, "commented") || !slices.Equal(s.To, []string{"built", "shipped"}) {
+			t.Errorf("the build step's from %v and to %v: want commented in from, to [built shipped]", s.From, s.To)
+		}
+		out, err := s.Render(Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items", Forge: "github",
+			Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "Merge it.",
+			Tool: func(n string, args ...string) string { return "`factory " + n + " T-7`" }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		flat := strings.Join(strings.Fields(out), " ")
+		for _, want := range []string{
+			"If the item reads `commented`",
+			"`factory: fixed in <sha>`",
+			"`factory: no change: <reason>`",
+			"addPullRequestReviewThreadReply",
+			"Never resolve a thread: the reviewer does",
+			"Don't push",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("the rendered build step lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(flat, "resolveReviewThread") {
+			t.Errorf("the build step names resolveReviewThread:\n%s", out)
+		}
+		ship, err := Get("sf-ship")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(ship.To, "commented") {
+			t.Errorf("the ship step's to %v lacks commented", ship.To)
+		}
+	})
+}
