@@ -1,16 +1,16 @@
 ---
 tool: gate
 command: make check
-sha: 6b21af955a2b52480dc0e0347c9ba1db7c3c0600
+sha: a8035f900bd057f9dc2b4bfe25d695fff6ace31c
 result: pass
 exit: 0
-tree: e47b6b88ea98f073bce4bbdea1a0cae5624dfb3e
+tree: 42f6d11c720798c3cbf21c1a2a64bd9a044e1ff3
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 1a44573a04242a4dac4e4d3f688634d7445090ccc1279f17bc319d3dcdb4881d
+log_sha256: dae497c8d562d703fbd60474ae0b8d098729a8d2a0888d9e84061fc7c3bdcbc3
 signed: "no"
 smoke_command: make smoke
-smoke_sha: 6b21af955a2b52480dc0e0347c9ba1db7c3c0600
+smoke_sha: a8035f900bd057f9dc2b4bfe25d695fff6ace31c
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
@@ -19,28 +19,28 @@ smoke_log_sha256: 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7
 
 # Gate: pass
 
-`make check` at 6b21af955a2b52480dc0e0347c9ba1db7c3c0600, exit 0. The full output is gate.log, sha256 1a44573a04242a4dac4e4d3f688634d7445090ccc1279f17bc319d3dcdb4881d. The last 14 lines of it:
+`make check` at a8035f900bd057f9dc2b4bfe25d695fff6ace31c, exit 0. The full output is gate.log, sha256 dae497c8d562d703fbd60474ae0b8d098729a8d2a0888d9e84061fc7c3bdcbc3. The last 14 lines of it:
 
 ```
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	179.314s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.311s
-ok  	github.com/GermanDZ/software-factory/internal/brief	9.231s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.927s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.297s
-ok  	github.com/GermanDZ/software-factory/internal/runner	22.335s
-ok  	github.com/GermanDZ/software-factory/internal/state	31.449s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.567s
-ok  	github.com/GermanDZ/software-factory/steps	0.266s
-ok  	github.com/GermanDZ/software-factory/tools/bench	15.279s
-ok  	github.com/GermanDZ/software-factory/tools/process	2.800s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	190.003s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.348s
+ok  	github.com/GermanDZ/software-factory/internal/brief	9.087s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.956s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.335s
+ok  	github.com/GermanDZ/software-factory/internal/runner	37.888s
+ok  	github.com/GermanDZ/software-factory/internal/state	47.298s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.642s
+ok  	github.com/GermanDZ/software-factory/steps	0.284s
+ok  	github.com/GermanDZ/software-factory/tools/bench	15.217s
+ok  	github.com/GermanDZ/software-factory/tools/process	3.008s
 go build -o bin/factory ./cmd/factory
 ```
 
 ## Smoke
 
-`make smoke` at 6b21af955a2b52480dc0e0347c9ba1db7c3c0600: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
+`make smoke` at a8035f900bd057f9dc2b4bfe25d695fff6ace31c: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.
