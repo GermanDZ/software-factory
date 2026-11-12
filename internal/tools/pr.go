@@ -17,7 +17,8 @@ import (
 // pr is the built-in pr <ID> (D-007 §1, D-021 §4, §5): in the item's own
 // worktree it builds the pull request's body (the repository's template,
 // the session's ship-notes.md, the decisions the branch adds or changes,
-// the evidence table, the gate record and Not checked), pushes the branch and opens or updates its pull request,
+// the evidence table, the gate record, the smoke, the tests verdict and
+// Not checked), pushes the branch and opens or updates its pull request,
 // or with forge none commits the body as shipped.md and pushes. It never
 // refuses for a red result: it opens a draft and says why.
 type pr struct{}
@@ -431,13 +432,13 @@ func splitNotChecked(notes string) (string, []string) {
 }
 
 // statusLine is a decision's **status**: line (the decision template's).
-var statusLine = regexp.MustCompile(`(?im)^\*\*status\*\*:[ \t]*(.*?)[ \t]*$`)
+var statusLine = regexp.MustCompile(`(?im)^\*\*status\*\*:[ \t]*(.*?)[ \t\r]*$`)
 
 // decisionsSection is the body's Decisions section (T-027, D-046): every
-// file under the adapter's decisions directory that the branch adds or
+// .md file under the adapter's decisions directory that the branch adds or
 // changes against its merge-base with the base, with its first line and
-// its status read at head, the proposed ones first, each list sorted by
-// path. It reads no sha or date, so it changes only with the branch's own
+// its status read at head, the proposed ones first, those with no status
+// line last, each list sorted by path. It reads no sha or date, so it changes only with the branch's own
 // decisions (D-024 §2), and it never drafts nor refuses (D-001).
 func decisionsSection(env Env, wt, head string) string {
 	a := env.Engine.Adapter
@@ -450,12 +451,14 @@ func decisionsSection(env Env, wt, head string) string {
 	dir := strings.Trim(a.Decisions, "/")
 	out, err := git(wt, "diff", "--no-renames", "--name-status", "-z", a.Base+"..."+head, "--", dir+"/")
 	if err != nil {
-		return fmt.Sprintf("The decisions could not be read: %s.\n\n", cell(strings.TrimSpace(err.Error())))
+		// git's error names the head's sha; the body must not (D-024 §2).
+		fmt.Fprintf(env.Stderr, "pr: the decisions could not be read: %v\n", err)
+		return fmt.Sprintf("The decisions could not be read: git could not diff %s against its merge-base with the base.\n\n", cell(dir+"/"))
 	}
 	var paths []string
 	f := strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
 	for i := 0; i+1 < len(f); i += 2 {
-		if f[i] == "A" || f[i] == "M" {
+		if (f[i] == "A" || f[i] == "M") && strings.HasSuffix(f[i+1], ".md") {
 			paths = append(paths, f[i+1])
 		}
 	}
@@ -463,22 +466,25 @@ func decisionsSection(env Env, wt, head string) string {
 		return fmt.Sprintf("No decision changed: the branch adds or changes no file under %s/.\n\n", cell(dir))
 	}
 	sort.Strings(paths)
-	var proposed, rest []string
+	var proposed, rest, unread []string
 	for _, p := range paths {
-		title, status := "", "no status line"
+		title, status, known := "", "no status line", false
 		if b, err := git(wt, "show", head+":"+p); err == nil {
 			first, _, _ := strings.Cut(string(b), "\n")
 			title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(first), "# "))
 			if m := statusLine.FindStringSubmatch(string(b)); m != nil && m[1] != "" {
-				status = m[1]
+				status, known = m[1], true
 			}
 		} else {
 			status = "unreadable at the head"
 		}
 		line := fmt.Sprintf("- `%s`: %s (%s)", cell(p), cell(title), cell(status))
-		if strings.HasPrefix(strings.ToLower(status), "proposed") {
+		switch {
+		case !known:
+			unread = append(unread, line)
+		case strings.HasPrefix(strings.ToLower(status), "proposed"):
 			proposed = append(proposed, line)
-		} else {
+		default:
 			rest = append(rest, line)
 		}
 	}
@@ -488,6 +494,9 @@ func decisionsSection(env Env, wt, head string) string {
 	}
 	if len(rest) > 0 {
 		text += "Added or changed, not proposed:\n\n" + strings.Join(rest, "\n") + "\n\n"
+	}
+	if len(unread) > 0 {
+		text += "Status not read (no `**status**:` line):\n\n" + strings.Join(unread, "\n") + "\n\n"
 	}
 	return text
 }
