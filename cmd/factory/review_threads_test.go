@@ -29,13 +29,21 @@ func reviewGH(t *testing.T, body string, threads []map[string]any) (env []string
 	return reviewGHMore(t, body, threads, false)
 }
 
-// reviewGHMore is reviewGH with the threads' hasNextPage set to more.
+// reviewGHMore is reviewGH with, when more, the threads split into two
+// pages, printed one after the other as gh api graphql --paginate does.
 func reviewGHMore(t *testing.T, body string, threads []map[string]any, more bool) (env []string, logFile string) {
 	t.Helper()
 	d := toolsPathDir(t, map[string]string{"gh": reviewFakeGH})
 	s := t.TempDir()
 	prs, _ := json.Marshal([]map[string]any{{"number": 9, "state": "OPEN", "url": "https://example.com/pr/9", "body": body}})
-	resp, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"pageInfo": map[string]any{"hasNextPage": more}, "nodes": threads}}}}})
+	page := func(nodes []map[string]any, next bool) []byte {
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"pageInfo": map[string]any{"hasNextPage": next, "endCursor": "c1"}, "nodes": nodes}}}}})
+		return b
+	}
+	resp := page(threads, false)
+	if more && len(threads) > 1 {
+		resp = append(append(page(threads[:1], true), '\n'), page(threads[1:], false)...)
+	}
 	for p, b := range map[string][]byte{"prs": prs, "threads": resp} {
 		if err := os.WriteFile(filepath.Join(s, p), b, 0o644); err != nil {
 			t.Fatal(err)
@@ -99,7 +107,7 @@ func TestReviewThreadsOnTheBinary(t *testing.T) {
 				t.Errorf("T-1's row lacks %q:\n%s", want, out)
 			}
 		}
-		if log := shipRead(t, logFile); !strings.Contains(log, "api graphql") || !strings.Contains(log, "number=9") || !strings.Contains(log, "reviewThreads") {
+		if log := shipRead(t, logFile); !strings.Contains(log, "api graphql") || !strings.Contains(log, "number=9") || !strings.Contains(log, "reviewThreads") || !strings.Contains(log, "--paginate") {
 			t.Errorf("the threads were not asked for pull request 9:\n%s", log)
 		}
 
@@ -109,7 +117,7 @@ func TestReviewThreadsOnTheBinary(t *testing.T) {
 			t.Errorf("every open thread answered: %s", out)
 		}
 
-		// More than 100 threads is a note; a thread whose last 100 comments
+		// Every page of threads is read; a thread whose last 100 comments
 		// are all a stranger's routes, unread.
 		flooded := reviewThread("PRRT_f", "a/one.go", 2, false, [2]string{"stranger", "spam"})
 		flooded["comments"].(map[string]any)["totalCount"] = 150
@@ -119,8 +127,8 @@ func TestReviewThreadsOnTheBinary(t *testing.T) {
 			note    string
 			want    string
 		}{
-			// Resolved threads count toward the 100: a note, not a route.
-			{true, reviewThreads[1:4], "review threads lookup failed: more than 100 review threads", "shipped"},
+			// Every page is read: the unanswered thread is on the second.
+			{true, []map[string]any{reviewThreads[1], reviewThreads[0]}, "review thread PRRT_a at a/one_test.go:1", "commented"},
 			{false, append(slices.Clone(reviewThreads[1:4]), flooded), "review thread PRRT_f at a/one.go:2: factory: 150 comments, none of the last 1", "commented"},
 		} {
 			env, _ = reviewGHMore(t, body, c.threads, c.more)

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os/exec"
 	"regexp"
@@ -719,9 +720,7 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 	threads, err := e.LookupThreads(pr.Number)
 	if err != nil {
 		s.Notes = append(s.Notes, "review threads lookup failed: "+err.Error())
-		if len(threads) == 0 {
-			return Shipped
-		}
+		return Shipped
 	}
 	if len(threads) == 0 {
 		return Shipped
@@ -1089,13 +1088,14 @@ func git(dir string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// threadsQuery reads a pull request's review threads: the first 100, with
-// the last 100 comments of each, so the newest comment is always read.
-const threadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
+// threadsQuery reads a pull request's review threads, 100 a page (gh's
+// --paginate follows endCursor), with the last 100 comments of each, so the
+// newest comment is always read.
+const threadsQuery = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      reviewThreads(first: 100) {
-        pageInfo { hasNextPage }
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
         nodes { id isResolved path line originalLine
           comments(last: 100) { totalCount nodes { author { login } authorAssociation state body url } } }
       }
@@ -1108,13 +1108,47 @@ const threadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
 // answer from anyone else answers nothing (D-043 §6).
 var trustedAuthors = []string{"OWNER", "MEMBER", "COLLABORATOR"}
 
+// page is one page of threadsQuery's answer.
+type page struct {
+	Data struct {
+		Repository struct {
+			PullRequest struct {
+				ReviewThreads struct {
+					PageInfo struct {
+						HasNextPage bool `json:"hasNextPage"`
+					} `json:"pageInfo"`
+					Nodes []struct {
+						ID           string `json:"id"`
+						IsResolved   bool   `json:"isResolved"`
+						Path         string `json:"path"`
+						Line         *int   `json:"line"`
+						OriginalLine *int   `json:"originalLine"`
+						Comments     struct {
+							TotalCount int `json:"totalCount"`
+							Nodes      []struct {
+								Author *struct {
+									Login string `json:"login"`
+								} `json:"author"`
+								Association string `json:"authorAssociation"`
+								State       string `json:"state"`
+								Body        string `json:"body"`
+								URL         string `json:"url"`
+							} `json:"nodes"`
+						} `json:"comments"`
+					} `json:"nodes"`
+				} `json:"reviewThreads"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	} `json:"data"`
+}
+
 // GitHubThreads lists a pull request's unresolved review threads with gh
 // api graphql, run from root so gh resolves {owner} and {repo} (T-023).
 // Comments by authors outside trustedAuthors are dropped, and a thread left
 // with none is not listed.
 func GitHubThreads(root string) ThreadLookup {
 	return func(number int) ([]Thread, error) {
-		cmd := exec.Command("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+strconv.Itoa(number), "-f", "query="+threadsQuery)
+		cmd := exec.Command("gh", "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+strconv.Itoa(number), "-f", "query="+threadsQuery)
 		cmd.Dir = root
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -1122,81 +1156,58 @@ func GitHubThreads(root string) ThreadLookup {
 		if err != nil {
 			return nil, fmt.Errorf("gh api graphql: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
-		var resp struct {
-			Data struct {
-				Repository struct {
-					PullRequest struct {
-						ReviewThreads struct {
-							PageInfo struct {
-								HasNextPage bool `json:"hasNextPage"`
-							} `json:"pageInfo"`
-							Nodes []struct {
-								ID           string `json:"id"`
-								IsResolved   bool   `json:"isResolved"`
-								Path         string `json:"path"`
-								Line         *int   `json:"line"`
-								OriginalLine *int   `json:"originalLine"`
-								Comments     struct {
-									TotalCount int `json:"totalCount"`
-									Nodes      []struct {
-										Author *struct {
-											Login string `json:"login"`
-										} `json:"author"`
-										Association string `json:"authorAssociation"`
-										State       string `json:"state"`
-										Body        string `json:"body"`
-										URL         string `json:"url"`
-									} `json:"nodes"`
-								} `json:"comments"`
-							} `json:"nodes"`
-						} `json:"reviewThreads"`
-					} `json:"pullRequest"`
-				} `json:"repository"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(out, &resp); err != nil {
-			return nil, err
-		}
+		// --paginate prints one JSON document per page.
 		var threads []Thread
-		for _, n := range resp.Data.Repository.PullRequest.ReviewThreads.Nodes {
-			if n.IsResolved {
-				continue
+		dec := json.NewDecoder(bytes.NewReader(out))
+		for {
+			var resp page
+			if err := dec.Decode(&resp); err == io.EOF {
+				break
+			} else if err != nil {
+				return nil, err
 			}
-			t := Thread{ID: n.ID, Path: n.Path}
-			switch {
-			case n.Line != nil:
-				t.Line = *n.Line
-			case n.OriginalLine != nil:
-				t.Line = *n.OriginalLine
-			}
-			for _, c := range n.Comments.Nodes {
-				// A pending review's comments are the reviewer's draft, which
-				// the API shows its own author: not written until submitted.
-				if !slices.Contains(trustedAuthors, c.Association) || c.State == "PENDING" {
-					continue
-				}
-				author := "ghost"
-				if c.Author != nil {
-					author = c.Author.Login
-				}
-				t.Comments = append(t.Comments, Comment{Author: author, Body: c.Body, URL: c.URL})
-			}
-			// A full window with no trusted comment may hide older trusted
-			// ones: the thread routes, unread, rather than reading shipped.
-			if len(t.Comments) == 0 && n.Comments.TotalCount > len(n.Comments.Nodes) {
-				t.Comments = []Comment{{Author: "factory", Body: fmt.Sprintf("%d comments, none of the last %d by the owner, a member or a collaborator: read the thread on the pull request", n.Comments.TotalCount, len(n.Comments.Nodes))}}
-			}
-			if len(t.Comments) > 0 {
-				threads = append(threads, t)
-			}
-		}
-		if resp.Data.Repository.PullRequest.ReviewThreads.PageInfo.HasNextPage {
-			// Resolved threads count toward the 100, so this says nothing
-			// about the unresolved ones: a note, not a route.
-			return threads, fmt.Errorf("more than 100 review threads, resolved ones included: only the first 100 were read")
+			threads = append(threads, unresolved(resp)...)
 		}
 		return threads, nil
 	}
+}
+
+// unresolved is a page's unresolved threads with their trusted comments.
+func unresolved(resp page) []Thread {
+	var threads []Thread
+	for _, n := range resp.Data.Repository.PullRequest.ReviewThreads.Nodes {
+		if n.IsResolved {
+			continue
+		}
+		t := Thread{ID: n.ID, Path: n.Path}
+		switch {
+		case n.Line != nil:
+			t.Line = *n.Line
+		case n.OriginalLine != nil:
+			t.Line = *n.OriginalLine
+		}
+		for _, c := range n.Comments.Nodes {
+			// A pending review's comments are the reviewer's draft, which
+			// the API shows its own author: not written until submitted.
+			if !slices.Contains(trustedAuthors, c.Association) || c.State == "PENDING" {
+				continue
+			}
+			author := "ghost"
+			if c.Author != nil {
+				author = c.Author.Login
+			}
+			t.Comments = append(t.Comments, Comment{Author: author, Body: c.Body, URL: c.URL})
+		}
+		// A full window with no trusted comment may hide older trusted
+		// ones: the thread routes, unread, rather than reading shipped.
+		if len(t.Comments) == 0 && n.Comments.TotalCount > len(n.Comments.Nodes) {
+			t.Comments = []Comment{{Author: "factory", Body: fmt.Sprintf("%d comments, none of the last %d by the owner, a member or a collaborator: read the thread on the pull request", n.Comments.TotalCount, len(n.Comments.Nodes))}}
+		}
+		if len(t.Comments) > 0 {
+			threads = append(threads, t)
+		}
+	}
+	return threads
 }
 
 // GitHubPR looks a branch's pull request up with the gh CLI.
