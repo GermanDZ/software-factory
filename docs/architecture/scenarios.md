@@ -748,6 +748,30 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 
 **Not proved by a test.** A real step with `after:` tools through the binary: no step in the library lists any yet, so AC-3 to AC-6 are proved on `runner.Step` with `stepOverride`, `r.Out` standing for `factory step`'s progress output.
 
+## 27. A retrospective reads the run log and the outcomes and files what it finds
+
+**Trigger.** `bin/factory --allow-cmd gh --allow-cmd factory retro` in the main checkout, or `/sf-retro` run by hand in Claude Code.
+
+**Steps.**
+
+1. `cmd/factory` loads the adapter and builds the engine, finds the plugin (`withPlugin`), and renders `factory log` and `factory log --outcomes` into text with the functions those commands print with (`retroReports`); offline or with `forge: none` the outcomes have no pull requests, as `log --outcomes`.
+2. `runner.Retro` takes the local date, fetches, lists `docs/retros/` on `origin/docs/retro-<date>` (nothing when the branch is absent), renders the `retro` step with `brief.Project` and appends both reports fenced verbatim, with a line for each one that printed no row.
+3. One opus session at medium effort runs in the main checkout. It asks the step's questions of the rows, reads a transcript under `.git/factory/sessions/` where a row needs it, files each finding that needs work with `factory file` (at most five; the rest listed with their sentence), adds a worktree for `docs/retro-<date>` from that branch or the base, writes `docs/retros/<date>.md` (or `-2`, `-3`, …) and any gotcha, commits, pushes, opens the pull request and removes the worktree.
+4. `runner.Retro` fetches and lists the branch again. A path that was not there before is success: the run log reads `-` `retro` `advanced` and `factory retro` prints the path. Anything else is stuck, logged, and an error.
+
+**Guarantees.** A retrospective is judged by what origin holds afterwards, not by its report. It pushes nothing to the base: the owner merges its branch. The engine reads no retrospective as state and gains no rule from one: each finding is an item, a gotcha, or a written reason for neither (D-001, D-050). The main checkout's working tree is left as it was.
+
+**Tests.**
+
+- `steps/steps_test.go` `TestSkillsInSync` "T-026 AC-1: skills/sf-retro/SKILL.md is generated from steps/retro.md, and go test ./steps fails when they differ"
+- `cmd/factory/retro_test.go` `TestRetroCommand` "T-026 AC-2: the prompt factory retro gives its session holds factory log's and factory log --outcomes' output, and says which is empty"
+- `internal/runner/retro_test.go` `TestRetroReadsANewFile` "T-026 AC-3: factory retro runs the step in the main checkout and succeeds only when the engine afterwards reads a new retrospective file on the docs/retro-<date> branch"
+- `internal/runner/retro_test.go` `TestRetroReadsANewFile` "the prompt holds both reports verbatim and a line for each that is empty"
+- `cmd/factory/retro_test.go` `TestRetroCommand` "T-026 AC-3: factory retro prints the new file and exits 0; a session that leaves none exits 1"
+- `cmd/factory/retro_test.go` `TestRetroCommand` "retro takes no argument"
+
+**Not proved by a test.** That a real opus session finds causes in the rows, files sensible items and writes a useful file; the fake session only writes and pushes one file. The nested `factory file` calls, which the fake never makes.
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
@@ -756,4 +780,3 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
-| A retrospective reads the run log and the outcomes and files what it finds | A step outside the item graph; `factory retro` | T-026, M2, after T-003 | D-029 |
