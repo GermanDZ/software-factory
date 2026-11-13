@@ -34,7 +34,7 @@ type Forge interface {
 func forgeFor(env Env, wt string) (Forge, error) {
 	switch f := env.Engine.Adapter.Forge; f {
 	case "github", "":
-		return github{dir: wt, env: childEnv(env)}, nil
+		return newGitHub(env, wt), nil
 	case "none":
 		return noForge{dir: wt, rel: filepath.ToSlash(filepath.Join(env.Engine.Adapter.ItemsDir, env.Vars.ID, "shipped.md")), id: env.Vars.ID}, nil
 	default:
@@ -76,18 +76,25 @@ func (g github) Publish(s Shipment) (string, error) {
 	if err != nil {
 		return where, err
 	}
-	if err := g.postStatus(s); err != nil {
+	if err := g.postStatus(s.SHA, s.Gate); err != nil {
 		return where, fmt.Errorf("the pull request is in place (%s), but posting the factory/gate status on %s failed: %w", where, short7(s.SHA), err)
 	}
 	return where, nil
 }
 
-// postStatus posts factory/gate on s.SHA with gh api, its target_url gate.md
-// at that sha on the repository gh names.
-func (g github) postStatus(s Shipment) error {
-	args := []string{"api", "--method", "POST", "repos/{owner}/{repo}/statuses/" + s.SHA,
-		"-f", "state=" + s.Gate.State, "-f", "context=factory/gate", "-f", "description=" + s.Gate.Description}
-	if s.Gate.Path != "" {
+// newGitHub is the github forge run in dir with the tool's environment;
+// gate --base takes it without forgeFor, whose none needs an item.
+func newGitHub(env Env, dir string) github {
+	return github{dir: dir, env: childEnv(env)}
+}
+
+// postStatus posts factory/gate on sha with gh api; its target_url is
+// st.Path at that sha on the repository gh names, and none when st.Path
+// is empty.
+func (g github) postStatus(sha string, st GateStatus) error {
+	args := []string{"api", "--method", "POST", "repos/{owner}/{repo}/statuses/" + sha,
+		"-f", "state=" + st.State, "-f", "context=factory/gate", "-f", "description=" + st.Description}
+	if st.Path != "" {
 		out, err := g.gh("repo", "view", "--json", "url", "--jq", ".url")
 		if err != nil {
 			return err
@@ -96,10 +103,35 @@ func (g github) postStatus(s Shipment) error {
 		if url == "" {
 			return fmt.Errorf("gh repo view gave no repository URL")
 		}
-		args = append(args, "-f", "target_url="+url+"/blob/"+s.SHA+"/"+s.Gate.Path)
+		args = append(args, "-f", "target_url="+url+"/blob/"+sha+"/"+st.Path)
 	}
 	_, err := g.gh(args...)
 	return err
+}
+
+// gateState is the state of the factory/gate status on sha, from
+// GitHub's combined status (the latest per context), or "" when it has
+// none. gate --base reads it for its own report (D-045 §3).
+func (g github) gateState(sha string) (string, error) {
+	out, err := g.gh("api", "repos/{owner}/{repo}/commits/"+sha+"/status?per_page=100")
+	if err != nil {
+		return "", err
+	}
+	var combined struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			State   string `json:"state"`
+		} `json:"statuses"`
+	}
+	if err := json.Unmarshal(out, &combined); err != nil {
+		return "", fmt.Errorf("the combined status of %s: %w", short7(sha), err)
+	}
+	for _, s := range combined.Statuses {
+		if s.Context == "factory/gate" {
+			return s.State, nil
+		}
+	}
+	return "", nil
 }
 
 func short7(sha string) string {

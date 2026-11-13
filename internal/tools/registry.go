@@ -49,6 +49,10 @@ type Args struct {
 	// Check refuses arguments the tool cannot take, before anything runs,
 	// and returns the item they name, or "" when they name none.
 	Check func(args []string) (id string, err error)
+	// Known says an id Check returns must be an item the engine knows: the
+	// engine's error is the tool's, as with Item (gate, T-025). Without it
+	// a Check may name an item yet to be filed.
+	Known bool
 	// Usage is what follows "factory <name> " in the usage line.
 	Usage string
 }
@@ -191,8 +195,12 @@ func run(r *Registry, env Env, name string, args []string) error {
 		}
 		// A Check may name an item yet to be filed: no state, no branch.
 		if id != "" {
-			if s, err := env.Engine.Of(id); err == nil {
+			s, err := env.Engine.Of(id)
+			switch {
+			case err == nil:
 				env.State, known = s, true
+			case spec.Known:
+				return err
 			}
 		}
 	case len(args) != 1:
