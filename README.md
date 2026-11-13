@@ -35,7 +35,7 @@ bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml s
 bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml run --max 5 --budget 20
 ```
 
-`brief <ID>` prints what one session needs for the item's next step (or `--step plan|build|ship`): the step with the repository's commands filled in, the item and its plan as its branch holds them, the items and decisions they cite, the files to read first, and what the engine still finds missing. `step` feeds that to `claude -p` in the item's worktree, re-reads the state afterwards, and resumes the session up to three times naming what is missing. `inception <brief.md>` starts a new repository from a stakeholder brief.
+`brief <ID>` prints what one session needs for the item's next step (or `--step plan|build|ship`): the step with the repository's commands filled in, the item and its plan as its branch holds them, the items and decisions they cite, the files to read first, and what the engine still finds missing. `step` feeds that to `claude -p` in the item's worktree, re-reads the state afterwards, and resumes the session up to three times naming what is missing; a session the API refused (an `api_error_status` in its result, such as a 429 rate limit or a 403) is not resumed: the step is logged stuck with the API's reason and `step` exits non-zero saying so. `run` stops on such a session and starts none for the next item, since it would meet the same refusal (D-049). `inception <brief.md>` starts a new repository from a stakeholder brief.
 
 `--offline` skips GitHub; `--fetch` fetches first; `--json` for scripts. The read-only commands change nothing in the repository they read; `step` and `run` change it only through the sessions they start.
 

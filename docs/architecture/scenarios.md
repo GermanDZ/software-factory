@@ -137,7 +137,7 @@ flowchart LR
 3. A fresh engine reads `claimed`, not `built`: the run log gets `retry`, and the session is resumed with `retryPrompt` naming the state, the branch and the missing criteria.
 4. The second attempt names the criterion in a test; the engine reads `built`; the run log gets `advanced`.
 
-**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
+**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). A session that ends in error is logged with the result's text and stderr's last line, not a bare exit status; one the API refused (`api_error_status`) is not resumed (D-049). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
 
 **Tests.**
 
@@ -145,6 +145,10 @@ flowchart LR
 - `internal/runner/runner_test.go` `TestStepLogsAnAttemptTheEngineCannotJudge`
 - `internal/runner/runner_test.go` `TestRunReportsAStepTheEngineCannotJudge`
 - `internal/runner/runner_test.go` `TestAWorktreeIsOnlyMadeForAnItemID`
+- `internal/runner/apierror_test.go` `TestASessionTheAPIRefused` "BUG-012 AC-1: a session that exits non-zero with is_error and an api_error_status logs and prints the result's text and the status, not only exit status 1"
+- `internal/runner/apierror_test.go` `TestASessionTheAPIRefused` "BUG-012 AC-2: a session that exits non-zero, prints a JSON result and writes to stderr logs stderr's last line as well"
+- `internal/runner/apierror_test.go` `TestASessionTheAPIRefused` "BUG-012 AC-5: a session that exits non-zero with no api_error_status is still resumed up to retries times"
+- `cmd/factory/apierror_test.go` `TestAStepTheAPIRefused` "BUG-012 AC-3: factory step on a session that exits non-zero with an api_error_status runs one attempt, logs it stuck naming the API error, and exits non-zero saying the API refused the session"
 
 ## 4. A build is committed but not pushed yet
 
@@ -275,7 +279,11 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 **Steps.** Each round builds a fresh engine and picks the first in-flight item whose next step is a skill, else the first `ready` item, and runs scenario 3 on it. A stuck item is skipped for the rest of the run; merges and owner waits are never picked.
 
-**Guarantees.** Bounded by `--max`, `--budget`, `retries` and each session's budget; nothing to recover after a kill.
+**Guarantees.** Bounded by `--max`, `--budget`, `retries` and each session's budget; nothing to recover after a kill. A session the API refused stops the run, and the output says why (D-049).
+
+**Tests.**
+
+- `internal/runner/apierror_test.go` `TestASessionTheAPIRefused` "BUG-012 AC-4: factory run over two ready items stops after the first item's session ends in an API error, and says why"
 
 **Not proved by a test.** `pick`'s order and the budget stop (T-006 will need them).
 

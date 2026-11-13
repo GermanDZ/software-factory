@@ -106,6 +106,9 @@ sequenceDiagram
         else state in step.back, not the one it started at
             R->>L: runs.jsonl outcome sent back
             Note over R: Advanced and SentBack: run goes on to the item's next step (BUG-008, D-024)
+        else the result has an api_error_status (BUG-012, D-049)
+            R->>L: runs.jsonl outcome stuck, the API error
+            Note over R: not resumed; the step returns runner.APIError, factory run stops
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
             Note over R: retryPrompt names the state read, the branch, missing criteria, notes, the error, a failed after tool
@@ -115,13 +118,13 @@ sequenceDiagram
     end
 ```
 
-Each attempt runs `claude -p` with `--model` and `--effort` from the step `brief.Build` returned, which has the adapter's `models:` applied (`Adapter.ModelFor`, D-040). The session's own `result` text is logged, never believed (D-003). A session that reports success but leaves the state short is resumed; one that reports failure but reached the state has advanced.
+Each attempt runs `claude -p` with `--model` and `--effort` from the step `brief.Build` returned, which has the adapter's `models:` applied (`Adapter.ModelFor`, D-040). The session's own `result` text is logged, never believed (D-003). A session that reports success but leaves the state short is resumed; one that reports failure but reached the state has advanced. When a session exits non-zero or ends `is_error`, `runner.sessionError` puts the result's first line and stderr's last line beside the exit status, in the entry's `error` and the progress output; a result with an `api_error_status` (a 429, a 403) is a `runner.APIError`: a step that did not advance on it ends `stuck` after that attempt, unresumed, and the step returns it whatever the state, so `factory run` stops (D-049). `factory file` and inception print the session's error too.
 
 A step's `before:` tools run once, before the worktree and the first session, each as `factory <name> <ID>` would through `runner.Runner.Tools` (the registry `cmd/factory` makes, its commands shadowing), on a fresh engine; the brief is then built again for the same step, so it shows the claim's branch, and `from` stays the state read before them. A failing one ends the step with no session: one `stuck` entry, `runner.ToolError`, which `factory step` prints after its row and exits 1 on, and which `factory run` counts as stuck and goes on. Its `after:` tools run after each attempt's session, before the fresh engine reads the state; a failing one stops the list and is reported in the entry's `error` and the progress output, the state still decides, and a `retry` resumes the session naming the tool and its error. The plan step lists `before: [claim]` (D-047).
 
 ## A run
 
-`factory run` (`runner.Run`) loops: build a fresh engine; `pick` the first item, in the adapter's order, that has a branch and whose next step is an `sf-*` skill; failing that, the first `ready` item; run `Step` on it. Before the first pick it runs `checkModels` once, so an adapter that puts a judge below its work picks nothing. An item that ends stuck is skipped for the rest of the run. The loop stops when nothing is left to pick, after `--max` steps (default 20), or once the cost of finished steps reaches `--budget`. Items waiting on a merge or the owner are never picked: those edges belong to people.
+`factory run` (`runner.Run`) loops: build a fresh engine; `pick` the first item, in the adapter's order, that has a branch and whose next step is an `sf-*` skill; failing that, the first `ready` item; run `Step` on it. Before the first pick it runs `checkModels` once, so an adapter that puts a judge below its work picks nothing. An item that ends stuck is skipped for the rest of the run. A step that returns `runner.APIError` stops the run, saying why, since the next session runs on the same account (D-049). The loop stops when nothing is left to pick, after `--max` steps (default 20), or once the cost of finished steps reaches `--budget`. Items waiting on a merge or the owner are never picked: those edges belong to people.
 
 ## Inception
 
@@ -136,7 +139,8 @@ A step's `before:` tools run once, before the worktree and the first session, ea
 | Failure | What happens | Recovery |
 |---|---|---|
 | `factory` killed at any point | Nothing was stored, so nothing is half-written. A session may have committed. | Run the command again; the state is re-derived from what the session left. |
-| `claude` exits with an error or prints no JSON | The attempt is logged with `error`. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
+| `claude` exits with an error or prints no JSON | The attempt is logged with `error`: the exit status, the result's first line, and stderr's last line. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
+| The API refuses the session (the result carries `api_error_status`: a 429 rate limit, a 403) | One attempt, logged with `API error <status>: <result>` and `stuck` unless the state advanced before the refusal; not resumed. `factory step` exits 1 saying the API refused the session; `factory run` stops there, advanced or not, and starts no other session (D-049, BUG-012). An `api_error_status` that is not a number is read as none. | Wait for the limit to reset, or fix the account, then run again; every other item is as it was. |
 | The fresh engine cannot be built, or cannot read the item, after a session | The attempt is logged `stuck` with its session, turns and cost, `reached` empty, and the engine's error (after the session's own, if any) in `error`; then `factory step` fails with `reading <ID> after the session: …`, and `factory run` stops, its table still showing that step and its cost (BUG-003). | Fix the cause (a fetch, a work item gone from the base), then run `factory step` again; the state is re-derived from what the session left. |
 | The session ends without reaching a `to` state | Resumed with `retryPrompt`, up to `retries` times, then stuck. A `back` state other than the one it started at is not this row: the step ends `sent back` (D-024 §3). | The run log names the state reached and the missing criteria; a person or a new step takes over. |
 | `gh` fails (not logged in, offline, rate limit) | The item gets a note "pull request lookup failed"; it is read as if it had no pull request, so `shipped` and `filing` cannot be derived. | Fix `gh`, or pass `--offline` to make the gap explicit. |
@@ -176,6 +180,6 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 ### Known limits
 
 - `status` asks the forge once per item with a branch; many open branches mean many `gh` calls. An open pull request that would read `shipped` costs one more (`gh api graphql` for its review threads, T-023), which reads every page of 100 threads (`--paginate`) and the last 100 comments of each, and keeps only submitted comments by the repository's owner, members and collaborators, and a thread whose last 100 comments are all a stranger's routes unread.
-- `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped.
+- `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped (one, when the API refused it: D-049).
 - The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item.
