@@ -1,8 +1,8 @@
 ## Summary
 
-Ship session: `origin/main` conflicted with the branch in `development-view.md` and `scenarios.md`; resolved by hand (the base's scenario 25 stays, this item's is now 26). The base made `gate` take `<ID> | --base`, which `tools.ItemTool` then refused for `after: [gate]`; fixed (`internal/tools/registry.go`: a built-in whose Check names a known item takes an item). `make check` and `make smoke` pass at 186b819. The fix is outside `docs/work-items`, so the tests verdict is stale and the branch goes back to sf-judge-tests before `factory pr`; not pushed.
+Ship session at ecbce82: the tests judge passed 57b7e6f (no findings); the branch has no own commits outside `docs/work-items` since, so `/code-review` and the acceptance reviewer were not run again (the build ran `/code-review` before the judge). `factory gate T-014` after the base merge: `make check` pass, smoke pass.
 
-Test plan: `factory gate T-014` (green after the fix); `TestStepToolsAreKnown` covers it.
+Test plan: `factory gate T-014` (pass, smoke pass); `factory evidence T-014`.
 
 Gotchas: a tool whose `Args` changes upstream (T-025 `gate --base`) can silently fall out of `tools.ItemTool`; `go test ./steps` catches it.
 
