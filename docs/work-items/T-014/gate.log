@@ -1,14 +1,14 @@
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	203.177s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.139s
-ok  	github.com/GermanDZ/software-factory/internal/brief	10.219s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.762s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.133s
-ok  	github.com/GermanDZ/software-factory/internal/runner	48.433s
-ok  	github.com/GermanDZ/software-factory/internal/state	49.611s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.548s
-ok  	github.com/GermanDZ/software-factory/steps	0.296s
-ok  	github.com/GermanDZ/software-factory/tools/bench	16.102s
-ok  	github.com/GermanDZ/software-factory/tools/process	3.186s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	205.961s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.220s
+ok  	github.com/GermanDZ/software-factory/internal/brief	9.053s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.838s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.213s
+ok  	github.com/GermanDZ/software-factory/internal/runner	44.897s
+ok  	github.com/GermanDZ/software-factory/internal/state	46.441s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.400s
+ok  	github.com/GermanDZ/software-factory/steps	0.329s
+ok  	github.com/GermanDZ/software-factory/tools/bench	15.005s
+ok  	github.com/GermanDZ/software-factory/tools/process	2.755s
 go build -o bin/factory ./cmd/factory
