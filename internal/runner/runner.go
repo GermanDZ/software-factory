@@ -236,7 +236,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Outcome = "sent back"
 			res.Advanced, res.SentBack = true, true
 			r.record(entry)
-			r.logf("%s: %s sent it back to %s, next %s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, entry.CostUSD, entry.Turns)
+			r.logf("%s: %s sent it back to %s, next %s%s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, notes(now), entry.CostUSD, entry.Turns)
 			return res, nil
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {

@@ -412,13 +412,19 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 				t.Fatalf("the fixture reads %v (%v), want verified", s.State, err)
 			}
 		}
-		r := &Runner{Root: dir, Claude: fake, Engine: eng}
+		var out strings.Builder
+		r := &Runner{Root: dir, Claude: fake, Engine: eng, Out: &out}
 		got, err := r.Run(2, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(got) != 2 {
 			t.Fatalf("results %+v, want the ship then the judge", got)
+		}
+		// The sent-back line says what the engine read, as the stuck and
+		// resume lines do (BUG-011).
+		if !strings.Contains(out.String(), "sent it back to built, next sf-judge-tests: ") || !strings.Contains(out.String(), "the tests verdict is stale") {
+			t.Errorf("the sent-back line lacks the engine's notes:\n%s", out.String())
 		}
 		if s := got[0]; s.Step != "ship" || s.From != state.Verified || s.To != state.Built || !s.Advanced || !s.SentBack || s.Attempts != 1 {
 			t.Errorf("the ship %+v, want sent back from verified to built on its one attempt", s)
