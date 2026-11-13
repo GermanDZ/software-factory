@@ -230,21 +230,56 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			return res, &ToolError{Err: terr}
 		}
 		before = runs
+		// The tools ran (a claim may have pushed): anything that ends the
+		// step before a session is logged with them.
+		noSession := func(now *state.State, outcome string, err error) {
+			entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort,
+				From: string(from), Seconds: time.Since(start).Seconds(), Outcome: outcome, Tools: runs}
+			if err != nil {
+				entry.Error = err.Error()
+			}
+			if now != nil {
+				res.To = now.State
+				entry.Reached, entry.Missing = string(now.State), now.Missing
+			}
+			r.record(entry)
+		}
 		// The tools changed the repository (a claim's branch): the brief
 		// is built again from a fresh engine, for the step first resolved.
 		if e, err = r.Engine(); err != nil {
+			noSession(nil, "stuck", err)
 			return res, err
 		}
 		if b, err = brief.Build(e, id, st.Step); err != nil {
+			noSession(nil, "stuck", err)
 			return res, err
 		}
 		st = b.Step
 		if stepOverride != nil {
 			stepOverride(&st)
 		}
+		// A tool that moved the item off the step's from states (a claim
+		// that found another clone's work) leaves no session owed: done at
+		// a to state, else stuck (D-047 §4).
+		if now := b.State; now.State != from && !slices.Contains(st.From, string(now.State)) {
+			if slices.Contains(st.To, string(now.State)) && now.Next != st.Skill {
+				res.Advanced = true
+				noSession(&now, "advanced", nil)
+				r.logf("%s: the before tools left it at %s; no session needed", id, now.State)
+				return res, nil
+			}
+			err := fmt.Errorf("after the before tools %s reads %s, which %s does not start from; no session started", id, now.State, st.Skill)
+			noSession(&now, "stuck", err)
+			r.logf("%s: %v", id, err)
+			return res, nil
+		}
 	}
 	wt, err := r.worktree(e, id)
 	if err != nil {
+		if before != nil { // the tools ran: keep their record
+			r.record(Entry{Time: time.Now(), Item: id, Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort,
+				From: string(from), Outcome: "stuck", Error: err.Error(), Tools: before})
+		}
 		return res, err
 	}
 	prompt := b.Text
@@ -280,6 +315,10 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// still decides (D-047 §3).
 		runs, toolErr := r.runTools(id, st.After)
 		entry.Tools = append(entry.Tools, runs...)
+		failed := "" // the after tool that failed
+		if toolErr != nil {
+			failed = runs[len(runs)-1].Name
+		}
 		if toolErr != nil {
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+toolErr.Error(), "; ")
 		}
@@ -321,7 +360,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		entry.Outcome = "retry"
 		r.record(entry)
-		prompt = retryPrompt(id, st, now, runErr, toolErr)
+		prompt = retryPrompt(id, st, now, runErr, failed, toolErr)
 		r.logf("%s: reads %s, not %s; resuming the session", id, now.State, strings.Join(st.To, " or "))
 	}
 	return res, nil
@@ -374,13 +413,6 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 	return runs, nil
 }
 
-// toolName is the tool a runTools error names ("tool gate: ..." gives
-// gate).
-func toolName(err error) string {
-	n, _, _ := strings.Cut(strings.TrimPrefix(err.Error(), "tool "), ":")
-	return n
-}
-
 // tail keeps the last line a tool wrote to stderr, up to a bound.
 type tail struct{ b []byte }
 
@@ -409,7 +441,7 @@ func (r *Runner) reread(id string) (state.State, error) {
 
 // retryPrompt names what the engine found, in the session that was meant
 // to fix it.
-func retryPrompt(id string, st steps.Step, now state.State, runErr, toolErr error) string {
+func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool string, toolErr error) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The factory read the repository after your turn: `factory state %s` is %s, and this step must reach %s.\n",
 		id, now.State, strings.Join(st.To, " or "))
@@ -429,7 +461,7 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr, toolErr erro
 		fmt.Fprintf(&b, "The session ended with: %s.\n", runErr)
 	}
 	if toolErr != nil {
-		fmt.Fprintf(&b, "After your turn the factory ran %s, and it failed: %s. Fix what it names and commit.\n", toolName(toolErr), toolErr)
+		fmt.Fprintf(&b, "After your turn the factory ran `factory %s %s`, and it failed: %s. Fix what it names and commit.\n", tool, id, toolErr)
 	}
 	b.WriteString("Finish the step as the brief says, commit, and end your turn. If you cannot, say exactly what blocks you.")
 	return b.String()

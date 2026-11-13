@@ -153,8 +153,9 @@ func run(args []string) error {
 		}
 		res, err := r.Step(rest[1], *step)
 		if res != nil {
-			// A step that failed after it started (a before tool, D-047
-			// §2) still shows its row, then the error.
+			// A step that failed once it started (a before tool, D-047
+			// §2, or the read after a paid session) still shows its row,
+			// then the error.
 			if rerr := report([]runner.Result{*res}); err == nil {
 				err = rerr
 			}

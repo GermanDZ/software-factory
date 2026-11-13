@@ -80,13 +80,12 @@ func ArgsOf(name string) Args {
 // engine's, and must run on every repository.
 func ItemTool(name string) error {
 	for _, t := range builtIns {
-		if t.Name() != name {
-			continue
+		if t.Name() == name {
+			if a, ok := t.(argsTaker); ok && !a.Args().Item {
+				return fmt.Errorf("takes %s, not an item id", a.Args().Usage)
+			}
+			return nil
 		}
-		if a := ArgsOf(name); !a.Item {
-			return fmt.Errorf("takes %s, not an item id", a.Usage)
-		}
-		return nil
 	}
 	return fmt.Errorf("no such tool")
 }

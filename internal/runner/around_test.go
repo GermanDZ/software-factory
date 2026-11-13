@@ -170,6 +170,38 @@ func TestBeforeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("a before tool that moves the item off the step's from states starts no session: advanced at a to state, else stuck", func(t *testing.T) {
+		// A claim that finds another clone's finished build: the step's
+		// work is already there, so no session is paid for.
+		done := `c="$FAKE_DIR/other" && git clone -q "$(git remote get-url origin)" "$c" && cd "$c" && git config user.email t@example.com && git config user.name t && ` +
+			`git switch -q -c fix/BUG-1-thing && printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go && git add -A && git commit -qm x && git push -q origin fix/BUG-1-thing && ` +
+			`cd "$FACTORY_REPO" && rm -rf "$c" && git fetch -q origin`
+		x := aroundRepo(t, map[string]string{"claim": done}, []string{"claim"}, nil)
+		res, err := x.r.Step("BUG-1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.read(t, "order") != "" || !res.Advanced || res.To != state.Built {
+			t.Errorf("result %+v, order %q: want advanced to built with no session", res, x.read(t, "order"))
+		}
+		if es := x.entries(t); len(es) != 1 || es[0].Outcome != "advanced" || es[0].Turns != 0 || names(es[0].Tools) != "claim:ok" {
+			t.Errorf("run log %+v, want one advanced entry with no session", es)
+		}
+
+		y := aroundRepo(t, nil, []string{"claim"}, nil)
+		stepOverride = func(st *steps.Step) { st.Before, st.From = []string{"claim"}, []string{"ready"} }
+		res, err = y.r.Step("BUG-1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if y.read(t, "order") != "" || res.Advanced || res.To != state.Claimed {
+			t.Errorf("result %+v, order %q: want stuck at claimed with no session", res, y.read(t, "order"))
+		}
+		if es := y.entries(t); len(es) != 1 || es[0].Outcome != "stuck" || !strings.Contains(es[0].Error, "claimed") {
+			t.Errorf("run log %+v, want one stuck entry naming claimed", es)
+		}
+	})
+
 	t.Run("a failing before tool under factory run skips the item and the run goes on", func(t *testing.T) {
 		x := aroundRepo(t, map[string]string{"claim": "exit 3"}, []string{"claim"}, nil)
 		out, err := x.r.Run(5, 0)
