@@ -1,19 +1,14 @@
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	198.637s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.547s
-ok  	github.com/GermanDZ/software-factory/internal/brief	9.609s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.896s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.538s
-ok  	github.com/GermanDZ/software-factory/internal/runner	47.161s
-ok  	github.com/GermanDZ/software-factory/internal/state	46.674s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.804s
---- FAIL: TestStepToolsAreKnown (0.00s)
-    --- FAIL: TestStepToolsAreKnown/T-014_AC-7:_a_step_listing_a_tool_the_registry_does_not_know_in_before:_or_after:_fails,_naming_the_step_and_the_tool (0.00s)
-        steps_test.go:415: error "steps/odd.md: before: nope: no such tool\nsteps/odd.md: after: gate: takes <ID> | --base, not an item id\nsteps/odd.md: after: next-id: takes <PREFIX>, not an item id" names gate, a known item tool
-FAIL
-FAIL	github.com/GermanDZ/software-factory/steps	0.279s
-ok  	github.com/GermanDZ/software-factory/tools/bench	15.160s
-ok  	github.com/GermanDZ/software-factory/tools/process	3.043s
-FAIL
-make: *** [test] Error 1
+ok  	github.com/GermanDZ/software-factory/cmd/factory	203.177s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.139s
+ok  	github.com/GermanDZ/software-factory/internal/brief	10.219s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.762s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.133s
+ok  	github.com/GermanDZ/software-factory/internal/runner	48.433s
+ok  	github.com/GermanDZ/software-factory/internal/state	49.611s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.548s
+ok  	github.com/GermanDZ/software-factory/steps	0.296s
+ok  	github.com/GermanDZ/software-factory/tools/bench	16.102s
+ok  	github.com/GermanDZ/software-factory/tools/process	3.186s
+go build -o bin/factory ./cmd/factory
