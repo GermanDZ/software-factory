@@ -1,3 +1,11 @@
+## Summary
+
+`factory log` now counts sessions the API refused apart (REFUSED column, `refused` in `--json`) and leaves them out of STEPS, FIRST and RETRIES; the run log entry carries `api_error`. The tests judge passed at af583dc and no code commit outside `docs/work-items` follows it, so `/code-review` and the acceptance reviewer were not run again. The gate passed at 979a588 after the base merge, smoke included.
+
+Test plan: `factory gate BUG-013` (`make check`, `make smoke`), `factory evidence BUG-013`.
+
+Gotchas: `--json` prints rows only, so AC-4's "total" is the table's totals line (D-051 §4, proposed).
+
 ## Not checked
 
 - AC-4's "the total" in `factory log --json`: `--json` still prints the rows only, with `refused` on each, and no totals object (D-013 §5). The total's REFUSED is `runner.Totals`, printed by the table's totals line and the benchmark's `report.json`; D-051 §4 (proposed) records this reading, and the owner may want a totals object instead.
