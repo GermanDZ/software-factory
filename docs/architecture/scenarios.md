@@ -137,7 +137,7 @@ flowchart LR
 3. A fresh engine reads `claimed`, not `built`: the run log gets `retry`, and the session is resumed with `retryPrompt` naming the state, the branch and the missing criteria.
 4. The second attempt names the criterion in a test; the engine reads `built`; the run log gets `advanced`.
 
-**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). A session that ends in error is logged with the result's text and stderr's last line, not a bare exit status; one the API refused (`api_error_status`) is not resumed (D-049). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
+**Guarantees.** The session's report is never believed; only the state counts. Every attempt is logged, one the fresh engine could not judge included (`stuck`, with the error; the step then fails). A session that ends in error is logged with the result's text and stderr's last line, not a bare exit status; one the API refused (`api_error_status`) is not resumed (D-049), and its entry carries `api_error` (D-051). Sessions run in the item's worktree, never the main checkout. The worktree path is only ever an item id.
 
 **Tests.**
 
@@ -342,7 +342,7 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 
 1. `cmd/factory` dispatches `log` before loading the adapter or building an engine; `runner.Runner.LogPath` finds `<git common dir>/factory/runs.jsonl`, the file every worktree of the clone shares.
 2. `runner.ReadLog` reads one `Entry` per line; a line that is not an entry (a partial line a kill left) is counted and named on stderr, not an error.
-3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, cost, tokens (summed over the entries that have them, the rest counted as `untokened`), session seconds, and cycle time to the end of the last `ship` that advanced. The table shows tokens beside cost as `IN` (input and cache creation), `CACHED` and `OUT` in thousands; a row with no tokens reads `-`, never `0`, and a row only some of whose entries have them carries a `*`, explained under the table (D-026 §4). Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
+3. `runner.Report` folds the entries by `item`: steps run, first-attempt successes, retries, sessions the API refused (counted in no other of the three, so a step whose attempt 1 was refused and attempt 2 advanced is one step, first-attempt, no retry; D-051), cost, tokens (summed over the entries that have them, the rest counted as `untokened`), session seconds, and cycle time to the end of the last `ship` that advanced. The table shows tokens beside cost as `IN` (input and cache creation), `CACHED` and `OUT` in thousands; a row with no tokens reads `-`, never `0`, and a row only some of whose entries have them carries a `*`, explained under the table (D-026 §4). Rows are ordered by first session, then id; `runner.Totals` gives the totals line with `first/steps`.
 4. With `--json` the rows are printed as an indented JSON array, `[]` for none and no totals object; with `--raw` the file is copied to stdout as it is. `--raw` with `--json` is a usage error.
 5. A missing log is an empty log: the header and a zero totals line, `[]`, or nothing for `--raw`, all exit 0. The report never creates the file or its directory.
 
@@ -360,6 +360,11 @@ With `judges: []` there is no questions judge, and open questions are `needs-own
 - `internal/runner/report_test.go` `TestReportTokens`
 - `cmd/factory/logtokens_test.go` `TestLogTokens` "T-020 AC-3: factory log shows tokens per item and in total beside cost, and an entry written before this change reads as a dash, not as zero"
 - `internal/runner/tokens_test.go` `TestTheRunLogRecordsTokensAndBriefBytes` "T-020 AC-1: every run log entry of a session records the input, output and cache-read tokens the session reported and the brief's size in bytes"
+- `internal/runner/apierror_test.go` `TestTheRunLogNamesTheAPIError` "BUG-013 AC-1: a session whose result carries an api_error_status is logged with that status on the attempt it ended, whatever the step's outcome"
+- `cmd/factory/logrefused_test.go` `TestLogRefused` "BUG-013 AC-2: a step whose attempt 1 the API refused and whose attempt 2 advanced is one step, first-attempt advanced, no retry, one refused, in any line order"
+- `cmd/factory/logrefused_test.go` `TestLogRefused` "BUG-013 AC-3: a line from before BUG-012 with error exactly exit status 1, at most one turn and zero cost is refused; with more turns or a cost it counts as before"
+- `cmd/factory/logrefused_test.go` `TestLogRefused` "BUG-013 AC-4: factory log --json gives each row a refused count, and the total's REFUSED sums the rows"
+- `cmd/factory/logrefused_test.go` `TestLogRefused` "BUG-013 AC-5: a run log with no refused entry gives the same steps, first and retries as before, with refused 0 on every row"
 
 ## 14. An installed `factory` finds the installed plugin
 
