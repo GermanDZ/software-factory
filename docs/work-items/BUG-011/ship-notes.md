@@ -1,3 +1,11 @@
+## Summary
+
+With a forge, a branch saying `done` with no pull request now reads as before ship (verified, or built when no verdict covers the head), so the runner no longer logs such a ship as advanced. The tests judge passed eac96ff with no findings; no branch commits outside `docs/work-items` since, so `/code-review` and the acceptance reviewer were not run again here.
+
+Test plan: `factory gate BUG-011` (make check and smoke pass at cdddf10); `factory state` reads verified.
+
+Gotchas: a dependency on an item done only on its branch still reads done (see Not checked).
+
 ## Not checked
 
 - A dependent of an item done only on its branch still reads that dependency as done (`Of` reads `dep.Status` from the overlaid branch item): this predates BUG-011, which already treated a dependency with an open pull request as done; making dependencies follow the derived state is a later item.
