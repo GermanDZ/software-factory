@@ -47,6 +47,8 @@ type Runner struct {
 	// as `factory <tool> <ID>` resolves them; nil means tools.New with the
 	// operator's PATH and no command shadowing a tool.
 	Tools func(a *adapter.Adapter) *tools.Registry
+	// Now is the clock that dates a retrospective; nil means time.Now.
+	Now func() time.Time
 }
 
 // stepOverride, set only by tests, changes the step once it is resolved,

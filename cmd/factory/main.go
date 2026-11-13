@@ -47,7 +47,7 @@ func main() {
 
 // commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "log", "tools", "version"}
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "retro", "log", "tools", "version"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -63,7 +63,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())
@@ -134,11 +134,24 @@ func run(args []string) error {
 
 	switch rest[0] {
 	case "log":
-		var forge outcome.Forge
-		if !*offline && a.Forge == "github" {
-			forge = outcome.GitHub(*repo)
+		return outcomesCmd(e, outcomeForge(a, *repo, *offline), lo.json)
+	case "retro":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: factory retro")
 		}
-		return outcomesCmd(e, forge, lo.json)
+		if err := withPlugin(r); err != nil {
+			return err
+		}
+		rep, err := retroReports(r, e, outcomeForge(a, *repo, *offline))
+		if err != nil {
+			return err
+		}
+		path, err := r.Retro(rep)
+		if err != nil {
+			return err
+		}
+		fmt.Println(path)
+		return nil
 	case "step":
 		sf := flag.NewFlagSet("step", flag.ContinueOnError)
 		step := sf.String("step", "", "the step to run (default: the item's next)")
@@ -340,42 +353,66 @@ func parseLog(asJSON bool, args []string) (logOpts, error) {
 
 // logCmd prints the run log report (D-013).
 func logCmd(r *runner.Runner, o logOpts) error {
-	p, err := r.LogPath()
-	if err != nil {
-		return err
-	}
-	// A clone that has run no session has no log: that is an empty report.
-	var in io.Reader = strings.NewReader("")
-	f, err := os.Open(p)
-	switch {
-	case err == nil:
-		defer f.Close()
-		in = f
-	case !errors.Is(err, fs.ErrNotExist):
-		return err
-	}
 	if o.raw {
-		_, err := io.Copy(os.Stdout, in)
+		in, closeLog, err := openLog(r)
+		if err != nil {
+			return err
+		}
+		defer closeLog()
+		_, err = io.Copy(os.Stdout, in)
 		return err
 	}
-	entries, skipped, err := runner.ReadLog(in)
+	rows, err := logRows(r)
 	if err != nil {
 		return err
 	}
-	if skipped > 0 {
-		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
-	}
-	rows := runner.Report(entries)
 	if o.json {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
 	}
-	return logReport(rows)
+	return logReport(os.Stdout, rows)
 }
 
-func logReport(rows []runner.Row) error {
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+// openLog opens the run log; a clone that has run no session has no log,
+// which reads as an empty one.
+func openLog(r *runner.Runner) (in io.Reader, closeLog func(), err error) {
+	p, err := r.LogPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := os.Open(p)
+	switch {
+	case err == nil:
+		return f, func() { f.Close() }, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return strings.NewReader(""), func() {}, nil
+	}
+	return nil, nil, err
+}
+
+// logRows reads the run log into the report's rows, one per item, noting
+// on stderr the lines it could not read.
+func logRows(r *runner.Runner) ([]runner.Row, error) {
+	in, closeLog, err := openLog(r)
+	if err != nil {
+		return nil, err
+	}
+	defer closeLog()
+	entries, skipped, err := runner.ReadLog(in)
+	if err != nil {
+		return nil, err
+	}
+	if skipped > 0 {
+		p, _ := r.LogPath()
+		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
+	}
+	return runner.Report(entries), nil
+}
+
+// logReport prints the run log report's table to out, as factory log does.
+func logReport(out io.Writer, rows []runner.Row) error {
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
 	partial := false
 	for _, r := range rows {
@@ -392,7 +429,7 @@ func logReport(rows []runner.Row) error {
 		return err
 	}
 	if partial {
-		fmt.Println("* the sum leaves out sessions logged before tokens were recorded, or that reported none")
+		fmt.Fprintln(out, "* the sum leaves out sessions logged before tokens were recorded, or that reported none")
 	}
 	return nil
 }
@@ -416,19 +453,10 @@ func tokenCols(r runner.Row) string {
 // merge (D-025). A forge that fails is a note and dashes, never an error:
 // the half read from git is still worth printing.
 func outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
-	var merged []outcome.PR
-	if forge != nil {
-		prs, err := forge()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "factory: pull requests not read: %v\n", err)
-		}
-		merged = prs
-	}
-	rows, err := outcome.Rows(e, merged)
+	rows, err := outcomeRows(e, forge, os.Stderr)
 	if err != nil {
 		return err
 	}
-	totals := outcome.Sum(rows)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -436,9 +464,30 @@ func outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
 			Rows   []outcome.Row  `json:"rows"`
 			Totals outcome.Totals `json:"totals"`
 			Note   string         `json:"note"`
-		}{rows, totals, outcome.Note})
+		}{rows, outcome.Sum(rows), outcome.Note})
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	return outcomesReport(os.Stdout, rows)
+}
+
+// outcomeRows reads every done item's outcome, with the forge's merged pull
+// requests when there is a forge; a forge that fails is a line on note.
+func outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer) ([]outcome.Row, error) {
+	var merged []outcome.PR
+	if forge != nil {
+		prs, err := forge()
+		if err != nil {
+			fmt.Fprintf(note, "factory: pull requests not read: %v\n", err)
+		}
+		merged = prs
+	}
+	return outcome.Rows(e, merged)
+}
+
+// outcomesReport prints the outcomes table and its totals to out, as
+// factory log --outcomes does.
+func outcomesReport(out io.Writer, rows []outcome.Row) error {
+	totals := outcome.Sum(rows)
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
 	for _, r := range rows {
 		pr, hours, after, tests, rw := "-", "-", "-", "-", "-"
@@ -470,9 +519,9 @@ func outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
 	if totals.MergedAsOpened != nil {
 		mao = splitLine(*totals.MergedAsOpened)
 	}
-	fmt.Println("merged as opened  " + mao)
-	fmt.Println("reworked  " + splitLine(totals.Reworked))
-	fmt.Println(outcome.Note)
+	fmt.Fprintln(out, "merged as opened  "+mao)
+	fmt.Fprintln(out, "reworked  "+splitLine(totals.Reworked))
+	fmt.Fprintln(out, outcome.Note)
 	return nil
 }
 
@@ -562,4 +611,36 @@ func newEngine(repo string, a *adapter.Adapter, offline bool) (*state.Engine, er
 		e.LookupThreads = state.GitHubThreads(repo)
 	}
 	return e, nil
+}
+
+// outcomeForge is where log --outcomes and retro read merged pull requests:
+// GitHub, unless offline or the adapter's forge is another.
+func outcomeForge(a *adapter.Adapter, repo string, offline bool) outcome.Forge {
+	if !offline && a.Forge == "github" {
+		return outcome.GitHub(repo)
+	}
+	return nil
+}
+
+// retroReports renders factory log and factory log --outcomes as they
+// print, for the retrospective's prompt (D-050 §6). A forge that fails is
+// a note in the outcomes text, so the session knows the half it lacks.
+func retroReports(r *runner.Runner, e *state.Engine, forge outcome.Forge) (runner.Reports, error) {
+	var rep runner.Reports
+	logs, err := logRows(r)
+	if err != nil {
+		return rep, err
+	}
+	var lb, ob strings.Builder
+	if err := logReport(&lb, logs); err != nil {
+		return rep, err
+	}
+	outs, err := outcomeRows(e, forge, &ob)
+	if err != nil {
+		return rep, err
+	}
+	if err := outcomesReport(&ob, outs); err != nil {
+		return rep, err
+	}
+	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil
 }

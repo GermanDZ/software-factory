@@ -1,0 +1,187 @@
+package runner
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
+)
+
+// A fake retrospective session. It keeps its prompt and the directory it ran
+// in, then writes a retrospective for $FAKE_DATE as $FAKE_MODE says: on a
+// pushed docs/retro-<date> branch, on a branch it never pushes, on a pushed
+// branch named otherwise, rewriting a file the branch already holds, adding
+// <date>-2.md beside it, or nothing at all.
+const fakeRetro = `#!/bin/sh
+cat > ../retro-prompt.md
+pwd -P > ../retro-pwd
+d=$FAKE_DATE
+[ "$FAKE_MODE" = nothing ] && { echo '{"session_id":"r1","total_cost_usd":0.4,"num_turns":3,"is_error":false,"result":"nothing"}'; exit 0; }
+branch=docs/retro-$d
+[ "$FAKE_MODE" = misnamed ] && branch=docs/retros-x
+git fetch -q origin
+start=origin/main
+git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null && start="origin/$branch"
+git worktree add -q --no-track -B "$branch" ../retro "$start"
+cd ../retro
+mkdir -p docs/retros
+f=docs/retros/$d.md
+[ "$FAKE_MODE" = second ] && f=docs/retros/$d-2.md
+echo "retrospective, $FAKE_MODE" > "$f"
+git add -A && git commit -qm "docs(retro): $d"
+[ "$FAKE_MODE" = local ] || git push -q -u origin "$branch"
+echo '{"session_id":"r1","total_cost_usd":0.4,"num_turns":3,"is_error":false,"result":"retro written"}'
+`
+
+func TestRetroReadsANewFile(t *testing.T) {
+	day := time.Date(2026, 11, 13, 9, 30, 0, 0, time.Local)
+	const d = "2026-11-13"
+	setup := func(t *testing.T, mode string) (r *Runner, root string) {
+		t.Helper()
+		root, dir := bugRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAKE_MODE", mode)
+		t.Setenv("FAKE_DATE", d)
+		a := &adapter.Adapter{Forge: "none", Merge: "self"}
+		a.Defaults()
+		return &Runner{Root: dir, Claude: fake, Now: func() time.Time { return day }, Engine: func() (*state.Engine, error) {
+			c := *a
+			return state.New(dir, &c, nil)
+		}}, root
+	}
+	// earlier pushes a retrospective for the day from another clone, as a
+	// run earlier the same day left it.
+	earlier := func(t *testing.T, root string) {
+		t.Helper()
+		other := filepath.Join(root, "other")
+		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		sh(t, other, "git", "config", "user.email", "t@example.com")
+		sh(t, other, "git", "config", "user.name", "t")
+		sh(t, other, "git", "switch", "-q", "-c", "docs/retro-"+d)
+		if err := os.MkdirAll(filepath.Join(other, "docs/retros"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(other, "docs/retros", d+".md"), []byte("the morning's retrospective\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, other, "git", "add", "-A")
+		sh(t, other, "git", "commit", "-qm", "docs(retro): "+d)
+		sh(t, other, "git", "push", "-q", "origin", "docs/retro-"+d)
+	}
+	read := func(t *testing.T, p string) string {
+		t.Helper()
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	last := func(t *testing.T, r *Runner) Entry {
+		t.Helper()
+		p, err := r.LogPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		es, _, err := ReadLog(f)
+		if err != nil || len(es) == 0 {
+			t.Fatalf("run log: %d entries, %v", len(es), err)
+		}
+		return es[len(es)-1]
+	}
+
+	t.Run("T-026 AC-3: factory retro runs the step in the main checkout and succeeds only when the engine afterwards reads a new retrospective file on the docs/retro-<date> branch", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, mode string
+			before     bool
+			want       string // the path returned; empty: stuck
+		}{
+			{"a new file on the dated branch pushed to origin", "branch", false, "docs/retros/" + d + ".md"},
+			{"a second run the same day that adds a file beside the first", "second", true, "docs/retros/" + d + "-2.md"},
+			{"a branch left local is stuck", "local", false, ""},
+			{"a session that writes nothing is stuck", "nothing", false, ""},
+			{"a pushed branch not named after the day is stuck", "misnamed", false, ""},
+			{"a second run the same day that rewrites the first file is stuck", "again", true, ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, root := setup(t, tc.mode)
+				if tc.before {
+					earlier(t, root)
+				}
+				path, err := r.Retro(Reports{Log: "ITEM  STEPS\nT-1  2\n", LogRows: 1})
+				dir, _ := filepath.EvalSymlinks(r.Root)
+				if got := strings.TrimSpace(read(t, filepath.Join(root, "retro-pwd"))); got != dir {
+					t.Errorf("the session ran in %s, want the main checkout %s", got, dir)
+				}
+				p := read(t, filepath.Join(root, "retro-prompt.md"))
+				if !strings.Contains(p, "# sf-retro") || !strings.Contains(p, "The end of your turn is the end of this session") {
+					t.Errorf("the prompt is not the retro step's brief:\n%s", p)
+				}
+				e := last(t, r)
+				if e.Item != "-" || e.Step != "retro" || e.CostUSD != 0.4 || e.Turns != 3 || e.BriefBytes == nil || *e.BriefBytes != len(p) {
+					t.Errorf("run log entry %+v: want item -, step retro, cost 0.4, 3 turns, brief_bytes %d", e, len(p))
+				}
+				if tc.want != "" {
+					if err != nil || path != tc.want {
+						t.Fatalf("retro: %q, %v; want %s", path, err, tc.want)
+					}
+					if e.Outcome != "advanced" || e.Reached != "retro" || e.Error != "" {
+						t.Errorf("run log entry %+v: want advanced to retro", e)
+					}
+					return
+				}
+				reason := "no new file under docs/retros/ on origin/docs/retro-" + d
+				if err == nil || !strings.Contains(err.Error(), reason) {
+					t.Fatalf("retro: %q, %v; want stuck with %q", path, err, reason)
+				}
+				if e.Outcome != "stuck" || !strings.Contains(e.Error, reason) {
+					t.Errorf("run log entry %+v: want stuck with %q", e, reason)
+				}
+			})
+		}
+	})
+
+	t.Run("the prompt holds both reports verbatim and a line for each that is empty", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			rep       Reports
+			has, lack []string
+		}{
+			{"the outcomes empty", Reports{Log: "ITEM  STEPS\nT-1  2\n", LogRows: 1, Outcomes: "ITEM  PR\nmerged as opened  -\n"},
+				[]string{"ITEM  STEPS\nT-1  2\n", "ITEM  PR\nmerged as opened  -\n", OutcomesEmpty}, []string{LogEmpty}},
+			{"the log empty", Reports{Log: "ITEM  STEPS\n", Outcomes: "ITEM  PR\nT-1  #4\n", OutcomeRows: 1},
+				[]string{"ITEM  STEPS\n", "ITEM  PR\nT-1  #4\n", LogEmpty}, []string{OutcomesEmpty}},
+			{"both full", Reports{Log: "L\n", LogRows: 2, Outcomes: "O\n", OutcomeRows: 3},
+				[]string{"## The run log (`factory log`)", "## The outcomes (`factory log --outcomes`)"}, []string{LogEmpty, OutcomesEmpty}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, root := setup(t, "nothing")
+				if _, err := r.Retro(tc.rep); err == nil {
+					t.Fatal("a session that writes nothing succeeded")
+				}
+				p := read(t, filepath.Join(root, "retro-prompt.md"))
+				for _, s := range tc.has {
+					if !strings.Contains(p, s) {
+						t.Errorf("the prompt lacks %q:\n%s", s, p)
+					}
+				}
+				for _, s := range tc.lack {
+					if strings.Contains(p, s) {
+						t.Errorf("the prompt holds %q:\n%s", s, p)
+					}
+				}
+			})
+		}
+	})
+}
