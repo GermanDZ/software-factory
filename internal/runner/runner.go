@@ -62,14 +62,17 @@ var stepOverride func(*steps.Step)
 // So tokens are summed over ModelUsage, and an attempt's tokens and cost
 // are what the session added since the previous attempt (D-026, BUG-009).
 type Session struct {
-	ID         string                `json:"session_id"`
-	Cost       float64               `json:"total_cost_usd"`
-	Turns      int                   `json:"num_turns"`
-	Duration   int                   `json:"duration_ms"`
-	IsError    bool                  `json:"is_error"`
-	Result     string                `json:"result"`
-	Subtype    string                `json:"subtype"`
-	ModelUsage map[string]ModelUsage `json:"modelUsage"`
+	ID       string  `json:"session_id"`
+	Cost     float64 `json:"total_cost_usd"`
+	Turns    int     `json:"num_turns"`
+	Duration int     `json:"duration_ms"`
+	IsError  bool    `json:"is_error"`
+	Result   string  `json:"result"`
+	Subtype  string  `json:"subtype"`
+	// APIErrorStatus: the HTTP status of the API error the session ended
+	// on (429, 403), null when it ended on none (BUG-012).
+	APIErrorStatus *int                  `json:"api_error_status"`
+	ModelUsage     map[string]ModelUsage `json:"modelUsage"`
 }
 
 // ModelUsage is one model's counts in a session's modelUsage.
@@ -173,6 +176,18 @@ type ToolError struct{ Err error }
 
 func (e *ToolError) Error() string { return e.Err.Error() }
 func (e *ToolError) Unwrap() error { return e.Err }
+
+// APIError is a session the API refused: its result carried an
+// api_error_status (a 429 rate limit, a 403). The step ends stuck after
+// that attempt, and factory run stops, since the next session runs on the
+// same account (BUG-012).
+type APIError struct {
+	Status int
+	Err    error
+}
+
+func (e *APIError) Error() string { return e.Err.Error() }
+func (e *APIError) Unwrap() error { return e.Err }
 
 // Result is how one step ended.
 type Result struct {
@@ -307,8 +322,11 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			prev = sess
 		}
 		res.Attempts = attempt
+		var apiErr *APIError // a refused session is not resumed (BUG-012)
 		if runErr != nil {
 			entry.Error = runErr.Error()
+			errors.As(runErr, &apiErr)
+			r.logf("%s: the session ended: %v", id, runErr)
 		}
 		// The after tools run on what the session left, before the state
 		// is read; a failure stops them and is reported, and the state
@@ -351,6 +369,14 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			r.record(entry)
 			r.logf("%s: %s sent it back to %s, next %s%s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, notes(now), entry.CostUSD, entry.Turns)
 			return res, nil
+		}
+		if apiErr != nil {
+			// Resuming would meet the same refusal: one attempt, stuck,
+			// and an error factory run stops on (BUG-012).
+			entry.Outcome = "stuck"
+			r.record(entry)
+			r.logf("%s: stuck at %s after %d attempts: the API refused the session; not resuming it", id, now.State, attempt)
+			return res, apiErr
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
 			entry.Outcome = "stuck"
@@ -434,8 +460,11 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (t *tail) last() string {
-	lines := strings.Split(strings.TrimSpace(string(t.b)), "\n")
+func (t *tail) last() string { return lastLine(string(t.b)) }
+
+// lastLine is s's last non-blank line, trimmed.
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
@@ -479,7 +508,8 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 
 // Run steps items until none needs a session, max steps have run, or the
 // budget is spent: in-flight items first, in the adapter's order, then the
-// next ready one. An item that sticks is skipped for the rest of the run.
+// next ready one. An item that sticks is skipped for the rest of the run;
+// a session the API refused (*APIError) ends the run (BUG-012).
 func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 	var out []Result
 	skip := map[string]bool{}
@@ -509,6 +539,13 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 		res, err := r.Step(id, "")
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
+		}
+		var api *APIError
+		if errors.As(err, &api) {
+			// The next session runs on the same account and meets the
+			// same refusal: stop, leaving every other item as it was.
+			r.logf("run stopped: the API refused %s's session (%d); run again once the account can start sessions", id, api.Status)
+			return out, err
 		}
 		var te *ToolError
 		if errors.As(err, &te) {
@@ -783,10 +820,39 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		}
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	if err == nil && s.IsError {
-		err = fmt.Errorf("session ended in error (%s): %s", s.Subtype, firstLine(s.Result))
+	return &s, sessionError(err, &s, stderr.String())
+}
+
+// sessionError is what a session that printed its JSON result ended with:
+// nil when it exited 0 and is_error is false. A non-zero exit alone says
+// nothing, so the error carries the result's text when is_error is set,
+// and stderr's last line; a result with an api_error_status makes it an
+// *APIError (BUG-012).
+func sessionError(exit error, s *Session, stderr string) error {
+	if exit == nil && !s.IsError {
+		return nil
 	}
-	return &s, err
+	var parts []string
+	switch {
+	case s.APIErrorStatus != nil:
+		parts = append(parts, fmt.Sprintf("the API refused the session: API error %d: %s", *s.APIErrorStatus, firstLine(s.Result)))
+	case s.IsError:
+		parts = append(parts, fmt.Sprintf("session ended in error (%s): %s", s.Subtype, firstLine(s.Result)))
+	}
+	if l := lastLine(stderr); l != "" {
+		parts = append(parts, "stderr: "+l)
+	}
+	err := exit
+	switch {
+	case exit == nil:
+		err = errors.New(strings.Join(parts, "; "))
+	case len(parts) > 0:
+		err = fmt.Errorf("%w: %s", exit, strings.Join(parts, "; "))
+	}
+	if s.APIErrorStatus != nil {
+		return &APIError{Status: *s.APIErrorStatus, Err: err}
+	}
+	return err
 }
 
 // toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
