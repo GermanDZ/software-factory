@@ -78,14 +78,16 @@ func ArgsOf(name string) Args {
 // ItemTool says why name is not a built-in the runner can run with an
 // item's id alone, as a step's before: or after: lists it (T-014, D-047
 // §1): nil for one that takes one item, "no such tool" for a name no
-// built-in has, and what it takes for one that takes other arguments.
+// built-in has, and what it takes for one that takes other arguments. A
+// built-in whose Check names a known item (gate, which also takes --base)
+// takes an item's id.
 // An override or path tool takes its built-in's arguments (ArgsOf), so
 // only the built-ins' names are listable: the step library is the
 // engine's, and must run on every repository.
 func ItemTool(name string) error {
 	for _, t := range builtIns {
 		if t.Name() == name {
-			if a, ok := t.(argsTaker); ok && !a.Args().Item {
+			if a, ok := t.(argsTaker); ok && !a.Args().Item && !a.Args().Known {
 				return fmt.Errorf("takes %s, not an item id", a.Args().Usage)
 			}
 			return nil
