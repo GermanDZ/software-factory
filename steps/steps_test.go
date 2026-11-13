@@ -42,40 +42,51 @@ func TestSkillsInSync(t *testing.T) {
 		}
 	}
 	t.Run("T-003 AC-1: skills/sf-item/SKILL.md is generated from steps/item.md, and go test ./steps fails when they differ", func(t *testing.T) {
-		s, err := Get("item")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if s.Skill != "sf-item" || s.Scope != "project" {
-			t.Fatalf("steps/item.md is skill %q, scope %q: want sf-item, project", s.Skill, s.Scope)
-		}
-		if err := checkSkill(s, filepath.Join("..", "skills")); err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.ReadFile(filepath.Join("..", "skills", "sf-item", "SKILL.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(got), "name: sf-item\n") || !strings.Contains(string(got), "Generated from steps/item.md") {
-			t.Errorf("skills/sf-item/SKILL.md does not say it is sf-item generated from steps/item.md:\n%s", got)
-		}
-		// One byte changed in a copy of the skill: the same check fails.
-		dir := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(dir, "sf-item"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		edited := []byte(string(got))
-		edited[len(edited)/2] ^= 1
-		if err := os.WriteFile(filepath.Join(dir, "sf-item", "SKILL.md"), edited, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := checkSkill(s, dir); err == nil || !strings.Contains(err.Error(), "out of date with steps/item.md") {
-			t.Errorf("a skill one byte off its step passes the check: %v", err)
-		}
-		if err := checkSkill(s, t.TempDir()); err == nil {
-			t.Error("a missing skill passes the check")
-		}
+		checkGenerated(t, "item", "sf-item")
 	})
+	t.Run("T-026 AC-1: skills/sf-retro/SKILL.md is generated from steps/retro.md, and go test ./steps fails when they differ", func(t *testing.T) {
+		checkGenerated(t, "retro", "sf-retro")
+	})
+}
+
+// checkGenerated checks that the project step <step> generates
+// skills/<skill>/SKILL.md as it is on disk, and that checkSkill fails on a
+// copy one byte off and on a missing skill.
+func checkGenerated(t *testing.T, step, skill string) {
+	t.Helper()
+	s, err := Get(step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Skill != skill || s.Scope != "project" {
+		t.Fatalf("steps/%s.md is skill %q, scope %q: want %s, project", step, s.Skill, s.Scope, skill)
+	}
+	if err := checkSkill(s, filepath.Join("..", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join("..", "skills", skill, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "name: "+skill+"\n") || !strings.Contains(string(got), "Generated from steps/"+step+".md") {
+		t.Errorf("skills/%s/SKILL.md does not say it is %s generated from steps/%s.md:\n%s", skill, skill, step, got)
+	}
+	// One byte changed in a copy of the skill: the same check fails.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, skill), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	edited := []byte(string(got))
+	edited[len(edited)/2] ^= 1
+	if err := os.WriteFile(filepath.Join(dir, skill, "SKILL.md"), edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSkill(s, dir); err == nil || !strings.Contains(err.Error(), "out of date with steps/"+step+".md") {
+		t.Errorf("a skill one byte off its step passes the check: %v", err)
+	}
+	if err := checkSkill(s, t.TempDir()); err == nil {
+		t.Error("a missing skill passes the check")
+	}
 }
 
 // checkSkill fails when <dir>/<skill>/SKILL.md is not what the step

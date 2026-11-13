@@ -130,11 +130,11 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## Steps, skills and briefs
 
-`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-spec`, `revise-item`, `judge-questions`, `judge-tests` (item scope), `inception` and `item` (project scope).
+`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-spec`, `revise-item`, `judge-questions`, `judge-tests` (item scope), `inception`, `item` and `retro` (project scope).
 
 | Field | Meaning |
 |---|---|
-| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-spec`, `sf-revise-item`, `sf-judge-questions`, `sf-judge-tests`, `sf-inception`, `sf-item`). A skill only `Engine.spec` names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it. |
+| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-spec`, `sf-revise-item`, `sf-judge-questions`, `sf-judge-tests`, `sf-inception`, `sf-item`, `sf-retro`). A skill only `Engine.spec` names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it. |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
 | `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). The adapter's `models:` overrides them for `factory brief`, `step`, `run` and `file`, resolved in `brief.Build` and `brief.Project` through `Adapter.ModelFor`; a skill run by hand keeps the frontmatter (D-040). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |

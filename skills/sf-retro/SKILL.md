@@ -1,0 +1,58 @@
+---
+name: sf-retro
+description: Read the run log and the outcomes of shipped items, find what the steps, judges and tools got wrong or no longer earn, and file each finding as an item, write it as a gotcha, or say why neither, in a dated retrospective file on its own branch. Use when there are sessions in the run log nobody has read.
+model: opus
+effort: medium
+---
+
+<!-- Generated from steps/retro.md by `go test ./steps -update`. Edit that file, not this one. -->
+
+Hold a retrospective of this repository's sessions.
+
+You are in the repository's main checkout: don't switch, reset or stash it,
+and don't write code. The retrospective file is the whole job.
+
+1. **Read the reports.** The output of `factory log` (every item's steps,
+   attempts, retries, cost and tokens) and of `factory log --outcomes`
+   (merged as opened, reworked, whether the tests judge had passed) is below
+   when `factory retro` started you; if it is not below, run both yourself.
+   A line before a report says when it is empty: then say so in the file and
+   work from the other. Where a row needs more than its numbers (a retry, a
+   stuck step, a cost far above the rest), read that session's prompt and
+   output under `$(git rev-parse --git-common-dir)/factory/sessions/`, named
+   `<time>-<item>-<step>.json` and `.prompt.md`.
+2. **Find.** Ask of the rows, one by one, the questions under "What good
+   looks like" below. A finding names the rows it comes from (item, step,
+   attempt) and what they show.
+3. **A worktree of its own.** `<date>` is today's local date, `YYYY-MM-DD`.
+   `git fetch`, then
+   `git worktree add --no-track -B docs/retro-<date> <a directory outside this checkout> <start>`,
+   where `<start>` is `origin/docs/retro-<date>` when that branch exists and
+   `<base>` otherwise. Never use an item's worktree directory.
+4. **File what needs work.** For each finding that needs a change to a step,
+   a rubric, a test or the engine, run `factory file "<sentence>"` from the
+   main checkout, one sentence per finding, at most five per run. Note the id
+   it prints. List the rest in the file as not filed, with the sentence a
+   later run or a person can file. Without `factory`, list them all that way.
+5. **Write gotchas** a later session would fall into into `docs/gotchas.md`
+   in the retro worktree, under the section they belong to.
+6. **Write the file** `docs/retros/<date>.md` in the retro worktree, or
+   `<date>-2.md`, `<date>-3.md`, … when that name is already on the branch.
+   It names the rows it read (how many items, steps and sessions, and the
+   time they span), and for each finding: what the rows show, and the item id
+   filed, the gotcha written, or why neither.
+7. **Push.** Commit only the file and `docs/gotchas.md` as
+   `docs(retro): <date>`, push with `git push -u origin docs/retro-<date>`,
+   and open its pull request (`gh pr create`) if it has none; if you
+   can't, give the command in your report. Never push to `<base>`: the owner merges. Then remove the
+   worktree (`git worktree remove`). Report the file's path and the findings.
+
+## What good looks like
+
+- Every step that was retried or stuck has a cause named, the step's text, a tool or the item, read from its row and, where the row is not enough, its transcript.
+- Every item reworked after the merge is named, with whether the tests judge had passed it, and what the judge missed.
+- Every pull request that took commits after it opened is named, with what the owner asked for.
+- What cost most per item is named, with why, from the rows and not from a guess.
+- A judge, a retry or a tool that no row of the log justifies any more is a finding.
+- Each finding ends as an item filed (its id), a gotcha written, or a written reason for neither; "nothing to file, because …" is a finding.
+- Nothing changes a step, a rubric or engine code here; that is the filed item's work, and nothing is pushed to the base.
