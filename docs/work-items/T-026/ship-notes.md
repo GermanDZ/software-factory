@@ -1,3 +1,11 @@
+## Summary
+
+Adds the `sf-retro` project step and `factory retro`, which gives an opus session `factory log` and `factory log --outcomes` and succeeds only when a new file appears under `docs/retros/` on the pushed `docs/retro-<date>` branch (D-050). The tests judge passed this head's code (verdict sha 41e143d); no commit outside `docs/work-items` follows it, so `/code-review` and the acceptance reviewer were not run here. The judge had no findings.
+
+Test plan: `factory gate T-026` (`make check` plus `make smoke`, both pass at d220197); `factory evidence T-026`.
+
+Gotchas: `factory retro` needs `--allow-cmd factory` to file and `--allow-cmd gh` to open its pull request (written in docs/gotchas.md).
+
 ## Not checked
 
 - A real `factory --allow-cmd gh --allow-cmd factory retro` session: it costs a real opus run (and up to five nested filings), the owner's call; the tests use a fake `claude` that writes and pushes one file and never calls `factory file`.
