@@ -1,3 +1,11 @@
+## Summary
+
+Ship session: `origin/main` conflicted with the branch in `development-view.md` and `scenarios.md`; resolved by hand (the base's scenario 25 stays, this item's is now 26). The base made `gate` take `<ID> | --base`, which `tools.ItemTool` then refused for `after: [gate]`; fixed (`internal/tools/registry.go`: a built-in whose Check names a known item takes an item). `make check` and `make smoke` pass at 186b819. The fix is outside `docs/work-items`, so the tests verdict is stale and the branch goes back to sf-judge-tests before `factory pr`; not pushed.
+
+Test plan: `factory gate T-014` (green after the fix); `TestStepToolsAreKnown` covers it.
+
+Gotchas: a tool whose `Args` changes upstream (T-025 `gate --base`) can silently fall out of `tools.ItemTool`; `go test ./steps` catches it.
+
 ## Not checked
 
 - A real step with `after:` tools through the binary: no step in the library lists any yet (the item's Scope), so AC-3 to AC-6 are proved on `runner.Step` with the `stepOverride` test hook, `Runner.Out` standing for `factory step`'s progress output.
