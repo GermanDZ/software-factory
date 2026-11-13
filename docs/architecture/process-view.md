@@ -79,6 +79,14 @@ sequenceDiagram
     participant L as .git/factory
     R->>R: checkModels(adapter): models: names steps, no judge below its work (D-040)
     R->>E: Of(T-7), brief.Build
+    opt the step lists before: tools (T-014, D-047)
+        R->>W: tools.Run each with T-7, a fresh engine each (claim makes the branch and the worktree)
+        alt a tool fails
+            R->>L: runs.jsonl outcome stuck, 0 turns, the tool's error, tools
+            Note over R: no session; factory step exits 1, factory run skips the item
+        end
+        R->>E: New + brief.Build(T-7, the same step)
+    end
     R->>W: tools.Worktree: reuse, or git worktree add (branch, or detached at base; factory claim switches it onto the branch)
     loop attempt 1 .. retries+1
         R->>R: checkSession(adapter.session, --allow-cmd)
@@ -86,6 +94,9 @@ sequenceDiagram
         C->>W: edits, commits, pushes
         C-->>R: JSON result (session id, cost, turns)
         R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
+        opt the step lists after: tools
+            R->>W: tools.Run each with T-7; a failure stops the list, its error joins the entry's
+        end
         R->>E: New + Of(T-7)
         alt the engine or Of fails
             R->>L: runs.jsonl outcome stuck, error, nothing reached
@@ -97,7 +108,7 @@ sequenceDiagram
             Note over R: Advanced and SentBack: run goes on to the item's next step (BUG-008, D-024)
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
-            Note over R: retryPrompt names the state read, the branch, missing criteria, notes, the error
+            Note over R: retryPrompt names the state read, the branch, missing criteria, notes, the error, a failed after tool
         else
             R->>L: runs.jsonl outcome stuck
         end
@@ -105,6 +116,8 @@ sequenceDiagram
 ```
 
 Each attempt runs `claude -p` with `--model` and `--effort` from the step `brief.Build` returned, which has the adapter's `models:` applied (`Adapter.ModelFor`, D-040). The session's own `result` text is logged, never believed (D-003). A session that reports success but leaves the state short is resumed; one that reports failure but reached the state has advanced.
+
+A step's `before:` tools run once, before the worktree and the first session, each as `factory <name> <ID>` would through `runner.Runner.Tools` (the registry `cmd/factory` makes, its commands shadowing), on a fresh engine; the brief is then built again for the same step, so it shows the claim's branch, and `from` stays the state read before them. A failing one ends the step with no session: one `stuck` entry, `runner.ToolError`, which `factory step` prints after its row and exits 1 on, and which `factory run` counts as stuck and goes on. Its `after:` tools run after each attempt's session, before the fresh engine reads the state; a failing one stops the list and is reported in the entry's `error` and the progress output, the state still decides, and a `retry` resumes the session naming the tool and its error. The plan step lists `before: [claim]` (D-047).
 
 ## A run
 
@@ -156,7 +169,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 
 | To add | Plug in at |
 |---|---|
-| Tools the runner runs before or after a session (T-014, D-007) | `runner.Step`, around the `claude` call; their results are files or commits the fresh engine reads |
+| Tools the runner runs before or after a session (built in T-014, D-007, D-047) | A name in a step's `before:` or `after:`, a built-in that takes one item (`tools.ItemTool`); `runner.Step` runs them around the `claude` call, and their results are files or commits the fresh engine reads. Moving ship's gate, evidence and pr to `after:` needs a design for the review between them (a later item) |
 | Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`, or `shipped` when the item's open pull request already names the head it passes (T-023, D-042); the judge also on `commented`; a review thread (`commented`) names `sf-build`, done again on `built` (a fix, owed to the judge) or `shipped` (answers only), and the ship counts done on `shipped`, `done` or `commented` (a thread written while it ran, D-043), and starts from `conflicted` too, done on `shipped` or sent back at `built` when a resolution in code went stale on the judge (T-024, D-044); a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
 | Parallel steps in one run (T-006, parked by D-019: the platform runs sessions in parallel) | `runner.Run` and `pick`: independent items, one worktree each, one shared budget |
 

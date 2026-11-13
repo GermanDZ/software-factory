@@ -45,7 +45,13 @@ type Step struct {
 	// judge-tests): a judge never runs a weaker model than that step
 	// (CheckOrder, D-006 §2, D-040). Not the adapter's judges:, which
 	// names which judges run.
-	Judges   string   `yaml:"judges"`
+	Judges string `yaml:"judges"`
+	// Before and After are tools the runner runs itself, with the item's
+	// id and no model: before once per step, before the brief and the
+	// first session; after once per attempt, after its session and before
+	// the state is read (T-014, D-047). CheckTools checks the names.
+	Before   []string `yaml:"before"`
+	After    []string `yaml:"after"`
 	Reads    []string `yaml:"reads"` // the parts of the brief it needs
 	Source   string   `yaml:"source"`
 	Judgment []string `yaml:"judgment"`
@@ -228,6 +234,27 @@ func (s Step) SkillFile() (string, error) {
 // ModelOrder ranks the model names Claude Code accepts as aliases, weakest
 // first. It is the one place the order is written (D-006 §2).
 var ModelOrder = []string{"haiku", "sonnet", "opus"}
+
+// CheckTools checks every tool a step lists in before: or after: with
+// known, which says why a name is not a tool the runner can run with an
+// item's id (tools.ItemTool). It is kept out of parse so that steps does
+// not import the registry. Every refusal is returned, joined.
+func CheckTools(all []Step, known func(name string) error) error {
+	var errs []error
+	for _, s := range all {
+		for _, l := range []struct {
+			key   string
+			names []string
+		}{{"before", s.Before}, {"after", s.After}} {
+			for _, n := range l.names {
+				if err := known(n); err != nil {
+					errs = append(errs, fmt.Errorf("steps/%s.md: %s: %s: %w", s.Step, l.key, n, err))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
 
 // CheckOrder refuses steps in which a judge runs a weaker model than the
 // step it judges, naming both; every such pair is named. A judges: that

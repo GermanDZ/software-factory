@@ -62,6 +62,7 @@ flowchart LR
 | 22 | A repository runs a step on another model, and a judge is never below its work | `adapter`, `brief`, `steps`, `runner`, `cmd/factory` | D-006, D-040 |
 | 23 | A review thread on an open pull request sends the item back to the build | `state`, `cmd/factory`, `brief`, `runner`, `steps` (build, ship) | D-042, D-043 |
 | 24 | A branch that no longer merges into the base sends its item back to ship | `state`, `runner`, `steps` (ship), `cmd/factory` | D-024, D-041, D-044 |
+| 25 | The runner runs a step's before and after tools around its session | `runner`, `steps`, `tools`, `cmd/factory` | D-007, D-012, D-047 |
 
 ## 1. The owner asks what is in flight and what is next
 
@@ -709,11 +710,41 @@ Offline, with `forge: none`, or when the lookup fails (a note), the item reads `
 
 **Not proved by a test.** The real `gh` and GitHub's combined status (the tests put a fake first on `PATH`); a killed run leaving its scratch worktree registered (`git worktree prune` clears it once the directory is gone, but also drops any other such worktree); running it after each merge, which is the operator's.
 
+## 26. The runner runs a step's before and after tools around its session
+
+**Trigger.** `bin/factory step T-1` on a ready feature whose next step is `sf-plan`, which lists `before: [claim]`; or any step a later item gives `after:` tools.
+
+**Steps.**
+
+1. `runner.Step` builds the brief once to resolve the step. Its `before:` names run in order, each through `runner.Runner.Tools` (the registry `factory <tool> <ID>` uses: the adapter's override, a `factory-tool-<name>` on `PATH`, the built-in; factory's commands shadow) with the item's id and a fresh engine, output on the progress stream.
+2. When one fails, the rest do not run and no session starts: the run log gets one entry, attempt 1, `stuck`, zero turns and cost, `error` the tool's (with the last stderr line of a process that exited non-zero), `tools` the runs so far. `factory step` prints the row, then `factory: tool <name>: …`, and exits 1; `factory run` skips the item and goes on.
+3. When the tools moved the item to a state the step does not start from, no session starts: `advanced` at a `to` state with another step next, else `stuck`. Otherwise a fresh engine builds the brief again for the same step: it reads ``- Branch: `feat/T-1-…` ``. The worktree is the one claim made.
+4. After each attempt's session, its `after:` names run the same way, before the state is read; a failure stops the list and joins the entry's `error`. The state decides the outcome as in scenario 3; a `retry` resumes the session naming the failed tool and its error.
+5. The entry's `tools` holds each run (name, seconds, result, error): the before runs on attempt 1, the after runs on their attempt. `turns` and `cost_usd` are the session's; `factory log` counts steps and retries as without tools.
+
+**Guarantees.** Tools run in the runner, never in `Engine.Of`; the state alone decides. The step library, not the repository, names which tools run and when (`steps.CheckTools` with `tools.ItemTool` in `go test ./steps`); the adapter swaps only what a name runs. The hand-run skill still shows `factory claim $0`. Before tools run once per step, after tools once per attempt.
+
+**Tests.**
+
+- `steps/steps_test.go` `TestStepToolsAreKnown` "T-014 AC-7: a step listing a tool the registry does not know in before: or after: fails, naming the step and the tool"
+- `internal/runner/around_test.go` `TestBeforeTools` "T-014 AC-1: a step listing before: [claim] has the runner claim first: the branch is there when the session starts, and its brief says so"
+- `internal/runner/around_test.go` `TestBeforeTools` "T-014 AC-2: a failing before tool stops the list and no session starts; the step fails naming the tool, logged stuck with zero turns"
+- `internal/runner/around_test.go` `TestBeforeTools` "a before tool that moves the item off the step's from states starts no session: advanced at a to state, else stuck"
+- `internal/runner/around_test.go` `TestBeforeTools` "a failing before tool under factory run skips the item and the run goes on"
+- `internal/runner/around_test.go` `TestAfterTools` "T-014 AC-3: after: [gate, evidence, pr] run in order after the session and before the state is read; the entry lists them in order"
+- `internal/runner/around_test.go` `TestAfterTools` "T-014 AC-4: a failing after tool stops the list; the entry's error and factory step's output name it and its error"
+- `internal/runner/around_test.go` `TestAfterTools` "T-014 AC-5: a failing after tool and a short state: the resumed prompt names the tool and its error; a reached state: advanced, the error kept"
+- `internal/runner/around_test.go` `TestAfterTools` "T-014 AC-6: turns and cost are the session's; every tool run is on its attempt's entry; factory log counts as without tools"
+- `cmd/factory/around_test.go` `TestToolsAroundTheSession` "T-014 AC-8: factory step on a ready item with no branch claims before the plan session; the hand-run skill still shows the claim"
+- `cmd/factory/around_test.go` `TestToolsAroundTheSession` "T-014 AC-2: factory step whose before tool fails prints the tool and its error, exits non-zero, and logs it stuck with no session"
+
+**Not proved by a test.** A real step with `after:` tools through the binary: no step in the library lists any yet, so AC-3 to AC-6 are proved on `runner.Step` with `stepOverride`, `r.Out` standing for `factory step`'s progress output.
+
 ## Planned scenarios (not built yet)
 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
-| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | `runner.Step` runs `before`/`after` tools (the tools are scenarios 12 and 17) | T-014 | D-007 |
+| A repository runs the ship step's known parts as tools, and the session only reviews and fixes | The ship step lists `after:` tools, with a design for the review between gate and pr (the runner's lists are scenario 25; the tools 12 and 17) | a later item, after T-014 | D-007, D-047 |
 | `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |

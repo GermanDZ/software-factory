@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
 var update = flag.Bool("update", false, "rewrite skills/ from the steps")
@@ -385,6 +386,33 @@ func TestTheShipStepStartsFromAConflict(t *testing.T) {
 		for _, want := range []string{"If the item read `conflicted`", "no longer merges into origin/main", "step 2 decides whether the resolution goes to the tests judge"} {
 			if !strings.Contains(step1, want) {
 				t.Errorf("the ship step's step 1 lacks %q:\n%s", want, step1)
+			}
+		}
+	})
+}
+
+func TestStepToolsAreKnown(t *testing.T) {
+	t.Run("T-014 AC-7: a step listing a tool the registry does not know in before: or after: fails, naming the step and the tool", func(t *testing.T) {
+		all, err := All()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckTools(all, tools.ItemTool); err != nil {
+			t.Errorf("the step library lists a tool the registry cannot run with an item: %v", err)
+		}
+		bad := []Step{{Step: "odd", Before: []string{"claim", "nope"}, After: []string{"gate", "next-id"}}}
+		err = CheckTools(bad, tools.ItemTool)
+		if err == nil {
+			t.Fatal("CheckTools passed a step listing nope and next-id")
+		}
+		for _, want := range []string{"steps/odd.md: before: nope: no such tool", "steps/odd.md: after: next-id: takes"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not say %q", err, want)
+			}
+		}
+		for _, ok := range []string{"claim", "gate"} {
+			if strings.Contains(err.Error(), ": "+ok+":") {
+				t.Errorf("error %q names %s, a known item tool", err, ok)
 			}
 		}
 	})

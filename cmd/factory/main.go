@@ -72,6 +72,9 @@ func run(args []string) error {
 	// The plugin is looked up only by the commands that start sessions
 	// (withPlugin), so the read-only ones work without one.
 	r := &runner.Runner{Root: *repo, Out: os.Stderr, AllowCommands: allowCmds}
+	// A step's before: and after: tools resolve as factory <tool> <ID>
+	// does, factory's own commands shadowing them (D-047 §1).
+	r.Tools = func(a *adapter.Adapter) *tools.Registry { return tools.New(a, os.Getenv("PATH"), commands) }
 	if rest[0] == "inception" {
 		if len(rest) != 2 {
 			return fmt.Errorf("usage: factory inception <stakeholder-brief.md>")
@@ -149,10 +152,15 @@ func run(args []string) error {
 			return err
 		}
 		res, err := r.Step(rest[1], *step)
-		if err != nil {
-			return err
+		if res != nil {
+			// A step that failed once it started (a before tool, D-047
+			// §2, or the read after a paid session) still shows its row,
+			// then the error.
+			if rerr := report([]runner.Result{*res}); err == nil {
+				err = rerr
+			}
 		}
-		return report([]runner.Result{*res})
+		return err
 	case "file":
 		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" {
 			return fmt.Errorf(`usage: factory file "<the idea, bug or chore in a sentence or two>"`)
