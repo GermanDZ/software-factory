@@ -242,15 +242,25 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
 			entry.Outcome = "stuck"
 			r.record(entry)
-			r.logf("%s: stuck at %s after %d attempts", id, now.State, attempt)
+			r.logf("%s: stuck at %s after %d attempts%s", id, now.State, attempt, notes(now))
 			return res, nil
 		}
 		entry.Outcome = "retry"
 		r.record(entry)
 		prompt = retryPrompt(id, st, now, runErr)
-		r.logf("%s: reads %s, not %s; resuming the session", id, now.State, strings.Join(st.To, " or "))
+		r.logf("%s: reads %s, not %s%s; resuming the session", id, now.State, strings.Join(st.To, " or "), notes(now))
 	}
 	return res, nil
+}
+
+// notes is what the engine noted about s, for a log line: "" or ": a; b".
+// A ship that left the item done on its branch with no pull request says
+// so here (BUG-011).
+func notes(s state.State) string {
+	if len(s.Notes) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(s.Notes, "; ")
 }
 
 // reread derives the item's state with a fresh engine, as the judge of the

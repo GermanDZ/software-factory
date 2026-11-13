@@ -394,10 +394,15 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.Notes = append(s.Notes, "also named after it, not read: "+strings.Join(others, ", "))
 	}
 	var pr *PR
+	// asked: the forge was asked about the branch and answered, so a nil
+	// pr means it holds no pull request for it, open or closed.
+	asked := false
 	if ref != "" && e.LookupPR != nil {
 		if pr, err = e.LookupPR(name); err != nil {
 			s.Notes = append(s.Notes, "pull request lookup failed: "+err.Error())
 			pr, err = nil, nil
+		} else {
+			asked = true
 		}
 	}
 	open := pr != nil && pr.State == "OPEN"
@@ -416,10 +421,17 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// so done counts only once no open PR carries it.
 	// With no forge there is no pull request to wait for: the ship step
 	// fast-forwards the base, so done counts once the base says so.
+	// With a forge, a branch that says done while the base does not, and
+	// for which the forge holds no pull request at all, is a ship that
+	// ended before factory pr: it reads as it did before ship (BUG-011).
+	// A closed pull request is the owner's release and keeps done.
 	noForge := e.Adapter.Forge == "none"
+	baseDone := e.BaseItems[id].Status == "done"
 	switch {
-	case it.Status == "done" && noForge && e.BaseItems[id].Status != "done":
+	case it.Status == "done" && noForge && !baseDone:
 		s.Notes = append(s.Notes, "done on its branch, not yet in "+adapter.Short(e.Adapter.Base))
+	case it.Status == "done" && !noForge && asked && pr == nil && !baseDone:
+		s.Notes = append(s.Notes, "done on its branch, but no pull request: not shipped until factory pr opens one")
 	case it.Status == "done" && !open:
 		s.State = Done
 		return s, nil
