@@ -7,6 +7,7 @@ model: opus
 effort: medium
 from: [ready, claimed]
 to: [planned, needs-owner, questioned]
+before: [claim]
 reads: [item, plan, decisions, items, read_first]
 source: kaze-webapp .claude/skills/sf-plan (2026-11-07); OpenUP task-spec rubric (open-up-for-ai-agents .claude/rubrics/task-spec-rubric.md §3–§9)
 judgment:
