@@ -73,7 +73,7 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Tokens = sess.tokens()
+		entry.Tokens, entry.APIError = sess.tokens(), sess.apiError()
 	}
 	if runErr != nil {
 		entry.Error = runErr.Error()

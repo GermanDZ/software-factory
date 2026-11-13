@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -265,4 +266,61 @@ func TestAnAPIErrorNamesItself(t *testing.T) {
 	if got := (&APIError{Status: 429}).Error(); !strings.Contains(got, "429") {
 		t.Errorf("an APIError with no Err reads %q", got)
 	}
+}
+
+// rawLog is the run log's text, as factory log --raw prints it.
+func rawLog(t *testing.T, r *Runner) string {
+	t.Helper()
+	p, _ := r.LogPath()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("no run log: %v", err)
+	}
+	return string(b)
+}
+
+func TestTheRunLogNamesTheAPIError(t *testing.T) {
+	t.Run("BUG-013 AC-1: a session whose result carries an api_error_status is logged with that status on the attempt it ended, whatever the step's outcome", func(t *testing.T) {
+		for _, status := range []int{429, 403} {
+			t.Run(fmt.Sprintf("stuck on %d", status), func(t *testing.T) {
+				r, _, _, _ := refusedRunner(t, 3, fmt.Sprint(status), "refused", "")
+				r.Step("BUG-1", "")
+				e := readEntries(t, r)
+				if len(e) != 1 || e[0].Outcome != "stuck" || e[0].APIError != status {
+					t.Fatalf("run log %+v, want one stuck entry with api_error %d", e, status)
+				}
+				if want := fmt.Sprintf(`"api_error":%d`, status); !strings.Contains(rawLog(t, r), want) {
+					t.Errorf("the run log line lacks %s:\n%s", want, rawLog(t, r))
+				}
+			})
+		}
+
+		t.Run("advanced on 429", func(t *testing.T) {
+			r, root, _, _ := refusedRunner(t, 3, "", "", "")
+			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.Step("BUG-1", "")
+			if e := readEntries(t, r); len(e) != 1 || e[0].Outcome != "advanced" || e[0].APIError != 429 {
+				t.Errorf("run log %+v, want one advanced entry with api_error 429", e)
+			}
+		})
+
+		t.Run("the attempt it ended on, after a retry with none", func(t *testing.T) {
+			// Attempt 1 ends with a null status and is resumed; attempt 2 is refused.
+			r, root, _, _ := refusedRunner(t, 3, "", "", "")
+			script := strings.Replace(fakeRefused, `"${FAKE_STATUS:-null}"`, `"$([ -s "$FAKE_CALLS" ] && [ "$(wc -l < "$FAKE_CALLS")" -gt 1 ] && echo 429 || echo null)"`, 1)
+			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.Step("BUG-1", "")
+			e := readEntries(t, r)
+			if len(e) != 2 || e[0].APIError != 0 || e[1].APIError != 429 || e[1].Outcome != "stuck" {
+				t.Fatalf("run log %+v, want attempt 1 with no api_error and attempt 2 stuck with 429", e)
+			}
+			if line := strings.SplitN(rawLog(t, r), "\n", 2)[0]; strings.Contains(line, "api_error") {
+				t.Errorf("attempt 1's line names an api_error it did not have: %s", line)
+			}
+		})
+	})
 }

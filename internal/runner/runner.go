@@ -97,6 +97,15 @@ func sessionJSON(b []byte, s *Session) error {
 	return nil
 }
 
+// apiError is the session's api_error_status for its run log entry, 0
+// when it carried none (BUG-013).
+func (s *Session) apiError() int {
+	if s.APIErrorStatus == nil {
+		return 0
+	}
+	return *s.APIErrorStatus
+}
+
 // ModelUsage is one model's counts in a session's modelUsage.
 type ModelUsage struct {
 	InputTokens              int64 `json:"inputTokens"`
@@ -161,17 +170,21 @@ type Entry struct {
 	Model   string    `json:"model"`
 	// Effort is the --effort the session ran with; absent on a line
 	// written before T-010 (D-040 §8).
-	Effort   string   `json:"effort,omitempty"`
-	Session  string   `json:"session,omitempty"`
-	Turns    int      `json:"turns"`
-	CostUSD  float64  `json:"cost_usd"`
-	Seconds  float64  `json:"seconds"`
-	From     string   `json:"from"`
-	Reached  string   `json:"reached"`
-	Outcome  string   `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
-	Missing  []string `json:"missing,omitempty"`
-	Error    string   `json:"error,omitempty"`
-	Worktree string   `json:"worktree,omitempty"`
+	Effort  string   `json:"effort,omitempty"`
+	Session string   `json:"session,omitempty"`
+	Turns   int      `json:"turns"`
+	CostUSD float64  `json:"cost_usd"`
+	Seconds float64  `json:"seconds"`
+	From    string   `json:"from"`
+	Reached string   `json:"reached"`
+	Outcome string   `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
+	Missing []string `json:"missing,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	// APIError: the api_error_status the session's result carried (429,
+	// 403), absent when it carried none; factory log counts the entry as
+	// refused (BUG-013).
+	APIError int    `json:"api_error,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
 	// Tokens: what the session reported for this attempt; nil for an entry
 	// written before T-020 or a session that printed no modelUsage.
 	Tokens *Tokens `json:"tokens,omitempty"`
@@ -341,6 +354,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		if sess != nil {
 			sessionID = sess.ID
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
+			entry.APIError = sess.apiError()
 			res.CostUSD += entry.CostUSD
 			if now := sess.tokens(); now != nil {
 				t := attemptTokens(*now, sessionTokens)
@@ -661,7 +675,7 @@ func (r *Runner) Inception(input string) error {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Tokens = sess.tokens()
+		entry.Tokens, entry.APIError = sess.tokens(), sess.apiError()
 	}
 	if runErr != nil {
 		entry.Error = runErr.Error()
@@ -736,7 +750,7 @@ func (r *Runner) File(text string) (string, error) {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Tokens = sess.tokens()
+		entry.Tokens, entry.APIError = sess.tokens(), sess.apiError()
 	}
 	if runErr != nil {
 		entry.Error = runErr.Error()
