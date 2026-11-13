@@ -71,8 +71,28 @@ type Session struct {
 	Subtype  string  `json:"subtype"`
 	// APIErrorStatus: the HTTP status of the API error the session ended
 	// on (429, 403), null when it ended on none (BUG-012).
-	APIErrorStatus *int                  `json:"api_error_status"`
+	// Decoded by sessionJSON, which drops a value that is not a number.
+	APIErrorStatus *int                  `json:"-"`
 	ModelUsage     map[string]ModelUsage `json:"modelUsage"`
+}
+
+// sessionJSON decodes a session's result. Its api_error_status is nil
+// when null, absent or not a number: a field the CLI changes must not lose
+// the session's id and cost (BUG-012).
+func sessionJSON(b []byte, s *Session) error {
+	var raw struct {
+		Session
+		Status json.RawMessage `json:"api_error_status"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	*s = raw.Session
+	var n *int // stays nil on null
+	if json.Unmarshal(raw.Status, &n) == nil {
+		s.APIErrorStatus = n
+	}
+	return nil
 }
 
 // ModelUsage is one model's counts in a session's modelUsage.
@@ -186,7 +206,12 @@ type APIError struct {
 	Err    error
 }
 
-func (e *APIError) Error() string { return e.Err.Error() }
+func (e *APIError) Error() string {
+	if e.Err == nil {
+		return fmt.Sprintf("the API refused the session: API error %d", e.Status)
+	}
+	return e.Err.Error()
+}
 func (e *APIError) Unwrap() error { return e.Err }
 
 // Result is how one step ended.
@@ -349,6 +374,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Outcome = "stuck"
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
 			r.record(entry)
+			if apiErr != nil { // factory run still stops on it
+				err = fmt.Errorf("%w; %w", err, apiErr)
+			}
 			return res, err
 		}
 		res.To = now.State
@@ -361,21 +389,21 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.Advanced = true
 			r.record(entry)
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
-			return res, nil
+			return res, refused(apiErr)
 		}
 		if slices.Contains(st.Back, string(now.State)) && now.State != from {
 			entry.Outcome = "sent back"
 			res.Advanced, res.SentBack = true, true
 			r.record(entry)
 			r.logf("%s: %s sent it back to %s, next %s%s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, notes(now), entry.CostUSD, entry.Turns)
-			return res, nil
+			return res, refused(apiErr)
 		}
 		if apiErr != nil {
 			// Resuming would meet the same refusal: one attempt, stuck,
 			// and an error factory run stops on (BUG-012).
 			entry.Outcome = "stuck"
 			r.record(entry)
-			r.logf("%s: stuck at %s after %d attempts: the API refused the session; not resuming it", id, now.State, attempt)
+			r.logf("%s: stuck at %s after %d attempts; a refused session is not resumed", id, now.State, attempt)
 			return res, apiErr
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
@@ -390,6 +418,16 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		r.logf("%s: reads %s, not %s%s; resuming the session", id, now.State, strings.Join(st.To, " or "), notes(now))
 	}
 	return res, nil
+}
+
+// refused is a step's error when its last session was refused: nil, or
+// the *APIError, which factory run stops on even when the session reached
+// the step's state before the refusal (D-049 §3).
+func refused(e *APIError) error {
+	if e == nil {
+		return nil
+	}
+	return e
 }
 
 // notes is what the engine noted about s, for a log line: "" or ": a; b".
@@ -625,6 +663,7 @@ func (r *Runner) Inception(input string) error {
 	}
 	if runErr != nil {
 		entry.Error = runErr.Error()
+		r.logf("inception: the session ended: %v", runErr)
 	}
 	// The check: an adapter on the base, and items the engine can read.
 	ok := func() error {
@@ -699,6 +738,7 @@ func (r *Runner) File(text string) (string, error) {
 	}
 	if runErr != nil {
 		entry.Error = runErr.Error()
+		r.logf("filing: the session ended: %v", runErr)
 	}
 	id, reached, err := r.filed(known)
 	if err != nil {
@@ -814,7 +854,7 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o644)
 	}
 	var s Session
-	if jerr := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &s); jerr != nil {
+	if jerr := sessionJSON(bytes.TrimSpace(stdout.Bytes()), &s); jerr != nil {
 		if err == nil {
 			err = fmt.Errorf("claude printed no JSON result: %v", jerr)
 		}
@@ -838,6 +878,8 @@ func sessionError(exit error, s *Session, stderr string) error {
 		parts = append(parts, fmt.Sprintf("the API refused the session: API error %d: %s", *s.APIErrorStatus, firstLine(s.Result)))
 	case s.IsError:
 		parts = append(parts, fmt.Sprintf("session ended in error (%s): %s", s.Subtype, firstLine(s.Result)))
+	case s.Result != "":
+		parts = append(parts, "result: "+firstLine(s.Result))
 	}
 	if l := lastLine(stderr); l != "" {
 		parts = append(parts, "stderr: "+l)

@@ -189,3 +189,80 @@ func TestASessionTheAPIRefused(t *testing.T) {
 		}
 	})
 }
+
+// fakeWorkThenRefused claims BUG-1 and names its criterion in a test, so
+// the build reaches built, and then the API refuses the session.
+const fakeWorkThenRefused = `#!/bin/sh
+cat > /dev/null
+echo x >> "$FAKE_CALLS"
+git switch -q -c fix/BUG-1-thing
+sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
+printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
+git add -A && git commit -qm "fix(x): BUG-1" && git push -q -u origin fix/BUG-1-thing
+echo '{"type":"result","subtype":"success","is_error":true,"session_id":"s7","total_cost_usd":0.3,"num_turns":4,"api_error_status":429,"result":"You have hit your limit"}'
+exit 1
+`
+
+func TestARefusedSessionThatDidItsWork(t *testing.T) {
+	t.Run("a session the API refused after it reached the step's state still stops factory run", func(t *testing.T) {
+		r, root, dir, out := refusedRunner(t, 3, "", "", "")
+		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-2.md"), []byte("---\nid: BUG-2\ntitle: another bug\nstatus: pending\nkind: bug\npriority: low\nacceptance: [\"AC-1 fixed\"]\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "BUG-2")
+		sh(t, dir, "git", "push", "-q", "origin", "main")
+
+		res, err := r.Run(10, 0)
+		var api *APIError
+		if !errors.As(err, &api) {
+			t.Fatalf("Run returned %v, want the API error", err)
+		}
+		if n := calls(t, root); n != 1 {
+			t.Errorf("%d sessions started, want 1\n%s", n, out)
+		}
+		if len(res) != 1 || !res[0].Advanced || res[0].To != state.Built {
+			t.Errorf("results %+v, want BUG-1 advanced to built", res)
+		}
+		if e := readEntries(t, r); len(e) != 1 || e[0].Outcome != "advanced" || !strings.Contains(e[0].Error, "429") {
+			t.Errorf("run log %+v, want one advanced entry naming the 429", e)
+		}
+	})
+}
+
+func TestTheResultIsReadWhateverTheStatusFieldHolds(t *testing.T) {
+	t.Run("an api_error_status that is not a number does not lose the session", func(t *testing.T) {
+		r, root, _, _ := refusedRunner(t, 0, "", "", "")
+		script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"total_cost_usd\":0.2,\"num_turns\":2,\"is_error\":false,\"api_error_status\":\"overloaded\",\"result\":\"done\"}'\n"
+		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Step("BUG-1", ""); err != nil {
+			t.Fatalf("Step returned %v", err)
+		}
+		if e := readEntries(t, r); len(e) != 1 || e[0].Session != "s8" || e[0].CostUSD != 0.2 || e[0].Error != "" {
+			t.Errorf("run log %+v, want session s8 at $0.20 and no error", e)
+		}
+	})
+
+	t.Run("a non-zero exit with a result not in error carries the result's text", func(t *testing.T) {
+		r, root, _, _ := refusedRunner(t, 0, "", "", "")
+		script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"is_error\":false,\"result\":\"killed mid-turn\"}'\nexit 2\n"
+		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r.Step("BUG-1", "")
+		if e := readEntries(t, r); len(e) != 1 || !strings.Contains(e[0].Error, "exit status 2") || !strings.Contains(e[0].Error, "killed mid-turn") {
+			t.Errorf("run log %+v, want the exit status and the result's text", e)
+		}
+	})
+}
+
+func TestAnAPIErrorNamesItself(t *testing.T) {
+	if got := (&APIError{Status: 429}).Error(); !strings.Contains(got, "429") {
+		t.Errorf("an APIError with no Err reads %q", got)
+	}
+}
