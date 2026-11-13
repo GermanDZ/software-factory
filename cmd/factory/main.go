@@ -63,7 +63,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())

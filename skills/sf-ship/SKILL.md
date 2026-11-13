@@ -70,7 +70,9 @@ review, fix and decide.
    or goes under Not checked.
 5. If the item is finished, run `factory done $0`.
 6. Run `factory pr $0`. It pushes the branch and opens or updates the pull request
-   with the evidence table, the gate record, the smoke result and Not checked.
+   with the decisions the branch adds or changes (the proposed ones apart, for
+   the owner; they never make it a draft), the evidence table, the gate
+   record, the smoke result and Not checked.
    It opens a draft while the gate, the smoke or a row is not green: then the
    item is not ready; say so. With a pull request already open (a fix after
    review), it updates that one; the item reads `shipped` once the body names

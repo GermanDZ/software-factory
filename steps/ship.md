@@ -76,7 +76,9 @@ review, fix and decide.
 6. Run {{tool "pr"}}.{{if eq .Forge "none"}} With no forge it commits the body to
    `{{.Items}}/{{.ID}}/shipped.md` and pushes the branch.
 7. {{merge}}{{else}} It pushes the branch and opens or updates the pull request
-   with the evidence table, the gate record, the smoke result and Not checked.
+   with the decisions the branch adds or changes (the proposed ones apart, for
+   the owner; they never make it a draft), the evidence table, the gate
+   record, the smoke result and Not checked.
    It opens a draft while the gate, the smoke or a row is not green: then the
    item is not ready; say so. With a pull request already open (a fix after
    review), it updates that one; the item reads `shipped` once the body names

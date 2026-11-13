@@ -828,7 +828,24 @@ func shipPRRepo(t *testing.T, extra string) (w, wt, branch string) {
 // "false" is recorded red, any other must pass.
 func shipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
 	t.Helper()
+	return shipPRRepoFiles(t, gate, extra, nil, nil)
+}
+
+// shipPRRepoFiles is shipPRRepoGate with files committed and pushed on
+// main before the claim (onMain), and files the branch's work commit
+// writes, or deletes where the content is "" (onBranch), all before the
+// verdict and the gate.
+func shipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[string]string) (w, wt, branch string) {
+	t.Helper()
 	w, _ = claimRepo(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": claimItem("T-1", "Ship it", "pending", "feature")})
+	if len(onMain) > 0 {
+		for p, c := range onMain {
+			toolsWrite(t, w, p, c, 0o644)
+		}
+		toolsGit(t, w, "add", "-A")
+		toolsGit(t, w, "commit", "-qm", "base files")
+		toolsGit(t, w, "push", "-q", "origin", "main")
+	}
 	if out, errs, err := toolsRun(bin, w, "--offline", "claim", "T-1"); err != nil {
 		t.Fatalf("factory claim T-1: %v\n%s%s", err, out, errs)
 	}
@@ -837,6 +854,13 @@ func shipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
 	toolsWrite(t, wt, ".github/pull_request_template.md", "TEMPLATE-MARKER\n", 0o644)
 	toolsWrite(t, wt, "a/one_test.go", "# T-1 AC-1: x\nexit 0\n", 0o644)
 	toolsWrite(t, wt, "docs/work-items/T-1/ship-notes.md", "## Summary\n\nNOTES-MARKER\n\n## Not checked\n\n- the colour of the button\n", 0o644)
+	for p, c := range onBranch {
+		if c == "" {
+			toolsGit(t, wt, "rm", "-q", p)
+			continue
+		}
+		toolsWrite(t, wt, p, c, 0o644)
+	}
 	toolsGit(t, wt, "add", "-A")
 	toolsGit(t, wt, "commit", "-qm", "work")
 	shipVerdict(t, wt, "pass")
@@ -1503,6 +1527,172 @@ func TestPR(t *testing.T) {
 		}
 		if after := claimGit(w, "ls-remote", "origin", "refs/heads/"+branch); after != before || strings.Contains(after, claimGit(wt, "rev-parse", "HEAD")) {
 			t.Errorf("pr pushed with an unknown forge")
+		}
+	})
+
+	t.Run("T-027 AC-1: factory pr's body has a Decisions section naming each decision file the branch adds or changes against the base, with its title and status; with forge none shipped.md carries it and a second run adds no commit", func(t *testing.T) {
+		onMain := map[string]string{
+			"docs/decisions/D-001.md": "# D-001 — the first call\n\n**status**: accepted\n",
+			"docs/decisions/D-003.md": "# D-003 — a call to delete\n\n**status**: accepted\n",
+		}
+		onBranch := map[string]string{
+			"docs/decisions/D-001.md":  "# D-001 — the first call, revised\n\n**status**: accepted\n\nMore.\n",
+			"docs/decisions/D-002.md":  "# D-002 — the second call\n\n**Date**: 2026-11-12\n\n**status**: accepted\n",
+			"docs/decisions/D-003.md":  "",
+			"docs/other.md":            "# D-009 — not a decision\n",
+			"docs/decisions/D-005.md":  "# D-005 — written on Windows\r\n\r\n**status**: accepted\r\n",
+			"docs/decisions/notes.txt": "# not a decision either\n",
+		}
+		decisions := func(t *testing.T, body string) string {
+			t.Helper()
+			_, d, ok := strings.Cut(body, "## Decisions\n")
+			if !ok {
+				t.Fatalf("the body has no Decisions section:\n%s", body)
+			}
+			d, _, _ = strings.Cut(d, "\n## ")
+			return d
+		}
+		check := func(t *testing.T, d string) {
+			t.Helper()
+			for _, want := range []string{"- `docs/decisions/D-001.md`: D-001 — the first call, revised (accepted)", "- `docs/decisions/D-002.md`: D-002 — the second call (accepted)", "- `docs/decisions/D-005.md`: D-005 — written on Windows (accepted)\n"} {
+				if !strings.Contains(d, want) {
+					t.Errorf("the Decisions section lacks %q:\n%s", want, d)
+				}
+			}
+			for _, not := range []string{"D-003", "other.md", "notes.txt", "\r", "(proposed)", "waiting for the owner"} {
+				if strings.Contains(d, not) {
+					t.Errorf("the Decisions section names %q:\n%s", not, d)
+				}
+			}
+			if strings.Index(d, "D-001.md") > strings.Index(d, "D-002.md") {
+				t.Errorf("the decisions are not sorted by path:\n%s", d)
+			}
+		}
+
+		w, _, _ := shipPRRepoFiles(t, "true", "decisions: docs/decisions\n", onMain, onBranch)
+		env, _, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		body := shipRead(t, bodyFile)
+		check(t, decisions(t, body))
+		if strings.Index(body, "## Decisions") > strings.Index(body, "## Evidence") {
+			t.Errorf("Decisions does not come before Evidence:\n%s", body)
+		}
+
+		w, wt, branch := shipPRRepoFiles(t, "true", "decisions: docs/decisions/\nforge: none\n", onMain, onBranch)
+		if out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr (forge none) exited %d:\n%s%s", code, out, errs)
+		}
+		head := claimGit(wt, "rev-parse", "HEAD")
+		check(t, decisions(t, claimGit(w, "show", branch+":docs/work-items/T-1/shipped.md")))
+		if out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("second factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if again := claimGit(wt, "rev-parse", "HEAD"); again != head {
+			t.Errorf("the second run committed shipped.md again: %s, was %s", again, head)
+		}
+	})
+
+	t.Run("T-027 AC-2: with no decision file added or changed the Decisions section says no decision changed; with no decisions in the adapter it says the repository declares none", func(t *testing.T) {
+		for _, c := range []struct{ name, extra, onMainPath, want string }{
+			{"none changed", "decisions: docs/decisions\n", "docs/decisions/D-001.md", "No decision changed: the branch adds or changes no file under docs/decisions/."},
+			{"none declared", "", "docs/decisions/D-001.md", "The repository declares no decisions (the adapter has no decisions)."},
+			{"one-file form", "decisions: docs/decisions.md\n", "docs/decisions.md", "Decisions are one file, docs/decisions.md: the one-file form is not read."},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				onMain := map[string]string{c.onMainPath: "# D-001 — a call\n\n**status**: proposed\n"}
+				onBranch := map[string]string{"docs/other.md": "not a decision\n"}
+				if c.name == "none declared" {
+					onBranch["docs/decisions/D-002.md"] = "# D-002 — added, but undeclared\n\n**status**: proposed\n"
+				}
+				if c.name == "one-file form" {
+					onBranch[c.onMainPath] = "# D-001 — a call\n\n**status**: proposed\n\n## D-002 — another\n\n**status**: proposed\n"
+				}
+				w, _, _ := shipPRRepoFiles(t, "true", c.extra, onMain, onBranch)
+				env, logFile, bodyFile := shipGH(t)
+				if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+					t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+				}
+				body := shipRead(t, bodyFile)
+				_, d, ok := strings.Cut(body, "## Decisions\n\n")
+				if !ok {
+					t.Fatalf("the body has no Decisions section:\n%s", body)
+				}
+				d, _, _ = strings.Cut(d, "\n## ")
+				if strings.TrimSpace(d) != c.want {
+					t.Errorf("the Decisions section reads %q, want %q", strings.TrimSpace(d), c.want)
+				}
+				if calls := shipRead(t, logFile); strings.Contains(calls, "--draft") {
+					t.Errorf("a green branch opened a draft:\n%s", calls)
+				}
+			})
+		}
+
+		t.Run("a diff git cannot make is said, the same on every run", func(t *testing.T) {
+			w, wt, branch := shipPRRepoFiles(t, "true", "decisions: docs/decisions\nforge: none\n", nil, map[string]string{"docs/decisions/D-002.md": "# D-002 — a call\n\n**status**: proposed\n"})
+			// The base is rewritten to a history the branch shares nothing with.
+			toolsGit(t, w, "switch", "-q", "--orphan", "rewritten")
+			toolsWrite(t, w, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\ncommands:\n  gate: \"true\"\n  test: sh {paths}\ndecisions: docs/decisions\nforge: none\n", 0o644)
+			toolsWrite(t, w, "docs/work-items/T-1.md", claimItem("T-1", "Ship it", "pending", "feature"), 0o644)
+			toolsGit(t, w, "add", "-A")
+			toolsGit(t, w, "commit", "-qm", "rewritten base")
+			toolsGit(t, w, "push", "-qf", "origin", "HEAD:main")
+			toolsGit(t, w, "fetch", "-q", "origin")
+			out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1")
+			if code != 0 {
+				t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+			}
+			head := claimGit(wt, "rev-parse", "HEAD")
+			rec := claimGit(w, "show", branch+":docs/work-items/T-1/shipped.md")
+			_, d, _ := strings.Cut(rec, "## Decisions\n\n")
+			d, _, _ = strings.Cut(d, "\n## ")
+			if !strings.HasPrefix(d, "The decisions could not be read") {
+				t.Errorf("the Decisions section does not say the diff failed:\n%s", d)
+			}
+			if out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1"); code != 0 {
+				t.Fatalf("second factory pr exited %d:\n%s%s", code, out, errs)
+			}
+			if again := claimGit(wt, "rev-parse", "HEAD"); again != head {
+				t.Errorf("the second run committed shipped.md again: %s, was %s\n%s", again, head, claimGit(wt, "diff", head, again))
+			}
+		})
+	})
+
+	t.Run("T-027 AC-3: a proposed decision is listed apart as waiting for the owner, and the pull request still opens ready", func(t *testing.T) {
+		onBranch := map[string]string{
+			"docs/decisions/D-002.md": "# D-002 — an agent's call\n\n**status**: proposed\n",
+			"docs/decisions/D-003.md": "# D-003 — an owner's call\n\n**status**: accepted\n",
+			"docs/decisions/D-004.md": "# D-004 — no status here\n\nStatus: proposed\n",
+		}
+		w, _, _ := shipPRRepoFiles(t, "true", "decisions: docs/decisions\n", nil, onBranch)
+		env, logFile, bodyFile := shipGH(t)
+		out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
+		if code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		body := shipRead(t, bodyFile)
+		_, d, _ := strings.Cut(body, "## Decisions\n\n")
+		d, _, _ = strings.Cut(d, "\n## ")
+		proposed, rest, ok := strings.Cut(d, "Added or changed, not proposed:")
+		if !ok || !strings.HasPrefix(proposed, "Proposed, waiting for the owner:") {
+			t.Fatalf("the Decisions section does not list the proposed ones first, apart:\n%s", d)
+		}
+		if !strings.Contains(proposed, "- `docs/decisions/D-002.md`: D-002 — an agent's call (proposed)") || strings.Contains(proposed, "D-003") || strings.Contains(proposed, "D-004") {
+			t.Errorf("the proposed list is wrong:\n%s", proposed)
+		}
+		rest, unread, ok := strings.Cut(rest, "Status not read")
+		if !ok || !strings.Contains(unread, "- `docs/decisions/D-004.md`: D-004 — no status here (no status line)") {
+			t.Errorf("a decision with no **status** line is not listed apart as not read:\n%s", d)
+		}
+		if !strings.Contains(rest, "- `docs/decisions/D-003.md`: D-003 — an owner's call (accepted)") || strings.Contains(rest, "D-002") || strings.Contains(rest, "D-004") {
+			t.Errorf("the not-proposed list is wrong:\n%s", rest)
+		}
+		if calls := shipRead(t, logFile); !strings.Contains(calls, "pr create") || strings.Contains(calls, "--draft") {
+			t.Errorf("a proposed decision made the pull request a draft, or none was created:\n%s", calls)
+		}
+		if !strings.Contains(out, "(ready)") {
+			t.Errorf("pr does not say ready:\n%s", out)
 		}
 	})
 }
