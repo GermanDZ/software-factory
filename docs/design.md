@@ -130,7 +130,7 @@ A step's body calls a tool as `{{tool "claim"}}`, which renders to the command t
 
 What stays the same: a tool reports, it never gates. `gate` runs the repository's own command and writes what it saw; the engine still derives `built` from tests and `shipped` from the pull request, and a session may run any tool by hand or not at all. The engine still adds no checks of its own (D-001): the tools are hands, not judges. Judges (D-005) decide where a tool cannot; the tests judge reads `evidence` first, and reasons only about what the table cannot show.
 
-The work is T-011 (the tool registry, `{{tool}}` and the override), T-012 (claim, next-id, new, done), T-013 (gate, evidence, pr), T-014 (before and after tools run by the runner).
+The work is T-011 (the tool registry, `{{tool}}` and the override), T-012 (claim, next-id, new, done), T-013 (gate, evidence, pr), T-014 (before and after tools run by the runner, D-047).
 
 ## Lineage
 
