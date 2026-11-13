@@ -354,7 +354,7 @@ func parseLog(asJSON bool, args []string) (logOpts, error) {
 // logCmd prints the run log report (D-013).
 func logCmd(r *runner.Runner, o logOpts) error {
 	if o.raw {
-		in, closeLog, err := openLog(r)
+		in, _, closeLog, err := openLog(r)
 		if err != nil {
 			return err
 		}
@@ -376,25 +376,25 @@ func logCmd(r *runner.Runner, o logOpts) error {
 
 // openLog opens the run log; a clone that has run no session has no log,
 // which reads as an empty one.
-func openLog(r *runner.Runner) (in io.Reader, closeLog func(), err error) {
+func openLog(r *runner.Runner) (in io.Reader, path string, closeLog func(), err error) {
 	p, err := r.LogPath()
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	f, err := os.Open(p)
 	switch {
 	case err == nil:
-		return f, func() { f.Close() }, nil
+		return f, p, func() { f.Close() }, nil
 	case errors.Is(err, fs.ErrNotExist):
-		return strings.NewReader(""), func() {}, nil
+		return strings.NewReader(""), p, func() {}, nil
 	}
-	return nil, nil, err
+	return nil, "", nil, err
 }
 
 // logRows reads the run log into the report's rows, one per item, noting
 // on stderr the lines it could not read.
 func logRows(r *runner.Runner) ([]runner.Row, error) {
-	in, closeLog, err := openLog(r)
+	in, p, closeLog, err := openLog(r)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +404,6 @@ func logRows(r *runner.Runner) ([]runner.Row, error) {
 		return nil, err
 	}
 	if skipped > 0 {
-		p, _ := r.LogPath()
 		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
 	}
 	return runner.Report(entries), nil

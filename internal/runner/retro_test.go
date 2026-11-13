@@ -31,6 +31,7 @@ cd ../retro
 mkdir -p docs/retros
 f=docs/retros/$d.md
 [ "$FAKE_MODE" = second ] && f=docs/retros/$d-2.md
+[ "$FAKE_MODE" = gotchas ] && f=docs/gotchas.md
 echo "retrospective, $FAKE_MODE" > "$f"
 git add -A && git commit -qm "docs(retro): $d"
 [ "$FAKE_MODE" = local ] || git push -q -u origin "$branch"
@@ -105,17 +106,31 @@ func TestRetroReadsANewFile(t *testing.T) {
 		for _, tc := range []struct {
 			name, mode string
 			before     bool
+			old        bool   // the base already holds an older, merged retrospective
 			want       string // the path returned; empty: stuck
 		}{
-			{"a new file on the dated branch pushed to origin", "branch", false, "docs/retros/" + d + ".md"},
-			{"a second run the same day that adds a file beside the first", "second", true, "docs/retros/" + d + "-2.md"},
-			{"a branch left local is stuck", "local", false, ""},
-			{"a session that writes nothing is stuck", "nothing", false, ""},
-			{"a pushed branch not named after the day is stuck", "misnamed", false, ""},
-			{"a second run the same day that rewrites the first file is stuck", "again", true, ""},
+			{"a new file on the dated branch pushed to origin", "branch", false, false, "docs/retros/" + d + ".md"},
+			{"a new file beside an older retrospective the base already holds", "branch", false, true, "docs/retros/" + d + ".md"},
+			{"a second run the same day that adds a file beside the first", "second", true, false, "docs/retros/" + d + "-2.md"},
+			{"a branch left local is stuck", "local", false, false, ""},
+			{"a session that writes nothing is stuck", "nothing", false, false, ""},
+			{"a pushed branch not named after the day is stuck", "misnamed", false, false, ""},
+			{"a second run the same day that rewrites the first file is stuck", "again", true, false, ""},
+			{"a branch from a base with an older retrospective that adds only a gotcha is stuck", "gotchas", false, true, ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				r, root := setup(t, tc.mode)
+				if tc.old {
+					if err := os.MkdirAll(filepath.Join(r.Root, "docs/retros"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(r.Root, "docs/retros/2026-11-01.md"), []byte("an older retrospective\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					sh(t, r.Root, "git", "add", "-A")
+					sh(t, r.Root, "git", "commit", "-qm", "docs(retro): 2026-11-01")
+					sh(t, r.Root, "git", "push", "-q", "origin", "main")
+				}
 				if tc.before {
 					earlier(t, root)
 				}
@@ -125,7 +140,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 					t.Errorf("the session ran in %s, want the main checkout %s", got, dir)
 				}
 				p := read(t, filepath.Join(root, "retro-prompt.md"))
-				if !strings.Contains(p, "# sf-retro") || !strings.Contains(p, "The end of your turn is the end of this session") {
+				if !strings.Contains(p, "# sf-retro") || !strings.Contains(p, "The end of your turn is the end of this session") || !strings.Contains(p, "`<date>` is "+d+": the branch is `docs/retro-"+d+"`") {
 					t.Errorf("the prompt is not the retro step's brief:\n%s", p)
 				}
 				e := last(t, r)
@@ -164,6 +179,8 @@ func TestRetroReadsANewFile(t *testing.T) {
 				[]string{"ITEM  STEPS\n", "ITEM  PR\nT-1  #4\n", LogEmpty}, []string{OutcomesEmpty}},
 			{"both full", Reports{Log: "L\n", LogRows: 2, Outcomes: "O\n", OutcomeRows: 3},
 				[]string{"## The run log (`factory log`)", "## The outcomes (`factory log --outcomes`)"}, []string{LogEmpty, OutcomesEmpty}},
+			{"a report holding a fence is fenced by a longer one", Reports{Log: "a ```` b\n", LogRows: 1, Outcomes: "O\n", OutcomeRows: 1},
+				[]string{"`````text\na ```` b\n`````\n"}, nil},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				r, root := setup(t, "nothing")

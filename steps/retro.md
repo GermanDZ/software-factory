@@ -28,12 +28,14 @@ and don't write code. The retrospective file is the whole job.
    A line before a report says when it is empty: then say so in the file and
    work from the other. Where a row needs more than its numbers (a retry, a
    stuck step, a cost far above the rest), read that session's prompt and
-   output under `$(git rev-parse --git-common-dir)/factory/sessions/`, named
-   `<time>-<item>-<step>.json` and `.prompt.md`.
+   output under `$(git rev-parse --git-common-dir)/factory/sessions/`: each
+   is `<time>-<item>-<step>.json` with its prompt beside it as
+   `<same name>.prompt.md`, `<time>` being when the session ended, not the
+   row's start (`-` items are `file`, `retro` or `inception`).
 2. **Find.** Ask of the rows, one by one, the questions under "What good
    looks like" below. A finding names the rows it comes from (item, step,
    attempt) and what they show.
-3. **A worktree of its own.** `<date>` is today's local date, `YYYY-MM-DD`.
+3. **A worktree of its own.** `<date>` is the date `factory retro` names below, else today's local date, `YYYY-MM-DD`.
    `git fetch`, then
    `git worktree add --no-track -B docs/retro-<date> <a directory outside this checkout> <start>`,
    where `<start>` is `origin/docs/retro-<date>` when that branch exists and

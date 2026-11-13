@@ -49,10 +49,22 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A branch started from the base carries the retrospectives already
+	// merged there: they are not this session's.
+	base := e.Adapter.Base
+	merged, err := r.retros(base)
+	if err != nil {
+		return "", err
+	}
+	for p := range merged {
+		known[p] = true
+	}
 	st, prompt, err := brief.Project(e, "retro", "")
 	if err != nil {
 		return "", err
 	}
+	// The engine's day, not the session's clock, names the branch it checks.
+	prompt += fmt.Sprintf("\n\n`<date>` is %s: the branch is `%s`.", day, branch)
 	prompt += retroReports(rep)
 	start := time.Now()
 	r.logf("retrospective in %s", r.Root)
@@ -67,7 +79,7 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 		entry.Error = runErr.Error()
 		r.logf("retrospective: the session ended: %v", runErr)
 	}
-	path, err := r.newRetro(ref, known)
+	path, err := r.newRetro(ref, base, known)
 	if err == nil && path == "" {
 		err = fmt.Errorf("no new file under %s on origin/%s", RetroDir, branch)
 	}
@@ -83,10 +95,18 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 }
 
 // newRetro fetches and returns the first path under RetroDir that ref holds
-// and known lacks, or "" when there is none.
-func (r *Runner) newRetro(ref string, known map[string]bool) (string, error) {
+// and neither known nor base (as it is after the fetch) does, or "" when
+// there is none.
+func (r *Runner) newRetro(ref, base string, known map[string]bool) (string, error) {
 	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
 		return "", err
+	}
+	merged, err := r.retros(base)
+	if err != nil {
+		return "", err
+	}
+	for p := range merged {
+		known[p] = true
 	}
 	after, err := r.retros(ref)
 	if err != nil {
@@ -105,11 +125,15 @@ func (r *Runner) newRetro(ref string, known map[string]bool) (string, error) {
 	return news[0], nil
 }
 
-// retros lists the files under RetroDir at ref; a ref that does not exist
-// holds none.
+// retros lists the files under RetroDir at ref, a full ref name; a ref that
+// does not exist holds none, and any other git failure is an error.
 func (r *Runner) retros(ref string) (map[string]bool, error) {
 	got := map[string]bool{}
-	if _, err := gitOut(r.Root, "rev-parse", "-q", "--verify", "--end-of-options", ref+"^{commit}"); err != nil {
+	exists, err := gitOut(r.Root, "for-each-ref", "--format=%(refname)", "--end-of-options", ref)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(string(exists)) != ref {
 		return got, nil
 	}
 	out, err := gitOut(r.Root, "ls-tree", "-r", "--name-only", "--end-of-options", ref, "--", RetroDir)
@@ -133,11 +157,17 @@ func retroReports(rep Reports) string {
 		if rows == 0 {
 			b.WriteString(empty + "\n\n")
 		}
-		b.WriteString("````text\n" + text)
+		// A fence longer than any run of backticks in the report, so the
+		// report cannot close it (as brief.fence does).
+		f := "````"
+		for strings.Contains(text, f) {
+			f += "`"
+		}
+		b.WriteString(f + "text\n" + text)
 		if !strings.HasSuffix(text, "\n") {
 			b.WriteString("\n")
 		}
-		b.WriteString("````\n")
+		b.WriteString(f + "\n")
 	}
 	part("The run log (`factory log`)", rep.Log, rep.LogRows, LogEmpty)
 	part("The outcomes (`factory log --outcomes`)", rep.Outcomes, rep.OutcomeRows, OutcomesEmpty)
