@@ -349,21 +349,31 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Outcome = "sent back"
 			res.Advanced, res.SentBack = true, true
 			r.record(entry)
-			r.logf("%s: %s sent it back to %s, next %s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, entry.CostUSD, entry.Turns)
+			r.logf("%s: %s sent it back to %s, next %s%s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, notes(now), entry.CostUSD, entry.Turns)
 			return res, nil
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
 			entry.Outcome = "stuck"
 			r.record(entry)
-			r.logf("%s: stuck at %s after %d attempts", id, now.State, attempt)
+			r.logf("%s: stuck at %s after %d attempts%s", id, now.State, attempt, notes(now))
 			return res, nil
 		}
 		entry.Outcome = "retry"
 		r.record(entry)
 		prompt = retryPrompt(id, st, now, runErr, failed, toolErr)
-		r.logf("%s: reads %s, not %s; resuming the session", id, now.State, strings.Join(st.To, " or "))
+		r.logf("%s: reads %s, not %s%s; resuming the session", id, now.State, strings.Join(st.To, " or "), notes(now))
 	}
 	return res, nil
+}
+
+// notes is what the engine noted about s, for a log line: "" or ": a; b".
+// A ship that left the item done on its branch with no pull request says
+// so here (BUG-011).
+func notes(s state.State) string {
+	if len(s.Notes) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(s.Notes, "; ")
 }
 
 // runTools runs each named tool with the item's id, as `factory <name>

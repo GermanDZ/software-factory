@@ -78,7 +78,7 @@ classDiagram
 |---|---|
 | `id` | Must equal the file name. A branch belongs to it when the id is a whole segment of the branch name. |
 | `title` | Shown, never interpreted. |
-| `status` | `done` and `parked` end derivation early (`done` only when no open pull request carries the item). `pending` and `in-progress` are otherwise ignored: a pushed branch is the claim, not the status. |
+| `status` | `done` and `parked` end derivation early (`done` only when no open pull request carries the item, and, with a forge that answered it holds no pull request for the branch, only once the base says `done` too: otherwise derivation goes on and a note says it is not shipped, D-048). `pending` and `in-progress` are otherwise ignored: a pushed branch is the claim, not the status. |
 | `kind` | `chore` may have no criteria; kinds in `skip_plan_kinds` go from `ready` or `claimed` to `sf-build`. |
 | `priority` | Sort key (`items.Priorities`: critical, high, medium, low). |
 | `milestone` | Sort key (`items.MilestoneRank`: M1 before M2 before M10). |
@@ -104,7 +104,7 @@ The seventeen states are `state.Names()`; `nextStep` in `internal/state/state.go
 
 | State | Derived when | Next |
 |---|---|---|
-| `done` | status `done` and no open pull request; with `forge: none`, also `done` on the base | none |
+| `done` | status `done` and no open pull request; with `forge: none`, or with a forge that holds no pull request for the branch (D-048), also `done` on the base | none |
 | `parked` | status `parked` | none |
 | `blocked` | no branch, and a dependency is not `done` | none (waits) |
 | `unready` | no branch, no criteria, kind not `chore`; or, before anything else, its file does not parse at the base or on its own branch (`Engine.Broken`, the error in a note); or it would be `ready` or `claimed` and its current spec verdict is `fail` (its findings the notes) | owner; `sf-revise-item` for a spec `fail` |
@@ -189,7 +189,7 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 
 1. **A state is a pure function of git and the forge.** Same refs and same pull requests, same state. Nothing in a working tree, the run log or a session's report counts (D-001, D-003).
 2. **One branch per item, found by name.** The id is a whole segment, so `T-1` never claims `T-15`'s branch.
-3. **Built means named.** An item is `built` (and so `verified` or `refuted`) only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it.
+3. **Built means named.** An item is `built` (and so `verified` or `refuted`) only when a test file on its branch names every criterion; `shipped` only when an open pull request exists; `done` only when no open pull request still carries it and, when the forge holds none for the branch, the base says `done` (D-048).
 4. **Steps and the graph agree.** Every `from`, `to` and `back` is a state the engine derives, and every `sf-*` skill `nextStep` names has a step file (`TestStepsMatchTheGraph`).
 5. **The adapter narrows, never widens.** A repository can choose a supervised permission mode and name scoped commands from the safe list; anything wider needs the operator (`TestTheAdapterCannotWidenPermissions`). The adapter that counts is the remote's, read from origin's default branch; a checkout or an unmerged branch never chooses which ref it is read from, and a base is a ref git cannot read as an option (D-010, `TestTheAdapterIsReadFromItsBase`).
 

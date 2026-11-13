@@ -77,6 +77,9 @@ review, fix and decide.
    item is not ready; say so. With a pull request already open (a fix after
    review), it updates that one; the item reads `shipped` once the body names
    the judged head, or `commented` when a review thread was written meanwhile.
+   Don't end the session between `factory done $0` and a `factory pr $0` that
+   succeeded: a branch that says `done` with no pull request reads as not
+   shipped, and the step does not count.
 7. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 

@@ -61,7 +61,7 @@ pending ────┤
 | conflicted | an open PR that would read shipped, whose branch no longer merges into the base's tip (git merge-tree, no forge call); the conflicted paths are its notes | `sf-ship` |
 | filing | an open PR that only files or plans the item | merge |
 | shipped | an open PR with the work, its head judged and named in it (with the tests judge running) | merge |
-| done | status done and no open PR carries it | |
+| done | status done and no open PR carries it; with a forge, a branch with no PR at all must have the base say done too (D-048) | |
 
 A local branch strictly ahead of its remote counts before the remote: a build that committed but has not pushed has moved the item on. A local branch behind its remote does not.
 
