@@ -14,7 +14,7 @@ import (
 // api_error the runner logs since BUG-013, 0 for none.
 func refusedEntry(at time.Time, item, step string, attempt int, outcome string, status, turns int, cost, secs float64, errText string) runner.Entry {
 	return runner.Entry{Time: at, Item: item, Step: step, Attempt: attempt, Model: "sonnet", Session: "s-" + item,
-		Turns: turns, CostUSD: cost, Seconds: secs, Outcome: outcome, APIError: status, Error: errText}
+		Turns: turns, CostUSD: cost, Seconds: secs, Outcome: outcome, APIStatus: status, Error: errText}
 }
 
 // refusedTable runs factory log over entries and returns its lines, split
@@ -67,12 +67,21 @@ func TestLogRefused(t *testing.T) {
 			// The same second for a refused attempt 1 and its attempt 2: ties go by attempt.
 			refusedEntry(at(3*time.Hour), "T-3", "plan", 2, "advanced", 0, 4, 0.20, 50, ""),
 			refusedEntry(at(3*time.Hour), "T-3", "plan", 1, "retry", 429, 1, 0, 1, "exit status 1: the API refused the session: API error 429: limit"),
+			// T-4: the API refused a session that had already done the
+			// step's work: it advanced, so it is the step's first attempt.
+			refusedEntry(at(4*time.Hour), "T-4", "build", 1, "advanced", 429, 4, 0.30, 60, "exit status 1: the API refused the session: API error 429: limit"),
+			// T-6: two attempts 2 at the same second: outcome breaks the tie.
+			refusedEntry(at(5*time.Hour), "T-6", "plan", 1, "retry", 429, 1, 0, 1, "exit status 1: the API refused the session: API error 429: limit"),
+			refusedEntry(at(5*time.Hour+time.Minute), "T-6", "plan", 2, "retry", 0, 3, 0.10, 10, ""),
+			refusedEntry(at(5*time.Hour+time.Minute), "T-6", "plan", 2, "advanced", 0, 3, 0.10, 10, ""),
 		}
 		want := map[string]string{
 			"T-1":   "ITEM=T-1 STEPS=1 FIRST=1 RETRIES=0 REFUSED=1 COST=$1.10 SECONDS=302",
 			"BUG-2": "ITEM=BUG-2 STEPS=2 FIRST=1 RETRIES=1 REFUSED=1 COST=$1.50 SECONDS=301",
 			"T-3":   "ITEM=T-3 STEPS=1 FIRST=1 RETRIES=0 REFUSED=1 COST=$0.20 SECONDS=51",
-			"total": "ITEM=total STEPS=4 FIRST=3/4 RETRIES=1 REFUSED=3 COST=$2.80 SECONDS=654",
+			"T-4":   "ITEM=T-4 STEPS=1 FIRST=1 RETRIES=0 REFUSED=0 COST=$0.30 SECONDS=60",
+			"T-6":   "ITEM=T-6 STEPS=1 FIRST=1 RETRIES=1 REFUSED=1 COST=$0.20 SECONDS=21",
+			"total": "ITEM=total STEPS=6 FIRST=5/6 RETRIES=2 REFUSED=4 COST=$3.30 SECONDS=735",
 		}
 		orders := [][]runner.Entry{entries}
 		rev := make([]runner.Entry, len(entries))
@@ -108,10 +117,14 @@ func TestLogRefused(t *testing.T) {
 			refusedEntry(at(time.Hour), "OLD-2", "judge-tests", 1, "retry", 0, 4, 0.52, 60, "exit status 1"),
 			refusedEntry(at(time.Hour+time.Minute), "OLD-2", "judge-tests", 2, "retry", 0, 1, 0.01, 5, "exit status 1"),
 			refusedEntry(at(time.Hour+2*time.Minute), "OLD-2", "judge-tests", 3, "stuck", 0, 1, 0, 5, "exit status 1: the socket closed"),
+			// MID-1: a line written after BUG-012 and before the field: its
+			// error names the refusal.
+			refusedEntry(at(2*time.Hour), "MID-1", "plan", 1, "stuck", 0, 1, 0, 2, "exit status 1: the API refused the session: API error 429: You've hit your limit"),
 		})
 		for item, w := range map[string]string{
 			"OLD-1": "ITEM=OLD-1 STEPS=1 FIRST=1 RETRIES=0 REFUSED=3 COST=$0.40 SECONDS=204",
 			"OLD-2": "ITEM=OLD-2 STEPS=1 FIRST=0 RETRIES=2 REFUSED=0 COST=$0.53 SECONDS=70",
+			"MID-1": "ITEM=MID-1 STEPS=0 FIRST=0 RETRIES=0 REFUSED=1 COST=$0.00 SECONDS=2",
 		} {
 			if got := refusedCols(t, header, rows[item]); got != w {
 				t.Errorf("%s: %s\nwant %s", item, got, w)

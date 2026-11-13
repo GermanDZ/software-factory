@@ -73,10 +73,10 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Tokens, entry.APIError = sess.tokens(), sess.apiError()
+		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
-		entry.Error = runErr.Error()
+		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("retrospective: the session ended: %v", runErr)
 	}
 	path, err := r.newRetro(ref, base, known)

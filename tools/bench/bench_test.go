@@ -381,7 +381,7 @@ func TestBenchReport(t *testing.T) {
 			t.Errorf("the holdout did not get its scratch directory: %v", err)
 		}
 
-		if _, ok := lineWith(stdout, "ITEM", "STEPS", "FIRST", "RETRIES", "COST", "CYCLE"); !ok {
+		if _, ok := lineWith(stdout, "ITEM", "STEPS", "FIRST", "RETRIES", "REFUSED", "COST", "CYCLE"); !ok {
 			t.Errorf("no table header:\n%s", stdout)
 		}
 		if _, ok := lineWith(stdout, "T-001", "$0.50"); !ok {

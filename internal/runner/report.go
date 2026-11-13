@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -23,7 +24,7 @@ type Row struct {
 	// Retries counts the attempts after a step's first that the API did
 	// not refuse.
 	Retries int `json:"retries"`
-	// Refused counts the entries of sessions the API refused (Refused);
+	// Refused counts the entries of sessions the API refused (IsRefused);
 	// they are in no other count, and in cost, seconds and tokens (BUG-013).
 	Refused int     `json:"refused"`
 	CostUSD float64 `json:"cost_usd"`
@@ -76,12 +77,19 @@ func ReadLog(r io.Reader) (entries []Entry, skipped int, err error) {
 	}
 }
 
-// Refused says whether the entry is a session the API refused: it carries
-// an api_error, or it is a line from before BUG-012 whose error is exactly
-// the exit status 1 such a session ended with, after at most one turn and
-// at no cost, since a session that did work has turns and cost (BUG-013).
-func Refused(e Entry) bool {
-	return e.APIError != 0 || (e.Error == "exit status 1" && e.Turns <= 1 && e.CostUSD == 0)
+// IsRefused says whether the entry is a session the API refused before it
+// did the step's work (BUG-013, D-051): it did not advance or send the item
+// back, and it carries an api_error; or it is a line from before that
+// field, whose error names the refusal as BUG-012 wrote it, or is exactly
+// the exit status 1 such a session ended with before BUG-012, after at most
+// one turn and at no cost, since a session that did work has turns and cost.
+func IsRefused(e Entry) bool {
+	if e.Outcome == "advanced" || e.Outcome == "sent back" {
+		return false
+	}
+	return e.APIStatus != 0 ||
+		strings.HasPrefix(e.Error, "exit status 1: the API refused the session: API error ") ||
+		(e.Error == "exit status 1" && e.Turns <= 1 && e.CostUSD == 0)
 }
 
 // Report folds entries into one row per item, ordered by first session and
@@ -136,7 +144,8 @@ func Report(entries []Entry) []Row {
 }
 
 // countSteps adds one item's entries of one step to row's Steps, First,
-// Retries and Refused. Ordered by time, ties by attempt, a step starts at
+// Retries and Refused. Ordered by time, ties by attempt, then outcome and
+// session so that no line order decides (D-013 §2), a step starts at
 // each entry with attempt 1; its first attempt is its first entry the API
 // did not refuse, and the later ones it did not refuse are retries. A
 // refused entry counts only in Refused, and a step whose every attempt was
@@ -147,7 +156,13 @@ func countSteps(row *Row, es []Entry) {
 		if !es[i].Time.Equal(es[j].Time) {
 			return es[i].Time.Before(es[j].Time)
 		}
-		return es[i].Attempt < es[j].Attempt
+		if es[i].Attempt != es[j].Attempt {
+			return es[i].Attempt < es[j].Attempt
+		}
+		if es[i].Outcome != es[j].Outcome {
+			return es[i].Outcome < es[j].Outcome
+		}
+		return es[i].Session < es[j].Session
 	})
 	started, counted := false, false
 	for _, e := range es {
@@ -155,7 +170,7 @@ func countSteps(row *Row, es []Entry) {
 			started, counted = true, false
 		}
 		switch {
-		case Refused(e):
+		case IsRefused(e):
 			row.Refused++
 		case started && !counted:
 			counted = true

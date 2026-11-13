@@ -22,7 +22,9 @@ You are in the repository's main checkout: don't switch, reset or stash it,
 and don't write code. The retrospective file is the whole job.
 
 1. **Read the reports.** The output of `factory log` (every item's steps,
-   attempts, retries, cost and tokens) and of `factory log --outcomes`
+   attempts, retries, sessions the API refused, cost and tokens; a refused
+   session, a rate limit or a blocked login, counts under REFUSED and in no
+   step or retry, so it says nothing about the step's text: D-051) and of `factory log --outcomes`
    (merged as opened, reworked, whether the tests judge had passed) is below
    when `factory retro` started you; if it is not below, run both yourself.
    A line before a report says when it is empty: then say so in the file and

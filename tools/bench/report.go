@@ -277,12 +277,12 @@ func (r *Report) write(out string) error {
 // the version, the models, and own tests beside the holdout on one line.
 func (r *Report) print(w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tCYCLE")
+	fmt.Fprintln(tw, "ITEM\tSTEPS\tFIRST\tRETRIES\tREFUSED\tCOST\tCYCLE")
 	for _, row := range r.Items {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t$%.2f\t%s\n", row.Item, row.Steps, row.First, row.Retries, row.CostUSD, cycle(row.CycleSeconds))
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t$%.2f\t%s\n", row.Item, row.Steps, row.First, row.Retries, row.Refused, row.CostUSD, cycle(row.CycleSeconds))
 	}
 	t := r.Total
-	fmt.Fprintf(tw, "%s\t%d\t%d/%d\t%d\t$%.2f\t%s\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, cycle(t.CycleSeconds))
+	fmt.Fprintf(tw, "%s\t%d\t%d/%d\t%d\t%d\t$%.2f\t%s\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.Refused, t.CostUSD, cycle(t.CycleSeconds))
 	if err := tw.Flush(); err != nil {
 		return err
 	}
