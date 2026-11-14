@@ -141,12 +141,21 @@ func TestScenariosQuoteRealTests(t *testing.T) {
 	})
 }
 
-var mdLink = regexp.MustCompile(`\]\(([^)#\s]+)(?:#[^)]*)?\)`)
+// mdLink captures a link's path (empty for a link to a heading of its own
+// file) and its fragment.
+var mdLink = regexp.MustCompile(`\]\(([^)#\s]*)(?:#([^)\s]*))?\)`)
 
 func TestDocLinksResolve(t *testing.T) {
 	t.Run("T-015 AC-4: links from the architecture views and the docs lead to files that exist", func(t *testing.T) {
 		var files []string
-		for _, g := range []string{"docs/architecture/*.md", "docs/architecture/scenarios/*.md", "docs/*.md", "CLAUDE.md", "README.md"} {
+		scenarios, err := scenarioFiles(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range scenarios {
+			files = append(files, filepath.Join(root, f))
+		}
+		for _, g := range []string{"docs/architecture/*.md", "docs/*.md", "CLAUDE.md", "README.md"} {
 			m, err := filepath.Glob(filepath.Join(root, g))
 			if err != nil {
 				t.Fatal(err)
@@ -160,7 +169,7 @@ func TestDocLinksResolve(t *testing.T) {
 			}
 			for _, m := range mdLink.FindAllStringSubmatch(string(b), -1) {
 				target := m[1]
-				if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
+				if target == "" || strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
 					continue
 				}
 				if _, err := os.Stat(filepath.Join(filepath.Dir(f), target)); err != nil {

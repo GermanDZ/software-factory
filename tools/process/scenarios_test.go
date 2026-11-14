@@ -1,7 +1,6 @@
 package process
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -10,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/brief"
 )
 
 // Scenarios live one per file under docs/architecture/scenarios/, so two items
@@ -64,9 +65,8 @@ const nameExpr = `(?:\d+|(?:T|BUG)-\d+(?:-[a-z0-9]+)*)`
 var (
 	itemScenario = regexp.MustCompile(`^((?:T|BUG)-\d+)(?:-[a-z0-9]+)*$`)
 	// "scenario 17", "scenarios 12 and 17", "scenario T-024".
-	scenarioRef  = regexp.MustCompile(`\b[Ss]cenarios? (` + nameExpr + `(?:(?:, | and | or )` + nameExpr + `)*)\b`)
-	refSeparator = regexp.MustCompile(`, | and | or `)
-	anyLink      = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	scenarioRef  = regexp.MustCompile(`\b[Ss]cenarios? (` + nameExpr + `(?:(?:,? and |,? or |, )` + nameExpr + `)*)\b`)
+	refSeparator = regexp.MustCompile(`,? and |,? or |, `)
 )
 
 // scenarioFiles lists the scenario files under base, recursively, as paths
@@ -76,6 +76,13 @@ func scenarioFiles(base string) ([]string, error) {
 	err := filepath.WalkDir(filepath.Join(base, scenariosDir), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if strings.HasPrefix(d.Name(), ".") && p != filepath.Join(base, scenariosDir) {
+			// An OS or editor file (.DS_Store, .17.md.swp) is not a scenario.
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if !d.IsDir() {
 			rel, _ := filepath.Rel(base, p)
@@ -127,15 +134,19 @@ func scenarioProblems(base string) (names map[string]string, problems []string) 
 			}
 		default:
 			problems = append(problems, "scenario "+name+" ("+f+"): a name is an item id (T-NNN or BUG-NNN, optionally -<slug>) or a frozen number (1 to "+strconv.Itoa(len(frozenScenarios))+")")
+			continue // its heading is not checked against a name that is wrong
 		}
 		b, err := os.ReadFile(filepath.Join(base, f))
 		if err != nil {
 			problems = append(problems, err.Error())
 			continue
 		}
-		h := firstHeading(string(b))
-		if !strings.HasPrefix(h, name+". ") && !strings.HasPrefix(h, name+": ") {
-			problems = append(problems, "scenario "+name+" ("+f+"): its first heading is "+strconv.Quote(h)+", not \"# "+name+": <use case>\"")
+		h, sep := firstHeading(string(b)), ": "
+		if frozen(name) {
+			sep = ". "
+		}
+		if !strings.HasPrefix(h, name+sep) {
+			problems = append(problems, "scenario "+name+" ("+f+"): its first heading is "+strconv.Quote(h)+", not \"# "+name+sep+"<use case>\"")
 		}
 	}
 	return names, problems
@@ -145,28 +156,15 @@ func scenarioProblems(base string) (names map[string]string, problems []string) 
 // the architecture views, the scenarios, and docs/process.md.
 func referenceFiles(base string) []string {
 	var out []string
-	for _, g := range []string{"docs/architecture/*.md", scenariosDir + "/*.md", "docs/process.md"} {
+	for _, g := range []string{"docs/architecture/*.md", "docs/process.md"} {
 		m, _ := filepath.Glob(filepath.Join(base, g))
 		for _, f := range m {
 			rel, _ := filepath.Rel(base, f)
 			out = append(out, filepath.ToSlash(rel))
 		}
 	}
-	return out
-}
-
-// anchor is the GitHub anchor of a heading.
-func anchor(heading string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(heading) {
-		switch {
-		case r == ' ':
-			b.WriteRune('-')
-		case r == '-' || r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+	files, _ := scenarioFiles(base)
+	return append(out, files...)
 }
 
 // referenceProblems checks every "scenario <name>" and every link into the
@@ -186,27 +184,28 @@ func referenceProblems(base string, files []string, names map[string]string) (pr
 				}
 			}
 		}
-		for _, m := range anyLink.FindAllStringSubmatch(src, -1) {
-			target, frag, _ := strings.Cut(m[1], "#")
-			if strings.Contains(target, "://") || target == "" {
+		for _, m := range mdLink.FindAllStringSubmatch(src, -1) {
+			target, frag := m[1], m[2]
+			if strings.Contains(target, "://") {
 				continue
 			}
-			p := filepath.ToSlash(filepath.Join(filepath.Dir(f), target))
+			link := target
+			if frag != "" {
+				link += "#" + frag
+			}
+			p := f // a link with no path is to a heading of its own file
+			if target != "" {
+				p = filepath.ToSlash(filepath.Join(filepath.Dir(f), target))
+			}
 			switch {
 			case strings.HasPrefix(p, scenariosDir+"/"):
 				if _, err := os.Stat(filepath.Join(base, p)); err != nil {
-					problems = append(problems, f+": link "+m[1]+" names no scenario")
+					problems = append(problems, f+": link "+link+" names no scenario")
 				}
 			case p == "docs/architecture/scenarios.md" && frag != "":
 				doc, _ := os.ReadFile(filepath.Join(base, p))
-				found := false
-				for _, l := range strings.Split(string(doc), "\n") {
-					if h := strings.TrimLeft(l, "#"); h != l && strings.HasPrefix(h, " ") && anchor(strings.TrimSpace(h)) == frag {
-						found = true
-					}
-				}
-				if !found {
-					problems = append(problems, f+": link "+m[1]+" names no heading of scenarios.md (a scenario is a file under "+scenariosDir+")")
+				if _, ok := brief.Heading(doc, frag); !ok {
+					problems = append(problems, f+": link "+link+" names no heading of scenarios.md (a scenario is a file under "+scenariosDir+")")
 				}
 			}
 		}
@@ -374,7 +373,7 @@ func TestScenarios(t *testing.T) {
 			}
 		}
 
-		// The control: two branches that insert a section at the same place of
+		// The control: two branches that append a section to the same place of
 		// scenarios.md, as items did before, conflict; the check above can fail.
 		for _, n := range []string{"28a", "28b"} {
 			mustGit(t, dir, "switch", "-q", "-c", "old-"+n, "main")
@@ -383,10 +382,7 @@ func TestScenarios(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc := strings.Replace(string(b), "## Planned scenarios", "## 28. use case "+n+"\n\n## Planned scenarios", 1)
-			if doc == string(b) {
-				t.Fatal("scenarios.md has no ## Planned scenarios")
-			}
+			doc := string(b) + "\n## 28. use case " + n + "\n"
 			writeFiles(t, dir, map[string]string{"docs/architecture/scenarios.md": doc})
 			mustGit(t, dir, "commit", "-q", "-am", n)
 		}
@@ -420,14 +416,20 @@ func TestScenarios(t *testing.T) {
 			scenariosDir + "/old/BUG-002.md":      "# BUG-002: the same name again\n",
 			scenariosDir + "/T-001-heading.md":    "# T-002: a heading that names another\n",
 			scenariosDir + "/T-001-no-heading.md": "no heading\n",
+			scenariosDir + "/4.md":                "# 4: a frozen one with a colon\n",
+			scenariosDir + "/T-001-dot.md":        "# T-001-dot. an item's with a dot\n",
+			scenariosDir + "/.DS_Store":           "",
+			scenariosDir + "/.17.md.swp":          "",
 		})
 		_, problems := scenarioProblems(dir)
 		wantProblems(t, problems,
 			[]string{"scenario 28 ", "scenario 03 ", "scenario T-999 ", "no item docs/work-items/T-999.md", "scenario t-001-lower ",
-				"scenario runner ", "scenario BUG-002: two files share the name", "scenario T-001-heading ", "scenario T-001-no-heading "},
-			[]string{"scenario 3 ", "scenario T-001 ", "scenario T-001-second "})
-		if len(problems) != 8 {
-			t.Errorf("want 8 problems, got %d:\n%s", len(problems), strings.Join(problems, "\n"))
+				"scenario runner ", "scenario BUG-002: two files share the name", "scenario T-001-heading ", "scenario T-001-no-heading ",
+				`scenario 4 (docs/architecture/scenarios/4.md): its first heading is "4: a frozen one with a colon", not "# 4. <use case>"`,
+				`scenario T-001-dot (docs/architecture/scenarios/T-001-dot.md): its first heading is "T-001-dot. an item's with a dot", not "# T-001-dot: <use case>"`},
+			[]string{"scenario 3 ", "scenario T-001 ", "scenario T-001-second ", "DS_Store", "swp"})
+		if len(problems) != 10 {
+			t.Errorf("want 10 problems, got %d:\n%s", len(problems), strings.Join(problems, "\n"))
 		}
 	})
 
@@ -445,11 +447,12 @@ func TestScenarios(t *testing.T) {
 			"docs/work-items/T-001.md": "",
 			scenariosDir + "/3.md":     "# 3. a frozen one\n\nAs in scenario T-001, and [the other](T-001.md); not [this](T-404.md).\n",
 			scenariosDir + "/T-001.md": "# T-001: an item's\n\nScenario 3's step, then scenarios 3 and 98.\n",
-			"docs/architecture/scenarios.md": "# Scenarios\n\n## The item's life\n\nSee scenario 3, [one](scenarios/3.md), [life](#the-items-life), " +
+			"docs/architecture/scenarios.md": "# Scenarios\n\n## The item's life\n\nSee scenario 3, [one](scenarios/3.md), [life](#the-items-life), [self](#17-the-ship-steps-known-parts-run-as-tools), " +
 				"[old](scenarios.md#17-the-ship-steps-known-parts-run-as-tools) and [gone](scenarios/17.md).\n",
-			"docs/architecture/logical-view.md": "As in scenario 99 or 3, and scenario T-002.\n",
-			"docs/process.md":                   "Read [scenario 3](architecture/scenarios/3.md) and [this](architecture/scenarios/T-003.md); scenario BUG-7.\n",
-			"docs/decisions/D-001.md":           "History: scenario 77 is not checked.\n",
+			"docs/architecture/logical-view.md":   "As in scenario 99 or 3, and scenario T-002; scenarios 3, 3, and 97.\n",
+			scenariosDir + "/old/T-001-nested.md": "# T-001-nested: nested\n\nSee scenario 96 and [it](../3.md), not [this](../95.md).\n",
+			"docs/process.md":                     "Read [scenario 3](architecture/scenarios/3.md) and [this](architecture/scenarios/T-003.md); scenario BUG-7.\n",
+			"docs/decisions/D-001.md":             "History: scenario 77 is not checked.\n",
 		})
 		names, problems = scenarioProblems(dir)
 		if len(problems) > 0 {
@@ -465,9 +468,13 @@ func TestScenarios(t *testing.T) {
 			`docs/architecture/logical-view.md: "scenario T-002" names scenario T-002`,
 			`docs/process.md: link architecture/scenarios/T-003.md names no scenario`,
 			`docs/process.md: "scenario BUG-7" names scenario BUG-7`,
+			`docs/architecture/scenarios.md: link #17-the-ship-steps-known-parts-run-as-tools names no heading`,
+			`docs/architecture/logical-view.md: "scenarios 3, 3, and 97" names scenario 97`,
+			`docs/architecture/scenarios/old/T-001-nested.md: "scenario 96" names scenario 96`,
+			`docs/architecture/scenarios/old/T-001-nested.md: link ../95.md names no scenario`,
 		}, []string{"scenario 3,", "scenario 77", "#the-items-life", "scenario T-001\"", "link scenarios/3.md", "names scenario 3,"})
-		if len(problems) != 8 {
-			t.Errorf("want 8 problems, got %d:\n%s", len(problems), strings.Join(problems, "\n"))
+		if len(problems) != 12 {
+			t.Errorf("want 12 problems, got %d:\n%s", len(problems), strings.Join(problems, "\n"))
 		}
 	})
 
@@ -509,14 +516,11 @@ func TestScenarios(t *testing.T) {
 			}
 		}
 		// The frozen list is the base's headings, when that commit is here.
-		out, err := scenarioGit(t, root, "show", frozenBase+":docs/architecture/scenarios.md")
-		var exit *exec.ExitError
-		switch {
-		case errors.As(err, &exit):
-			t.Logf("base %s not in this clone; the frozen list is not compared with it", frozenBase[:7])
-		case err != nil:
-			t.Fatal(err)
-		default:
+		if _, err := scenarioGit(t, root, "cat-file", "-e", frozenBase+"^{commit}"); err != nil {
+			t.Logf("base %s not in this clone (%v); the frozen list is not compared with it", frozenBase[:7], err)
+		} else if out, err := scenarioGit(t, root, "show", frozenBase+":docs/architecture/scenarios.md"); err != nil {
+			t.Fatalf("git show %s: %v\n%s", frozenBase[:7], err, out)
+		} else {
 			var base []string
 			for _, l := range strings.Split(out, "\n") {
 				if h, ok := strings.CutPrefix(l, "## "); ok && regexp.MustCompile(`^\d+\. `).MatchString(h) {
@@ -531,7 +535,7 @@ func TestScenarios(t *testing.T) {
 		doc := readDoc(t, "docs/architecture/scenarios.md")
 		m := regexp.MustCompile(`the runner's lists are scenario (\d+)`).FindStringSubmatch(doc)
 		if m == nil {
-			t.Fatal("scenarios.md no longer says which scenario the runner's lists are")
+			return // the planned row was built and removed
 		}
 		if n, _ := strconv.Atoi(m[1]); n < 1 || n > len(frozenScenarios) || !strings.Contains(frozenScenarios[n-1], "runner runs a step's before and after tools") {
 			t.Errorf("the runner's lists are scenario %s, which is not the runner's before and after tools", m[1])
