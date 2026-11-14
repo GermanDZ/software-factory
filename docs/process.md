@@ -48,7 +48,7 @@ The ship step runs the factory's tools for the mechanics and keeps the judgment 
 
 ## 6. Decisions
 
-A decision is `docs/decisions/D-NNN.md`: `# D-NNN — the call in one line`, then Date, status (`proposed` or `accepted`), Accepted by, Context, Decision, Consequences, Supersedes. Decisions are append-only: a later one supersedes an earlier one; none is edited after acceptance except to mark it superseded. A call the brief or the owner did not make is marked "(agent's choice)" and is the owner's to overrule in review. Draft the decision in the plan; write the file in the build.
+A decision is `docs/decisions/D-NNN.md`: `# D-NNN — the call in one line`, then Date, status (`proposed` or `accepted`), Accepted by, Context, Decision, Consequences, Supersedes. Decisions are append-only: a later one supersedes an earlier one; none is edited after acceptance except to mark it superseded. A call the brief or the owner did not make is marked "(agent's choice)" and is the owner's to overrule in review. Where the adapter runs the owner judge, a proposed decision on the base is a row of its own (`factory status`, next `sf-judge-owner`): the judge accepts it, or supersedes it with a new accepted decision, on a branch `docs/D-NNN-judge`, and its verdict is `docs/decisions/judgments/D-NNN.md`; the owner can still supersede either (D-054, D-055). Draft the decision in the plan; write the file in the build.
 
 ## 7. The step library and the skills
 

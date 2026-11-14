@@ -26,6 +26,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -223,7 +224,8 @@ func run(args []string) error {
 		if !all {
 			kept := list[:0]
 			for _, s := range list {
-				if s.Branch != "" || s.Next == "owner" || s.State == state.Questioned {
+				// Decisions are rows too (T-031): owed, judged or a person's.
+				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner}, s.State) {
 					kept = append(kept, s)
 				}
 			}
@@ -262,7 +264,7 @@ func run(args []string) error {
 			return err
 		}
 		if s == nil {
-			return fmt.Errorf("no item is ready")
+			return fmt.Errorf("no item or decision is ready")
 		}
 		if *asJSON {
 			return print(true, e.Adapter.Base, []state.State{*s})

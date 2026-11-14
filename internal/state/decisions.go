@@ -1,0 +1,252 @@
+package state
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/items"
+)
+
+// The decision states (T-031, D-055 §2). A proposed decision is a row with
+// its own id, as an item is, so next, brief, step and run take it.
+const (
+	Proposed    Name = "proposed"     // status proposed, no current owner verdict: the owner judge is owed
+	Judged      Name = "judged"       // a current accept or supersede on docs/<ID>-judge the base lacks
+	NeedsPerson Name = "needs-person" // a current person verdict: one of D-054 §2's cases waits on a person
+	Decided     Name = "decided"      // no longer proposed, or the base holds a current accept or supersede
+)
+
+// DecisionStatus is a decision's **status**: line (the decision template's).
+// The engine and factory pr's Decisions section read it the same way.
+var DecisionStatus = regexp.MustCompile(`(?im)^\*\*status\*\*:[ \t]*(.*?)[ \t\r]*$`)
+
+var (
+	decisionFileRe  = regexp.MustCompile(`^D-\d+\.md$`)
+	decisionTitleRe = regexp.MustCompile(`(?m)^#\s+D-\d+\s*[—-]+\s*(.*?)\s*$`)
+)
+
+// Decision is one decision file of the adapter's decisions directory, as
+// the base holds it.
+type Decision struct {
+	ID, Title, Status, Path string
+}
+
+// DecisionsDir is the adapter's decisions directory, or "" when decisions
+// is unset or names one file: then no decision is a row (D-028 §3, AC-15).
+func (e *Engine) DecisionsDir() string {
+	d := strings.Trim(strings.TrimSpace(e.Adapter.Decisions), "/")
+	if d == "" || strings.HasSuffix(d, ".md") {
+		return ""
+	}
+	return d
+}
+
+// loadDecisions reads the base's D-NNN.md files of the decisions directory,
+// not recursively, so judgments/ stays out.
+func (e *Engine) loadDecisions() error {
+	e.Decisions = map[string]Decision{}
+	dir := e.DecisionsDir()
+	if dir == "" {
+		return nil
+	}
+	out, err := git(e.Root, "ls-tree", "--name-only", e.Adapter.Base, "--", dir+"/")
+	if err != nil {
+		return nil // no such directory on the base
+	}
+	var paths []string
+	for _, p := range strings.Fields(string(out)) {
+		if decisionFileRe.MatchString(p[strings.LastIndex(p, "/")+1:]) {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	var in bytes.Buffer
+	for _, p := range paths {
+		in.WriteString(e.Adapter.Base + ":" + p + "\n")
+	}
+	cmd := exec.Command("git", "-C", e.Root, "cat-file", "--batch")
+	cmd.Stdin = &in
+	raw, err := cmd.Output()
+	if err != nil {
+		return err
+	}
+	rd := bufio.NewReader(bytes.NewReader(raw))
+	for _, p := range paths {
+		head, err := rd.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		f := strings.Fields(head)
+		if len(f) < 3 {
+			continue // missing
+		}
+		n, _ := strconv.Atoi(f[2])
+		body := make([]byte, n+1)
+		if _, err := io.ReadFull(rd, body); err != nil {
+			return err
+		}
+		id := strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".md")
+		d := Decision{ID: id, Path: p}
+		if m := DecisionStatus.FindSubmatch(body); m != nil {
+			d.Status = strings.ToLower(strings.TrimSpace(string(m[1])))
+		}
+		if m := decisionTitleRe.FindSubmatch(body); m != nil {
+			d.Title = string(m[1])
+		}
+		e.Decisions[id] = d
+	}
+	return nil
+}
+
+// judgeBranch is the decision's branch, named exactly docs/<id>-judge: the
+// local one when strictly ahead of the remote, unmerged (D-055 §3).
+func (e *Engine) judgeBranch(id string) string {
+	name := "docs/" + id + "-judge"
+	remote := "origin/" + name
+	hasLocal, hasRemote := slices.Contains(e.branches, name), slices.Contains(e.branches, remote)
+	switch {
+	case hasRemote && !e.merged(remote):
+		if hasLocal && e.ahead(name, remote) {
+			return name
+		}
+		return remote
+	case hasLocal && !e.merged(name):
+		return name
+	}
+	return ""
+}
+
+// DecisionVerdict reads <decisions>/judgments/<id>.md at ref: accept,
+// supersede or person, its sha the decision's blob as the judge was given
+// it (D-055 §1). A file that does not parse counts as none, with a note.
+func (e *Engine) DecisionVerdict(ref, id string) (Verdict, bool) {
+	path := e.DecisionsDir() + "/judgments/" + id + ".md"
+	b, ok := e.Show(ref, path)
+	if !ok {
+		return Verdict{}, false
+	}
+	var v Verdict
+	body, err := items.Frontmatter(b, &v)
+	if err != nil {
+		return Verdict{Note: path + " does not parse, so it counts as none: " + err.Error()}, false
+	}
+	v.Body = string(body)
+	return v, true
+}
+
+// decisionOf derives a decision's state. Currency is always against the
+// base's blob of the decision, the one the judge was given, wherever the
+// verdict is read; a verdict file's findings are notes in every state.
+func (e *Engine) decisionOf(d Decision) (s State) {
+	s = State{ID: d.ID, Title: d.Title}
+	defer func() {
+		s.Next = nextStep[s.State]
+		if s.State == Proposed && !e.Adapter.Runs("owner") {
+			s.Next = ""
+			s.Notes = append(s.Notes, "the adapter runs no owner judge")
+		}
+	}()
+	vpath := e.DecisionsDir() + "/judgments/" + d.ID + ".md"
+	ref := e.judgeBranch(d.ID)
+	if ref != "" && e.LookupPR != nil {
+		short := strings.TrimPrefix(ref, "origin/")
+		if pr, err := e.LookupPR(short); err != nil {
+			s.Notes = append(s.Notes, "pull request lookup failed: "+err.Error())
+		} else if pr != nil && pr.State == "OPEN" {
+			s.PR = pr.URL
+		} else if pr != nil {
+			s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL)
+			if pr.State == "CLOSED" {
+				ref = ""
+			}
+		}
+	}
+	if ref != "" {
+		s.Branch = strings.TrimPrefix(ref, "origin/")
+	}
+	// judged: what a verdict at r says, and whether it is current.
+	judged := func(r string) (Verdict, string, bool) {
+		v, ok := e.DecisionVerdict(r, d.ID)
+		if !ok {
+			if v.Note != "" {
+				s.Notes = append(s.Notes, v.Note)
+			}
+			return v, "", false
+		}
+		verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+		s.Notes = append(s.Notes, "the owner judge's verdict is "+strconv.Quote(verdict)+", in "+vpath+" at "+adapter.Short(r))
+		s.Notes = append(s.Notes, findingNotes(v.Findings(), vpath)...)
+		switch {
+		case verdict != "accept" && verdict != "supersede" && verdict != "person":
+			s.Notes = append(s.Notes, "the owner verdict "+strconv.Quote(v.Verdict)+" is not accept, supersede or person: it counts as none")
+			return v, "", false
+		case !e.current(v.SHA, e.Adapter.Base, d.Path):
+			s.Notes = append(s.Notes, "the owner verdict is stale: the decision changed since it was judged")
+			return v, "", false
+		}
+		return v, verdict, true
+	}
+	if d.Status != "proposed" {
+		s.State = Decided
+		judged(e.Adapter.Base)
+		return s
+	}
+	if _, v, ok := judged(e.Adapter.Base); ok {
+		s.State = Decided
+		if v == "person" {
+			s.State = NeedsPerson
+		}
+		return s
+	}
+	if ref != "" {
+		if _, v, ok := judged(ref); ok {
+			s.State = Judged
+			if v == "person" {
+				s.State = NeedsPerson
+			}
+			return s
+		}
+	}
+	s.State = Proposed
+	return s
+}
+
+// decisionRows are the decisions a list shows, lowest id first: proposed,
+// judged and needs-person, and none when the adapter runs no owner judge.
+func (e *Engine) decisionRows() []State {
+	if !e.Adapter.Runs("owner") {
+		return nil
+	}
+	ids := make([]string, 0, len(e.Decisions))
+	for id := range e.Decisions {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		x, _ := strconv.Atoi(strings.TrimPrefix(a, "D-"))
+		y, _ := strconv.Atoi(strings.TrimPrefix(b, "D-"))
+		return x - y
+	})
+	var out []State
+	for _, id := range ids {
+		s := e.decisionOf(e.Decisions[id])
+		if s.State == Proposed || s.State == Judged || s.State == NeedsPerson {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// IsDecision says whether id names a decision the base holds.
+func (e *Engine) IsDecision(id string) bool {
+	_, ok := e.Decisions[id]
+	return ok
+}

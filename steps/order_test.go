@@ -66,8 +66,8 @@ func TestCheckOrder(t *testing.T) {
 				judged[s.Step] = s.Judges
 			}
 		}
-		if judged["judge-questions"] != "plan" || judged["judge-tests"] != "build" || len(judged) != 2 {
-			t.Errorf("judges: %v, want judge-questions plan and judge-tests build", judged)
+		if judged["judge-questions"] != "plan" || judged["judge-tests"] != "build" || judged["judge-owner"] != "plan" || len(judged) != 3 {
+			t.Errorf("judges: %v, want judge-questions plan, judge-tests build and judge-owner plan", judged)
 		}
 		for _, s := range all {
 			if j, ok := judged[s.Step]; ok {

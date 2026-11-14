@@ -131,7 +131,7 @@ func TestReadOnlyCommands(t *testing.T) {
 		sh(t, none, "git", "commit", "-qm", "drop the ready item")
 		sh(t, none, "git", "push", "-q", "origin", "main")
 		out, errs, code := cliRun(t, none, ncfg, "next")
-		if code == 0 || out != "" || !strings.Contains(errs, "no item is ready") {
+		if code == 0 || out != "" || !strings.Contains(errs, "no item or decision is ready") {
 			t.Errorf("next: exit %d, stdout %q, stderr %q", code, out, errs)
 		}
 	})
