@@ -96,15 +96,15 @@ func TestReadOnlyCommands(t *testing.T) {
 
 	t.Run("T-002 AC-1: factory status --offline on a fixture with one claimed and one ready item prints one row, for the claimed item, with its state and next step; --all adds the ready one.", func(t *testing.T) {
 		header, rows := cliTable(t, cliOK(t, dir, cfg, "status"))
-		if want := []string{"ID", "STATE", "NEXT", "BRANCH", "DETAIL"}; !reflect.DeepEqual(header, want) {
+		if want := []string{"ID", "STATE", "NEXT", "BRANCH", "COST", "DUE", "DETAIL"}; !reflect.DeepEqual(header, want) {
 			t.Fatalf("header %q, want %q", header, want)
 		}
-		if want := [][]string{{"T-1", "claimed", "sf-build", cliClaim, "unnamed:", "AC-1"}}; !reflect.DeepEqual(rows, want) {
+		if want := [][]string{{"T-1", "claimed", "sf-build", cliClaim, "-", "-", "unnamed:", "AC-1"}}; !reflect.DeepEqual(rows, want) {
 			t.Errorf("status rows %q, want %q", rows, want)
 		}
 
 		_, rows = cliTable(t, cliOK(t, dir, cfg, "status", "--all"))
-		want := [][]string{{"T-1", "claimed", "sf-build", cliClaim, "unnamed:", "AC-1"}, {"T-2", "ready", "sf-build"}}
+		want := [][]string{{"T-1", "claimed", "sf-build", cliClaim, "-", "-", "unnamed:", "AC-1"}, {"T-2", "ready", "sf-build", "-", "-"}}
 		if !reflect.DeepEqual(rows, want) {
 			t.Errorf("status --all rows %q, want %q", rows, want)
 		}

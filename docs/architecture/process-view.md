@@ -6,7 +6,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 
 | Process | Started by | Lives for | Talks to |
 |---|---|---|---|
-| `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline` |
+| `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline`; `status` also reads the run log file for each open item's estimated cost and due date (`runner.Estimates`, T-032, D-062), read-only, and derives no state from it |
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log; first, the plugin's location (`pluginDir`, D-014) |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD; it waits, not stops, for the adapter's `budget:` and on a 429 (T-032) | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
@@ -185,7 +185,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 - **The engine runs no repository command.** The state function never runs a test, linter or gate; sessions and (planned) tools do, and the engine reads what they leave (D-001, D-007).
 - **One session per item at a time, in its own worktree.** Two sessions never share a worktree.
 - **Optional.** Any skill runs by hand in Claude Code, and a fix in an outage may skip the factory entirely; the engine reads the result the same way.
-- **The run log is append-only.** `runner.record` writes one `O_APPEND` line per attempt, before `Step` returns by any path once a session has run, an engine error included (BUG-003); `factory log` (`runner.ReadLog`, `runner.Report`) is its only reader, recomputes the report every time, and depends on no line order (D-013).
+- **The run log is append-only.** `runner.record` writes one `O_APPEND` line per attempt, before `Step` returns by any path once a session has run, an engine error included (BUG-003); `factory log` (`runner.ReadLog`, `runner.Report`), `factory run`'s pacing and `factory status`'s estimates (T-032) are its only readers, recompute what they show every time, and depends on no line order (D-013).
 - **Bounded.** Every loop has a bound: `retries` per step, `--max` and `--budget` per run, `max_budget_usd` per session; every wait has an end, and every refused attempt is followed by a wait of at least the back-off, never an immediate retry (T-032).
 
 ### Where new runtime pieces plug in

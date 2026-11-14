@@ -218,13 +218,17 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return print(*asJSON, e.Adapter.Base, []state.State{s})
+		return print(*asJSON, e.Adapter.Base, []state.State{s}, nil)
 	case "status":
 		// Ready and blocked items are the roadmap's business; status shows
 		// what is in flight, and what waits on the owner (an item that does
 		// not parse among them), unless --all.
 		all := len(rest) > 1 && rest[1] == "--all"
 		list, err := e.All(all)
+		if err != nil {
+			return err
+		}
+		est, err := estimates(r, e)
 		if err != nil {
 			return err
 		}
@@ -238,7 +242,7 @@ func run(args []string) error {
 			}
 			list = kept
 		}
-		return print(*asJSON, e.Adapter.Base, list)
+		return print(*asJSON, e.Adapter.Base, list, est)
 	case "brief":
 		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
 		step := bf.String("step", "", "the step to brief (default: the item's next)")
@@ -274,7 +278,7 @@ func run(args []string) error {
 			return fmt.Errorf("no item or decision is ready")
 		}
 		if *asJSON {
-			return print(true, e.Adapter.Base, []state.State{*s})
+			return print(true, e.Adapter.Base, []state.State{*s}, nil)
 		}
 		fmt.Println(s.ID) // bare, for $(factory next)
 		return nil
@@ -576,19 +580,68 @@ func printTools(asJSON bool, list []tools.Listed) error {
 	return w.Flush()
 }
 
-func print(asJSON bool, base string, list []state.State) error {
+// estimates are status's estimated cost and due date per open item, from
+// this clone's run log, the queue's order and the adapter's budgets
+// (T-032, D-062); an empty map with no run log, so every one reads "-".
+// The run log is read, never written, and no state is derived from it.
+func estimates(r *runner.Runner, e *state.Engine) (map[string]*runner.ItemEstimate, error) {
+	entries, err := r.ReadLogFile()
+	if err != nil || len(entries) == 0 {
+		return map[string]*runner.ItemEstimate{}, err
+	}
+	open, err := e.All(false)
+	if err != nil {
+		return nil, err
+	}
+	return runner.Estimates(entries, open, runner.KindsOf(e), e.Adapter, time.Now()), nil
+}
+
+// statusRow is a state with its estimate, for status --json.
+type statusRow struct {
+	state.State
+	Estimate *runner.ItemEstimate `json:"estimate,omitempty"`
+}
+
+// print prints the states, as a table or JSON. est, when not nil, adds
+// each row's estimate: COST and DUE columns, and an estimate in --json
+// (status, T-032).
+func print(asJSON bool, base string, list []state.State, est map[string]*runner.ItemEstimate) error {
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
+		if est != nil && len(list) > 0 {
+			rows := make([]statusRow, len(list))
+			for i, s := range list {
+				rows[i] = statusRow{s, est[s.ID]}
+			}
+			if len(rows) == 1 {
+				return enc.Encode(rows[0])
+			}
+			return enc.Encode(rows)
+		}
 		if len(list) == 1 {
 			return enc.Encode(list[0])
 		}
 		return enc.Encode(list)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tDETAIL")
+	if est != nil {
+		fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tCOST\tDUE\tDETAIL")
+	} else {
+		fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tDETAIL")
+	}
 	for _, s := range list {
+		cols := ""
 		var detail []string
+		if est != nil {
+			cols = "-\t-\t"
+			if x := est[s.ID]; x != nil {
+				cols = fmt.Sprintf("$%.2f\t%s\t", x.CostUSD, x.Due.Local().Format("2006-01-02T15:04"))
+				if len(x.AllKinds) > 0 {
+					detail = append(detail, "estimate from all kinds: "+strings.Join(x.AllKinds, ","))
+				}
+			}
+		}
 		if len(s.Missing) > 0 {
 			detail = append(detail, "unnamed: "+strings.Join(s.Missing, ","))
 		}
@@ -606,7 +659,7 @@ func print(asJSON bool, base string, list []state.State) error {
 			detail = append(detail, fmt.Sprintf("gate ran %d %s behind %s", s.GateBehind, unit, adapter.Short(base)))
 		}
 		detail = append(detail, s.Notes...)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.State, s.Next, s.Branch, strings.Join(detail, "; "))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s%s\n", s.ID, s.State, s.Next, s.Branch, cols, strings.Join(detail, "; "))
 	}
 	return w.Flush()
 }
