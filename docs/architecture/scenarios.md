@@ -82,6 +82,5 @@ The scenarios written before D-052, under their numbers. The scenarios named by 
 | Scenario | Changes | Items | Decisions |
 |---|---|---|---|
 | A repository runs the ship step's known parts as tools, and the session only reviews and fixes | The ship step lists `after:` tools, with a design for the review between gate and pr (the runner's lists are scenario 26; the tools are scenarios 12 and 17) | a later item, after T-014 | D-007, D-047 |
-| `factory run` steps independent items in parallel within one budget | `runner.Run`, `pick` | T-006, parked | D-019 |
 | kaze-webapp and studiolo run their process through the factory | Their adapters, with the binary and plugin installed (scenario 14) | studiolo in M1, kaze-webapp in M2 | D-014, D-019 |
 | A brief names what to read for its step and its item, not every document | The adapter's `read_first` by step and by section; the plan's read list | T-021 | D-019 |
