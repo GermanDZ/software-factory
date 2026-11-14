@@ -131,9 +131,10 @@ func TestSpecJudge(t *testing.T) {
 			t.Fatalf("pass, then the item edited: %+v", s)
 		}
 
-		// owner at the current blob goes to the owner.
+		// owner at the current blob goes to the owner, when no owner judge
+		// runs (with one, T-031 sends it there).
 		r.onBranch(specPath, specVerdict("owner", r.out("hash-object", specItem), "scope: AC-2 contradicts docs/vision.md's scope (D-005 §3, the vision's scope)"))
-		s := r.state(r.parsed(""), "T-7")
+		s := r.state(r.parsed("judges: [questions, tests, spec]\n"), "T-7")
 		if s.State != NeedsOwner || s.Next != "owner" || !hasNote(s, "contradicts docs/vision.md") {
 			t.Fatalf("owner verdict: %+v", s)
 		}

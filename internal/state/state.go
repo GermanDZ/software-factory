@@ -63,17 +63,22 @@ var nextStep = map[Name]string{
 	Questioned: "sf-judge-questions",
 	NeedsOwner: "owner",
 	Blocked:    "",
-	Unready:    "owner",
+	// The decision rows (T-031, D-055 §2).
+	Proposed:    "sf-judge-owner",
+	Judged:      "merge",
+	NeedsPerson: "person",
+	Decided:     "",
+	Unready:     "owner",
 }
 
 // routed are the skills only Engine.next returns, not nextStep: the spec
 // judge's route from ready and claimed, and its fail route from unready
 // (T-008). Skills lists them so every one has a step (TestStepsMatchTheGraph).
-var routed = []string{"sf-judge-spec", "sf-revise-item"}
+var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted, Proposed, Judged, NeedsPerson, Decided}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -150,7 +155,10 @@ type Engine struct {
 	// LookupThreads, set after New, reads an open pull request's review
 	// threads where it would read shipped (T-023); nil reads none.
 	LookupThreads ThreadLookup
-	branches      []string
+	// Decisions are the base's decision files, by id (T-031); empty when
+	// the adapter's decisions is unset or names one file.
+	Decisions map[string]Decision
+	branches  []string
 	// mergedCache memoises merged: whether the base holds a branch's head.
 	mergedCache map[string]bool
 }
@@ -195,6 +203,9 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 	}
 	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs}
 	e.overlayBranches()
+	if err := e.loadDecisions(); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -336,6 +347,12 @@ func (e *Engine) ahead(local, remote string) bool {
 // Ref is the git ref the item's state is read from: its branch, or the
 // base when no branch claims it. Name is the branch's short name.
 func (e *Engine) Ref(id string) (ref, name string) {
+	if e.IsDecision(id) {
+		if ref = e.judgeBranch(id); ref != "" {
+			return ref, strings.TrimPrefix(ref, "origin/")
+		}
+		return e.Adapter.Base, ""
+	}
 	ref, name = e.branchFor(id)
 	if ref == "" {
 		return e.Adapter.Base, ""
@@ -367,6 +384,9 @@ func (e *Engine) FileSize(ref, path string) (int64, bool) {
 
 // Of derives one item's state.
 func (e *Engine) Of(id string) (s State, err error) {
+	if d, ok := e.Decisions[id]; ok {
+		return e.decisionOf(d), nil
+	}
 	if perr, ok := e.Broken[id]; ok {
 		// Nothing else about the item can be read; the fix is an edit to
 		// its file, on the branch that claims it if one does.
@@ -504,9 +524,10 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 	if !e.openQuestions(ref, id) {
 		return Planned
 	}
+	plan := e.Adapter.ItemsDir + "/" + id + "/plan.md"
 	if !e.Adapter.Runs("questions") {
 		s.Notes = append(s.Notes, "plan.md has open owner questions")
-		return NeedsOwner
+		return e.owner(s, verdictRef, ref, id, plan)
 	}
 	v, ok := e.Verdict(verdictRef, id, "questions")
 	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
@@ -522,7 +543,7 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 		return Questioned
 	case v.Verdict == "owner":
 		s.Notes = append(s.Notes, "the questions judge kept questions for the owner")
-		return NeedsOwner
+		return e.owner(s, verdictRef, ref, id, plan)
 	case v.Verdict == "pass":
 		s.Notes = append(s.Notes, "plan.md has open owner questions after a pass: the questions judge did not finish")
 		return Questioned
@@ -861,7 +882,8 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	case verdict == "owner":
 		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
-		return NeedsOwner, "owner"
+		// e.next names the owner judge, or the owner without one (T-031).
+		return e.owner(s, ref, ref, id, e.Adapter.ItemsDir+"/"+id+".md"), ""
 	}
 	s.Notes = append(s.Notes, "the spec verdict is "+strconv.Quote(v.Verdict)+", not pass, fail or owner: it counts as none")
 	return usual, "sf-judge-spec"
@@ -1055,6 +1077,9 @@ func (e *Engine) next(it items.Item, n Name) string {
 	if n == Built && !e.Adapter.Runs("tests") {
 		return "sf-ship"
 	}
+	if n == NeedsOwner && e.Adapter.Runs("owner") {
+		return "sf-judge-owner"
+	}
 	return step
 }
 
@@ -1069,7 +1094,8 @@ func (e *Engine) All(all bool) ([]State, error) {
 		list = append(list, items.Item{ID: id}) // no milestone or priority: sorts last
 	}
 	items.Sort(list, e.Adapter.Order)
-	out := make([]State, 0, len(list))
+	// Decisions come first, lowest id first (D-055 §4).
+	out := e.decisionRows()
 	for _, it := range list {
 		s, err := e.Of(it.ID)
 		if err != nil {
@@ -1086,6 +1112,12 @@ func (e *Engine) All(all bool) ([]State, error) {
 // start: no branch claims it and its dependencies are done. Items already
 // in flight are not "next"; `factory status` lists them.
 func (e *Engine) NextReady() (*State, error) {
+	// A proposed decision comes before any ready item (D-055 §4).
+	for _, s := range e.decisionRows() {
+		if s.State == Proposed {
+			return &s, nil
+		}
+	}
 	list := make([]items.Item, 0, len(e.Items))
 	for _, it := range e.Items {
 		if it.Status == "pending" || it.Status == "in-progress" {
@@ -1330,4 +1362,37 @@ func GitHubPR(root string) PRLookup {
 		}
 		return &prs[0], nil
 	}
+}
+
+// owner is the state of an item the questions or spec judge kept for the
+// owner side (T-031, D-055 §6, §7). With the owner judge running, its
+// verdict, <items_dir>/<ID>/judgments/owner.md read at verdictRef, is
+// current when its sha pins subject (the plan, or the item file) at
+// subjectRef as the judge left it: a current person is needs-person, its
+// findings the notes; anything else leaves needs-owner, which e.next sends
+// to the owner judge. Without it, needs-owner is the owner's, as before.
+func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Name {
+	if !e.Adapter.Runs("owner") {
+		return NeedsOwner
+	}
+	path := e.Adapter.ItemsDir + "/" + id + "/judgments/owner.md"
+	v, ok := e.Verdict(verdictRef, id, "owner")
+	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+	case !e.current(v.SHA, subjectRef, subject):
+		s.Notes = append(s.Notes, "the owner verdict is stale: "+subject+" changed since it was judged")
+	case verdict == "person":
+		s.Notes = append(s.Notes, "the owner judge passed it to a person; its findings:")
+		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
+		return NeedsPerson
+	case verdict == "answered":
+		s.Notes = append(s.Notes, "the owner judge answered, but questions are still open: it did not finish")
+	default:
+		s.Notes = append(s.Notes, "the owner verdict is "+strconv.Quote(v.Verdict)+", not answered or person: it counts as none")
+	}
+	return NeedsOwner
 }

@@ -38,7 +38,9 @@ only when it is one of these:
 5. a question the brief or the owner has already said to ask.
 
 Everything else is the agent's call: decide it, record it, go on. The owner
-re-steers afterwards by accepting or superseding the decision.
+re-steers afterwards by accepting or superseding the decision. With the owner
+judge running, the questions you keep go to `sf-judge-owner`, which passes on
+to a person only D-054 §2's cases.
 
 Read the item, the plan, the decisions they cite and the code the questions
 are about. Then, for each question under `## Owner questions`:

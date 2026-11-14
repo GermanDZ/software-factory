@@ -622,7 +622,8 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 }
 
 // pick: the first in-flight item whose next step is a session's, then the
-// next ready item.
+// first proposed decision or ready item, in All's order: decisions first
+// (D-055 §4).
 func pick(e *state.Engine, skip map[string]bool) (string, error) {
 	all, err := e.All(false)
 	if err != nil {
@@ -634,7 +635,7 @@ func pick(e *state.Engine, skip map[string]bool) (string, error) {
 		}
 	}
 	for _, s := range all {
-		if s.State == state.Ready && !skip[s.ID] {
+		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "") && !skip[s.ID] {
 			return s.ID, nil
 		}
 	}

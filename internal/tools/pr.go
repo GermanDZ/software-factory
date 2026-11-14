@@ -431,9 +431,6 @@ func splitNotChecked(notes string) (string, []string) {
 	return notes[:loc[0]] + after[end:], bullets
 }
 
-// statusLine is a decision's **status**: line (the decision template's).
-var statusLine = regexp.MustCompile(`(?im)^\*\*status\*\*:[ \t]*(.*?)[ \t\r]*$`)
-
 // decisionsSection is the body's Decisions section (T-027, D-046): every
 // .md file under the adapter's decisions directory that the branch adds or
 // changes against its merge-base with the base, with its first line and
@@ -458,7 +455,8 @@ func decisionsSection(env Env, wt, head string) string {
 	var paths []string
 	f := strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
 	for i := 0; i+1 < len(f); i += 2 {
-		if (f[i] == "A" || f[i] == "M") && strings.HasSuffix(f[i+1], ".md") {
+		// judgments/ holds the owner judge's verdicts, not decisions (T-031).
+		if (f[i] == "A" || f[i] == "M") && strings.HasSuffix(f[i+1], ".md") && !strings.HasPrefix(f[i+1], dir+"/judgments/") {
 			paths = append(paths, f[i+1])
 		}
 	}
@@ -472,7 +470,7 @@ func decisionsSection(env Env, wt, head string) string {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
 			first, _, _ := strings.Cut(string(b), "\n")
 			title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(first), "# "))
-			if m := statusLine.FindStringSubmatch(string(b)); m != nil && m[1] != "" {
+			if m := state.DecisionStatus.FindStringSubmatch(string(b)); m != nil && m[1] != "" {
 				status, known = m[1], true
 			}
 		} else {

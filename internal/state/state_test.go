@@ -439,7 +439,8 @@ func TestQuestionsJudge(t *testing.T) {
 	t.Run("T-007 AC-3: an owner verdict at the plan's sha is needs-owner; a pass with no open questions is planned", func(t *testing.T) {
 		r := setup(t)
 		push(r, judgedPath, verdict("owner", r.out("hash-object", planPath)))
-		s := r.state(r.parsed(""), "T-7")
+		// With no owner judge (T-031 sends it there when one runs).
+		s := r.state(r.parsed("judges: [questions, tests, spec]\n"), "T-7")
 		if s.State != NeedsOwner || s.Next != "owner" || !hasNote(s, "kept questions for the owner") {
 			t.Fatalf("current owner verdict: %+v", s)
 		}

@@ -37,7 +37,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 ## Out of scope
 
 - The engine judging quality. Judges, which are sessions, decide and write their verdict into the repository; the engine only reads it (D-001, D-005, [design.md](design.md)).
-- Stopping for a human by default. A session decides and records the call as a proposed decision; the owner reviews and re-steers afterwards, and is contacted up front only for the short list in D-005.
+- Stopping for a human. A session decides and records the call as a proposed decision; the owner judge accepts or supersedes it and answers what would have waited on the owner, in the owner's place (D-054 §1, T-031). Only deploying, deleting data, sending anything, paying, and safety, privacy or legal exposure wait on a person (`needs-person`), and the line goes on meanwhile (D-054 §2). The owner re-steers afterwards by superseding any decision.
 - Repository-specific steps such as deployment (kaze's `sf-deploy` stays in kaze).
 - Orchestrating sessions: parallel runs, schedules, queues. The platform does it, and a session started any other way moves the same states (D-019).
 - An ideas lifecycle, dashboards, a hosted service, or any forge other than GitHub and none, until an adopting repository needs one.
@@ -51,7 +51,8 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 | Shipped items reworked: a `fix` commit names the item after its merge | at most 1 in 10, reported apart for items the tests judge passed | `factory log --outcomes` (T-019), from the base's log |
 | Owner time from a pull request opening to its merge | reported per item; no target yet | `factory log --outcomes` (T-019), from the forge |
 | Held-out scenarios the pinned benchmark's result passes, beside the share of its own tests | reported per release; the gap between the two falling | the `make bench` report (T-016) |
-| Items parked for the owner before shipping | at most 1 in 5, and each for a case D-005 lists | `needs-owner` rows in `factory status` and the questions judge's verdicts |
+| Items and decisions waiting on a person | at most 1 in 5 items, and each for a case D-054 §2 lists | `needs-person` rows in `factory status` and the owner judge's verdicts |
+| Proposed decisions no judge has read | none older than a day | `proposed` rows in `factory status` |
 | Cost per shipped feature item | known, and falling release over release | `cost_usd` summed per item in the run log, on the pinned benchmark (T-016) |
 | Process copies in adopting repositories | zero `sf-*` skills under a repository's `.claude/skills` | a listing of kaze-webapp and studiolo |
 | Time for the owner to learn what is in flight | one command, under 10 seconds for a repository of 200 items | `time factory status` |

@@ -47,7 +47,8 @@ cases D-005 §3 keeps for the owner (a change to the vision's scope or a success
 measure, money beyond the adapter's budgets, an action that cannot be undone or
 reaches outside the repository, safety, privacy or legal exposure, or a
 question the owner said to ask; `steps/judge-questions.md` holds the list), and
-name the case in the finding.
+name the case in the finding. With the owner judge running, an `owner` verdict goes to
+`sf-judge-owner`, which passes on to a person only D-054 §2's cases.
 
 Then write the verdict, `{{.Items}}/{{.ID}}/judgments/spec.md`:
 

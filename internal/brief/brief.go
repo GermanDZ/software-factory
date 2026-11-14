@@ -9,6 +9,7 @@ package brief
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -88,6 +89,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	ref, branch := e.Ref(id)
+	isDecision := e.IsDecision(id)
 	itemText, _ := e.Show(ref, a.ItemsDir+"/"+id+".md")
 	planText, hasPlan := e.Show(ref, a.ItemsDir+"/"+id+"/plan.md")
 	if !hasPlan && ref != a.Base {
@@ -146,10 +148,15 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	mark("step")
 	readFirst := []File{}
 	var sections []sectionAt
-	if entries := readList(e, id, st.Step, planText); wants(st, "read_first") && len(entries) > 0 {
+	entries, readRef := readList(e, id, st.Step, planText), ref
+	if isDecision {
+		// A decision's judge is given only what the question needs (D-055 §5).
+		entries, readRef = decisionReads(e, id), a.Base
+	}
+	if wants(st, "read_first") && len(entries) > 0 {
 		b.WriteString("\n## Read first\n\nThe repository's rules and what this item needs; read them before changing anything. A `path#heading` entry is that section only, copied below.\n\n")
 		for _, p := range entries {
-			f, sec := entryAt(e, ref, p)
+			f, sec := entryAt(e, readRef, p)
 			readFirst = append(readFirst, f)
 			switch {
 			case sec != "":
@@ -181,6 +188,14 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		fmt.Fprintf(&b, "- merge: %s\n", a.Merge)
 	}
 	mark("commands")
+
+	if isDecision {
+		d := e.Decisions[id]
+		text, _ := e.Show(a.Base, d.Path)
+		fmt.Fprintf(&b, "\n## The decision (`%s` at `%s`)\n\n%s\n", d.Path, adapter.Short(a.Base), fence(text))
+		mark("decision")
+		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
+	}
 
 	if wants(st, "item") {
 		fmt.Fprintf(&b, "\n## The item (`%s/%s.md` at `%s`)\n\n%s\n", a.ItemsDir, id, ref, fence(itemText))
@@ -496,9 +511,10 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 	v := tools.Vars{ID: id, Branch: branch, Base: a.Base, ItemsDir: a.ItemsDir}
 	base := adapter.Short(a.Base)
 	return steps.Ctx{
-		ID:    id,
-		Base:  base,
-		Items: a.ItemsDir,
+		ID:        id,
+		Base:      base,
+		Items:     a.ItemsDir,
+		Decisions: strings.Trim(a.Decisions, "/"),
 		Cmd: func(name string) string {
 			if c, ok := a.Commands[name]; ok {
 				return "`" + c + "`"
@@ -601,4 +617,105 @@ func fence(b []byte) string {
 		f += "`"
 	}
 	return f + "markdown\n" + s + "\n" + f
+}
+
+var (
+	backtickRe = regexp.MustCompile("`([^`\\s]+)`")
+	linkRe     = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	contextRe  = regexp.MustCompile(`(?m)^\*\*Context\*\*`)
+	decisionRe = regexp.MustCompile(`(?m)^\*\*Decision\*\*`)
+)
+
+// decisionReads is what the owner judge reads first for decision id, each
+// entry once and only when the base holds it (D-055 §5): the decision; the
+// item it came from, the first item id in its text up to the end of its
+// Context paragraph, with that item's plan; the decisions it cites, as
+// files only; and the paths it cites in backticks or as link targets
+// (relative to the decisions directory), a path#heading kept as a section
+// when the heading resolves. No adapter read_first entry and no item reads.
+func decisionReads(e *state.Engine, id string) []string {
+	a := e.Adapter
+	d := e.Decisions[id]
+	raw, _ := e.Show(a.Base, d.Path)
+	text := string(raw)
+	var out []string
+	add := func(p string) {
+		if p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	isFile := func(p string) bool { _, ok := e.FileSize(a.Base, p); return ok }
+	add(d.Path)
+
+	head := text
+	if loc := contextRe.FindStringIndex(text); loc != nil {
+		head = text[:loc[0]]
+		rest := text[loc[0]:]
+		if end := strings.Index(rest, "\n\n"); end >= 0 {
+			rest = rest[:end]
+		}
+		head += rest
+	} else if loc := decisionRe.FindStringIndex(text); loc != nil {
+		head = text[:loc[0]]
+	}
+	for _, other := range citedIDs(head, `[A-Z]+-\d+`) {
+		if strings.HasPrefix(other, "D-") || strings.HasPrefix(other, "AC-") {
+			continue
+		}
+		if p := a.ItemsDir + "/" + other + ".md"; isFile(p) {
+			add(p)
+			if plan := a.ItemsDir + "/" + other + "/plan.md"; isFile(plan) {
+				add(plan)
+			}
+			break
+		}
+	}
+
+	n := 0
+	for _, other := range citedIDs(text, `D-\d+`) {
+		if other == id || n == MaxDecisions {
+			continue
+		}
+		if o, ok := e.Decisions[other]; ok {
+			add(o.Path)
+			n++
+		}
+	}
+
+	dir := e.DecisionsDir()
+	cite := func(p string) {
+		file, frag, hasFrag := strings.Cut(p, "#")
+		if file == "" || !isFile(file) {
+			return
+		}
+		if hasFrag && frag != "" {
+			if doc, ok := e.Show(a.Base, file); ok {
+				if _, ok := Heading(doc, frag); ok {
+					add(file + "#" + frag)
+					return
+				}
+			}
+		}
+		add(file)
+	}
+	type at struct {
+		pos  int
+		path string
+	}
+	var cites []at
+	for _, m := range backtickRe.FindAllStringSubmatchIndex(text, -1) {
+		cites = append(cites, at{m[0], text[m[2]:m[3]]})
+	}
+	for _, m := range linkRe.FindAllStringSubmatchIndex(text, -1) {
+		t := text[m[2]:m[3]]
+		if strings.Contains(t, "://") || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "mailto:") {
+			continue
+		}
+		cites = append(cites, at{m[0], path.Clean(path.Join(dir, t))})
+	}
+	slices.SortStableFunc(cites, func(x, y at) int { return x.pos - y.pos })
+	for _, c := range cites {
+		cite(c.path)
+	}
+	return out
 }

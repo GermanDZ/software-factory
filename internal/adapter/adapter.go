@@ -90,8 +90,11 @@ func (a *Adapter) ModelFor(step, model, effort string) (string, string) {
 // <items_dir>/<ID>/judgments/<judge>.md. questions picks which of a plan's
 // owner questions reach the owner (T-007); tests tries to refute a built
 // item's criteria before it ships (T-009); spec says whether an item's
-// criteria are good enough to plan or build before a session starts (T-008).
-var KnownJudges = []string{"questions", "tests", "spec"}
+// criteria are good enough to plan or build before a session starts (T-008);
+// owner accepts or supersedes each proposed decision in the owner's place,
+// its verdict <decisions>/judgments/<D-NNN>.md, and passes only D-054 §2's
+// cases to a person (T-031).
+var KnownJudges = []string{"questions", "tests", "spec", "owner"}
 
 // Runs says whether the repository runs the named judge.
 func (a *Adapter) Runs(judge string) bool { return slices.Contains(a.Judges, judge) }

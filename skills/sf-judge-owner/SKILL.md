@@ -1,0 +1,110 @@
+---
+name: sf-judge-owner
+description: Decide in the owner's place on one proposed decision, accepting it or superseding it with a new one, or answer the questions a judge kept for the owner, and pass to a person only the irreversible and outside-the-repository cases of D-054 §2; write the owner verdict. Use when a decision reads proposed or an item reads needs-owner.
+argument-hint: <D-NNN or ID>
+model: opus
+effort: high
+---
+
+<!-- Generated from steps/judge-owner.md by `go test ./steps -update`. Edit that file, not this one. -->
+
+The item is $0. The repository's adapter, `.claude/factory.yml`, gives
+`<items_dir>` (default docs/work-items), `<base>` (default origin/main), `merge`,
+and the `commands` named below. If the `factory` command is installed,
+`factory brief $0 --step judge-owner` prints this step with all of them filled
+in, plus the item, its plan and the decisions it cites, and what to read first:
+the adapter's `read_first` for this step, the item's `reads` and, after the plan,
+the plan's `## Read first`. Without `factory`, read those lists yourself.
+
+Decide for $0 in the owner's place (D-054 §1): a proposed decision in
+<decisions>/ that every later session reads to know whether it still
+stands, or an item a judge kept for the owner (`needs-owner`). Read what the
+brief names; nothing else unless a citation calls for it.
+
+**What still reaches a person** (D-054 §2, written only here). Write
+`person` when the call needs one of these, and name it:
+
+1. deploying;
+2. deleting data;
+3. sending anything outside the repository;
+4. paying;
+5. safety, privacy or legal exposure.
+
+Everything else is yours, a change to scope or a success measure and money
+beyond the adapter's budgets included: D-054 §2 supersedes D-005 §3 for all
+but this list.
+
+## A decision
+
+Work in the worktree the runner gives you, or your own, on a branch
+`docs/$0-judge` from <base> (`git switch -c docs/$0-judge`). That
+exact name is the one the engine reads. Before you edit anything, take the
+decision's blob: `git hash-object <decisions>/$0.md`. That is the
+verdict's `sha`.
+
+Decide, then:
+
+- **accept**: the call stands. Set its `**status**: accepted` and its
+  `**Accepted by**: owner judge, <date>, verdict <decisions>/judgments/$0.md`.
+  Change nothing else in it.
+- **supersede**: the call does not stand. Take an id with
+  `factory next-id D` and write the new decision (`factory new decision <D-NNN>`)
+  with `**status**: accepted`, the same `**Accepted by**: owner judge, …` line,
+  and `**Supersedes**: $0`, saying what it changes and why. Set
+  $0's status to `superseded`.
+- **person**: one of the five cases holds. Edit no decision.
+
+Write `<decisions>/judgments/$0.md`:
+
+```
+---
+judge: owner
+verdict: accept | supersede | person
+sha: <the blob you took before any edit>
+---
+
+## Reasons
+
+- one line per reason, citing the decision's lines and the files
+
+## Read
+
+- every file you read
+```
+
+Commit as `docs($0): owner judged`, and push with
+`git push -u origin docs/$0-judge`. With `forge: github`, open its pull
+request (`gh pr create --fill`); the merge is the owner's under
+`merge: owner`. Then `factory state $0` reads `judged` (or
+`needs-person`).
+
+## An item
+
+The questions judge kept owner questions in <items_dir>/$0/plan.md, or
+the spec judge kept the item itself (<items_dir>/$0/judgments/spec.md says
+which). Work on the item's branch, in its worktree.
+
+- Answer every question outside the five cases as the agent's choice, with
+  its reasons: move it from `## Owner questions` to `## Answers taken` with a
+  drafted proposed decision, and leave `## Owner questions` as `None.` when
+  none is left. For a spec `owner`, rewrite the item's scope or criteria so
+  the question no longer stands, and the spec judge will read it again.
+- Keep only a question one of the five cases holds, naming the case.
+
+Write <items_dir>/$0/judgments/owner.md with `judge: owner`,
+`verdict: answered` (or `person` when you kept one), the reasons and the files
+you read, and `sha` the blob, **after your last edit**, of the file whose
+questions you answered: `git hash-object <items_dir>/$0/plan.md` for the
+questions judge's, `git hash-object <items_dir>/$0.md` for the spec
+judge's. Commit as `docs($0): owner judged` and push. Then
+`factory state $0` reads `planned` (or `claimed` or `ready`, next
+`sf-judge-spec`), or `needs-person`.
+
+## What good looks like
+
+- Every verdict gives its reasons, citing the decision's lines and the files read, and lists every file it read.
+- The verdict is person exactly when the call is one of D-054 §2's cases, named; never for scope, success measures or money, which are the judge's.
+- A supersede names what the new decision changes and why the old call does not stand; the new one reads accepted with the owner-judge line, the old one superseded.
+- An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdict.
+- The sha is the decision's blob before any edit, or for an item the subject's blob after the last edit.
+- The judge reads only what this brief names, opening another file only when a citation calls for it, and says so in the verdict.
