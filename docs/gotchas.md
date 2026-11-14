@@ -25,6 +25,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **A decision is a row only where `decisions` is a directory and `owner` runs** (T-031, D-055). `factory next` on such a repository prints a proposed `D-NNN` before any ready item, and `factory run` spends an opus session on it first. A test fixture with a decisions directory, a `proposed` decision and `judges:` unset now lists that decision: set `judges:` without `owner`, or expect the row. A generated benchmark repository gets the owner judge too when its adapter leaves `judges` unset (kept so: the benchmark measures what an adopting repository gets).
 - **A decision's judge branch is exactly `docs/D-NNN-judge`** (`Engine.judgeBranch`). `feat/D-31-x` is not read for D-31's verdict. The verdict pins the decision's blob **on the base**, before the judge's edit: on `accept` the branch's own copy has moved on, and that is expected; once merged, the status, not the sha, drops the decision.
+- **`needs-owner` now names `sf-judge-owner` wherever `judges` is unset** (T-031). A test that expects next `owner` from a questions or spec `owner` verdict sets `judges:` without `owner` (`TestQuestionsJudge` and `TestSpecJudge` do). The item's owner verdict pins the plan (or the item file) **after** the judge's last edit, unlike a decision's, which pins the blob before it.
 - **`factory pr`'s Decisions section skips `<decisions>/judgments/`**: those files are owner verdicts, not decisions, and carry no status line.
 
 ## Working in this checkout

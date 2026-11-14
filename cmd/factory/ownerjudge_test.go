@@ -195,3 +195,85 @@ func TestOwnerJudgeCommands(t *testing.T) {
 		}
 	})
 }
+
+// personRepo holds T-1, claimed with a plan whose question the questions
+// judge kept and the owner judge passed to a person, and T-2, ready.
+func personRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
+	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
+	plugGit(t, root, "clone", "-q", up, dir)
+	plugGit(t, dir, "config", "user.name", "t")
+	plugGit(t, dir, "config", "user.email", "t@example.com")
+	it := func(id, status string) string {
+		return "---\nid: " + id + "\ntitle: " + id + "\nstatus: " + status + "\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n"
+	}
+	plugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n")
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), it("T-1", "pending"))
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-2.md"), it("T-2", "pending"))
+	plugGit(t, dir, "add", "-A")
+	plugGit(t, dir, "commit", "-qm", "init")
+	plugGit(t, dir, "push", "-q", "origin", "main")
+	plugGit(t, dir, "switch", "-q", "-c", "feat/T-1-x")
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), it("T-1", "in-progress"))
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1/plan.md"), "# plan\n\n## Owner questions\n\n1. Deploy now?\n\n## Stages\n")
+	plugGit(t, dir, "add", "-A")
+	plugGit(t, dir, "commit", "-qm", "plan")
+	sha := strings.TrimSpace(sh(t, dir, "git", "hash-object", "docs/work-items/T-1/plan.md"))
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1/judgments/questions.md"), "---\njudge: questions\nverdict: owner\nsha: "+sha+"\n---\n")
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1/judgments/owner.md"), "---\njudge: owner\nverdict: person\nsha: "+sha+"\n---\n\n- deploying is a person's call\n")
+	plugGit(t, dir, "add", "-A")
+	plugGit(t, dir, "commit", "-qm", "judged")
+	plugGit(t, dir, "push", "-q", "-u", "origin", "feat/T-1-x")
+	plugGit(t, dir, "switch", "-q", "--detach")
+	return dir
+}
+
+func TestOwnerJudgePerson(t *testing.T) {
+	bin := plugBuild(t)
+
+	t.Run("T-031 AC-10: factory status lists a needs-person item with the verdict's findings", func(t *testing.T) {
+		repo := personRepo(t)
+		out, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), t.TempDir()), "--repo", repo, "--offline", "status")
+		if err != nil {
+			t.Fatalf("status: %v\n%s", err, stderr)
+		}
+		var line string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "T-1 ") {
+				line = l
+			}
+		}
+		if f := strings.Fields(line); len(f) < 3 || f[1] != "needs-person" || f[2] != "person" || !strings.Contains(out, "deploying is a person's call") {
+			t.Fatalf("status:\n%s", out)
+		}
+	})
+
+	t.Run("T-031 AC-11: factory run skips a needs-person item, runs the ready one and exits 0", func(t *testing.T) {
+		repo := personRepo(t)
+		fake, _ := plugFake(t)
+		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()))
+		if out, _, _ := plugRun(t, bin, env, "--repo", repo, "--offline", "state", "T-1"); !strings.Contains(out, "needs-person") {
+			t.Fatalf("T-1 is not needs-person:\n%s", out)
+		}
+		if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "run", "--max", "2"); err != nil {
+			t.Fatalf("run: %v\n%s", err, stderr)
+		}
+		gitDir := strings.TrimSpace(sh(t, repo, "git", "rev-parse", "--absolute-git-dir"))
+		log, err := os.ReadFile(filepath.Join(gitDir, "factory", "runs.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+		for _, l := range lines {
+			var x struct{ Item string }
+			if err := json.Unmarshal([]byte(l), &x); err != nil || x.Item != "T-2" {
+				t.Fatalf("a session for another item: %s", log)
+			}
+		}
+		if len(lines) == 0 {
+			t.Fatal("no session ran")
+		}
+	})
+}

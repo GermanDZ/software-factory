@@ -37,7 +37,7 @@ pending ────┤
                   │        │          ▲  ▲                    │  ▲  (pass)
                   │        │          │  │                    │  └── refuted (fail: sf-build fixes it)
                   │        │          │  │                    └──▶ (the tests judge)
-                  │        │          │  └─────────────── needs-owner (the owner answers)
+                  │        │          │  └─────────────── needs-owner (the owner judge answers; the owner without one)
                   │        │          │                       ▲
                   │        │      (none kept)                 │ (some kept for the owner)
                   │        └──▶ questioned ───────────────────┘
@@ -50,7 +50,9 @@ pending ────┤
 | ready | no branch claims it; dependencies done | `sf-judge-spec` until a current spec verdict passes it; then `sf-plan` (`sf-build` for kinds that skip the plan) |
 | claimed | a branch, no plan, no work | `sf-judge-spec` as for ready; then `sf-plan` |
 | questioned | the plan's owner questions are open, and no questions verdict holds for the plan as it is | `sf-judge-questions` |
-| needs-owner | the questions judge kept questions for the owner (or the adapter runs no questions judge), or the spec judge kept the item for the owner | owner |
+| needs-owner | the questions judge kept questions for the owner (or the adapter runs no questions judge), or the spec judge kept the item for the owner, and no current owner verdict passed it to a person | `sf-judge-owner` (owner when the adapter runs no owner judge) |
+| needs-person | the owner judge's current `person` verdict (`<items_dir>/<ID>/judgments/owner.md`, or a decision's): one of D-054 §2's cases | person; `factory run` takes the next item |
+| proposed, judged, decided | a decision's rows (T-031): owed the owner judge, judged on `docs/D-NNN-judge`, or no longer proposed | `sf-judge-owner`, merge, none |
 | unready | no criteria, a file that does not parse, or a current spec `fail` (its findings the notes) | owner; `sf-revise-item` for a spec `fail` |
 | planned | plan.md, no work yet | `sf-build` |
 | building | work on the branch, some criteria not named by a test | `sf-build` |
@@ -87,11 +89,12 @@ The files are the only source. The skills are generated from them, and a test fa
 
 ## Judges (D-005)
 
-The engine never judges; sessions do. Where the route depends on a judgment the graph cannot derive (are these criteria good enough to build, must the owner answer this question, do these tests prove the criteria), a **judge** runs: a fresh session with one question, a rubric of 3 to 8 bullets in its step file, and a model at least as strong as the work it judges. Its verdict is a file on the item's branch, `<items_dir>/<ID>/judgments/<judge>.md`, with `verdict: pass | fail | owner`, the `sha` it judged at, and its findings. The engine reads it as it reads any other file and routes: `pass` lets the item on, `fail` sends it back to the step that can fix it with the findings in the brief, `owner` parks it. A verdict older than what it judged is stale, and the judge is owed again. A verdict committed on the branch moves the branch past its own sha, so each judge pins its `sha` to its subject: the questions judge to the blob of `plan.md` as it left it (`git hash-object`), so only an edit to the plan makes it stale (D-011); the spec judge to the blob of the item file after its claim, so only an edit to the item makes it stale (D-036); the tests judge to the commit it reviewed, and its verdict holds while the branch's own change outside `items_dir` is the one at that commit, so the verdict's own commit, a plan edit, a gate record or a clean merge of the base keep it current, and a change of the branch's own to the work, or a conflict with the base resolved outside `items_dir`, makes it stale (D-017, D-041). The base's code was judged on its own; what the two do together is the gate's, whose record goes stale on any change, a base merge included.
+The engine never judges; sessions do. Where the route depends on a judgment the graph cannot derive (are these criteria good enough to build, must the owner answer this question, do these tests prove the criteria), a **judge** runs: a fresh session with one question, a rubric of 3 to 8 bullets in its step file, and a model at least as strong as the work it judges. Its verdict is a file on the item's branch, `<items_dir>/<ID>/judgments/<judge>.md`, with `verdict: pass | fail | owner`, the `sha` it judged at, and its findings. The engine reads it as it reads any other file and routes: `pass` lets the item on, `fail` sends it back to the step that can fix it with the findings in the brief, `owner` sends it to the owner judge, which answers it or passes it to a person (`needs-person`; to the owner when the adapter runs no owner judge). A verdict older than what it judged is stale, and the judge is owed again. A verdict committed on the branch moves the branch past its own sha, so each judge pins its `sha` to its subject: the questions judge to the blob of `plan.md` as it left it (`git hash-object`), so only an edit to the plan makes it stale (D-011); the spec judge to the blob of the item file after its claim, so only an edit to the item makes it stale (D-036); the tests judge to the commit it reviewed, and its verdict holds while the branch's own change outside `items_dir` is the one at that commit, so the verdict's own commit, a plan edit, a gate record or a clean merge of the base keep it current, and a change of the branch's own to the work, or a conflict with the base resolved outside `items_dir`, makes it stale (D-017, D-041). The base's code was judged on its own; what the two do together is the gate's, whose record goes stale on any change, a base merge included.
 
 ```
 ready ──▶ [spec judge] ──▶ sf-plan / sf-build          fail ──▶ unready, sf-revise-item (rewrite the criteria)
-plan with questions ──▶ [questions judge] ──▶ planned   owner ──▶ needs-owner
+plan with questions ──▶ [questions judge] ──▶ planned   owner ──▶ needs-owner ──▶ [owner judge] ──▶ planned / spec judge   person ──▶ needs-person
+proposed decision ──▶ [owner judge] ──▶ judged ──▶ merge ──▶ decided              person ──▶ needs-person
 built ──▶ [tests judge] ──▶ sf-ship                     fail ──▶ sf-build (with the findings)
 ```
 

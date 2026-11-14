@@ -74,7 +74,7 @@ var nextStep = map[Name]string{
 // routed are the skills only Engine.next returns, not nextStep: the spec
 // judge's route from ready and claimed, and its fail route from unready
 // (T-008). Skills lists them so every one has a step (TestStepsMatchTheGraph).
-var routed = []string{"sf-judge-spec", "sf-revise-item"}
+var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
@@ -524,9 +524,10 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 	if !e.openQuestions(ref, id) {
 		return Planned
 	}
+	plan := e.Adapter.ItemsDir + "/" + id + "/plan.md"
 	if !e.Adapter.Runs("questions") {
 		s.Notes = append(s.Notes, "plan.md has open owner questions")
-		return NeedsOwner
+		return e.owner(s, verdictRef, ref, id, plan)
 	}
 	v, ok := e.Verdict(verdictRef, id, "questions")
 	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
@@ -542,7 +543,7 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 		return Questioned
 	case v.Verdict == "owner":
 		s.Notes = append(s.Notes, "the questions judge kept questions for the owner")
-		return NeedsOwner
+		return e.owner(s, verdictRef, ref, id, plan)
 	case v.Verdict == "pass":
 		s.Notes = append(s.Notes, "plan.md has open owner questions after a pass: the questions judge did not finish")
 		return Questioned
@@ -881,7 +882,8 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	case verdict == "owner":
 		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
-		return NeedsOwner, "owner"
+		// e.next names the owner judge, or the owner without one (T-031).
+		return e.owner(s, ref, ref, id, e.Adapter.ItemsDir+"/"+id+".md"), ""
 	}
 	s.Notes = append(s.Notes, "the spec verdict is "+strconv.Quote(v.Verdict)+", not pass, fail or owner: it counts as none")
 	return usual, "sf-judge-spec"
@@ -1074,6 +1076,9 @@ func (e *Engine) next(it items.Item, n Name) string {
 	}
 	if n == Built && !e.Adapter.Runs("tests") {
 		return "sf-ship"
+	}
+	if n == NeedsOwner && e.Adapter.Runs("owner") {
+		return "sf-judge-owner"
 	}
 	return step
 }
@@ -1357,4 +1362,37 @@ func GitHubPR(root string) PRLookup {
 		}
 		return &prs[0], nil
 	}
+}
+
+// owner is the state of an item the questions or spec judge kept for the
+// owner side (T-031, D-055 §6, §7). With the owner judge running, its
+// verdict, <items_dir>/<ID>/judgments/owner.md read at verdictRef, is
+// current when its sha pins subject (the plan, or the item file) at
+// subjectRef as the judge left it: a current person is needs-person, its
+// findings the notes; anything else leaves needs-owner, which e.next sends
+// to the owner judge. Without it, needs-owner is the owner's, as before.
+func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Name {
+	if !e.Adapter.Runs("owner") {
+		return NeedsOwner
+	}
+	path := e.Adapter.ItemsDir + "/" + id + "/judgments/owner.md"
+	v, ok := e.Verdict(verdictRef, id, "owner")
+	verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+	switch {
+	case !ok:
+		if v.Note != "" {
+			s.Notes = append(s.Notes, v.Note)
+		}
+	case !e.current(v.SHA, subjectRef, subject):
+		s.Notes = append(s.Notes, "the owner verdict is stale: "+subject+" changed since it was judged")
+	case verdict == "person":
+		s.Notes = append(s.Notes, "the owner judge passed it to a person; its findings:")
+		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
+		return NeedsPerson
+	case verdict == "answered":
+		s.Notes = append(s.Notes, "the owner judge answered, but questions are still open: it did not finish")
+	default:
+		s.Notes = append(s.Notes, "the owner verdict is "+strconv.Quote(v.Verdict)+", not answered or person: it counts as none")
+	}
+	return NeedsOwner
 }

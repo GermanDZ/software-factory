@@ -1,7 +1,7 @@
 ---
 name: sf-judge-owner
-description: Decide in the owner's place on one proposed decision, accepting it or superseding it with a new one, and pass to a person only the irreversible and outside-the-repository cases of D-054 §2; write the owner verdict. Use when a decision reads proposed.
-argument-hint: <D-NNN>
+description: Decide in the owner's place on one proposed decision, accepting it or superseding it with a new one, or answer the questions a judge kept for the owner, and pass to a person only the irreversible and outside-the-repository cases of D-054 §2; write the owner verdict. Use when a decision reads proposed or an item reads needs-owner.
+argument-hint: <D-NNN or ID>
 model: opus
 effort: high
 ---
@@ -16,10 +16,10 @@ in, plus the item, its plan and the decisions it cites, and what to read first:
 the adapter's `read_first` for this step, the item's `reads` and, after the plan,
 the plan's `## Read first`. Without `factory`, read those lists yourself.
 
-Decide $0, a proposed decision in <decisions>/, in the owner's place
-(D-054 §1). You are its judge: a call a session made waits on you, and every
-later session reads whether it still stands. Read the decision and what the
-brief names under Read first; nothing else unless a citation calls for it.
+Decide for $0 in the owner's place (D-054 §1): a proposed decision in
+<decisions>/ that every later session reads to know whether it still
+stands, or an item a judge kept for the owner (`needs-owner`). Read what the
+brief names; nothing else unless a citation calls for it.
 
 **What still reaches a person** (D-054 §2, written only here). Write
 `person` when the call needs one of these, and name it:
@@ -33,6 +33,8 @@ brief names under Read first; nothing else unless a citation calls for it.
 Everything else is yours, a change to scope or a success measure and money
 beyond the adapter's budgets included: D-054 §2 supersedes D-005 §3 for all
 but this list.
+
+## A decision
 
 Work in the worktree the runner gives you, or your own, on a branch
 `docs/$0-judge` from <base> (`git switch -c docs/$0-judge`). That
@@ -76,11 +78,33 @@ request (`gh pr create --fill`); the merge is the owner's under
 `merge: owner`. Then `factory state $0` reads `judged` (or
 `needs-person`).
 
+## An item
+
+The questions judge kept owner questions in <items_dir>/$0/plan.md, or
+the spec judge kept the item itself (<items_dir>/$0/judgments/spec.md says
+which). Work on the item's branch, in its worktree.
+
+- Answer every question outside the five cases as the agent's choice, with
+  its reasons: move it from `## Owner questions` to `## Answers taken` with a
+  drafted proposed decision, and leave `## Owner questions` as `None.` when
+  none is left. For a spec `owner`, rewrite the item's scope or criteria so
+  the question no longer stands, and the spec judge will read it again.
+- Keep only a question one of the five cases holds, naming the case.
+
+Write <items_dir>/$0/judgments/owner.md with `judge: owner`,
+`verdict: answered` (or `person` when you kept one), the reasons and the files
+you read, and `sha` the blob, **after your last edit**, of the file whose
+questions you answered: `git hash-object <items_dir>/$0/plan.md` for the
+questions judge's, `git hash-object <items_dir>/$0.md` for the spec
+judge's. Commit as `docs($0): owner judged` and push. Then
+`factory state $0` reads `planned` (or `claimed` or `ready`, next
+`sf-judge-spec`), or `needs-person`.
+
 ## What good looks like
 
 - Every verdict gives its reasons, citing the decision's lines and the files read, and lists every file it read.
 - The verdict is person exactly when the call is one of D-054 §2's cases, named; never for scope, success measures or money, which are the judge's.
 - A supersede names what the new decision changes and why the old call does not stand; the new one reads accepted with the owner-judge line, the old one superseded.
-- An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes.
-- The sha is the decision's blob before any edit.
+- An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdict.
+- The sha is the decision's blob before any edit, or for an item the subject's blob after the last edit.
 - The judge reads only what this brief names, opening another file only when a citation calls for it, and says so in the verdict.
