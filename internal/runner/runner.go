@@ -601,6 +601,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	usageNoted := false // a usage command that failed is noted once per run
 	var blockEnd time.Time
 	for steps < max {
+		if ctx.Err() != nil { // a signal between sessions ends the run before the next
+			return out, fmt.Errorf("interrupted: %w", ctx.Err())
+		}
 		if budget > 0 && spent >= budget {
 			r.logf("budget of $%.2f spent", budget)
 			break
@@ -693,7 +696,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			if err := r.wait(ctx, WaitRefused, why, until); err != nil {
 				return out, err
 			}
-			again = id
+			if res == nil || !res.Advanced {
+				again = id // the same step; an advanced item is picked as any other
+			}
 			continue
 		}
 		if errors.As(err, &api) {
@@ -752,7 +757,10 @@ func kindsOf(e *state.Engine) map[string]string {
 	return k
 }
 
-func kindOf(e *state.Engine, id string) string { return e.Items[id].Kind }
+func kindOf(e *state.Engine, id string) string {
+	k, _ := kindFor(kindsOf(e), id)
+	return k
+}
 
 // pick: the first in-flight item whose next step is a session's, then the
 // first proposed decision or ready item, in All's order: decisions first

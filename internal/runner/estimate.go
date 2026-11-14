@@ -8,7 +8,6 @@ package runner
 // time (D-001, D-013).
 
 import (
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -100,18 +99,6 @@ func PassPath(s state.State, kind string, a *adapter.Adapter) (path []string, ok
 // them, have room for its median cost, and ends after its median seconds.
 // The account's usage is not read: status runs no outside command.
 func Estimates(entries []Entry, list []state.State, kinds map[string]string, a *adapter.Adapter, now time.Time) map[string]*ItemEstimate {
-	// A decision's runs are of the kind "decision": its id is no item's.
-	kinds = maps.Clone(kinds)
-	for _, e := range entries {
-		if _, ok := kinds[e.Item]; !ok && isDecision(e.Item) {
-			kinds[e.Item] = "decision"
-		}
-	}
-	for _, s := range list {
-		if isDecision(s.ID) {
-			kinds[s.ID] = "decision"
-		}
-	}
 	m := NewMedians(entries, kinds)
 	var queue []state.State
 	for _, s := range list {
@@ -128,7 +115,7 @@ func Estimates(entries []Entry, list []state.State, kinds map[string]string, a *
 	at := now
 	out := map[string]*ItemEstimate{}
 	for _, s := range queue {
-		kind := kinds[s.ID]
+		kind, _ := kindFor(kinds, s.ID)
 		path, ok := PassPath(s, kind, a)
 		if !ok {
 			continue

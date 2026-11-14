@@ -201,8 +201,8 @@ func run(args []string) error {
 		if err := withPlugin(r); err != nil {
 			return err
 		}
-		// Ctrl-C or a kill during a wait ends the run before any session
-		// starts (T-032); one during a session ends it as before.
+		// Ctrl-C or a kill ends the run before any further session: during
+		// a wait at once, during a session once it ends (T-032).
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		res, err := r.Run(ctx, *max, *budget)
@@ -228,7 +228,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		est, err := estimates(r, e)
+		open := list // the queue is every open item, whatever the filter shows
+		if !all {
+			open = nil
+		}
+		est, err := estimates(r, e, open)
 		if err != nil {
 			return err
 		}
@@ -584,14 +588,16 @@ func printTools(asJSON bool, list []tools.Listed) error {
 // this clone's run log, the queue's order and the adapter's budgets
 // (T-032, D-062); an empty map with no run log, so every one reads "-".
 // The run log is read, never written, and no state is derived from it.
-func estimates(r *runner.Runner, e *state.Engine) (map[string]*runner.ItemEstimate, error) {
+// open is every open item, or nil to read them.
+func estimates(r *runner.Runner, e *state.Engine, open []state.State) (map[string]*runner.ItemEstimate, error) {
 	entries, err := r.ReadLogFile()
 	if err != nil || len(entries) == 0 {
 		return map[string]*runner.ItemEstimate{}, err
 	}
-	open, err := e.All(false)
-	if err != nil {
-		return nil, err
+	if open == nil {
+		if open, err = e.All(false); err != nil {
+			return nil, err
+		}
 	}
 	return runner.Estimates(entries, open, runner.KindsOf(e), e.Adapter, time.Now()), nil
 }

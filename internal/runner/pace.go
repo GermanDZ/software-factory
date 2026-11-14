@@ -209,7 +209,7 @@ func NewMedians(entries []Entry, kinds map[string]string) Medians {
 	ac, as := map[string][]float64{}, map[string][]float64{}
 	for _, r := range stepRuns(entries) {
 		ac[r.step], as[r.step] = append(ac[r.step], r.cost), append(as[r.step], r.secs)
-		if k, ok := kinds[r.item]; ok {
+		if k, ok := kindFor(kinds, r.item); ok {
 			key := [2]string{k, r.step}
 			kc[key], ks[key] = append(kc[key], r.cost), append(ks[key], r.secs)
 		}
@@ -235,6 +235,17 @@ func (m Medians) Of(kind, step string) (cost, secs float64, fromAll, ok bool) {
 		return v[0], v[1], true, true
 	}
 	return 0, 0, true, false
+}
+
+// kindFor is id's kind: the item's, or "decision" for a decision's id.
+func kindFor(kinds map[string]string, id string) (string, bool) {
+	if k, ok := kinds[id]; ok {
+		return k, true
+	}
+	if isDecision(id) {
+		return "decision", true
+	}
+	return "", false
 }
 
 // median of xs, the mean of the middle two for an even count; 0 for none.
@@ -283,11 +294,20 @@ func parseReset(result string, at time.Time) (time.Time, bool) {
 	}
 	local := at.In(loc)
 	t := time.Date(local.Year(), local.Month(), local.Day(), h, mm, 0, 0, loc)
+	if !t.After(at) && at.Sub(t) < staleReset {
+		// The limit reset as the session started: a day's wait would be
+		// wrong, so the back-off takes it.
+		return time.Time{}, false
+	}
 	for !t.After(at) {
 		t = t.AddDate(0, 0, 1)
 	}
 	return t, true
 }
+
+// staleReset: a reset this little before the session's start is read as
+// stale, not as tomorrow's.
+const staleReset = 15 * time.Minute
 
 // The back-off a 429 with no readable reset waits: 15 minutes, doubling on
 // each consecutive one, up to the active block's end, or 5 hours without
@@ -312,7 +332,9 @@ type Block struct {
 func readUsage(ctx context.Context, command string) ([]Block, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "sh", "-c", command).Output()
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.WaitDelay = 5 * time.Second // a grandchild holding stdout does not outlast the timeout
+	out, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {

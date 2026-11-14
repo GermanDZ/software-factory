@@ -434,3 +434,26 @@ func TestParseReset(t *testing.T) {
 		t.Errorf("12am: %v", got)
 	}
 }
+
+func TestARunInterruptedBetweenSessions(t *testing.T) {
+	t.Run("a run whose context has ended starts no further session, budget or not", func(t *testing.T) {
+		p := newPaced(t, adapter.Budget{})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := p.r.Run(ctx, 5, 0)
+		if !errors.Is(err, context.Canceled) || calls(t, p.root) != 0 {
+			t.Errorf("Run returned %v after %d sessions, want interrupted before any", err, calls(t, p.root))
+		}
+	})
+}
+
+func TestAStaleResetIsNotADayAway(t *testing.T) {
+	madrid, _ := time.LoadLocation("Europe/Madrid")
+	at := time.Date(2026, 11, 14, 18, 0, 30, 0, madrid)
+	if got, ok := parseReset("resets 6pm (Europe/Madrid)", at); ok {
+		t.Errorf("a reset 30 seconds past read as %v; want the back-off", got)
+	}
+	if got, ok := parseReset("resets 5pm (Europe/Madrid)", at); !ok || !got.Equal(time.Date(2026, 11, 15, 17, 0, 0, 0, madrid)) {
+		t.Errorf("an hour past: %v %v, want tomorrow 17:00", got, ok)
+	}
+}
