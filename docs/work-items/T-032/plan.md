@@ -2,11 +2,11 @@
 
 ## Owner questions
 
-1. **Reading every project's usage on the machine through `ccusage`** (AC-3; privacy, D-054 §2). `ccusage blocks --json` reads the local Claude usage files of every project on the machine, and it is an outside npm tool the runner would start. Recommendation: allow it. The runner keeps only each block's `startTime`, `endTime`, `isActive`, `isGap` and `costUSD` (never paths, projects, models or prompts). It writes them nowhere but the wait line's reason and times, and the read is optional: with no `block_usd` or `weekly_usd` set, nothing runs, and a missing command falls back to the run log (AC-3). `budget.usage_command` can pin it (`npx ccusage@<version> blocks --json`) or replace it.
-   Kept by the questions judge: case 4, safety, privacy or legal exposure. The runner would start an outside tool that reads the usage files of every project on the machine, not only this repository's; D-054 §2 names privacy exposure as one of the cases that still reach a person. Recommendation kept: allow it, on the terms above.
+None.
 
 ## Answers taken
 
+- **Reading every project's usage on the machine through `ccusage`** (AC-3; was owner question 1, kept by the questions judge as privacy exposure). Answered by the owner judge as the agent's choice: allow it, opt-in and local, on the terms of decision G below. None of D-054 §2's cases holds. Nothing is sent outside the repository (case 3): the runner reads a local command's output on the owner's own machine, and the numbers it keeps are the owner's own account's spend. Nobody's data is exposed to anyone (case 5): the runner keeps no path, project, model, prompt or token detail, only the block times and costs the pacing compares, and writes only a limit's name, the total compared, the limit and the times into the wait line, which lives in the untracked `.git/factory/runs.jsonl`. Nothing runs unless a person sets `block_usd` or `weekly_usd` (in the adapter or `FACTORY_BLOCK_USD` / `FACTORY_WEEKLY_USD`), and this repository's adapter sets neither (Stage 1 sets only `hourly_usd` and `daily_usd`), so shipping this item starts no outside tool here. Installing `ccusage` and turning the read on stays a person's own act on their machine, not this item's. The adapter could already run any shell line through `tools:` (logical view, the adapter), so `budget.usage_command` widens nothing.
 - **The vision's out-of-scope line "Orchestrating sessions: parallel runs, schedules, queues. The platform does it."** (`docs/vision.md:42`; was owner question 2). Answered by the questions judge from an existing decision, D-054 §5 (accepted by the owner): "`factory run` keeps going and waits for the next window instead of stopping." The owner has already made the scope call, so case 1 (a change to the vision's scope) is settled, not open. What is left is the wording, and that is the build's. The build's commit narrows the line to "Orchestrating sessions: parallel runs, and schedules or queues started by the platform; `factory run` paces itself to the adapter's budgets (D-054 §5)", as D-054's Consequences did for the owner judge's line at `docs/vision.md:40`. No new decision (D-054).
 - The owner set the budgets at $5 an hour and $40 a day, as adapter fields; the run waits instead of stopping, waits on a 429 until its reset, stops on 401 and 403, and estimates each item and its due date (D-054 §5, accepted).
 - T-032 comes after T-031 in D-054 §7's order. T-031 is merged on the base, and this branch has merged it (`6c3299e`).
@@ -237,6 +237,14 @@ The build takes each id with `factory next-id D` when it writes the file (D-056 
   1. The table's last line is `waited <d> (budget <d>, refused <d>, usage <d>)`, shown when any wait exists.
   2. `--json` stays the array of rows (D-013's shape), and `--raw` shows the wait lines as they are.
 - **Rejected:** a `-wait-` row (it would read as an item to every reader of `--json`).
+
+**G — The account-usage read is opt-in and stays on the machine (agent's choice; the owner judge's answer to owner question 1).**
+- **Decision:**
+  1. No usage command runs unless `block_usd` or `weekly_usd` is set (adapter or environment). This repository's adapter sets neither.
+  2. The default command is `ccusage blocks --json`, a binary on `PATH` the operator installs; the runner never defaults to `npx` or an unpinned `@latest`. A pinned `npx ccusage@<version> blocks --json` is the operator's choice in `budget.usage_command` or `FACTORY_USAGE_COMMAND`.
+  3. The runner parses only each block's `startTime`, `endTime`, `isActive`, `isGap` and `costUSD`, and drops the rest of the output unread (no paths, projects, models, prompts or token counts).
+  4. The wait line holds only the limit's name (`block` or `weekly`), the total compared, the limit and the times; no per-block list. Nothing from the command is committed, pushed or printed beyond the progress line saying which limit and when it clears.
+- **Rejected:** asking the owner before each machine turns it on (the setting is already that act); reading the account's limits or usage from Anthropic's servers (sending outside the repository, and no such interface is on the machine).
 
 ## Verification
 
