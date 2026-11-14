@@ -1,22 +1,17 @@
 ---
 judge: spec
 verdict: fail
-sha: 1a68fefaa8195a387f911693aeb6d72a659b6825
+sha: b1d7fc9f8ac1d5801e2c3783a9493f0baf5c8b21
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-3, AC-4, AC-5 |
-| 2 one session's worth | yes | plan can stage decisions (AC-1 to AC-3) before the needs-owner route (AC-4, AC-5), as Notes' "Size" says |
+| 1 testable from outside | yes | each AC names a command's output, a file on the base or a run-log line |
+| 2 one session's worth | yes | a plan can stage AC-1 to AC-7 and AC-12 before AC-8 to AC-11, as Notes' "Size" says |
 | 3 scope in and out | yes | |
-| 4 no open call | no | Notes' two owner questions; AC-4 and AC-5's verdict file and state |
-| 5 within the vision | yes | the vision's out-of-scope line and measures change under D-054's Consequences, which the owner accepted |
+| 4 no open call | no | AC-1, AC-2, AC-10; Notes "a decision as a unit of work" |
+| 5 within the vision | yes | the out-of-scope line and measures change under D-054's Consequences, accepted by the owner; the dashboard stays out |
 
 ## Findings
 
-- 1 testable from outside, AC-3: it bundles four outcomes (the verdict file and its fields, `accept` editing the decision, `supersede` adding a decision, the run log row) and states them as what a model session does, which no test can run; split it into one criterion per outcome, each reachable without a live session, e.g. "AC-3 `factory status` and `factory next` stop listing a decision once `docs/decisions/judgments/D-NNN.md` with `verdict: accept` and its blob as `sha` is on the base", "AC-n a `supersede` verdict lists the decision no more and its reasons show in `factory state D-NNN`", "AC-n `factory step D-NNN` with a stub session appends a run-log line with step `judge-owner`, the model and effort", and put what the session writes (status `accepted`, the new decision) in the step's rubric instead of an AC.
-- 1 testable from outside, AC-4: "the questions verdict holds for the plan as edited" is an implementation detail, and moot: with no open questions the item reads `planned` whatever the verdict says (D-011 §4, internal/state/state.go:504); "`ready` for the spec judge's" is wrong on a claimed branch, since answering edits the item, the spec verdict goes stale and the item reads `claimed` with next `sf-judge-spec` (internal/state/state.go:849); rewrite as two criteria from the outside: "an item whose questions verdict is `owner` reads next `sf-judge-owner` in `factory status`, and once no owner question is left open in its plan it reads `planned`", and "an item whose spec verdict is `owner` reads next `sf-judge-owner`, and once the item file changes it reads next `sf-judge-spec` again".
-- 1 testable from outside, AC-5: three outcomes in one (a person row in `factory status` with reasons, the item waiting, `factory run` going on) and the state is unnamed; name the state and the verdict file it reads (see the point 4 finding) and split it, e.g. "AC-n an item or decision whose owner verdict is `person` reads `needs-person` in `factory status` with the verdict's findings as notes" and "AC-n `factory run` with a stub session, given a `needs-person` item and a ready one, runs the ready one and exits 0".
-- 4 no open call, Notes "Owner question: … Accepted by …": not one of D-005 §3's cases (nor D-054 §2's); turn it into a draft decision "(agent's choice)" with its recommendation, `**Accepted by**: owner judge, <date>, verdict <path>`.
-- 4 no open call, Notes "Owner question: … money beyond the adapter's budgets …": D-054 §2, accepted by the owner, already settles that everything outside its list is the owner judge's, and AC-5's list omits money while the Notes recommend adding it; decide it as a draft decision "(agent's choice)" (either follow D-054 §2 as written, or route it to a person until the pacing runner, citing D-054 §5) and make AC-5's list match it.
-- 4 no open call, AC-4 and AC-5: the Notes say where a decision's verdict lives but not where the owner judge's verdict for a needs-owner item lives, nor the name of the person state, nor how the engine tells "owner judge owed" from "owner judge routed to a person" for an item; add a draft decision, e.g. `<items_dir>/<ID>/judgments/owner.md`, `verdict: answered | person`, `sha` the blob of the file whose questions it answered (the plan for a questions `owner`, the item for a spec `owner`), and a state `needs-person` whose next is "person", which `factory run` skips.
+- 4 no open call, AC-1, AC-2, AC-10 and Notes "a decision as a unit of work": the judge works on a branch `docs/D-NNN-judge`, but the criteria read a decision's verdict only "on the base", and nothing says what a decision reads between the judge pushing its branch and the owner merging it (`merge: owner` still holds until D-054 §6); as written `factory next` keeps listing it with next `sf-judge-owner` and `factory run` re-spends an opus session on it each pass, and the plan would have to invent the state; add a draft decision "(agent's choice)" naming where the engine reads a decision's verdict (the base and the decision's pushed `docs/D-NNN-judge` branch, as an item is read from its branch) and the state and next of a decision whose judge branch holds a current verdict but is not merged (e.g. the item states the ship path already uses, or a named state whose next is the merge), name the state a listed decision reads in AC-1 (e.g. `proposed`, next `sf-judge-owner`), and add one criterion, e.g. "AC-n once `docs/D-NNN-judge` with a current `accept` verdict is pushed, `factory next` no longer lists the decision with next `sf-judge-owner`".
