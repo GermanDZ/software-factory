@@ -1,5 +1,11 @@
 # T-032 ship notes
 
+## Summary
+
+`factory run` paces itself to the adapter's hourly/daily budgets, the account's usage and a 429's reset, logging each wait; `factory status` gives each open item an estimated cost and due date. The tests judge passed at a523779 with no findings; no code has changed outside `docs/work-items` since, so `/code-review` and the acceptance reviewer were not run again. Test plan: `factory gate T-032` (`make check` and `make smoke`, both pass at ec5d421).
+
+Gotchas: the budget windows read only this clone's run log; the `ccusage` parser is unchecked against real output.
+
 ## Not checked
 
 - `ccusage blocks --json`'s real output: `ccusage` is not installed where this was built, and `npx ccusage@latest` was not run (it downloads and runs an outside package; D-061 leaves that to the operator). The parser reads only `blocks[].startTime, endTime, isActive, isGap, costUSD` as ccusage publishes them and ignores the rest; check them on the first machine that turns the read on.
