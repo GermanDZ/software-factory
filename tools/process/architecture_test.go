@@ -131,34 +131,30 @@ var citedTest = regexp.MustCompile("(?m)^- `([^`]+_test\\.go)` `(Test\\w+)`(?: \
 
 func TestScenariosQuoteRealTests(t *testing.T) {
 	t.Run("T-015 AC-3: every test a scenario quotes exists in the file it names", func(t *testing.T) {
-		doc := readDoc(t, "docs/architecture/scenarios.md")
-		cites := citedTest.FindAllStringSubmatch(doc, -1)
-		if len(cites) == 0 {
-			t.Fatal("scenarios.md quotes no tests")
+		cites, problems := citationProblems(root, scenarioDocs(t, root))
+		if cites == 0 {
+			t.Fatal("the scenarios quote no tests")
 		}
-		for _, c := range cites {
-			file, fn, sub := c[1], c[2], c[3]
-			b, err := os.ReadFile(filepath.Join(root, file))
-			if err != nil {
-				t.Errorf("scenarios.md cites %s: %v", file, err)
-				continue
-			}
-			src := string(b)
-			if !regexp.MustCompile(`(?m)^func ` + fn + `\(t \*testing\.T\)`).MatchString(src) {
-				t.Errorf("scenarios.md cites %s in %s, which has no such test", fn, file)
-			}
-			if sub != "" && !strings.Contains(src, `t.Run("`+sub+`"`) {
-				t.Errorf("scenarios.md cites %s %q in %s, which has no such t.Run", fn, sub, file)
-			}
+		for _, p := range problems {
+			t.Error(p)
 		}
 	})
 }
 
-var mdLink = regexp.MustCompile(`\]\(([^)#\s]+)(?:#[^)]*)?\)`)
+// mdLink captures a link's path (empty for a link to a heading of its own
+// file) and its fragment.
+var mdLink = regexp.MustCompile(`\]\(([^)#\s]*)(?:#([^)\s]*))?\)`)
 
 func TestDocLinksResolve(t *testing.T) {
 	t.Run("T-015 AC-4: links from the architecture views and the docs lead to files that exist", func(t *testing.T) {
 		var files []string
+		scenarios, err := scenarioFiles(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range scenarios {
+			files = append(files, filepath.Join(root, f))
+		}
 		for _, g := range []string{"docs/architecture/*.md", "docs/*.md", "CLAUDE.md", "README.md"} {
 			m, err := filepath.Glob(filepath.Join(root, g))
 			if err != nil {
@@ -173,7 +169,7 @@ func TestDocLinksResolve(t *testing.T) {
 			}
 			for _, m := range mdLink.FindAllStringSubmatch(string(b), -1) {
 				target := m[1]
-				if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
+				if target == "" || strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
 					continue
 				}
 				if _, err := os.Stat(filepath.Join(filepath.Dir(f), target)); err != nil {

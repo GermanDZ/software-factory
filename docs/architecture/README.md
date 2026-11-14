@@ -8,7 +8,7 @@ How the factory is built, described in Kruchten's 4+1 views. Each view answers a
 | Process | What runs, in what order, as which process, and how does it fail and recover? | Anyone touching `state`, `runner` or a command | [process-view.md](process-view.md) |
 | Development | Where does the code live, what depends on what, how is it built, generated and tested? | Implementer | [development-view.md](development-view.md) |
 | Physical | Where does it run: which machine, checkout, worktrees, CLIs, forge and CI? | Operator, adopting repository | [physical-view.md](physical-view.md) |
-| Scenarios (+1) | How do the four views act together in the key use cases, and which tests prove it? | Everyone; start here | [scenarios.md](scenarios.md) |
+| Scenarios (+1) | How do the four views act together in the key use cases, and which tests prove it? | Everyone; start here | [scenarios.md](scenarios.md), one file per scenario in [scenarios/](scenarios/) |
 
 ## For sessions designing or building an item
 
@@ -16,7 +16,7 @@ How the factory is built, described in Kruchten's 4+1 views. Each view answers a
 
 The plan session reads, in this order:
 
-1. [scenarios.md](scenarios.md): the use cases end to end, the tests that prove each one, and the scenarios planned items add or change.
+1. [scenarios.md](scenarios.md) and the scenarios in [scenarios/](scenarios/) the change touches: the use cases end to end, one file each, the tests that prove each one, and the scenarios planned items add or change. A plan's `## Read first` names a scenario as its whole file (`docs/architecture/scenarios/17.md`), not a `scenarios.md#…` heading.
 2. The view your change lives in. Each view ends with **For the next milestones**: the invariants a change must not break, the extension points to plug into, and the known limits the roadmap will hit.
 3. `docs/decisions/D-NNN.md` for any decision a view cites, and [gotchas.md](../gotchas.md) before writing code.
 
@@ -24,8 +24,8 @@ Rules for using them:
 
 - **Follow the views; record a decision to depart from them.** A plan names the invariants it keeps and the extension point it uses. A change that must break an invariant, or that the views don't cover, is a decision ([process.md §6](../process.md#6-decisions)) before it is code.
 - **When a view disagrees with the code or the decision log, the code and the decision log win.** Don't design against stale text: trust the code, and fix the view in the same commit ([process.md §8](../process.md#8-what-a-session-leaves-behind)).
-- **Test names are checkable.** Every test a scenario quotes is a `func Test…` or `t.Run` name in the file given; `tools/process/architecture_test.go` fails when one is not.
-- **Keep the views current.** A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching view and adds or updates its scenario. The architecture test catches a package, state, step or field the views never name; it cannot catch prose that has gone wrong.
+- **Test names are checkable.** Every test a scenario quotes is a `func Test…` or `t.Run` name in the file given; `tools/process/scenarios_test.go` fails when one is not, as it does on a scenario name that is not an item's id or a frozen number and on a reference to a scenario that does not exist.
+- **Keep the views current.** A change that adds or moves a package, a state, a step, an adapter or work-item field, a runtime flow or a deployment piece updates the matching view and adds or updates its scenario. A new scenario is a new file, `docs/architecture/scenarios/<ID>.md`, named by the item's id and headed `# <ID>: <the use case>` (`<ID>-<slug>.md` for an item's second); never the next number, and no list to append to, so two items in flight never conflict on it ([scenarios.md](scenarios.md#adding-or-changing-a-scenario), D-052). A changed scenario is edited in its file. The architecture test catches a package, state, step or field the views never name; it cannot catch prose that has gone wrong.
 
 ## The system in one paragraph
 

@@ -25,6 +25,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Working in this checkout
 
+- **A scenario is a file, not a section of `scenarios.md`** (T-030, D-052). Add `docs/architecture/scenarios/<ID>.md` named by your item; never take the next number, which every item in flight takes too. A `## Read first` entry `docs/architecture/scenarios.md#17-…` now reads as missing in the brief (`brief.entryAt`): name `docs/architecture/scenarios/17.md`. `scenario <n>` in a view must name a scenario that exists, so a sentence like "the tools 12 and 17" is written "scenarios 12 and 17" for the check to read it.
 - **A plan session can end before it commits, and the runner resumes it.** While T-014 was planned, a session's turn ended with `exit status 1` before the plan was committed; the runner read the state short and resumed it. Commit a plan as soon as it is written.
 - **Other sessions commit here too.** On 2026-11-07 a session committed its runner fix together with a `docs/vision.md` another session had just written in the same checkout. Work in your own worktree, take ids with `make next-id` right before writing, and stage only your files.
 - **`git worktree add <dir> -b <branch> origin/main` makes the new branch track `origin/main`.** A bare `git push` then refuses, because the upstream's name differs. Push the first time with `git push -u origin <branch>`. The same holds for `git switch -c <branch> origin/main` in a detached worktree. `factory claim` (and `tools.Worktree`) pass `--no-track` and push with `-u`.
