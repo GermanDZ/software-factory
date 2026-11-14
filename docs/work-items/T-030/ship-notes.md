@@ -1,5 +1,11 @@
 # T-030 ship notes
 
+Summary: the tests judge passed e59ffc8 (no findings) and no commit outside `docs/work-items` has landed since, so `/code-review` and the acceptance reviewer did not run. The gate and smoke pass at efa7676; evidence is all pass.
+
+Test plan: `factory gate T-030` (`make check`, `make smoke`), `factory evidence T-030`.
+
+Gotchas: a branch that still edits `scenarios.md` (BUG-013 above) must move its edit into `docs/architecture/scenarios/<n>.md`.
+
 ## Open branches that touch the scenarios
 
 Read on 2026-11-14 against `origin/main` at e1b3877 (`git log origin/main..<branch> -- docs/architecture/scenarios.md`, and each branch's `docs/work-items` diff for a `scenarios.md#` entry):
