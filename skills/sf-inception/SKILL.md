@@ -57,6 +57,7 @@ write application code; the first work item does that.
      allowed_tools: [<Bash patterns for the stack's tools, e.g. "Bash(make:*)">]
      max_budget_usd: 10
    # models: {build: {model: sonnet, effort: low}}   # a step's model and effort; unset keeps the step's
+   # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
    ```
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,

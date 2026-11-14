@@ -11,6 +11,7 @@ package runner
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,8 +48,12 @@ type Runner struct {
 	// as `factory <tool> <ID>` resolves them; nil means tools.New with the
 	// operator's PATH and no command shadowing a tool.
 	Tools func(a *adapter.Adapter) *tools.Registry
-	// Now is the clock that dates a retrospective; nil means time.Now.
+	// Now is the clock that dates a retrospective and that factory run
+	// paces by; nil means time.Now.
 	Now func() time.Time
+	// Sleep waits d or until ctx ends, for factory run's waits (T-032);
+	// nil means wallSleep, which follows the wall clock.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // stepOverride, set only by tests, changes the step once it is resolved,
@@ -186,6 +191,12 @@ type Entry struct {
 	// tools, in the order they ran (T-014, D-047 §5). Turns and CostUSD
 	// stay the session's alone.
 	Tools []ToolRun `json:"tools,omitempty"`
+	// Reset: when a 429's result says the limit resets, read from its
+	// text (T-032, D-056); absent when it says none it can read.
+	Reset *time.Time `json:"reset,omitempty"`
+	// Wait: set only on a wait line (item "-", step "wait"), what
+	// factory run waited for (T-032).
+	Wait *Wait `json:"wait,omitempty"`
 }
 
 // ToolRun is one before or after tool the runner ran.
@@ -205,11 +216,15 @@ func (e *ToolError) Unwrap() error { return e.Err }
 
 // APIError is a session the API refused: its result carried an
 // api_error_status (a 429 rate limit, a 403). The step ends stuck after
-// that attempt, and factory run stops, since the next session runs on the
-// same account (BUG-012).
+// that attempt (BUG-012). factory run waits on a 429, until Reset when its
+// result named one, and stops on any other status, since the next session
+// runs on the same account (T-032).
 type APIError struct {
 	Status int
 	Err    error
+	// Reset is when a 429's result says the limit resets; zero when it
+	// says none the runner can read.
+	Reset time.Time
 }
 
 func (e *APIError) Error() string {
@@ -358,6 +373,11 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Error = runErr.Error()
 			if errors.As(runErr, &apiErr) {
 				entry.APIStatus = apiErr.Status
+				if apiErr.Status == 429 && sess != nil {
+					if t, ok := parseReset(sess.Result, start); ok {
+						apiErr.Reset, entry.Reset = t, &t
+					}
+				}
 			}
 			r.logf("%s: the session ended: %v", id, runErr)
 		}
@@ -564,13 +584,23 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 
 // Run steps items until none needs a session, max steps have run, or the
 // budget is spent: in-flight items first, in the adapter's order, then the
-// next ready one. An item that sticks is skipped for the rest of the run;
-// a session the API refused (*APIError) ends the run (BUG-012).
-func (r *Runner) Run(max int, budget float64) ([]Result, error) {
+// next ready one. An item that sticks is skipped for the rest of the run.
+// Before each session it paces itself (T-032): it waits for room in the
+// adapter's hourly and daily budgets over the run log, and for the
+// account's usage limits when the adapter or the environment sets them; a
+// 429 waits until its reset, or a back-off, and the same item's step runs
+// again, not counted toward max. Any other refusal (*APIError) ends the
+// run (BUG-012). An interrupted wait returns before any session starts.
+func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, error) {
 	var out []Result
 	skip := map[string]bool{}
 	spent := 0.0
-	for len(out) < max {
+	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
+	again := "" // the item a 429 refused, run again after the wait
+	backoff := time.Duration(0)
+	usageNoted := false // a usage command that failed is noted once per run
+	var blockEnd time.Time
+	for steps < max {
 		if budget > 0 && spent >= budget {
 			r.logf("budget of $%.2f spent", budget)
 			break
@@ -584,25 +614,96 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 				return out, err
 			}
 		}
-		id, err := pick(e, skip)
-		if err != nil {
-			return out, err
+		id := again
+		if id == "" {
+			if id, err = pick(e, skip); err != nil {
+				return out, err
+			}
 		}
 		if id == "" {
 			r.logf("no item needs a session")
 			break
 		}
+		b := budgetFor(e.Adapter)
+		if b.HourlyUSD > 0 || b.DailyUSD > 0 {
+			entries, err := r.readLog()
+			if err != nil {
+				return out, err
+			}
+			need := 0.0
+			if s, err := e.Of(id); err == nil {
+				need, _, _, _ = NewMedians(entries, kindsOf(e)).Of(kindOf(e, id), strings.TrimPrefix(s.Next, "sf-"))
+			}
+			if at, why := windowOpen(entries, r.now(), need, b); at.After(r.now()) {
+				if err := r.wait(ctx, WaitBudget, why, at); err != nil {
+					return out, err
+				}
+				continue // the windows and the pick are read again
+			}
+		}
+		if b.BlockUSD > 0 || b.WeeklyUSD > 0 {
+			blocks, err := readUsage(ctx, b.UsageCommand)
+			switch {
+			case err != nil && ctx.Err() != nil:
+				return out, fmt.Errorf("interrupted while reading the account's usage: %w", ctx.Err())
+			case err != nil:
+				if !usageNoted {
+					r.logf("account usage not read (%s); pacing on the run log's budgets", firstLine(err.Error()))
+					usageNoted = true
+				}
+			default:
+				now := r.now()
+				blockEnd = activeEnd(blocks, now)
+				if at, why := usageOpen(blocks, now, b.BlockUSD, b.WeeklyUSD); at.After(now) {
+					if err := r.wait(ctx, WaitUsage, why, at); err != nil {
+						return out, err
+					}
+					continue
+				}
+			}
+		}
+		again = ""
 		res, err := r.Step(id, "")
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
+			spent += res.CostUSD
 		}
 		var api *APIError
+		if errors.As(err, &api) && api.Status == 429 {
+			// The account's limit: wait for it, then run the item's next
+			// step, which is the same one when the refusal left the state
+			// as it was (D-056).
+			until, why := api.Reset, "429 reset"
+			if until.IsZero() {
+				if backoff == 0 {
+					backoff = backoffFirst
+				} else {
+					backoff *= 2
+				}
+				cap := backoffMax
+				if !blockEnd.IsZero() && blockEnd.Sub(r.now()) > 0 {
+					cap = blockEnd.Sub(r.now())
+				}
+				until, why = r.now().Add(min(backoff, cap)), "429 back-off "+min(backoff, cap).String()
+			}
+			if res != nil && res.Advanced {
+				steps++
+			}
+			r.logf("the API refused %s's session (429)", id)
+			if err := r.wait(ctx, WaitRefused, why, until); err != nil {
+				return out, err
+			}
+			again = id
+			continue
+		}
 		if errors.As(err, &api) {
 			// The next session runs on the same account and meets the
 			// same refusal: stop, leaving every other item as it was.
 			r.logf("run stopped: the API refused %s's session (%d); run again once the account can start sessions", id, api.Status)
 			return out, err
 		}
+		backoff = 0 // a session that was not refused
+		steps++
 		var te *ToolError
 		if errors.As(err, &te) {
 			// A before tool failed: stuck, as an item that did not
@@ -613,13 +714,45 @@ func (r *Runner) Run(max int, budget float64) ([]Result, error) {
 		if err != nil {
 			return out, err
 		}
-		spent += res.CostUSD
 		if !res.Advanced {
 			skip[id] = true
 		}
 	}
 	return out, nil
 }
+
+// readLog reads this clone's run log; none is an empty log.
+func (r *Runner) readLog() ([]Entry, error) {
+	p, err := r.LogPath()
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	entries, _, err := ReadLog(f)
+	return entries, err
+}
+
+// ReadLogFile is the run log at the runner's root, for factory status's
+// estimates; none is an empty log.
+func (r *Runner) ReadLogFile() ([]Entry, error) { return r.readLog() }
+
+// kindsOf names each item the engine reads by its kind.
+func kindsOf(e *state.Engine) map[string]string {
+	k := map[string]string{}
+	for id, it := range e.Items {
+		k[id] = it.Kind
+	}
+	return k
+}
+
+func kindOf(e *state.Engine, id string) string { return e.Items[id].Kind }
 
 // pick: the first in-flight item whose next step is a session's, then the
 // first proposed decision or ready item, in All's order: decisions first

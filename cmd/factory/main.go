@@ -18,6 +18,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -26,8 +27,10 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -198,7 +201,11 @@ func run(args []string) error {
 		if err := withPlugin(r); err != nil {
 			return err
 		}
-		res, err := r.Run(*max, *budget)
+		// Ctrl-C or a kill during a wait ends the run before any session
+		// starts (T-032); one during a session ends it as before.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		res, err := r.Run(ctx, *max, *budget)
 		if rerr := report(res); err == nil {
 			err = rerr
 		}
@@ -364,7 +371,7 @@ func logCmd(r *runner.Runner, o logOpts) error {
 		_, err = io.Copy(os.Stdout, in)
 		return err
 	}
-	rows, err := logRows(r)
+	rows, waited, err := logRows(r)
 	if err != nil {
 		return err
 	}
@@ -373,7 +380,7 @@ func logCmd(r *runner.Runner, o logOpts) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
 	}
-	return logReport(os.Stdout, rows)
+	return logReport(os.Stdout, rows, waited)
 }
 
 // openLog opens the run log; a clone that has run no session has no log,
@@ -395,24 +402,27 @@ func openLog(r *runner.Runner) (in io.Reader, path string, closeLog func(), err 
 
 // logRows reads the run log into the report's rows, one per item, noting
 // on stderr the lines it could not read.
-func logRows(r *runner.Runner) ([]runner.Row, error) {
+// The wait lines factory run wrote form no row; their time is waited.
+func logRows(r *runner.Runner) ([]runner.Row, runner.WaitTotals, error) {
 	in, p, closeLog, err := openLog(r)
 	if err != nil {
-		return nil, err
+		return nil, runner.WaitTotals{}, err
 	}
 	defer closeLog()
 	entries, skipped, err := runner.ReadLog(in)
 	if err != nil {
-		return nil, err
+		return nil, runner.WaitTotals{}, err
 	}
 	if skipped > 0 {
 		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
 	}
-	return runner.Report(entries), nil
+	return runner.Report(entries), runner.Waited(entries), nil
 }
 
 // logReport prints the run log report's table to out, as factory log does.
-func logReport(out io.Writer, rows []runner.Row) error {
+// Under the table, the time factory run waited, apart from the sessions'
+// seconds, when it waited at all (T-032, D-060).
+func logReport(out io.Writer, rows []runner.Row, waited runner.WaitTotals) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tREFUSED\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
 	partial := false
@@ -431,6 +441,11 @@ func logReport(out io.Writer, rows []runner.Row) error {
 	}
 	if partial {
 		fmt.Fprintln(out, "* the sum leaves out sessions logged before tokens were recorded, or that reported none")
+	}
+	if waited.Waits > 0 {
+		d := func(s float64) string { return time.Duration(s * float64(time.Second)).Round(time.Second).String() }
+		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s)\n", d(waited.Seconds),
+			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]))
 	}
 	return nil
 }
@@ -628,12 +643,12 @@ func outcomeForge(a *adapter.Adapter, repo string, offline bool) outcome.Forge {
 // a note in the outcomes text, so the session knows the half it lacks.
 func retroReports(r *runner.Runner, e *state.Engine, forge outcome.Forge) (runner.Reports, error) {
 	var rep runner.Reports
-	logs, err := logRows(r)
+	logs, waited, err := logRows(r)
 	if err != nil {
 		return rep, err
 	}
 	var lb, ob strings.Builder
-	if err := logReport(&lb, logs); err != nil {
+	if err := logReport(&lb, logs, waited); err != nil {
 		return rep, err
 	}
 	outs, err := outcomeRows(e, forge, &ob)

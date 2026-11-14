@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -126,7 +127,8 @@ func TestASessionTheAPIRefused(t *testing.T) {
 	})
 
 	t.Run("BUG-012 AC-4: factory run over two ready items stops after the first item's session ends in an API error, and says why", func(t *testing.T) {
-		r, root, dir, out := refusedRunner(t, 3, "429", "You've hit your 5-hour limit", "")
+		// A 403: since T-032 a 429 waits for its reset instead (decision A).
+		r, root, dir, out := refusedRunner(t, 3, "403", "Failed to authenticate. API Error: 403", "")
 		if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-2.md"), []byte("---\nid: BUG-2\ntitle: another bug\nstatus: pending\nkind: bug\npriority: high\nacceptance: [\"AC-1 fixed\"]\n---\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -134,9 +136,9 @@ func TestASessionTheAPIRefused(t *testing.T) {
 		sh(t, dir, "git", "commit", "-qm", "BUG-2")
 		sh(t, dir, "git", "push", "-q", "origin", "main")
 
-		res, err := r.Run(10, 0)
+		res, err := r.Run(context.Background(), 10, 0)
 		var api *APIError
-		if !errors.As(err, &api) || api.Status != 429 {
+		if !errors.As(err, &api) || api.Status != 403 {
 			t.Fatalf("Run returned %v, want the API error", err)
 		}
 		if n := calls(t, root); n != 1 {
@@ -200,13 +202,13 @@ git switch -q -c fix/BUG-1-thing
 sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
 printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
 git add -A && git commit -qm "fix(x): BUG-1" && git push -q -u origin fix/BUG-1-thing
-echo '{"type":"result","subtype":"success","is_error":true,"session_id":"s7","total_cost_usd":0.3,"num_turns":4,"api_error_status":429,"result":"You have hit your limit"}'
+echo '{"type":"result","subtype":"success","is_error":true,"session_id":"s7","total_cost_usd":0.3,"num_turns":4,"api_error_status":'"${FAKE_STATUS:-429}"',"result":"You have hit your limit"}'
 exit 1
 `
 
 func TestARefusedSessionThatDidItsWork(t *testing.T) {
-	t.Run("a session the API refused after it reached the step's state still stops factory run", func(t *testing.T) {
-		r, root, dir, out := refusedRunner(t, 3, "", "", "")
+	t.Run("a session the API refused (403) after it reached the step's state still stops factory run", func(t *testing.T) {
+		r, root, dir, out := refusedRunner(t, 3, "403", "", "")
 		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +219,7 @@ func TestARefusedSessionThatDidItsWork(t *testing.T) {
 		sh(t, dir, "git", "commit", "-qm", "BUG-2")
 		sh(t, dir, "git", "push", "-q", "origin", "main")
 
-		res, err := r.Run(10, 0)
+		res, err := r.Run(context.Background(), 10, 0)
 		var api *APIError
 		if !errors.As(err, &api) {
 			t.Fatalf("Run returned %v, want the API error", err)
@@ -228,8 +230,8 @@ func TestARefusedSessionThatDidItsWork(t *testing.T) {
 		if len(res) != 1 || !res[0].Advanced || res[0].To != state.Built {
 			t.Errorf("results %+v, want BUG-1 advanced to built", res)
 		}
-		if e := readEntries(t, r); len(e) != 1 || e[0].Outcome != "advanced" || !strings.Contains(e[0].Error, "429") {
-			t.Errorf("run log %+v, want one advanced entry naming the 429", e)
+		if e := readEntries(t, r); len(e) != 1 || e[0].Outcome != "advanced" || !strings.Contains(e[0].Error, "403") {
+			t.Errorf("run log %+v, want one advanced entry naming the 403", e)
 		}
 	})
 }

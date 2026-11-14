@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -214,7 +215,7 @@ func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
 		}
 		return nil, errors.New("git fetch: network is down")
 	}}
-	out, err := r.Run(5, 0)
+	out, err := r.Run(context.Background(), 5, 0)
 	if err == nil || !strings.Contains(err.Error(), "network is down") {
 		t.Fatalf("Run returned %v, want the engine's error", err)
 	}
@@ -414,7 +415,7 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 		}
 		var out strings.Builder
 		r := &Runner{Root: dir, Claude: fake, Engine: eng, Out: &out}
-		got, err := r.Run(2, 0)
+		got, err := r.Run(context.Background(), 2, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

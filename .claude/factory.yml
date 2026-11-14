@@ -51,6 +51,10 @@ commands:
   skills: make skills
   next_id: make next-id P={prefix}
   roadmap: make roadmap
+# factory run waits for room in these over the run log instead of stopping
+# (T-032, D-054 §5). The account-usage limits (block_usd, weekly_usd) are
+# not set here: they are each machine's to turn on (FACTORY_BLOCK_USD).
+budget: {hourly_usd: 5, daily_usd: 40}
 session:
   allowed_tools: ["Bash(make:*)", "Bash(go:*)", "Bash(git:*)", "Bash(gofmt:*)"]  # gh needs --allow-cmd gh (runner safe list)
   max_budget_usd: 10
