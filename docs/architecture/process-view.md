@@ -49,10 +49,16 @@ sequenceDiagram
         E->>G: diff --name-only base...branch -- items_dir
         E->>G: show branch:<its own item> (overlay)
     end
+    opt decisions is a directory (T-031)
+        E->>G: ls-tree base -- <decisions>/ + cat-file --batch (Engine.loadDecisions)
+    end
     CLI->>E: Of(id) / All / NextReady
     E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
     E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
     E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
+    opt a decision's id (T-031)
+        E->>G: show base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, rev-parse base:<decisions>/D-NNN.md (Engine.decisionOf)
+    end
     opt an open pull request that would read shipped, forge github, online
         E->>F: gh api graphql reviewThreads (Engine.LookupThreads)
     end
@@ -178,7 +184,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 | To add | Plug in at |
 |---|---|
 | Tools the runner runs before or after a session (built in T-014, D-007, D-047) | A name in a step's `before:` or `after:`, a built-in that takes one item (`tools.ItemTool`); `runner.Step` runs them around the `claude` call, and their results are files or commits the fresh engine reads. Moving ship's gate, evidence and pr to `after:` needs a design for the review between them (a later item) |
-| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`, or `shipped` when the item's open pull request already names the head it passes (T-023, D-042); the judge also on `commented`; a review thread (`commented`) names `sf-build`, done again on `built` (a fix, owed to the judge) or `shipped` (answers only), and the ship counts done on `shipped`, `done` or `commented` (a thread written while it ran, D-043), and starts from `conflicted` too, done on `shipped` or sent back at `built` when a resolution in code went stale on the judge (T-024, D-044); a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed` |
+| Judges (T-007 to T-009, D-005) | A step like any other, picked by `nextStep` from the state its verdict file produces; no special runner path. The questions judge is built this way: `questioned` names `sf-judge-questions`, and the runner counts it done on `planned` or `needs-owner` (T-007). So is the tests judge: `built` names `sf-judge-tests`, and the runner counts it done on `verified` or `refuted`, or `shipped` when the item's open pull request already names the head it passes (T-023, D-042); the judge also on `commented`; a review thread (`commented`) names `sf-build`, done again on `built` (a fix, owed to the judge) or `shipped` (answers only), and the ship counts done on `shipped`, `done` or `commented` (a thread written while it ran, D-043), and starts from `conflicted` too, done on `shipped` or sent back at `built` when a resolution in code went stale on the judge (T-024, D-044); a `refuted` item names `sf-build`, done again on `built` (T-009, D-017). The spec judge has no state of its own: `Engine.spec` names `sf-judge-spec` as `ready`'s or `claimed`'s next, and the runner counts it done on `claimed`, `unready` or `needs-owner` only once its own skill is no longer next (T-008, D-036, D-037); a spec `fail` names `sf-revise-item`, done on `ready` or `claimed`. The owner judge works on a decision's id: `proposed` names `sf-judge-owner`, done on `judged` or `needs-person` (T-031, D-055); `runner.pick` takes a proposed decision before any ready item, and `runner.Step` makes its worktree `<worktrees>/D-NNN` detached at the base, where the session switches to `docs/D-NNN-judge` |
 
 ### Known limits
 

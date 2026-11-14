@@ -127,6 +127,8 @@ type Ctx struct {
 	ID    string // the item, or "$0" in a skill
 	Base  string // the ref branches start from
 	Items string // the work-items directory
+	// Decisions is the adapter's decisions directory (T-031).
+	Decisions string
 	// Cmd names one of the repository's commands in a sentence.
 	Cmd func(name string) string
 	// Merge says, as a sentence, whether to merge the pull request.
@@ -168,9 +170,10 @@ func (s Step) Render(c Ctx) (string, error) {
 // SkillCtx renders a step for its skill, where the item and the commands
 // are only known when the skill runs.
 var SkillCtx = Ctx{
-	ID:    "$0",
-	Base:  "<base>",
-	Items: "<items_dir>",
+	ID:        "$0",
+	Base:      "<base>",
+	Items:     "<items_dir>",
+	Decisions: "<decisions>",
 	Cmd: func(name string) string {
 		return "the adapter's `" + name + "` command"
 	},

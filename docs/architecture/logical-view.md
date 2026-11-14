@@ -100,7 +100,7 @@ classDiagram
 
 ## States and the graph
 
-The seventeen states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on.
+The twenty-one states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on. Seventeen are an item's; the last four are a decision's (T-031, D-055), in the table under [Decisions](#decisions).
 
 | State | Derived when | Next |
 |---|---|---|
@@ -130,11 +130,11 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 ## Steps, skills and briefs
 
-`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-spec`, `revise-item`, `judge-questions`, `judge-tests` (item scope), `inception`, `item` and `retro` (project scope).
+`steps.Step`, one file `steps/<name>.md`; the steps today are `plan`, `build`, `ship`, `judge-spec`, `revise-item`, `judge-questions`, `judge-tests`, `judge-owner` (item scope; `judge-owner` takes a decision's id), `inception`, `item` and `retro` (project scope).
 
 | Field | Meaning |
 |---|---|
-| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-spec`, `sf-revise-item`, `sf-judge-questions`, `sf-judge-tests`, `sf-inception`, `sf-item`, `sf-retro`). A skill only `Engine.spec` names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it. |
+| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-spec`, `sf-revise-item`, `sf-judge-questions`, `sf-judge-tests`, `sf-judge-owner`, `sf-inception`, `sf-item`, `sf-retro`). A skill only `Engine.spec` names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it. |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
 | `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). The adapter's `models:` overrides them for `factory brief`, `step`, `run` and `file`, resolved in `brief.Build` and `brief.Project` through `Adapter.ModelFor`; a skill run by hand keeps the frontmatter (D-040). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |
@@ -142,7 +142,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `back` | Optional: states earlier on the route the step may send the item back to (the ship step's `built`, next `sf-judge-tests`). Reaching one ends the step as `sent back` unless the step started there (`runner.Step`, D-024 §3); every name must be in `state.Names()`. |
 | `reads` | Parts of the brief the step gets (not the work item's `reads`, which names sections to read): `item`, `plan`, `decisions`, `items`, `read_first`, `missing`, `input`. |
 | `source` | Where the text came from (lineage). |
-| `judges` | Optional, on a judge step: the step whose work it judges (`judge-questions` judges `plan`, `judge-tests` judges `build`). `steps.CheckOrder` refuses a judge whose model ranks below that step's in `steps.ModelOrder` (haiku < sonnet < opus), naming both; a model outside the order is noted, not compared. `runner.Step` and `runner.Run` run it on the steps after the adapter's `models:`, before any session (D-006 §2, D-040). Not the adapter's `judges:`, which names which judges run. Not copied into the skill. |
+| `judges` | Optional, on a judge step: the step whose work it judges (`judge-questions` and `judge-owner` judge `plan`, `judge-tests` judges `build`). `steps.CheckOrder` refuses a judge whose model ranks below that step's in `steps.ModelOrder` (haiku < sonnet < opus), naming both; a model outside the order is noted, not compared. `runner.Step` and `runner.Run` run it on the steps after the adapter's `models:`, before any session (D-006 §2, D-040). Not the adapter's `judges:`, which names which judges run. Not copied into the skill. |
 | `before`, `after` | Optional: tools the runner runs itself, with the item's id and no model (D-007 §2, D-047). `before` runs once per step, before the brief is built and before the first session; `after` once per attempt, after its session and before the state is read. Each name must be a built-in that takes one item (`tools.ItemTool`): `steps.CheckTools` refuses an unknown name, or `next-id` and `new`, naming the step and the tool, in `go test ./steps`. The adapter's `tools:` may swap what a name runs, never which names a step lists. Not copied into the skill. `yaml.Unmarshal` ignores an unknown key, so a misspelt `befor:` is dropped silently. |
 | `judgment` | 3 to 8 bullets of what good looks like, for the session and the reviewer; never graded by the engine. |
 
@@ -170,7 +170,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | `merge` | `owner` | `owner` or `self`: who merges a green pull request. |
 | `forge` | `github` | `github` or `none`. With `none`, ship fast-forwards or hands over the branch, and `done` waits for the base. |
 | `session` | see below | How the runner starts sessions. |
-| `judges` | every judge in `adapter.KnownJudges` (`questions`, `tests`, `spec`) | The judges this repository runs, by name. Unset means all; `[]` means none: a `ready` or `claimed` item goes straight to its usual next (D-036), open owner questions go straight to `needs-owner` (D-011) and a `built` item straight to `sf-ship` (D-017). It names which judges run, not which step a judge reviews or on which model. |
+| `judges` | every judge in `adapter.KnownJudges` (`questions`, `tests`, `spec`, `owner`) | The judges this repository runs, by name. Unset means all; `[]` means none: a `ready` or `claimed` item goes straight to its usual next (D-036), open owner questions go straight to `needs-owner` (D-011), a `built` item straight to `sf-ship` (D-017), and no decision is a row (T-031). It names which judges run, not which step a judge reviews or on which model. |
 | `models` | none | A step's model and effort by step name (`build`, not `sf-build`): `models: {build: {model: sonnet, effort: low}}` (`adapter.ModelOverride`). Each field overrides on its own; an empty one keeps the step's frontmatter. `brief.Build` and `brief.Project` resolve it with `Adapter.ModelFor`, so `factory brief --json`, `step`, `run` and `file` agree; inception and a skill run by hand keep the frontmatter. `factory step` and `factory run` refuse, before any session, a key that names no step and a set of models that puts a judge below the step it judges (the step's `judges`, D-006, D-040). |
 
 `session` holds `permission_mode` (default `auto`; only `auto`, `acceptEdits`, `default`, `dontAsk`, `plan` are accepted), `allowed_tools` (only scoped `Bash(<cmd>:*)` rules for commands on `runner.SafeCommands` or named by the operator with `--allow-cmd`; others are dropped), `max_budget_usd` (per session), `worktrees` (default `../<repo>-worktrees`) and `retries` (default 3).
@@ -183,7 +183,18 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 
 ## Decisions
 
-`docs/decisions/D-NNN.md` here; elsewhere whatever `decisions` names. The engine only finds a decision by id to copy it into a brief, from the item's branch first and then the base. Status (`proposed`, `accepted`, `superseded`) matters to people and judges, not to the state.
+`docs/decisions/D-NNN.md` here; elsewhere whatever `decisions` names. The engine finds a decision by id to copy it into a brief, from the item's branch first and then the base. Where `decisions` is a directory and the adapter runs the `owner` judge, a decision is also a row (T-031, D-055): `state.New` loads the base's `D-NNN.md` files (`Engine.loadDecisions`, not recursive, so `judgments/` stays out; `state.DecisionStatus` reads the `**status**:` line, as `factory pr`'s Decisions section does), and `Engine.Of` reads a decision's id before any item (`Engine.decisionOf`). With `decisions` unset or one file, no decision is a row.
+
+**Owner verdict.** `<decisions>/judgments/D-NNN.md`, written by the `judge-owner` step (`sf-judge-owner`) on the branch named exactly `docs/D-NNN-judge` (`Engine.judgeBranch`; the local branch when strictly ahead, a closed pull request releases it): frontmatter `judge: owner`, `verdict: accept | supersede | person` and `sha`, the decision's blob on the base before the judge's edit (`Engine.DecisionVerdict`). It is current against the **base's** blob wherever it is read (`Engine.current`), so an edit to a still-proposed decision lists it again; another value, a short sha or a file that does not parse counts as none, with a note. A verdict file's verdict and findings are notes in every state.
+
+| State | Derived when | Next |
+|---|---|---|
+| `proposed` | the base's file reads `**status**: proposed`, and no current owner verdict on the base or on `docs/D-NNN-judge` | `sf-judge-owner`; none, with a note, when the adapter's `judges` leaves out `owner` |
+| `judged` | still `proposed` on the base, and a current `accept` or `supersede` on `docs/D-NNN-judge` | `merge` |
+| `needs-person` | a current `person` verdict, on the base or the judge branch: one of D-054 §2's cases | `person` |
+| `decided` | the base's status is not `proposed`, or the base holds a current `accept` or `supersede` | none; `factory state` reads it, no list shows it |
+
+`Engine.All` lists the `proposed`, `judged` and `needs-person` decisions first, lowest id first, then the items; `Engine.NextReady` returns the first `proposed` one before any ready item, and `runner.pick` takes it in the same order (D-055 §4). `factory status` keeps those rows without `--all`. Status (`proposed`, `accepted`, `superseded`) is what drops a judged decision once merged: the judge's own `accept` edit moves the blob past the verdict's `sha`.
 
 ## Key invariants
 
@@ -208,7 +219,7 @@ M1 adds judges (T-007, T-009, T-008; the spec judge is benchmarked with and with
 | To add | Where it goes |
 |---|---|
 | A state (a judge's `fail` or `owner` route, for example) | A constant, `state.Names()`, `nextStep`, a case in `Engine.Of` in the right precedence, this view's table, design.md's graph, `state_test.go` |
-| A verdict (D-005) | `<items_dir>/<ID>/judgments/<judge>.md` with `verdict` and `sha`; read with `Engine.Verdict` (on `Engine.Show`, like the plan), and the judge's name added to `adapter.KnownJudges` so `judges` defaults to it. A sha pinned to a commit is current through `Engine.OnlyItemsChangedSince` (records), one pinned to a blob through `Engine.current`; a judge routed by the next step rather than a state of its own (the spec judge) adds its skill to `state.routed`; the tests verdict uses `Engine.OwnWorkUnchangedSince` when a clean base merge should not count (the tests verdict, D-041); findings reach the next session as notes through `Verdict.Findings` |
+| A verdict (D-005) | `<items_dir>/<ID>/judgments/<judge>.md` with `verdict` and `sha`; read with `Engine.Verdict` (on `Engine.Show`, like the plan), and the judge's name added to `adapter.KnownJudges` so `judges` defaults to it. A sha pinned to a commit is current through `Engine.OnlyItemsChangedSince` (records), one pinned to a blob through `Engine.current`; a judge routed by the next step rather than a state of its own (the spec judge) adds its skill to `state.routed`; the tests verdict uses `Engine.OwnWorkUnchangedSince` when a clean base merge should not count (the tests verdict, D-041); findings reach the next session as notes through `Verdict.Findings`. A decision's verdict is `<decisions>/judgments/D-NNN.md`, read with `Engine.DecisionVerdict` (T-031) |
 | A step or judge | `steps/<name>.md` with `from`, `to`, `reads`, `model`, `effort`, `judgment`; a judge also `judges: <step>` |
 | A part of the brief | A new `reads` key and a block in `brief.Build` guarded by `wants`, closed with `mark(name)` so `Brief.Parts` measures it |
 | An adapter field | `adapter.Adapter`, `defaults()`, the table above, `examples/*.yml`, the inception step |

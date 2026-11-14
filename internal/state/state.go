@@ -63,7 +63,12 @@ var nextStep = map[Name]string{
 	Questioned: "sf-judge-questions",
 	NeedsOwner: "owner",
 	Blocked:    "",
-	Unready:    "owner",
+	// The decision rows (T-031, D-055 §2).
+	Proposed:    "sf-judge-owner",
+	Judged:      "merge",
+	NeedsPerson: "person",
+	Decided:     "",
+	Unready:     "owner",
 }
 
 // routed are the skills only Engine.next returns, not nextStep: the spec
@@ -73,7 +78,7 @@ var routed = []string{"sf-judge-spec", "sf-revise-item"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted, Proposed, Judged, NeedsPerson, Decided}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -150,7 +155,10 @@ type Engine struct {
 	// LookupThreads, set after New, reads an open pull request's review
 	// threads where it would read shipped (T-023); nil reads none.
 	LookupThreads ThreadLookup
-	branches      []string
+	// Decisions are the base's decision files, by id (T-031); empty when
+	// the adapter's decisions is unset or names one file.
+	Decisions map[string]Decision
+	branches  []string
 	// mergedCache memoises merged: whether the base holds a branch's head.
 	mergedCache map[string]bool
 }
@@ -195,6 +203,9 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 	}
 	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs}
 	e.overlayBranches()
+	if err := e.loadDecisions(); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -336,6 +347,12 @@ func (e *Engine) ahead(local, remote string) bool {
 // Ref is the git ref the item's state is read from: its branch, or the
 // base when no branch claims it. Name is the branch's short name.
 func (e *Engine) Ref(id string) (ref, name string) {
+	if e.IsDecision(id) {
+		if ref = e.judgeBranch(id); ref != "" {
+			return ref, strings.TrimPrefix(ref, "origin/")
+		}
+		return e.Adapter.Base, ""
+	}
 	ref, name = e.branchFor(id)
 	if ref == "" {
 		return e.Adapter.Base, ""
@@ -367,6 +384,9 @@ func (e *Engine) FileSize(ref, path string) (int64, bool) {
 
 // Of derives one item's state.
 func (e *Engine) Of(id string) (s State, err error) {
+	if d, ok := e.Decisions[id]; ok {
+		return e.decisionOf(d), nil
+	}
 	if perr, ok := e.Broken[id]; ok {
 		// Nothing else about the item can be read; the fix is an edit to
 		// its file, on the branch that claims it if one does.
@@ -1069,7 +1089,8 @@ func (e *Engine) All(all bool) ([]State, error) {
 		list = append(list, items.Item{ID: id}) // no milestone or priority: sorts last
 	}
 	items.Sort(list, e.Adapter.Order)
-	out := make([]State, 0, len(list))
+	// Decisions come first, lowest id first (D-055 §4).
+	out := e.decisionRows()
 	for _, it := range list {
 		s, err := e.Of(it.ID)
 		if err != nil {
@@ -1086,6 +1107,12 @@ func (e *Engine) All(all bool) ([]State, error) {
 // start: no branch claims it and its dependencies are done. Items already
 // in flight are not "next"; `factory status` lists them.
 func (e *Engine) NextReady() (*State, error) {
+	// A proposed decision comes before any ready item (D-055 §4).
+	for _, s := range e.decisionRows() {
+		if s.State == Proposed {
+			return &s, nil
+		}
+	}
 	list := make([]items.Item, 0, len(e.Items))
 	for _, it := range e.Items {
 		if it.Status == "pending" || it.Status == "in-progress" {
