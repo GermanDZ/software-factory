@@ -39,11 +39,11 @@ func TestLogTokens(t *testing.T) {
 		}
 		lines := strings.Split(strings.TrimSpace(out), "\n")
 		want := []string{
-			"ITEM STEPS FIRST RETRIES COST IN CACHED OUT SECONDS CYCLE",
-			"T-1 1 1 1 $1.00 2.0k 400.0k 3.0k 120 -",
-			"OLD-1 1 1 0 $1.50 - - - 100 -",
-			"MIX-1 2 2 0 $2.00 0.1k* 1.0k* 0.2k* 160 -",
-			"total 4 4/4 1 $4.50 2.1k* 401.0k* 3.2k* 380",
+			"ITEM STEPS FIRST RETRIES REFUSED COST IN CACHED OUT SECONDS CYCLE",
+			"T-1 1 1 1 0 $1.00 2.0k 400.0k 3.0k 120 -",
+			"OLD-1 1 1 0 0 $1.50 - - - 100 -",
+			"MIX-1 2 2 0 0 $2.00 0.1k* 1.0k* 0.2k* 160 -",
+			"total 4 4/4 1 0 $4.50 2.1k* 401.0k* 3.2k* 380",
 		}
 		if len(lines) != len(want)+1 {
 			t.Fatalf("factory log printed %d lines, want %d and a footnote:\n%s", len(lines), len(want), out)
@@ -92,7 +92,7 @@ func TestLogTokens(t *testing.T) {
 		dir, _ := logRepo(t, []byte(logOldLine("OLD-1", time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC))))
 		out, _ := logRun(t, logBinary(t), dir, "log")
 		lines := strings.Split(strings.TrimSpace(out), "\n")
-		if len(lines) != 3 || strings.Join(strings.Fields(lines[2]), " ") != "total 1 1/1 0 $1.50 - - - 100" {
+		if len(lines) != 3 || strings.Join(strings.Fields(lines[2]), " ") != "total 1 1/1 0 0 $1.50 - - - 100" {
 			t.Errorf("factory log:\n%s", out)
 		}
 	})

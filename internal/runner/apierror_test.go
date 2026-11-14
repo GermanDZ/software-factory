@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -265,4 +266,64 @@ func TestAnAPIErrorNamesItself(t *testing.T) {
 	if got := (&APIError{Status: 429}).Error(); !strings.Contains(got, "429") {
 		t.Errorf("an APIError with no Err reads %q", got)
 	}
+}
+
+func TestTheRunLogNamesTheAPIError(t *testing.T) {
+	t.Run("BUG-013 AC-1: a session whose result carries an api_error_status is logged with that status on the attempt it ended, whatever the step's outcome", func(t *testing.T) {
+		for _, status := range []int{429, 403} {
+			t.Run(fmt.Sprintf("stuck on %d", status), func(t *testing.T) {
+				r, _, _, _ := refusedRunner(t, 3, fmt.Sprint(status), "refused", "")
+				r.Step("BUG-1", "")
+				e := readEntries(t, r)
+				if len(e) != 1 || e[0].Outcome != "stuck" || e[0].APIStatus != status {
+					t.Fatalf("run log %+v, want one stuck entry with api_error %d", e, status)
+				}
+				if lines, _ := runLog(t, r); !strings.Contains(lines[0], fmt.Sprintf(`"api_error":%d`, status)) {
+					t.Errorf("the run log line lacks api_error %d:\n%s", status, lines[0])
+				}
+			})
+		}
+
+		t.Run("advanced on 429", func(t *testing.T) {
+			r, root, _, _ := refusedRunner(t, 3, "", "", "")
+			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.Step("BUG-1", "")
+			if e := readEntries(t, r); len(e) != 1 || e[0].Outcome != "advanced" || e[0].APIStatus != 429 {
+				t.Errorf("run log %+v, want one advanced entry with api_error 429", e)
+			}
+		})
+
+		t.Run("the attempt it ended on, after a retry with none", func(t *testing.T) {
+			// Attempt 1 ends with a null status and is resumed; attempt 2 is refused.
+			r, root, _, _ := refusedRunner(t, 3, "", "", "")
+			script := strings.Replace(fakeRefused, `"${FAKE_STATUS:-null}"`, `"$([ -s "$FAKE_CALLS" ] && [ "$(wc -l < "$FAKE_CALLS")" -gt 1 ] && echo 429 || echo null)"`, 1)
+			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.Step("BUG-1", "")
+			e := readEntries(t, r)
+			if len(e) != 2 || e[0].APIStatus != 0 || e[1].APIStatus != 429 || e[1].Outcome != "stuck" {
+				t.Fatalf("run log %+v, want attempt 1 with no api_error and attempt 2 stuck with 429", e)
+			}
+			if lines, _ := runLog(t, r); strings.Contains(lines[0], "api_error") {
+				t.Errorf("attempt 1's line names an api_error it did not have: %s", lines[0])
+			}
+		})
+
+		t.Run("none when the session ended well, whatever the field holds", func(t *testing.T) {
+			// Exit 0 and is_error false: the runner does not read it as
+			// refused, so neither does the run log.
+			r, root, _, _ := refusedRunner(t, 0, "", "", "")
+			script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"total_cost_usd\":0.2,\"num_turns\":2,\"is_error\":false,\"api_error_status\":429,\"result\":\"done\"}'\n"
+			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.Step("BUG-1", "")
+			if lines, e := runLog(t, r); len(e) != 1 || e[0].APIStatus != 0 || strings.Contains(lines[0], "api_error") {
+				t.Errorf("run log %v, want one line with no api_error", lines)
+			}
+		})
+	})
 }

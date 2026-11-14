@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -14,12 +15,18 @@ import (
 // did and cost, folded from every Entry with its id.
 type Row struct {
 	Item string `json:"item"`
-	// Steps counts entries with attempt 1: every step starts there.
+	// Steps counts the steps run: a step starts at an entry with attempt
+	// 1, and counts once one of its attempts was not refused.
 	Steps int `json:"steps"`
-	// First counts steps whose first attempt advanced.
+	// First counts steps whose first attempt the API did not refuse
+	// advanced or sent the item back.
 	First int `json:"first"`
-	// Retries counts entries with attempt above 1.
-	Retries int     `json:"retries"`
+	// Retries counts the attempts after a step's first that the API did
+	// not refuse.
+	Retries int `json:"retries"`
+	// Refused counts the entries of sessions the API refused (IsRefused);
+	// they are in no other count, and in cost, seconds and tokens (BUG-013).
+	Refused int     `json:"refused"`
 	CostUSD float64 `json:"cost_usd"`
 	Seconds float64 `json:"seconds"`
 	// Start is the item's earliest session start.
@@ -70,24 +77,35 @@ func ReadLog(r io.Reader) (entries []Entry, skipped int, err error) {
 	}
 }
 
+// IsRefused says whether the entry is a session the API refused before it
+// did the step's work (BUG-013, D-051): it did not advance or send the item
+// back, and it carries an api_error; or it is a line from before that
+// field, whose error names the refusal as BUG-012 wrote it, or is exactly
+// the exit status 1 such a session ended with before BUG-012, after at most
+// one turn and at no cost, since a session that did work has turns and cost.
+func IsRefused(e Entry) bool {
+	if e.Outcome == "advanced" || e.Outcome == "sent back" {
+		return false
+	}
+	return e.APIStatus != 0 ||
+		strings.HasPrefix(e.Error, "exit status 1: the API refused the session: API error ") ||
+		(e.Error == "exit status 1" && e.Turns <= 1 && e.CostUSD == 0)
+}
+
 // Report folds entries into one row per item, ordered by first session and
-// then id. It depends on no line order: start is a minimum, shipped a maximum.
+// then id. It depends on no line order: start is a minimum, shipped a
+// maximum, and a step's attempts are counted in time order (countSteps).
 func Report(entries []Entry) []Row {
 	by := map[string]*Row{}
+	steps := map[[2]string][]Entry{} // by item and step
 	for _, e := range entries {
 		row := by[e.Item]
 		if row == nil {
 			row = &Row{Item: e.Item, Start: e.Time}
 			by[e.Item] = row
 		}
-		if e.Attempt == 1 {
-			row.Steps++
-			if e.Outcome == "advanced" || e.Outcome == "sent back" {
-				row.First++
-			}
-		} else if e.Attempt > 1 {
-			row.Retries++
-		}
+		k := [2]string{e.Item, e.Step}
+		steps[k] = append(steps[k], e)
 		row.CostUSD += e.CostUSD
 		row.Seconds += e.Seconds
 		if e.Tokens != nil {
@@ -104,6 +122,9 @@ func Report(entries []Entry) []Row {
 				row.Shipped = &end
 			}
 		}
+	}
+	for k, es := range steps {
+		countSteps(by[k[0]], es)
 	}
 	rows := make([]Row, 0, len(by))
 	for _, row := range by {
@@ -122,6 +143,47 @@ func Report(entries []Entry) []Row {
 	return rows
 }
 
+// countSteps adds one item's entries of one step to row's Steps, First,
+// Retries and Refused. Ordered by time, ties by attempt, then outcome and
+// session so that no line order decides (D-013 §2), a step starts at
+// each entry with attempt 1; its first attempt is its first entry the API
+// did not refuse, and the later ones it did not refuse are retries. A
+// refused entry counts only in Refused, and a step whose every attempt was
+// refused is not counted as run. An entry before any attempt 1 counts as a
+// retry when its attempt is above 1, as before BUG-013.
+func countSteps(row *Row, es []Entry) {
+	sort.SliceStable(es, func(i, j int) bool {
+		if !es[i].Time.Equal(es[j].Time) {
+			return es[i].Time.Before(es[j].Time)
+		}
+		if es[i].Attempt != es[j].Attempt {
+			return es[i].Attempt < es[j].Attempt
+		}
+		if es[i].Outcome != es[j].Outcome {
+			return es[i].Outcome < es[j].Outcome
+		}
+		return es[i].Session < es[j].Session
+	})
+	started, counted := false, false
+	for _, e := range es {
+		if e.Attempt == 1 {
+			started, counted = true, false
+		}
+		switch {
+		case IsRefused(e):
+			row.Refused++
+		case started && !counted:
+			counted = true
+			row.Steps++
+			if e.Outcome == "advanced" || e.Outcome == "sent back" {
+				row.First++
+			}
+		case e.Attempt > 1:
+			row.Retries++
+		}
+	}
+}
+
 // Totals sums the rows' counts, cost, seconds and tokens into a row named "total".
 func Totals(rows []Row) Row {
 	t := Row{Item: "total"}
@@ -129,6 +191,7 @@ func Totals(rows []Row) Row {
 		t.Steps += r.Steps
 		t.First += r.First
 		t.Retries += r.Retries
+		t.Refused += r.Refused
 		t.CostUSD += r.CostUSD
 		t.Seconds += r.Seconds
 		if r.Tokens != nil {

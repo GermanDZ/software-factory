@@ -412,7 +412,7 @@ func logRows(r *runner.Runner) ([]runner.Row, error) {
 // logReport prints the run log report's table to out, as factory log does.
 func logReport(out io.Writer, rows []runner.Row) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
+	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tREFUSED\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
 	partial := false
 	for _, r := range rows {
 		cycle := "-"
@@ -420,10 +420,10 @@ func logReport(out io.Writer, rows []runner.Row) error {
 			cycle = time.Duration(*r.CycleSeconds * float64(time.Second)).Round(time.Minute).String()
 		}
 		partial = partial || (r.Tokens != nil && r.Untokened > 0)
-		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t$%.2f\t%s\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.CostUSD, tokenCols(r), r.Seconds, cycle)
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t$%.2f\t%s\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.Refused, r.CostUSD, tokenCols(r), r.Seconds, cycle)
 	}
 	t := runner.Totals(rows)
-	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t$%.2f\t%s\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.CostUSD, tokenCols(t), t.Seconds)
+	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t%d\t$%.2f\t%s\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.Refused, t.CostUSD, tokenCols(t), t.Seconds)
 	if err := w.Flush(); err != nil {
 		return err
 	}

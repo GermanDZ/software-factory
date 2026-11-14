@@ -76,7 +76,7 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
-		entry.Error = runErr.Error()
+		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("retrospective: the session ended: %v", runErr)
 	}
 	path, err := r.newRetro(ref, base, known)

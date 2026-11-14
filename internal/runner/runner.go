@@ -161,17 +161,21 @@ type Entry struct {
 	Model   string    `json:"model"`
 	// Effort is the --effort the session ran with; absent on a line
 	// written before T-010 (D-040 §8).
-	Effort   string   `json:"effort,omitempty"`
-	Session  string   `json:"session,omitempty"`
-	Turns    int      `json:"turns"`
-	CostUSD  float64  `json:"cost_usd"`
-	Seconds  float64  `json:"seconds"`
-	From     string   `json:"from"`
-	Reached  string   `json:"reached"`
-	Outcome  string   `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
-	Missing  []string `json:"missing,omitempty"`
-	Error    string   `json:"error,omitempty"`
-	Worktree string   `json:"worktree,omitempty"`
+	Effort  string   `json:"effort,omitempty"`
+	Session string   `json:"session,omitempty"`
+	Turns   int      `json:"turns"`
+	CostUSD float64  `json:"cost_usd"`
+	Seconds float64  `json:"seconds"`
+	From    string   `json:"from"`
+	Reached string   `json:"reached"`
+	Outcome string   `json:"outcome"` // advanced, sent back, retry or stuck; Error says what failed
+	Missing []string `json:"missing,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	// APIError: the api_error_status the session's result carried (429,
+	// 403), absent when it carried none; factory log counts the entry as
+	// refused (BUG-013).
+	APIStatus int    `json:"api_error,omitempty"`
+	Worktree  string `json:"worktree,omitempty"`
 	// Tokens: what the session reported for this attempt; nil for an entry
 	// written before T-020 or a session that printed no modelUsage.
 	Tokens *Tokens `json:"tokens,omitempty"`
@@ -352,7 +356,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		var apiErr *APIError // a refused session is not resumed (BUG-012)
 		if runErr != nil {
 			entry.Error = runErr.Error()
-			errors.As(runErr, &apiErr)
+			if errors.As(runErr, &apiErr) {
+				entry.APIStatus = apiErr.Status
+			}
 			r.logf("%s: the session ended: %v", id, runErr)
 		}
 		// The after tools run on what the session left, before the state
@@ -420,6 +426,16 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		r.logf("%s: reads %s, not %s%s; resuming the session", id, now.State, strings.Join(st.To, " or "), notes(now))
 	}
 	return res, nil
+}
+
+// apiStatus is the status of the *APIError err wraps, for the run log's
+// api_error; 0 when it wraps none (BUG-013).
+func apiStatus(err error) int {
+	var api *APIError
+	if errors.As(err, &api) {
+		return api.Status
+	}
+	return 0
 }
 
 // refused is a step's error when its last session was refused: nil, or
@@ -664,7 +680,7 @@ func (r *Runner) Inception(input string) error {
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
-		entry.Error = runErr.Error()
+		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("inception: the session ended: %v", runErr)
 	}
 	// The check: an adapter on the base, and items the engine can read.
@@ -739,7 +755,7 @@ func (r *Runner) File(text string) (string, error) {
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
-		entry.Error = runErr.Error()
+		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("filing: the session ended: %v", runErr)
 	}
 	id, reached, err := r.filed(known)
