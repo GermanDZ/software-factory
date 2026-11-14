@@ -1,17 +1,21 @@
 ---
 judge: spec
 verdict: fail
-sha: b1d7fc9f8ac1d5801e2c3783a9493f0baf5c8b21
+sha: 837981dc4a582b209fdffa8b7109068318e0059f
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | yes | each AC names a command's output, a file on the base or a run-log line |
-| 2 one session's worth | yes | a plan can stage AC-1 to AC-7 and AC-12 before AC-8 to AC-11, as Notes' "Size" says |
-| 3 scope in and out | yes | |
-| 4 no open call | no | AC-1, AC-2, AC-10; Notes "a decision as a unit of work" |
-| 5 within the vision | yes | the out-of-scope line and measures change under D-054's Consequences, accepted by the owner; the dashboard stays out |
+| 1 testable from outside | no | AC-2, AC-3 |
+| 2 one session's worth | yes | a plan can stage AC-1 to AC-7, AC-12 and AC-13 before AC-8 to AC-11, as Notes' "Size" says |
+| 3 scope in and out | no | AC-1, AC-2: the adapter's `decisions` unset or a single file |
+| 4 no open call | no | Scope "on `supersede` a new decision supersedes it"; Notes "where a decision's verdict lives" |
+| 5 within the vision | yes | the out-of-scope line and the measures change under D-054's Consequences, accepted by the owner; the dashboard, inbox, pacing and `merge: self` stay out |
+
+The previous finding (where a judged-but-unmerged decision is read and what it reads) is answered by AC-13 and the third draft decision in Notes.
 
 ## Findings
 
-- 4 no open call, AC-1, AC-2, AC-10 and Notes "a decision as a unit of work": the judge works on a branch `docs/D-NNN-judge`, but the criteria read a decision's verdict only "on the base", and nothing says what a decision reads between the judge pushing its branch and the owner merging it (`merge: owner` still holds until D-054 §6); as written `factory next` keeps listing it with next `sf-judge-owner` and `factory run` re-spends an opus session on it each pass, and the plan would have to invent the state; add a draft decision "(agent's choice)" naming where the engine reads a decision's verdict (the base and the decision's pushed `docs/D-NNN-judge` branch, as an item is read from its branch) and the state and next of a decision whose judge branch holds a current verdict but is not merged (e.g. the item states the ship path already uses, or a named state whose next is the merge), name the state a listed decision reads in AC-1 (e.g. `proposed`, next `sf-judge-owner`), and add one criterion, e.g. "AC-n once `docs/D-NNN-judge` with a current `accept` verdict is pushed, `factory next` no longer lists the decision with next `sf-judge-owner`".
+- 1 testable from outside, AC-3 and AC-2: on `accept` the judge itself edits the decision to `status: accepted` and writes `sha` as the blob it was given (Notes), so once merged the decision file always differs from the verdict's `sha`; AC-3 as written ("once the decision file changes after its verdict" it is listed again) then says every accepted decision comes back with next `sf-judge-owner`, contradicting the Notes' rule that a decision no longer `proposed` is not listed, and no criterion names that rule, which is the path every real acceptance takes (AC-2 only covers a verdict on an unedited, still-`proposed` decision); rewrite AC-3 to "once the decision file changes after its verdict and still reads `status: proposed`", and add one criterion: "a decision whose file on the base reads `status: accepted`, with an `accept` verdict whose `sha` is its earlier blob, is not listed by `factory status` or `factory next`".
+- 4 no open call, Scope ("on `supersede` a new decision supersedes it") and AC-4: nothing says what status the owner judge's new superseding decision carries or whether the superseded one is marked; if the new one is `status: proposed`, AC-1 lists it for `sf-judge-owner` and each supersede can spawn another opus session on the judge's own call, without end; add a draft decision "(agent's choice)" in Notes naming the new decision's status (e.g. `status: accepted` with the owner-judge `Accepted by` line, so it is not listed) and whether the old one's `status` reads `superseded`, and say in AC-4 that the new decision is not listed with next `sf-judge-owner`.
+- 3 scope in and out, AC-1 and AC-2: the criteria hard-code `docs/decisions/` and `docs/decisions/judgments/D-NNN.md`, while the adapter's `decisions` field (internal/adapter/adapter.go) may name another directory, a single file, or be unset, where D-028 §3 already sets nothing aside; state the verdict path as `<decisions>/judgments/D-NNN.md` and add to Scope (or a Note) that with `decisions` unset or naming one file no decision is listed, so the build does not have to choose.
