@@ -99,6 +99,9 @@ func Report(entries []Entry) []Row {
 	by := map[string]*Row{}
 	steps := map[[2]string][]Entry{} // by item and step
 	for _, e := range entries {
+		if IsWait(e) { // a wait is no item's: Waited sums it (D-060)
+			continue
+		}
 		row := by[e.Item]
 		if row == nil {
 			row = &Row{Item: e.Item, Start: e.Time}
@@ -200,4 +203,25 @@ func Totals(rows []Row) Row {
 		t.Untokened += r.Untokened
 	}
 	return t
+}
+
+// WaitTotals is the time factory run waited, in all and by reason
+// (budget, refused, usage), apart from the sessions' seconds (T-032).
+type WaitTotals struct {
+	Waits    int // the wait lines, an interrupted one included
+	Seconds  float64
+	ByReason map[string]float64
+}
+
+// Waited sums the wait lines' seconds.
+func Waited(entries []Entry) WaitTotals {
+	w := WaitTotals{ByReason: map[string]float64{}}
+	for _, e := range entries {
+		if IsWait(e) {
+			w.Waits++
+			w.Seconds += e.Seconds
+			w.ByReason[e.Wait.Reason] += e.Seconds
+		}
+	}
+	return w
 }

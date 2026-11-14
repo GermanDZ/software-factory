@@ -18,6 +18,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -26,8 +27,10 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -198,7 +201,11 @@ func run(args []string) error {
 		if err := withPlugin(r); err != nil {
 			return err
 		}
-		res, err := r.Run(*max, *budget)
+		// Ctrl-C or a kill ends the run before any further session: during
+		// a wait at once, during a session once it ends (T-032).
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		res, err := r.Run(ctx, *max, *budget)
 		if rerr := report(res); err == nil {
 			err = rerr
 		}
@@ -211,13 +218,21 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return print(*asJSON, e.Adapter.Base, []state.State{s})
+		return print(*asJSON, e.Adapter.Base, []state.State{s}, nil)
 	case "status":
 		// Ready and blocked items are the roadmap's business; status shows
 		// what is in flight, and what waits on the owner (an item that does
 		// not parse among them), unless --all.
 		all := len(rest) > 1 && rest[1] == "--all"
 		list, err := e.All(all)
+		if err != nil {
+			return err
+		}
+		open := list // the queue is every open item, whatever the filter shows
+		if !all {
+			open = nil
+		}
+		est, err := estimates(r, e, open)
 		if err != nil {
 			return err
 		}
@@ -231,7 +246,7 @@ func run(args []string) error {
 			}
 			list = kept
 		}
-		return print(*asJSON, e.Adapter.Base, list)
+		return print(*asJSON, e.Adapter.Base, list, est)
 	case "brief":
 		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
 		step := bf.String("step", "", "the step to brief (default: the item's next)")
@@ -267,7 +282,7 @@ func run(args []string) error {
 			return fmt.Errorf("no item or decision is ready")
 		}
 		if *asJSON {
-			return print(true, e.Adapter.Base, []state.State{*s})
+			return print(true, e.Adapter.Base, []state.State{*s}, nil)
 		}
 		fmt.Println(s.ID) // bare, for $(factory next)
 		return nil
@@ -364,7 +379,7 @@ func logCmd(r *runner.Runner, o logOpts) error {
 		_, err = io.Copy(os.Stdout, in)
 		return err
 	}
-	rows, err := logRows(r)
+	rows, waited, err := logRows(r)
 	if err != nil {
 		return err
 	}
@@ -373,7 +388,7 @@ func logCmd(r *runner.Runner, o logOpts) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
 	}
-	return logReport(os.Stdout, rows)
+	return logReport(os.Stdout, rows, waited)
 }
 
 // openLog opens the run log; a clone that has run no session has no log,
@@ -395,24 +410,27 @@ func openLog(r *runner.Runner) (in io.Reader, path string, closeLog func(), err 
 
 // logRows reads the run log into the report's rows, one per item, noting
 // on stderr the lines it could not read.
-func logRows(r *runner.Runner) ([]runner.Row, error) {
+// The wait lines factory run wrote form no row; their time is waited.
+func logRows(r *runner.Runner) ([]runner.Row, runner.WaitTotals, error) {
 	in, p, closeLog, err := openLog(r)
 	if err != nil {
-		return nil, err
+		return nil, runner.WaitTotals{}, err
 	}
 	defer closeLog()
 	entries, skipped, err := runner.ReadLog(in)
 	if err != nil {
-		return nil, err
+		return nil, runner.WaitTotals{}, err
 	}
 	if skipped > 0 {
 		fmt.Fprintf(os.Stderr, "factory: skipped %d unreadable lines in %s\n", skipped, p)
 	}
-	return runner.Report(entries), nil
+	return runner.Report(entries), runner.Waited(entries), nil
 }
 
 // logReport prints the run log report's table to out, as factory log does.
-func logReport(out io.Writer, rows []runner.Row) error {
+// Under the table, the time factory run waited, apart from the sessions'
+// seconds, when it waited at all (T-032, D-060).
+func logReport(out io.Writer, rows []runner.Row, waited runner.WaitTotals) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tREFUSED\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
 	partial := false
@@ -431,6 +449,11 @@ func logReport(out io.Writer, rows []runner.Row) error {
 	}
 	if partial {
 		fmt.Fprintln(out, "* the sum leaves out sessions logged before tokens were recorded, or that reported none")
+	}
+	if waited.Waits > 0 {
+		d := func(s float64) string { return time.Duration(s * float64(time.Second)).Round(time.Second).String() }
+		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s)\n", d(waited.Seconds),
+			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]))
 	}
 	return nil
 }
@@ -561,19 +584,70 @@ func printTools(asJSON bool, list []tools.Listed) error {
 	return w.Flush()
 }
 
-func print(asJSON bool, base string, list []state.State) error {
+// estimates are status's estimated cost and due date per open item, from
+// this clone's run log, the queue's order and the adapter's budgets
+// (T-032, D-062); an empty map with no run log, so every one reads "-".
+// The run log is read, never written, and no state is derived from it.
+// open is every open item, or nil to read them.
+func estimates(r *runner.Runner, e *state.Engine, open []state.State) (map[string]*runner.ItemEstimate, error) {
+	entries, err := r.ReadLogFile()
+	if err != nil || len(entries) == 0 {
+		return map[string]*runner.ItemEstimate{}, err
+	}
+	if open == nil {
+		if open, err = e.All(false); err != nil {
+			return nil, err
+		}
+	}
+	return runner.Estimates(entries, open, runner.KindsOf(e), e.Adapter, time.Now()), nil
+}
+
+// statusRow is a state with its estimate, for status --json.
+type statusRow struct {
+	state.State
+	Estimate *runner.ItemEstimate `json:"estimate,omitempty"`
+}
+
+// print prints the states, as a table or JSON. est, when not nil, adds
+// each row's estimate: COST and DUE columns, and an estimate in --json
+// (status, T-032).
+func print(asJSON bool, base string, list []state.State, est map[string]*runner.ItemEstimate) error {
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
+		if est != nil && len(list) > 0 {
+			rows := make([]statusRow, len(list))
+			for i, s := range list {
+				rows[i] = statusRow{s, est[s.ID]}
+			}
+			if len(rows) == 1 {
+				return enc.Encode(rows[0])
+			}
+			return enc.Encode(rows)
+		}
 		if len(list) == 1 {
 			return enc.Encode(list[0])
 		}
 		return enc.Encode(list)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tDETAIL")
+	if est != nil {
+		fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tCOST\tDUE\tDETAIL")
+	} else {
+		fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tDETAIL")
+	}
 	for _, s := range list {
+		cols := ""
 		var detail []string
+		if est != nil {
+			cols = "-\t-\t"
+			if x := est[s.ID]; x != nil {
+				cols = fmt.Sprintf("$%.2f\t%s\t", x.CostUSD, x.Due.Local().Format("2006-01-02T15:04"))
+				if len(x.AllKinds) > 0 {
+					detail = append(detail, "estimate from all kinds: "+strings.Join(x.AllKinds, ","))
+				}
+			}
+		}
 		if len(s.Missing) > 0 {
 			detail = append(detail, "unnamed: "+strings.Join(s.Missing, ","))
 		}
@@ -591,7 +665,7 @@ func print(asJSON bool, base string, list []state.State) error {
 			detail = append(detail, fmt.Sprintf("gate ran %d %s behind %s", s.GateBehind, unit, adapter.Short(base)))
 		}
 		detail = append(detail, s.Notes...)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.State, s.Next, s.Branch, strings.Join(detail, "; "))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s%s\n", s.ID, s.State, s.Next, s.Branch, cols, strings.Join(detail, "; "))
 	}
 	return w.Flush()
 }
@@ -628,12 +702,12 @@ func outcomeForge(a *adapter.Adapter, repo string, offline bool) outcome.Forge {
 // a note in the outcomes text, so the session knows the half it lacks.
 func retroReports(r *runner.Runner, e *state.Engine, forge outcome.Forge) (runner.Reports, error) {
 	var rep runner.Reports
-	logs, err := logRows(r)
+	logs, waited, err := logRows(r)
 	if err != nil {
 		return rep, err
 	}
 	var lb, ob strings.Builder
-	if err := logReport(&lb, logs); err != nil {
+	if err := logReport(&lb, logs, waited); err != nil {
 		return rep, err
 	}
 	outs, err := outcomeRows(e, forge, &ob)

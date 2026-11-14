@@ -64,6 +64,23 @@ type Adapter struct {
 	// sf-build) for factory step, run and file (D-006 §3, D-040). A skill
 	// run by hand keeps its frontmatter.
 	Models map[string]ModelOverride `yaml:"models"`
+	// Budget paces factory run: it waits instead of starting a session
+	// the budget has no room for (T-032, D-054 §5). Zero or absent means
+	// no limit.
+	Budget Budget `yaml:"budget"`
+}
+
+// Budget is what factory run paces itself to. HourlyUSD and DailyUSD bound
+// the run log's cost over the last 60 minutes and the last 24 hours;
+// BlockUSD and WeeklyUSD bound the account's usage as UsageCommand reports
+// it (the active 5-hour block, the blocks that started in the last 7 days),
+// and UsageCommand runs only when one of them is set (T-032).
+type Budget struct {
+	HourlyUSD    float64 `yaml:"hourly_usd"`
+	DailyUSD     float64 `yaml:"daily_usd"`
+	BlockUSD     float64 `yaml:"block_usd"`
+	WeeklyUSD    float64 `yaml:"weekly_usd"`
+	UsageCommand string  `yaml:"usage_command"`
 }
 
 // ModelOverride is one step's entry in models:. An empty field keeps the

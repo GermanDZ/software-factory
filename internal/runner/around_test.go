@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -204,7 +205,7 @@ func TestBeforeTools(t *testing.T) {
 
 	t.Run("a failing before tool under factory run skips the item and the run goes on", func(t *testing.T) {
 		x := aroundRepo(t, map[string]string{"claim": "exit 3"}, []string{"claim"}, nil)
-		out, err := x.r.Run(5, 0)
+		out, err := x.r.Run(context.Background(), 5, 0)
 		if err != nil {
 			t.Fatalf("run ended on the tool's failure: %v", err)
 		}
