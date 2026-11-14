@@ -1,6 +1,6 @@
 ## Summary
 
-`factory log` now counts sessions the API refused apart (REFUSED column, `refused` in `--json`) and leaves them out of STEPS, FIRST and RETRIES; the run log entry carries `api_error`. The tests judge passed at af583dc and no code commit outside `docs/work-items` follows it, so `/code-review` and the acceptance reviewer were not run again. The gate passed at 979a588 after the base merge, smoke included.
+`factory log` now counts sessions the API refused apart (REFUSED column, `refused` in `--json`) and leaves them out of STEPS, FIRST and RETRIES; the run log entry carries `api_error`. The tests judge passed at f51e321 and no commit of the branch outside `docs/work-items` follows it, so `/code-review` and the acceptance reviewer were not run again. The gate passed at 6e08a03 after the base merge, smoke included.
 
 Test plan: `factory gate BUG-013` (`make check`, `make smoke`), `factory evidence BUG-013`.
 
