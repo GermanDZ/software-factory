@@ -1,3 +1,11 @@
+# Ship notes
+
+The tests judge passed this head (verdict sha 1428e49); no commit outside `docs/work-items` since, so `/code-review` and the acceptance reviewer were not run again here. The judge's findings: none.
+
+Test plan run: `factory gate T-034` (`make check` and `make smoke`, both pass at 0d2c841).
+
+Gotchas: a bare `inbox:` in the adapter is off; `inbox: {}` is on (docs/gotchas.md).
+
 ## Not checked
 
 - The real GitHub API: `gh api --paginate repos/{owner}/{repo}/issues` and the comments endpoints are answered by fake `gh` scripts shaped after GitHub's documentation; no test talks to GitHub, and the plan forbids opening a real issue to test (a real filing spends money and pushes).
