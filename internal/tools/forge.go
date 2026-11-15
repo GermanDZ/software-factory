@@ -18,6 +18,10 @@ type Shipment struct {
 	Draft                     bool
 	SHA                       string
 	Gate                      GateStatus
+	// ID is the item shipped, and Issue its issue: (0 for none), which
+	// the github forge comments once (T-034, D-068).
+	ID    string
+	Issue int
 }
 
 // Forge is the write side of where pull requests live (D-021 §6): Prepare
@@ -78,6 +82,12 @@ func (g github) Publish(s Shipment) (string, error) {
 	}
 	if err := g.postStatus(s.SHA, s.Gate); err != nil {
 		return where, fmt.Errorf("the pull request is in place (%s), but posting the factory/gate status on %s failed: %w", where, short7(s.SHA), err)
+	}
+	if s.Issue > 0 {
+		marker := shippedMarker(s.ID)
+		if err := (Issues{g}).CommentOnce(s.Issue, marker, marker+"\nShipped in "+where+"."); err != nil {
+			return where, fmt.Errorf("the pull request is in place (%s), but commenting issue #%d failed: %w", where, s.Issue, err)
+		}
 	}
 	return where, nil
 }

@@ -7,7 +7,7 @@
 {{range .Notes}}<p class="note">{{.}}</p>{{end}}
 {{if .Paused}}<p class="note">The run is paused: {{.Paused.Since}}</p><form method="post" action="/resume"><button>resume the run</button></form>
 {{else}}<form method="post" action="/pause"><button>pause the run</button> (commits to the base; factory run starts no session until resume)</form>{{end}}
-<form method="post" action="/request"><label>New request: <input name="sentence" size="80" required></label> <button>file it</button> (runs factory file and waits for its session)</form>
+<form method="post" action="/request"><label>New request: <input name="sentence" size="80" required></label> <button>file it</button> (opens a GitHub issue for the inbox to file when the adapter has <code>inbox:</code>; otherwise runs factory file and waits for its session)</form>
 <h2>Running now</h2>
 {{if .Running}}<table><tr><th>item</th><th>step</th><th>model</th><th>since</th><th>pid</th></tr>
 {{range .Running}}<tr><td>{{.Item}}</td><td>{{.Step}}</td><td>{{.Model}}</td><td>{{when .Time}}</td><td>{{.PID}}</td></tr>{{end}}</table>

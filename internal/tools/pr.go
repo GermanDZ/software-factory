@@ -93,6 +93,11 @@ func (pr) Run(env Env) error {
 	}
 	mine = append(mine, "- CI on the forge: not read by the factory")
 	notChecked = append(mine, notChecked...)
+	if ev.Issue > 0 {
+		// Fixed text, so shipped.md stays the same across runs; GitHub
+		// closes the issue when the pull request merges (D-068).
+		body += fmt.Sprintf("Closes #%d\n\n", ev.Issue)
+	}
 	body += "## Decisions\n\n" + decisionsText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
 
 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
@@ -104,6 +109,8 @@ func (pr) Run(env Env) error {
 		Draft:  !gateOK || !smokeOK || !testsOK || ev.NotPassing() > 0,
 		SHA:    head,
 		Gate:   status,
+		ID:     id,
+		Issue:  ev.Issue,
 	}
 	if err := forge.Prepare(s); err != nil {
 		return err

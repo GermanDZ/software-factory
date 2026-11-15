@@ -35,6 +35,9 @@ type Item struct {
 	// adapter's read_first: paths or path#heading sections (T-021, D-027 §5).
 	// Not a step's reads, which names parts of the brief.
 	Reads []string `yaml:"reads"`
+	// Issue is the forge issue the item was filed from, 0 for none: the
+	// inbox reads it to file an issue once, and pr closes it (T-034).
+	Issue int `yaml:"issue,omitempty"`
 }
 
 // ACRe finds a criterion's AC-n id at the start of its acceptance line.

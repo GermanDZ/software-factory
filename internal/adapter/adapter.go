@@ -68,6 +68,53 @@ type Adapter struct {
 	// the budget has no room for (T-032, D-054 §5). Zero or absent means
 	// no limit.
 	Budget Budget `yaml:"budget"`
+	// Inbox files the repository's open GitHub issues as items (T-034,
+	// D-054 §3). nil, a bare `inbox:` included, is off; `inbox: {}` is on.
+	Inbox *Inbox `yaml:"inbox"`
+}
+
+// InboxAuthors are the GitHub author associations the inbox files by
+// default and the most it ever files: the repository's owner, members and
+// collaborators, who can already push what sessions read.
+var InboxAuthors = []string{"OWNER", "MEMBER", "COLLABORATOR"}
+
+// Inbox is which open issues factory inbox files: those whose author's
+// association is in Authors (default InboxAuthors, which it can only
+// narrow) and, when Label is set, that carry it.
+type Inbox struct {
+	Label   string   `yaml:"label"`
+	Authors []string `yaml:"authors"`
+}
+
+// Allowed is the inbox's author associations, upper-cased, and the ones it
+// drops because they would widen InboxAuthors.
+func (in *Inbox) Allowed() (allowed, dropped []string) {
+	if in == nil || len(in.Authors) == 0 {
+		return slices.Clone(InboxAuthors), nil
+	}
+	for _, a := range in.Authors {
+		u := strings.ToUpper(strings.TrimSpace(a))
+		if slices.Contains(InboxAuthors, u) {
+			if !slices.Contains(allowed, u) {
+				allowed = append(allowed, u)
+			}
+		} else {
+			dropped = append(dropped, a)
+		}
+	}
+	return allowed, dropped
+}
+
+// InboxOff says why the inbox does not run on this adapter: forge none,
+// or no inbox: at all; "" when it runs.
+func (a *Adapter) InboxOff() string {
+	switch {
+	case a.Forge == "none":
+		return "forge none"
+	case a.Inbox == nil:
+		return "no inbox: in the adapter"
+	}
+	return ""
 }
 
 // Budget is what factory run paces itself to. HourlyUSD and DailyUSD bound

@@ -605,7 +605,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	backoff := time.Duration(0)
 	usageNoted := false // a usage command that failed is noted once per run
 	var blockEnd time.Time
-	fetchNoted := false // a fetch that failed is noted once per run
+	fetchNoted := false          // a fetch that failed is noted once per run
+	inboxNoted := false          // issues that could not be read are noted once per run
+	skipIssues := map[int]bool{} // issues whose filing was stuck this run
 	for steps < max {
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -621,6 +623,22 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if len(out) == 0 { // before the first pick: a refused adapter picks nothing
 			if err := r.checkModels(e.Adapter); err != nil {
 				return out, err
+			}
+		}
+		if again == "" && e.Adapter.InboxOff() == "" {
+			// The inbox before each pick: at most one issue filed per
+			// pass, a step toward max and budget like any other (D-069).
+			filed, res, err := r.inboxStep(ctx, e, skipIssues, &inboxNoted)
+			if err != nil {
+				return out, err
+			}
+			if res != nil {
+				out = append(out, *res)
+				spent += res.CostUSD
+				steps++
+			}
+			if filed {
+				continue // the new item is picked by order: like any other
 			}
 		}
 		id := again
@@ -873,18 +891,50 @@ func (r *Runner) Inception(input string) error {
 // that does not parse leaves it stuck. One line in the run log; no retry,
 // as inception (D-035).
 func (r *Runner) File(text string) (string, error) {
+	f, err := r.file(text)
+	if err != nil {
+		return "", err
+	}
+	if f.err != nil {
+		f.entry.Outcome, f.entry.Error = "stuck", strings.TrimSpace(f.entry.Error+" "+f.err.Error())
+		r.record(f.entry)
+		return "", fmt.Errorf("filing did not leave a new item: %w", f.err)
+	}
+	r.recordFiled(f)
+	return f.id, nil
+}
+
+// filing is what one sf-item session left: the id it filed and the state
+// that reads, or why none (err); the session; and its run log entry, not
+// yet recorded.
+type filing struct {
+	id, reached string
+	sess        *Session
+	entry       Entry
+	err         error
+}
+
+func (r *Runner) recordFiled(f filing) {
+	f.entry.Item, f.entry.Outcome, f.entry.Reached = f.id, "advanced", f.reached
+	r.record(f.entry)
+	r.logf("%s filed, %s ($%.2f, %d turns)", f.id, f.reached, f.entry.CostUSD, f.entry.Turns)
+}
+
+// file runs the filing session and reads what it left. An error returned
+// is one before any session, which logs nothing.
+func (r *Runner) file(text string) (filing, error) {
 	// Fetch first, so ids pushed since the last fetch are known before the
 	// session runs and are not mistaken for its filing.
 	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
-		return "", err
+		return filing{}, err
 	}
 	e, err := r.Engine()
 	if err != nil {
-		return "", err
+		return filing{}, err
 	}
 	st, prompt, err := brief.Project(e, "item", text)
 	if err != nil {
-		return "", err
+		return filing{}, err
 	}
 	known := map[string]bool{}
 	for id := range e.Items {
@@ -907,16 +957,11 @@ func (r *Runner) File(text string) (string, error) {
 		r.logf("filing: the session ended: %v", runErr)
 	}
 	id, reached, err := r.filed(known)
-	if err != nil {
-		entry.Outcome, entry.Error = "stuck", strings.TrimSpace(entry.Error+" "+err.Error())
-		r.record(entry)
-		return "", fmt.Errorf("filing did not leave a new item: %w", err)
-	}
-	entry.Item, entry.Outcome, entry.Reached = id, "advanced", reached
-	r.record(entry)
-	r.logf("%s filed, %s ($%.2f, %d turns)", id, reached, entry.CostUSD, entry.Turns)
-	return id, nil
+	return filing{id: id, reached: reached, sess: sess, entry: entry, err: err}, nil
 }
+
+// errNoNewItem is filed's answer when a filing session left no item at all.
+var errNoNewItem = errors.New("no new item")
 
 // filed finds the one item a filing session left that known lacks, on the
 // base or on a pushed branch named after it, and the state it reads.
@@ -941,7 +986,7 @@ func (r *Runner) filed(known map[string]bool) (id, reached string, err error) {
 	}
 	slices.Sort(news)
 	if len(news) == 0 {
-		return "", "", fmt.Errorf("no new item on %s or a branch named after one", adapter.Short(e.Adapter.Base))
+		return "", "", fmt.Errorf("%w on %s or a branch named after one", errNoNewItem, adapter.Short(e.Adapter.Base))
 	}
 	var why []string
 	for _, id := range news {
@@ -1189,4 +1234,55 @@ func (r *Runner) checkModels(a *adapter.Adapter) error {
 		return fmt.Errorf("no session started: %w", err)
 	}
 	return nil
+}
+
+// inboxStep is factory run's inbox pass: it reads the open issues and
+// files the first one no item names, after waiting for room in the budget
+// windows for a filing's median cost. filed says a filing session ran (the
+// loop goes round again, waits included); res is its row. A failure to
+// read the issues is printed and logged once per run, and the run goes on
+// with the items it has (T-034 AC-4, D-069).
+func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[int]bool, noted *bool) (filed bool, res *Result, err error) {
+	_, todo, forge, err := r.inboxScan(e)
+	if err != nil {
+		if !*noted {
+			*noted = true
+			r.logf("inbox: issues not read (%s)", firstLine(err.Error()))
+			r.record(Entry{Time: r.now(), Item: "-", Step: "inbox", Outcome: "stuck", Error: err.Error()})
+		}
+		return false, nil, nil
+	}
+	var is *tools.Issue
+	for i := range todo {
+		if !skipIssues[todo[i].Number] {
+			is = &todo[i]
+			break
+		}
+	}
+	if is == nil {
+		return false, nil, nil
+	}
+	if b := budgetFor(e.Adapter); b.HourlyUSD > 0 || b.DailyUSD > 0 {
+		entries, err := r.readLog()
+		if err != nil {
+			return false, nil, err
+		}
+		need, _, _, _ := NewMedians(entries, kindsOf(e)).Of("", "item")
+		if at, why := windowOpen(entries, r.now(), need, b); at.After(r.now()) {
+			if err := r.wait(ctx, WaitBudget, why, at); err != nil {
+				return false, nil, err
+			}
+			return true, nil, nil // read the windows and the issues again
+		}
+	}
+	line := r.fileIssue(forge, *is)
+	r.logf("inbox: %s", line)
+	if line.Stuck() {
+		skipIssues[is.Number] = true
+	}
+	item := line.ID
+	if item == "" {
+		item = "-"
+	}
+	return true, &Result{Item: item, Step: "sf-item", Advanced: line.Status == "filed" || line.Status == "covered", Attempts: 1, CostUSD: line.cost}, nil
 }
