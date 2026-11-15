@@ -224,8 +224,8 @@ func (s *Server) overrule(e *state.Engine, r *http.Request) (string, error) {
 		return "", err
 	}
 	first, _, _ := strings.Cut(sentence, "\n")
-	if len(first) > 80 {
-		first = first[:80]
+	if r := []rune(first); len(r) > 80 {
+		first = string(r[:80]) // by character, never inside one
 	}
 	now := s.now()
 	date := now.Format("2006-01-02")

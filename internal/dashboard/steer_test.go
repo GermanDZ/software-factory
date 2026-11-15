@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/GermanDZ/software-factory/internal/state"
 )
@@ -160,6 +161,21 @@ func TestDashboardSteers(t *testing.T) {
 		}
 		if code, _ := post(t, s.Handler(), "/decisions/D-2/overrule", url.Values{"sentence": {"again"}}, nil); code != http.StatusConflict {
 			t.Errorf("overruling a superseded decision: %d, want 409", code)
+		}
+	})
+}
+
+func TestOverruleTitle(t *testing.T) {
+	t.Run("T-033 AC-4: an overrule's title cuts a long sentence at 80 characters, never inside one", func(t *testing.T) {
+		_, dir, _ := steerRepo(t)
+		s := dashServer(t, dir)
+		sentence := strings.Repeat("é", 100)
+		if code, body := post(t, s.Handler(), "/decisions/D-2/overrule", url.Values{"sentence": {sentence}}, nil); code != 200 {
+			t.Fatalf("overrule: %d %s", code, body)
+		}
+		title, _, _ := strings.Cut(sh(t, dir, "git", "show", "origin/docs/D-003-overrule-D-2:docs/decisions/D-003.md"), "\n")
+		if want := "# D-003 — overrules D-2: " + strings.Repeat("é", 80); title != want || !utf8.ValidString(title) {
+			t.Errorf("title %q, want %q", title, want)
 		}
 	})
 }
