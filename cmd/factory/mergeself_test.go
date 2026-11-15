@@ -243,3 +243,39 @@ func TestMergeSelfBranchDecisions(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeSelfShipBrief(t *testing.T) {
+	t.Run("T-035 AC-2: under merge self the ship brief says to merge with gh pr merge --merge only once the gate ran on the base's current tip and factory/gate is success", func(t *testing.T) {
+		w, _, _ := mergeShipped(t, "self", "")
+		env, _ := mergeGH(t)
+		out, errs, code := shipRun(t, w, env, "brief", "T-1", "--step", "sf-ship")
+		if code != 0 {
+			t.Fatalf("factory brief exited %d:\n%s%s", code, out, errs)
+		}
+		for _, want := range []string{"gh pr merge", "--merge", "the base's current tip", "`factory/gate` is `success`", "isDraft", "gate ran", "merge the base"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the ship brief lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "the owner does") {
+			t.Errorf("under merge self the brief says the owner merges")
+		}
+	})
+
+	t.Run("T-035 AC-8: under merge owner no item step's brief on a shipped item names gh pr merge, and the ship brief says the owner merges", func(t *testing.T) {
+		w, _, _ := mergeShipped(t, "owner", "")
+		env, _ := mergeGH(t)
+		for _, step := range []string{"sf-plan", "sf-build", "sf-judge-tests", "sf-ship", "sf-judge-owner", "sf-judge-questions", "sf-judge-spec", "sf-revise-item"} {
+			out, errs, code := shipRun(t, w, env, "brief", "T-1", "--step", step)
+			if code != 0 {
+				t.Fatalf("factory brief --step %s exited %d:\n%s%s", step, code, out, errs)
+			}
+			if strings.Contains(out, "gh pr merge") {
+				t.Errorf("under merge owner the %s brief names gh pr merge", step)
+			}
+			if step == "sf-ship" && !strings.Contains(out, "Don't merge: the owner does.") {
+				t.Errorf("the ship brief does not say the owner merges:\n%s", out)
+			}
+		}
+	})
+}

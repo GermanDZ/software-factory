@@ -997,7 +997,13 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(a.Session.MaxBudgetUSD, 'f', 2, 64))
 	}
 	for _, t := range tools {
+		if a.Merge != "self" && t == mergeDenied {
+			continue // denied below
+		}
 		args = append(args, "--allowedTools", t) // one rule per argument
+	}
+	if a.Merge != "self" {
+		args = append(args, "--disallowedTools", mergeDenied)
 	}
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
@@ -1063,8 +1069,16 @@ func sessionError(exit error, s *Session, stderr string) error {
 	return err
 }
 
-// toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
-var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
+// toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*), or to
+// a subcommand of it, e.g. Bash(gh pr merge:*), checked by its first word
+// (T-035): words of letters, digits, dot, underscore and dash, one space
+// apart.
+var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)((?: [A-Za-z0-9._-]+)*)(:\*)?\)$`)
+
+// mergeDenied is the rule passed as --disallowedTools under merge: owner, so
+// no session merges whatever else allows gh (T-035, D-071 §5); Claude
+// Code's deny wins over any allow.
+const mergeDenied = "Bash(gh pr merge:*)"
 
 // SafeCommands are the commands an adapter may allow by name: build,
 // test and version-control tools. A command outside this list is allowed
