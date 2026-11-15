@@ -38,6 +38,10 @@ func (s *Server) steer(mux *http.ServeMux) {
 // is present and is not http://127.0.0.1:<port>.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// No other site may frame the page: a click in the frame would post
+		// with the dashboard's own Origin.
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		if r.Host != s.Addr {
 			http.Error(w, "refused: Host is not "+s.Addr, http.StatusForbidden)
 			return

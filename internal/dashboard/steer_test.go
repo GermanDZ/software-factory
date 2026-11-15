@@ -244,6 +244,13 @@ func TestDashboardGuard(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("a read with another Host: %d, want 403", rec.Code)
 		}
+		for _, path := range []string{"/", "/api/state"} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:7733"+path, nil))
+			if rec.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+				t.Errorf("GET %s headers %v, want framing refused: a framed page would post with the dashboard's own Origin", path, rec.Header())
+			}
+		}
 		if code, _ := post(t, h, "/items/T-2/park", nil, func(r *http.Request) { r.Header.Del("Origin") }); code != 200 {
 			t.Errorf("a write with the right Host and no Origin: %d, want 200", code)
 		}
