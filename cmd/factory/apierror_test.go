@@ -47,8 +47,8 @@ func TestAStepTheAPIRefused(t *testing.T) {
 			Attempt                       int
 		}
 		lines := strings.Split(strings.TrimSpace(raw), "\n")
-		if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &e) != nil {
-			t.Fatalf("run log %q, want one JSON line", raw)
+		if len(lines) != 2 || !strings.Contains(lines[0], `"outcome":"started"`) || json.Unmarshal([]byte(lines[1]), &e) != nil {
+			t.Fatalf("run log %q, want a start line and one ending JSON line", raw)
 		}
 		if e.Step != "plan" || e.Attempt != 1 || e.Outcome != "stuck" || e.Session != "s7" || !strings.Contains(e.Error, "429: You've hit your 5-hour limit") {
 			t.Errorf("entry %+v, want plan attempt 1 of session s7, stuck, naming the 429", e)

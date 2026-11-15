@@ -21,6 +21,7 @@ import (
 	_ "time/tzdata" // a 429's zone reads on a machine with no zoneinfo
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // Wait is a run log line's account of one wait factory run took.
@@ -42,10 +43,83 @@ const (
 	WaitBudget  = "budget"
 	WaitRefused = "refused"
 	WaitUsage   = "usage"
+	WaitPaused  = "paused"
 )
+
+// PausedPath is the file on the base that pauses factory run: the
+// dashboard's pause commits it, its resume removes it (T-033, D-065 §5).
+const PausedPath = ".claude/factory-paused"
+
+// unpaused fetches origin and builds the engine; while the base holds
+// PausedPath it starts nothing, says so once, and fetches and reads it
+// again each minute. Once it is gone it records one wait line, reason
+// paused, for the whole pause, and returns the engine it read. A signal
+// records the line interrupted and ends the run (D-065 §5).
+func (r *Runner) unpaused(ctx context.Context, noted *bool) (*state.Engine, error) {
+	var started time.Time
+	for {
+		if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil && !*noted {
+			r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
+			*noted = true
+		}
+		e, err := r.Engine()
+		if err != nil {
+			return nil, err
+		}
+		since, paused := e.Show(e.Adapter.Base, PausedPath)
+		if !paused {
+			if !started.IsZero() {
+				ended := r.now()
+				r.record(Entry{Time: started, Item: "-", Step: "wait", Attempt: 1, Outcome: "waited", Seconds: ended.Sub(started).Seconds(),
+					Wait: &Wait{Reason: WaitPaused, Detail: "paused on " + adapter.Short(e.Adapter.Base), Started: started, Until: ended, Ended: ended}})
+			}
+			return e, nil
+		}
+		if started.IsZero() {
+			started = r.now()
+			r.logf("run paused on %s (%s); waiting for resume", adapter.Short(e.Adapter.Base), strings.TrimSpace(string(since)))
+		}
+		sleep := r.Sleep
+		if sleep == nil {
+			sleep = wallSleep
+		}
+		if err := sleep(ctx, time.Minute); err != nil {
+			ended := r.now()
+			r.record(Entry{Time: started, Item: "-", Step: "wait", Attempt: 1, Outcome: "waited", Seconds: ended.Sub(started).Seconds(),
+				Wait: &Wait{Reason: WaitPaused, Detail: "paused on " + adapter.Short(e.Adapter.Base), Started: started, Until: ended, Ended: ended, Interrupted: true}})
+			return nil, fmt.Errorf("interrupted while paused: %w", err)
+		}
+	}
+}
 
 // IsWait says whether a run log entry is a wait line, not a session's.
 func IsWait(e Entry) bool { return e.Wait != nil }
+
+// OutcomeStarted is a start line's outcome: written before the session
+// runs, matched by its ending line's item, step, attempt and time (T-033).
+const OutcomeStarted = "started"
+
+// IsStart says whether a run log entry is a start line, not an attempt's end.
+func IsStart(e Entry) bool { return e.Outcome == OutcomeStarted }
+
+// Spent is the run log's cost over (now-span, now], the sum windowOpen
+// compares with a budget.
+func Spent(entries []Entry, now time.Time, span time.Duration) float64 {
+	spent := 0.0
+	for _, e := range entries {
+		if e.Time.After(now.Add(-span)) && !e.Time.After(now) {
+			spent += e.CostUSD
+		}
+	}
+	return spent
+}
+
+// BudgetFor is the adapter's budget with the environment over it, as
+// factory run paces by it.
+func BudgetFor(a *adapter.Adapter) adapter.Budget { return budgetFor(a) }
+
+// ReadUsage runs the usage command and reads its blocks (D-058, D-061).
+func ReadUsage(ctx context.Context, command string) ([]Block, error) { return readUsage(ctx, command) }
 
 // wait prints until when and why, sleeps until then and records the wait
 // line. Interrupted, it records the line too and returns the context's
@@ -168,7 +242,7 @@ type stepRun struct {
 func stepRuns(entries []Entry) []stepRun {
 	by := map[[2]string][]Entry{}
 	for _, e := range entries {
-		if IsWait(e) || IsRefused(e) || e.Item == "-" {
+		if IsWait(e) || IsStart(e) || IsRefused(e) || e.Item == "-" {
 			continue
 		}
 		k := [2]string{e.Item, e.Step}

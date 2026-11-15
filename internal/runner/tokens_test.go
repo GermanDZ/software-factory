@@ -44,7 +44,7 @@ func runLog(t *testing.T, r *Runner) ([]string, []Entry) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := readEndedFile(p)
 	if err != nil {
 		t.Fatalf("no run log: %v", err)
 	}
@@ -53,7 +53,7 @@ func runLog(t *testing.T, r *Runner) ([]string, []Entry) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	entries, skipped, err := ReadLog(f)
+	entries, skipped, err := readEnded(f)
 	if err != nil || skipped != 0 {
 		t.Fatalf("ReadLog: %d skipped, %v", skipped, err)
 	}
