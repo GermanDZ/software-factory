@@ -511,6 +511,10 @@ func (e *Engine) Of(id string) (s State, err error) {
 	default:
 		s.State, routedNext = e.spec(&s, Claimed, ref, id)
 	}
+	var owed bool
+	if s.State, owed = e.branchDecided(&s, ref, s.State); owed {
+		routedNext = "sf-judge-owner"
+	}
 	return s, nil
 }
 

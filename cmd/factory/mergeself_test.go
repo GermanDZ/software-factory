@@ -38,9 +38,44 @@ func mergeGH(t *testing.T) (env []string, stateFile string) {
 // verdict has to name the head in the body), plus extra adapter lines.
 func mergeShipped(t *testing.T, merge, extra string) (w, wt, branch string) {
 	t.Helper()
-	w, wt, branch = shipPRRepo(t, "merge: "+merge+"\nforge: github\njudges: []\n"+extra)
+	return mergeShippedFiles(t, "merge: "+merge+"\njudges: []\n"+extra, nil)
+}
+
+// mergeShippedFiles is mergeShipped with the adapter lines given whole
+// (forge github added) and files the branch's work commit writes.
+func mergeShippedFiles(t *testing.T, lines string, onBranch map[string]string) (w, wt, branch string) {
+	t.Helper()
+	w, wt, branch = shipPRRepoFiles(t, "true", "forge: github\n"+lines, nil, onBranch)
 	toolsGit(t, wt, "push", "-q", "origin", branch)
 	return w, wt, branch
+}
+
+// mergeDecision is a proposed decision D-9 as an item's branch adds it.
+const mergeDecision = "# D-9 — Name the thing\n\n**Date**: 2026-11-15\n\n**status**: proposed\n\n**Context**: T-1 needs it.\n\n**Decision**: name it.\n"
+
+// mergeOwnerLines is an adapter under merge self that runs the owner
+// judge and no tests judge, with a decisions directory.
+const mergeOwnerLines = "merge: self\njudges: [owner]\ndecisions: docs/decisions\n"
+
+// mergeVerdict commits and pushes, on the item's branch, an owner verdict
+// for D-9 pinning its blob as the worktree holds it after status is set
+// (left alone when status is ""), as the judge does on an item's branch.
+func mergeVerdict(t *testing.T, wt, branch, status, verdict string) string {
+	t.Helper()
+	p := filepath.Join(wt, "docs/decisions/D-9.md")
+	if status != "" {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		toolsWrite(t, wt, "docs/decisions/D-9.md", strings.Replace(string(b), "**status**: proposed", "**status**: "+status, 1), 0o644)
+	}
+	blob := claimGit(wt, "hash-object", p)
+	toolsWrite(t, wt, "docs/decisions/judgments/D-9.md", "---\njudge: owner\nverdict: "+verdict+"\nsha: "+blob+"\n---\n\nReasons.\n\n- the finding\n", 0o644)
+	toolsGit(t, wt, "add", "-A")
+	toolsGit(t, wt, "commit", "-qm", "docs(T-1): owner judged D-9")
+	toolsGit(t, wt, "push", "-q", "origin", branch)
+	return blob
 }
 
 // mergeRows decodes factory's --json stream (status or next).
@@ -124,6 +159,87 @@ func TestMergeSelfShipped(t *testing.T) {
 		out, _, _ := shipRun(t, w, env, "status")
 		if strings.Contains(out, "T-1 ") {
 			t.Errorf("factory status still lists the merged T-1:\n%s", out)
+		}
+	})
+}
+
+func TestMergeSelfBranchDecisions(t *testing.T) {
+	branchD := map[string]string{"docs/decisions/D-9.md": mergeDecision}
+
+	t.Run("T-035 AC-5: a proposed decision the branch adds with no verdict reads next sf-judge-owner, its brief names the branch and the blob, and an accept verdict for the blob lets it on", func(t *testing.T) {
+		w, wt, branch := mergeShippedFiles(t, mergeOwnerLines, branchD)
+		env, _ := mergeGH(t)
+		if r := mergeRow(t, w, env, "T-1", "status"); r == nil || r["next"] != "sf-judge-owner" {
+			t.Fatalf("status row %v, want next sf-judge-owner", r)
+		}
+		blob := claimGit(w, "rev-parse", "origin/"+branch+":docs/decisions/D-9.md")
+		out, errs, code := shipRun(t, w, env, "brief", "T-1")
+		if code != 0 {
+			t.Fatalf("factory brief T-1 exited %d:\n%s%s", code, out, errs)
+		}
+		for _, want := range []string{"# sf-judge-owner T-1", "`" + branch + "`", "docs/decisions/D-9.md", blob, "Name the thing", "docs/decisions/judgments/D-9.md", "on the item's branch"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the brief lacks %q:\n%s", want, out)
+			}
+		}
+		mergeVerdict(t, wt, branch, "accepted", "accept")
+		if r := mergeRow(t, w, env, "T-1", "status"); r == nil || r["state"] != "shipped" || r["next"] != "sf-ship" {
+			t.Fatalf("after an accept verdict for the blob: %v, want shipped → sf-ship", r)
+		}
+	})
+
+	t.Run("T-035 AC-5: a current person verdict on a branch decision reads needs-person, next person, and no brief is given", func(t *testing.T) {
+		w, wt, branch := mergeShippedFiles(t, mergeOwnerLines, branchD)
+		env, _ := mergeGH(t)
+		mergeVerdict(t, wt, branch, "", "person")
+		r := mergeRow(t, w, env, "T-1", "status")
+		if r == nil || r["state"] != "needs-person" || r["next"] != "person" {
+			t.Fatalf("status row %v, want needs-person → person", r)
+		}
+		out, errs, code := shipRun(t, w, env, "brief", "T-1")
+		if code == 0 || strings.Contains(out, "gh pr merge") {
+			t.Errorf("factory brief T-1 briefed a needs-person item (exit %d):\n%s%s", code, out, errs)
+		}
+	})
+
+	t.Run("T-035 AC-1: a green pull request whose added decision has a current supersede verdict reads next sf-ship in status and next, and the engine asks the forge for no draft flag or status", func(t *testing.T) {
+		w, wt, branch := mergeShippedFiles(t, mergeOwnerLines, branchD)
+		env, _ := mergeGH(t)
+		mergeVerdict(t, wt, branch, "superseded", "supersede")
+		if r := mergeRow(t, w, env, "T-1", "status"); r == nil || r["state"] != "shipped" || r["next"] != "sf-ship" {
+			t.Fatalf("status row %v, want shipped → sf-ship", r)
+		}
+		if r := mergeRow(t, w, env, "T-1", "next"); r == nil || r["next"] != "sf-ship" {
+			t.Fatalf("factory next: %v, want T-1 → sf-ship", r)
+		}
+		var logFile string
+		for _, e := range env {
+			if strings.HasPrefix(e, "GH_LOG=") {
+				logFile = strings.TrimPrefix(e, "GH_LOG=")
+			}
+		}
+		if log := shipRead(t, logFile); strings.Contains(log, "pr view") || strings.Contains(log, "pr checks") || strings.Contains(log, "isDraft") {
+			t.Errorf("the engine read the draft flag or the checks:\n%s", log)
+		}
+	})
+
+	t.Run("T-035 AC-1: a verdict made stale by an edit to the decision after it reads next sf-judge-owner again", func(t *testing.T) {
+		w, wt, branch := mergeShippedFiles(t, mergeOwnerLines, branchD)
+		env, _ := mergeGH(t)
+		mergeVerdict(t, wt, branch, "accepted", "accept")
+		toolsWrite(t, wt, "docs/decisions/D-9.md", strings.Replace(mergeDecision, "**status**: proposed", "**status**: accepted", 1)+"\nOne more line.\n", 0o644)
+		toolsGit(t, wt, "commit", "-qam", "edit D-9")
+		toolsGit(t, wt, "push", "-q", "origin", branch)
+		if r := mergeRow(t, w, env, "T-1", "status"); r == nil || r["next"] != "sf-judge-owner" {
+			t.Fatalf("status row %v, want next sf-judge-owner", r)
+		}
+	})
+
+	t.Run("T-035 AC-5: under merge owner a branch decision routes nothing", func(t *testing.T) {
+		w, _, _ := mergeShippedFiles(t, "merge: owner\njudges: [owner]\ndecisions: docs/decisions\n", branchD)
+		env, _ := mergeGH(t)
+		if r := mergeRow(t, w, env, "T-1", "status"); r == nil || r["next"] != "merge" {
+			t.Fatalf("status row %v, want shipped → merge", r)
 		}
 	})
 }

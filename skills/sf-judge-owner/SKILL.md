@@ -75,7 +75,7 @@ sha: <the blob you took before any edit>
 Commit as `docs($0): owner judged`, and push with
 `git push -u origin docs/$0-judge`. With `forge: github`, open its pull
 request (`gh pr create --fill`); the merge is the owner's under
-`merge: owner`. Then `factory state $0` reads `judged` (or
+`merge: owner`; under `merge: self`, sf-merge merges it. Then `factory state $0` reads `judged` (or
 `needs-person`).
 
 ## An item
@@ -100,11 +100,30 @@ judge's. Commit as `docs($0): owner judged` and push. Then
 `factory state $0` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
 
+## A decision on an item's branch
+
+Under `merge: self`, a decision the item's branch adds is judged on that
+branch before the pull request merges (D-071 §3): the brief's "Branch
+decisions" part names each one owed, with its blob at the branch. Work on the
+item's branch, in its worktree, and judge every owed decision in this one
+session.
+
+Decide each as for a decision above (accept, supersede or person), then write
+`<decisions>/judgments/D-NNN.md` on the item's branch with `sha` the
+decision's blob **after your last edit**: `git hash-object <decisions>/D-NNN.md`
+once its status reads `accepted` (for a supersede, the old decision's blob
+after setting it `superseded`; for person, its blob as it is). Unlike a
+decision on the base, a pin taken before the edit is stale the moment you
+accept. Commit as `docs($0): owner judged D-NNN` and push the item's
+branch. Then `factory state $0` reads the state it had (`built`,
+`verified` or `shipped`) with a next other than sf-judge-owner, or
+`needs-person`.
+
 ## What good looks like
 
 - Every verdict gives its reasons, citing the decision's lines and the files read, and lists every file it read.
 - The verdict is person exactly when the call is one of D-054 §2's cases, named; never for scope, success measures or money, which are the judge's.
 - A supersede names what the new decision changes and why the old call does not stand; the new one reads accepted with the owner-judge line, the old one superseded.
 - An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdict.
-- The sha is the decision's blob before any edit, or for an item the subject's blob after the last edit.
+- The sha is the decision's blob before any edit (on the base; after the last edit on an item's branch), or for an item the subject's blob after the last edit.
 - The judge reads only what this brief names, opening another file only when a citation calls for it, and says so in the verdict.

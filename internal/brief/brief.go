@@ -197,6 +197,23 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
 	}
 
+	if st.Skill == "sf-judge-owner" {
+		var owed []state.BranchDecision
+		for _, d := range e.BranchDecisions(ref) {
+			if d.Owed() {
+				owed = append(owed, d)
+			}
+		}
+		if len(owed) > 0 {
+			fmt.Fprintf(&b, "\n## Branch decisions\n\nThe decisions `%s` adds that the owner judge owes, judged on the item's branch (`%s`, at `%s`): write each verdict there, its `sha` the blob after your last edit (D-071 §3).\n", branch, branch, ref)
+			for _, d := range owed {
+				text, _ := e.Show(ref, d.Path)
+				fmt.Fprintf(&b, "\n### %s (`%s`, blob `%s` at the branch)\n\nVerdict: `%s/judgments/%s.md` on the item's branch.\n\n%s\n", d.ID, d.Path, d.Blob, e.DecisionsDir(), d.ID, fence(text))
+			}
+		}
+		mark("branch decisions")
+	}
+
 	if wants(st, "item") {
 		fmt.Fprintf(&b, "\n## The item (`%s/%s.md` at `%s`)\n\n%s\n", a.ItemsDir, id, ref, fence(itemText))
 	}

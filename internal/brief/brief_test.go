@@ -108,7 +108,7 @@ func TestBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(b.Text, "this step starts from built, verified or conflicted: check") || !strings.Contains(b.Text, "Don't merge: the owner does.") {
+		if !strings.Contains(b.Text, "this step starts from built, verified, conflicted or shipped: check") || !strings.Contains(b.Text, "Don't merge: the owner does.") {
 			t.Errorf("no warning or merge rule:\n%s", b.Text)
 		}
 	})
