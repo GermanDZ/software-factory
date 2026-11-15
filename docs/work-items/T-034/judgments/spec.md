@@ -1,18 +1,17 @@
 ---
 judge: spec
-verdict: fail
-sha: 84df6fcfed7f4dddfc9f60bcd56ea600f8a564e5
+verdict: pass
+sha: 40dca066fe2c82b04b3c7e7122fbb1c858648fdc
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-3; AC-1 |
-| 2 one session's worth | yes | Notes, Size: AC-1 to AC-3, then AC-4 and AC-5, or AC-5 as a follow-up on T-033 |
-| 3 scope in and out | yes | Scope, "Not in scope" |
-| 4 no open call | yes | Notes: two owner questions with recommendations, four draft decisions; the D-035 supersession is named in Scope |
-| 5 within the vision | yes | vision "In scope": GitHub as a forge; D-054 §3 accepted the inbox |
+| 1 testable from outside | yes | AC-1 to AC-5: `factory inbox` output, the filed item's `issue:` on its pushed branch, the pull request's body and the issue's comments (a fake `gh`), the run log line, the issue the dashboard opens; AC-3 now tests the `Closes #<N>` line, not GitHub's close, and AC-1 now covers an issue an existing item covers |
+| 2 one session's worth | yes | Notes, Size: AC-1 to AC-3 first, AC-4 and AC-5 second, or AC-5 as a follow-up on T-033 |
+| 3 scope in and out | yes | Scope, and its "Not in scope" line |
+| 4 no open call | yes | Notes: two owner questions (safety, privacy) with recommendations for the questions judge; four draft decisions (close by `Closes`, one comment by marker, the session's input, covered issues); the D-035 supersession is named in Scope |
+| 5 within the vision | yes | vision "In scope": GitHub as a forge; D-054 §3 accepted the inbox; Scope updates the vision's "Requests" wording |
 
-## Findings
+## Notes
 
-- 1 testable from outside, AC-3: "Once the pull request merges, the issue reads closed" is GitHub's behaviour on merge, not the factory's (the item's own Scope says "Closing is GitHub's ... the engine does not watch merges for it"), and no test of the factory can reach it without a real merge on github.com; drop that sentence, or restate it as the factory's outcome already named earlier in AC-3 ("the pull request's body holds `Closes #<N>`, so GitHub closes the issue on merge") and leave the close itself to the Scope line.
-- 1 testable from outside, AC-1: the re-run outcome for an issue `sf-item` judged already covered (it files nothing) is in no criterion, so nothing tests that the inbox stops starting a session for it on every pass (the Notes' `factory:covered` draft decision); add to AC-1: "an issue for which the filing session files nothing, because an existing item covers it, is printed with that item's id and, run again, starts no session", leaving the mechanism (a marker comment, or `issue:` written into the covering item) to the plan as the Notes already say.
+T-033 still reads `status: pending` on `origin/main`, so `depends_on: [T-033]` holds this item until it ships. The item already allows for that: the plan may drop the dependency and move AC-5 to T-033.
