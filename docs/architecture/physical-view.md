@@ -59,6 +59,7 @@ flowchart LR
 - **The adapter is repository content.** Any merged branch can change `.claude/factory.yml`, so it cannot widen what a session may do: the permission mode must be one Claude Code supervises, and `allowed_tools` may only name scoped rules for commands on `runner.SafeCommands` (make, go, gofmt, git, npm, cargo, mvn, gradle, ls, cat, grep, mkdir). Anything wider is the operator's flag, `--allow-cmd`.
 - **A tool override is repository content run by `factory <tool> <ID>`**, which the operator or a session runs, or the runner when a step lists its name in `before:` or `after:` (T-014, D-047). The step library, which is the engine's, chooses which names run and when; the repository chooses only what a name runs, as it chooses its `commands:` (D-012 §10). The state function never runs one (D-001). A session's brief shows the override's own command, so Claude Code's permission check sees what runs. Values the repository does not control line by line (a pushed branch's name) reach the line only through a safe character set, else the run is refused; through `FACTORY_*` they are data (D-012).
 - **The operator is whoever runs `factory`.** Flags and environment (`--allow-cmd`, `FACTORY_PLUGIN_DIR`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CONFIG_DIR`, the `factory-tool-*` on `PATH`) and their home directory's Claude Code install are theirs and never read from the repository; nor is the plugin's location. A brief never names a path tool's file, only `factory <name> <ID>`, so it stays the same on every machine.
+- **`factory dashboard` runs with the operator's git and `gh` credentials** (T-033, D-065 §1). It listens on `127.0.0.1` only and answers 403 to any request whose `Host` is not `127.0.0.1:<port>` and to any write whose `Origin` is present and is not `http://127.0.0.1:<port>`, before anything runs, and forbids framing on every response, so another site's page cannot post to it, frame it, nor read it by DNS rebinding. Its writes are a branch and a pull request each (park, priority, overrule) or a commit to the base (pause, resume); never a store of its own.
 - **The owner merges.** With `merge: owner` (this repository, D-004) no session merges; with `merge: self` a session merges only green work, and Claude Code's permission check still applies.
 - **Sessions spend money.** Every session is bounded by its budget, every step by its retries, every run by `--max` and `--budget`.
 
@@ -75,7 +76,7 @@ flowchart LR
 ### Deployment invariants a change must not break
 
 - **Nothing is vendored.** An adopting repository holds only its adapter; the process ships as the plugin.
-- **No server, no database.** The factory is a CLI and files in git; the run log lives in the git directory.
+- **No hosted server, no database.** The factory is a CLI and files in git; the run log lives in the git directory. The one server is `factory dashboard`, local (`127.0.0.1` only) and stateless: every request reads git, the run log and the forge again (D-054 §4, D-064).
 - **The operator, not the repository, widens permissions.**
 - **Works offline for reading.** `status --offline` and `forge: none` must keep working without the forge. `log --outcomes` too: offline it reads rework from git and prints dashes for what only the forge knows.
 

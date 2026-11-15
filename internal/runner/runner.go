@@ -197,6 +197,9 @@ type Entry struct {
 	// Wait: set only on a wait line (item "-", step "wait"), what
 	// factory run waited for (T-032).
 	Wait *Wait `json:"wait,omitempty"`
+	// PID: set only on a start line (outcome "started"), the factory
+	// process that started the session (T-033, D-064 §2).
+	PID int `json:"pid,omitempty"`
 }
 
 // ToolRun is one before or after tool the runner ran.
@@ -350,7 +353,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	var sessionTokens *Tokens // the session's cumulative token sums, as last reported
 	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, from, attempt, wt)
-		start := time.Now()
+		start := time.Now().Round(0)
+		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
+			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
 		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
 		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
@@ -600,6 +605,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	backoff := time.Duration(0)
 	usageNoted := false // a usage command that failed is noted once per run
 	var blockEnd time.Time
+	fetchNoted := false // a fetch that failed is noted once per run
 	for steps < max {
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -608,7 +614,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			r.logf("budget of $%.2f spent", budget)
 			break
 		}
-		e, err := r.Engine()
+		e, err := r.unpaused(ctx, &fetchNoted)
 		if err != nil {
 			return out, err
 		}

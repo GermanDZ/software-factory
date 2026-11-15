@@ -36,6 +36,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/dashboard"
 	"github.com/GermanDZ/software-factory/internal/outcome"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
@@ -51,7 +52,7 @@ func main() {
 
 // commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "retro", "log", "tools", "version"}
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "retro", "log", "tools", "version", "dashboard"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -191,6 +192,30 @@ func run(args []string) error {
 		}
 		fmt.Println(id)
 		return nil
+	case "dashboard":
+		df := flag.NewFlagSet("dashboard", flag.ContinueOnError)
+		port := df.Int("port", 7733, "the port on 127.0.0.1 (0 picks a free one)")
+		if err := df.Parse(rest[1:]); err != nil {
+			return err
+		}
+		if df.NArg() != 0 {
+			return fmt.Errorf("usage: factory dashboard [--port N]")
+		}
+		if err := withPlugin(r); err != nil { // only a new request starts a session
+			fmt.Fprintf(os.Stderr, "factory: %v; a new request from the page will fail\n", err)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		d := &dashboard.Server{Engine: r.Engine, Runner: r, Fetch: func() error {
+			cmd := exec.Command("git", "fetch", "--quiet", "--prune", "origin")
+			cmd.Dir = *repo
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}}
+		return d.Serve(ctx, *port, os.Stderr)
 	case "run":
 		rf := flag.NewFlagSet("run", flag.ContinueOnError)
 		max := rf.Int("max", 20, "the most steps to run")
@@ -452,8 +477,12 @@ func logReport(out io.Writer, rows []runner.Row, waited runner.WaitTotals) error
 	}
 	if waited.Waits > 0 {
 		d := func(s float64) string { return time.Duration(s * float64(time.Second)).Round(time.Second).String() }
-		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s)\n", d(waited.Seconds),
-			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]))
+		paused := ""
+		if p := waited.ByReason[runner.WaitPaused]; p > 0 { // only a paused run says it (T-033)
+			paused = ", paused " + d(p)
+		}
+		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s%s)\n", d(waited.Seconds),
+			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]), paused)
 	}
 	return nil
 }
@@ -591,21 +620,10 @@ func printTools(asJSON bool, list []tools.Listed) error {
 // open is every open item, or nil to read them.
 func estimates(r *runner.Runner, e *state.Engine, open []state.State) (map[string]*runner.ItemEstimate, error) {
 	entries, err := r.ReadLogFile()
-	if err != nil || len(entries) == 0 {
+	if err != nil {
 		return map[string]*runner.ItemEstimate{}, err
 	}
-	if open == nil {
-		if open, err = e.All(false); err != nil {
-			return nil, err
-		}
-	}
-	return runner.Estimates(entries, open, runner.KindsOf(e), e.Adapter, time.Now()), nil
-}
-
-// statusRow is a state with its estimate, for status --json.
-type statusRow struct {
-	state.State
-	Estimate *runner.ItemEstimate `json:"estimate,omitempty"`
+	return runner.StatusEstimates(entries, e, open, time.Now())
 }
 
 // print prints the states, as a table or JSON. est, when not nil, adds
@@ -616,9 +634,9 @@ func print(asJSON bool, base string, list []state.State, est map[string]*runner.
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if est != nil && len(list) > 0 {
-			rows := make([]statusRow, len(list))
+			rows := make([]runner.StatusRow, len(list))
 			for i, s := range list {
-				rows[i] = statusRow{s, est[s.ID]}
+				rows[i] = runner.StatusRow{State: s, Estimate: est[s.ID]}
 			}
 			if len(rows) == 1 {
 				return enc.Encode(rows[0])

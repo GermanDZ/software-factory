@@ -46,7 +46,7 @@ func TestAJudgeThatLeavesItselfNextHasNotAdvanced(t *testing.T) {
 			t.Fatal(err)
 		}
 		p, _ := r.LogPath()
-		log, err := os.ReadFile(p)
+		log, err := readEndedFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -18,7 +18,7 @@ func modelsLog(t *testing.T, r *Runner) []Entry {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(p)
+	b, err := readEndedFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}

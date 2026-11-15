@@ -1,0 +1,340 @@
+package dashboard
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os/exec"
+	"path"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/state"
+	"gopkg.in/yaml.v3"
+)
+
+// View is what /api/state gives and the page renders: read again on every
+// request, kept nowhere (T-033, D-064).
+type View struct {
+	Base     string         `json:"base"`
+	Running  []runner.Entry `json:"running"`
+	Items    []Item         `json:"items"`
+	Timeline []Event        `json:"timeline"`
+	Verdicts []Verdict      `json:"verdicts"`
+	Burn     Burn           `json:"burn"`
+	Queue    []Queued       `json:"queue"`
+	Paused   *Paused        `json:"paused"`
+	Notes    []string       `json:"notes,omitempty"`
+}
+
+// Item is a row of factory status --all --json and its cost so far.
+type Item struct {
+	runner.StatusRow
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// Event is one line of the timeline: a session, a refusal, a wait, a
+// session that ended with no line, or a merged pull request.
+type Event struct {
+	Time    time.Time  `json:"time"`
+	Kind    string     `json:"kind"` // session, refused, wait, orphan, merge
+	Item    string     `json:"item,omitempty"`
+	Step    string     `json:"step,omitempty"`
+	Model   string     `json:"model,omitempty"`
+	CostUSD float64    `json:"cost_usd,omitempty"`
+	Seconds float64    `json:"seconds,omitempty"`
+	Outcome string     `json:"outcome,omitempty"`
+	Status  int        `json:"status,omitempty"`
+	Reset   *time.Time `json:"reset,omitempty"`
+	Reason  string     `json:"reason,omitempty"`
+	Until   *time.Time `json:"until,omitempty"`
+	PR      int        `json:"pr,omitempty"`
+	Branch  string     `json:"branch,omitempty"`
+}
+
+// Verdict is one owner judge verdict file.
+type Verdict struct {
+	ID      string   `json:"id"` // the decision or item it judged
+	Verdict string   `json:"verdict"`
+	Reasons string   `json:"reasons"`
+	Read    []string `json:"read"`
+	Path    string   `json:"path"`
+	Ref     string   `json:"ref"`
+}
+
+// Burn is the factory's spend and, when a limit asks for it, the account's.
+type Burn struct {
+	Hour      float64 `json:"hour_usd"`
+	Day       float64 `json:"day_usd"`
+	HourlyUSD float64 `json:"hourly_usd,omitempty"`
+	DailyUSD  float64 `json:"daily_usd,omitempty"`
+	Block     *Window `json:"block,omitempty"`
+	Week      *Window `json:"week,omitempty"`
+	Note      string  `json:"note,omitempty"`
+}
+
+// Window is one account window: the usage command's cost (the total
+// shown), the run log's share since its start, and the rest.
+type Window struct {
+	Start       time.Time `json:"start"`
+	Cost        float64   `json:"cost_usd"`
+	Limit       float64   `json:"limit_usd,omitempty"`
+	Factory     float64   `json:"factory_usd"`
+	Interactive float64   `json:"interactive_usd"`
+}
+
+// Queued is a row routed to a person (D-054 §2, D-055 §7).
+type Queued struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Reasons string `json:"reasons"`
+}
+
+// Paused is the run's paused state on the base (stage 3).
+type Paused struct {
+	Since string `json:"since"`
+}
+
+var mergeSubject = regexp.MustCompile(`^Merge pull request #(\d+) from (\S+)`)
+
+// view reads everything again: the engine, the run log, git, the usage.
+func (s *Server) view(ctx context.Context) (*View, error) {
+	v := &View{}
+	if s.Fetch != nil {
+		if err := s.Fetch(); err != nil {
+			v.Notes = append(v.Notes, "fetch failed, reading the last fetched base: "+err.Error())
+		}
+	}
+	e, err := s.Engine()
+	if err != nil {
+		return nil, err
+	}
+	v.Base = e.Adapter.Base
+	entries, err := s.Runner.ReadLogFile()
+	if err != nil {
+		v.Notes = append(v.Notes, "run log not read: "+err.Error())
+	}
+	now := s.now()
+	list, err := e.All(true)
+	if err != nil {
+		return nil, err
+	}
+	est, err := runner.StatusEstimates(entries, e, list, now)
+	if err != nil {
+		return nil, err
+	}
+	cost := map[string]float64{}
+	for _, r := range runner.Report(entries) {
+		cost[r.Item] = r.CostUSD
+	}
+	v.Items = []Item{}
+	for _, st := range list {
+		v.Items = append(v.Items, Item{runner.StatusRow{State: st, Estimate: est[st.ID]}, cost[st.ID]})
+	}
+	running, orphans := runner.Running(entries)
+	v.Running = append([]runner.Entry{}, running...)
+	v.Timeline = timeline(entries, orphans, merges(e))
+	v.Verdicts = verdicts(e, list)
+	v.Burn = s.burn(ctx, e, entries, now)
+	v.Queue = []Queued{}
+	for _, st := range list {
+		if st.State != state.NeedsPerson {
+			continue
+		}
+		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n")}
+		for _, vd := range v.Verdicts {
+			if vd.ID == st.ID && vd.Verdict == "person" {
+				q.Reasons = vd.Reasons
+			}
+		}
+		v.Queue = append(v.Queue, q)
+	}
+	v.Paused = paused(e)
+	return v, nil
+}
+
+func timeline(entries, orphans []runner.Entry, merged []Event) []Event {
+	out := []Event{}
+	for _, e := range entries {
+		switch {
+		case runner.IsStart(e):
+		case runner.IsWait(e):
+			u := e.Wait.Until
+			out = append(out, Event{Time: e.Time, Kind: "wait", Reason: e.Wait.Reason, Until: &u, Seconds: e.Seconds, Outcome: e.Wait.Detail})
+		case runner.IsRefused(e):
+			out = append(out, Event{Time: e.Time, Kind: "refused", Item: e.Item, Step: e.Step, Model: e.Model, Status: e.APIStatus, Reset: e.Reset, Outcome: e.Outcome})
+		default:
+			out = append(out, Event{Time: e.Time, Kind: "session", Item: e.Item, Step: e.Step, Model: e.Model, CostUSD: e.CostUSD, Seconds: e.Seconds, Outcome: e.Outcome})
+		}
+	}
+	for _, e := range orphans {
+		out = append(out, Event{Time: e.Time, Kind: "orphan", Item: e.Item, Step: e.Step, Model: e.Model, Outcome: "ended with no line"})
+	}
+	out = append(out, merged...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
+	return out
+}
+
+// merges are the base's first-parent merge commits with GitHub's subject.
+func merges(e *state.Engine) []Event {
+	b, err := git(e.Root, "log", "--merges", "--first-parent", "--format=%H%x00%cI%x00%s", e.Adapter.Base, "--")
+	if err != nil {
+		return nil
+	}
+	var out []Event
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		f := strings.SplitN(l, "\x00", 3)
+		if len(f) != 3 {
+			continue
+		}
+		m := mergeSubject.FindStringSubmatch(f[2])
+		t, err := time.Parse(time.RFC3339, f[1])
+		if m == nil || err != nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		out = append(out, Event{Time: t, Kind: "merge", PR: n, Branch: m[2]})
+	}
+	return out
+}
+
+// verdicts are the owner verdict files on the base and on each row's
+// branch; a file on both is listed once, from the branch.
+func verdicts(e *state.Engine, list []state.State) []Verdict {
+	type src struct{ ref, path, id string }
+	var srcs []src
+	add := func(ref, dir string) {
+		b, err := git(e.Root, "ls-tree", "-r", "--name-only", ref, "--", dir)
+		if err != nil {
+			return
+		}
+		for _, p := range strings.Fields(string(b)) {
+			switch {
+			case e.Adapter.Decisions != "" && path.Dir(p) == e.Adapter.Decisions+"/judgments" && strings.HasPrefix(path.Base(p), "D-"):
+				srcs = append(srcs, src{ref, p, strings.TrimSuffix(path.Base(p), ".md")})
+			case strings.HasPrefix(p, e.Adapter.ItemsDir+"/") && strings.HasSuffix(p, "/judgments/owner.md"):
+				srcs = append(srcs, src{ref, p, path.Base(path.Dir(path.Dir(p)))})
+			}
+		}
+	}
+	for _, st := range list {
+		if ref, _ := e.Ref(st.ID); ref != "" && ref != e.Adapter.Base {
+			if strings.HasPrefix(st.ID, "D-") {
+				add(ref, e.Adapter.Decisions+"/judgments/"+st.ID+".md")
+			} else {
+				add(ref, e.Adapter.ItemsDir+"/"+st.ID+"/judgments/owner.md")
+			}
+		}
+	}
+	add(e.Adapter.Base, e.Adapter.Decisions+"/judgments")
+	add(e.Adapter.Base, e.Adapter.ItemsDir)
+	seen := map[string]bool{}
+	out := []Verdict{}
+	for _, s := range srcs {
+		if seen[s.path] {
+			continue
+		}
+		b, ok := e.Show(s.ref, s.path)
+		if !ok {
+			continue
+		}
+		v, ok := parseVerdict(b)
+		if !ok {
+			continue
+		}
+		seen[s.path] = true
+		v.ID, v.Path, v.Ref = s.id, s.path, s.ref
+		out = append(out, v)
+	}
+	return out
+}
+
+// parseVerdict reads a judge: owner file's verdict, Reasons and Read.
+func parseVerdict(b []byte) (Verdict, bool) {
+	parts := strings.SplitN(string(b), "---", 3)
+	if len(parts) != 3 || strings.TrimSpace(parts[0]) != "" {
+		return Verdict{}, false
+	}
+	var fm struct{ Judge, Verdict string }
+	if yaml.Unmarshal([]byte(parts[1]), &fm) != nil || fm.Judge != "owner" {
+		return Verdict{}, false
+	}
+	v := Verdict{Verdict: fm.Verdict, Read: []string{}}
+	v.Reasons = strings.TrimSpace(section(parts[2], "Reasons"))
+	for _, l := range strings.Split(section(parts[2], "Read"), "\n") {
+		if p, ok := strings.CutPrefix(strings.TrimSpace(l), "- "); ok {
+			v.Read = append(v.Read, p)
+		}
+	}
+	return v, true
+}
+
+func section(body, name string) string {
+	_, rest, ok := strings.Cut("\n"+body, "\n## "+name+"\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n## "); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
+}
+
+func (s *Server) burn(ctx context.Context, e *state.Engine, entries []runner.Entry, now time.Time) Burn {
+	b := runner.BudgetFor(e.Adapter)
+	out := Burn{Hour: runner.Spent(entries, now, time.Hour), Day: runner.Spent(entries, now, 24*time.Hour), HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}
+	if b.BlockUSD <= 0 && b.WeeklyUSD <= 0 {
+		out.Note = "account usage not read: block_usd and weekly_usd are unset (D-061)"
+		return out
+	}
+	blocks, err := runner.ReadUsage(ctx, b.UsageCommand)
+	if err != nil {
+		out.Note = "account usage not read: " + firstLine(err.Error())
+		return out
+	}
+	window := func(start time.Time, cost, limit float64) *Window {
+		f := runner.Spent(entries, now, now.Sub(start)+time.Nanosecond)
+		return &Window{Start: start, Cost: cost, Limit: limit, Factory: f, Interactive: max(cost-f, 0)}
+	}
+	for _, bl := range blocks {
+		if bl.Active && !bl.Gap && bl.End.After(now) {
+			out.Block = window(bl.Start, bl.Cost, b.BlockUSD)
+		}
+	}
+	week, total, oldest := 7*24*time.Hour, 0.0, time.Time{}
+	for _, bl := range blocks {
+		if bl.Gap || !bl.Start.After(now.Add(-week)) || bl.Start.After(now) {
+			continue
+		}
+		total += bl.Cost
+		if oldest.IsZero() || bl.Start.Before(oldest) {
+			oldest = bl.Start
+		}
+	}
+	if oldest.IsZero() {
+		oldest = now.Add(-week)
+	}
+	out.Week = window(oldest, total, b.WeeklyUSD)
+	return out
+}
+
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(s, "\n")
+	return l
+}
+
+func git(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}

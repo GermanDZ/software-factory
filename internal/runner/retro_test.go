@@ -95,7 +95,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer f.Close()
-		es, _, err := ReadLog(f)
+		es, _, err := readEnded(f)
 		if err != nil || len(es) == 0 {
 			t.Fatalf("run log: %d entries, %v", len(es), err)
 		}

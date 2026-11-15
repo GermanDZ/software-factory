@@ -56,7 +56,7 @@ func readEntries(t *testing.T, r *Runner) []Entry {
 		t.Fatalf("no run log: %v", err)
 	}
 	defer f.Close()
-	entries, skipped, err := ReadLog(f)
+	entries, skipped, err := readEnded(f)
 	if err != nil || skipped != 0 {
 		t.Fatalf("run log: %d skipped, %v", skipped, err)
 	}

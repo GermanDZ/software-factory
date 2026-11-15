@@ -80,7 +80,7 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 		t.Fatalf("result %+v, want built on the second attempt", res)
 	}
 	p, _ := r.LogPath()
-	log, err := os.ReadFile(p)
+	log, err := readEndedFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer f.Close()
-		entries, skipped, err := ReadLog(f)
+		entries, skipped, err := readEnded(f)
 		if err != nil || skipped != 0 {
 			t.Fatalf("ReadLog: %d skipped, %v", skipped, err)
 		}
@@ -176,7 +176,7 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 					t.Fatalf("no run log: %v", err)
 				}
 				defer f.Close()
-				entries, skipped, err := ReadLog(f)
+				entries, skipped, err := readEnded(f)
 				if err != nil || skipped != 0 || len(entries) != 1 {
 					t.Fatalf("run log: %d entries, %d skipped, %v; want the one attempt", len(entries), skipped, err)
 				}
@@ -440,7 +440,7 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 		}
 		f, _ := os.Open(p)
 		defer f.Close()
-		entries, _, _ := ReadLog(f)
+		entries, _, _ := readEnded(f)
 		if len(entries) != 2 || entries[0].Outcome != "sent back" {
 			t.Errorf("run log, want the ship's line to read sent back:\n%s", log)
 		}
