@@ -23,4 +23,4 @@ pull request's URL: `gh pr view docs/$0-judge --json url`.
 
 - It merges only the decision's own docs/D-NNN-judge pull request, with a merge commit, never another branch.
 - It merges only when the pull request is open, not a draft, merges cleanly, and every check it carries is green.
-- It changes no file; a conflict or a red check is reported, not fixed here.
+- It changes no file; a conflict, a red check or a changed file outside the decisions directory is reported, not fixed or merged here.

@@ -13,17 +13,18 @@ source: D-054 §6 (merging becomes the factory's); D-071 §1, §6 (the merge ste
 judgment:
   - It merges only the decision's own docs/D-NNN-judge pull request, with a merge commit, never another branch.
   - It merges only when the pull request is open, not a draft, merges cleanly, and every check it carries is green.
-  - It changes no file; a conflict or a red check is reported, not fixed here.
+  - It changes no file; a conflict, a red check or a changed file outside the decisions directory is reported, not fixed or merged here.
 ---
 
 {{if eq .MergeBy "self"}}The owner judge has judged {{.ID}} on `docs/{{.ID}}-judge`, and the
 repository lets Claude merge green work (`merge: self`, D-071 §1). Read the
-pull request: `gh pr view docs/{{.ID}}-judge --json state,isDraft,mergeable,statusCheckRollup`.
+pull request: `gh pr view docs/{{.ID}}-judge --json state,isDraft,mergeable,statusCheckRollup,files`.
 
 It changes only a decision and its verdict file, so it carries
 no `factory/gate` and no evidence, and neither is required. Merge it with
 `gh pr merge docs/{{.ID}}-judge --merge` when it is open, not a draft,
-`mergeable` is `MERGEABLE`, and every check in `statusCheckRollup` is green
+`mergeable` is `MERGEABLE`, every file it changes is under `{{.Decisions}}/`
+(the decision, a superseding one, and their verdicts), and every check in `statusCheckRollup` is green
 (none reported is green). Then `git fetch` and `factory state {{.ID}}` reads
 `decided`.
 
