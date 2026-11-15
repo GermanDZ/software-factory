@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,4 +140,31 @@ func (i Issues) CommentOnce(n int, marker, body string) error {
 	}
 	_, err = i.g.gh("api", "-X", "POST", "repos/{owner}/{repo}/issues/"+strconv.Itoa(n)+"/comments", "-f", "body="+body)
 	return err
+}
+
+// OpenIssue opens an issue on the repository checked out at dir with gh,
+// labelled label when one is given, and returns its URL: the dashboard's
+// new request when the inbox is on (T-034, D-070).
+func OpenIssue(dir, title, body, label string) (string, error) {
+	f, err := os.CreateTemp("", "factory-issue-*.md")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(body); err != nil {
+		f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	args := []string{"issue", "create", "--title", title, "--body-file", f.Name()}
+	if label != "" {
+		args = append(args, "--label", label)
+	}
+	out, err := newGitHub(Env{}, dir).gh(args...)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }

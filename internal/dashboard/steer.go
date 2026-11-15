@@ -92,8 +92,12 @@ func (s *Server) write(h func(*state.Engine, *http.Request) (string, error)) htt
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		link := template.HTMLEscapeString(where)
-		if strings.HasPrefix(where, "https://") {
-			link = `<a href="` + link + `">` + link + `</a>`
+		if u, rest, _ := strings.Cut(where, " "); strings.HasPrefix(u, "https://") {
+			u = template.HTMLEscapeString(u)
+			link = `<a href="` + u + `">` + u + `</a>`
+			if rest != "" {
+				link += " " + template.HTMLEscapeString(rest)
+			}
 		}
 		fmt.Fprintf(w, "<!doctype html><p>Done: %s</p><p><a href=\"/\">back to the dashboard</a></p>\n", link)
 	}
@@ -227,10 +231,7 @@ func (s *Server) overrule(e *state.Engine, r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	first, _, _ := strings.Cut(sentence, "\n")
-	if r := []rune(first); len(r) > 80 {
-		first = string(r[:80]) // by character, never inside one
-	}
+	first := titleOf(sentence)
 	now := s.now()
 	date := now.Format("2006-01-02")
 	who := "the owner"
@@ -297,12 +298,30 @@ func (s *Server) toBase(e *state.Engine, msg string, edit tools.FileEdit) (strin
 	}
 }
 
-// request files the sentence as factory file does (D-035), and waits for
-// the session (D-065 §7).
+// titleOf is a sentence's first line cut to 80 characters, by character,
+// never inside one.
+func titleOf(sentence string) string {
+	first, _, _ := strings.Cut(sentence, "\n")
+	if r := []rune(first); len(r) > 80 {
+		first = string(r[:80])
+	}
+	return first
+}
+
+// request opens a GitHub issue with the sentence when the inbox is on, for
+// the inbox to file (D-070); otherwise it files the sentence as factory
+// file does (D-035) and waits for the session (D-065 §7).
 func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
 	sentence := strings.TrimSpace(r.FormValue("sentence"))
 	if sentence == "" {
 		return "", fail(http.StatusBadRequest, "a request takes a sentence")
+	}
+	if e.Adapter.InboxOff() == "" {
+		u, err := tools.OpenIssue(e.Root, titleOf(sentence), sentence, e.Adapter.Inbox.Label)
+		if err != nil {
+			return "", fail(http.StatusBadGateway, "gh issue create: %v", err)
+		}
+		return u + " opened; the inbox files it", nil
 	}
 	id, err := s.Runner.File(sentence)
 	if err != nil {
