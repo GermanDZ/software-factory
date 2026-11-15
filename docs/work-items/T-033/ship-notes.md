@@ -1,5 +1,13 @@
 # T-033 ship notes
 
+## Summary
+
+`factory dashboard` (local, 127.0.0.1 only, stateless), the run log's start line, the steering routes (park, priority, overrule, new request, pause, resume) and `factory run`'s pause wait. The tests judge passed 6d23dd2 with no findings; no branch commit outside `docs/work-items` since its sha, so `/code-review` and the acceptance reviewer were not run again. Gate and smoke pass at the head.
+
+Test plan run: `factory gate T-033` (`make check`, `make smoke`).
+
+Gotchas: a steering branch must not carry the item's id as a whole segment (see gotchas.md).
+
 ## Not checked
 
 - `factory dashboard` through the built binary: the tests drive `dashboard.Server` (`Handler`, and `Serve` on port 0) directly, not `cmd/factory`'s dispatch, `--port` or its signal handling; the command is a dozen lines of wiring, checked by build and review only.
