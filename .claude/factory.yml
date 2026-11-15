@@ -55,6 +55,9 @@ commands:
 # (T-032, D-054 §5). The account-usage limits (block_usd, weekly_usd) are
 # not set here: they are each machine's to turn on (FACTORY_BLOCK_USD).
 budget: {hourly_usd: 5, daily_usd: 40}
+# factory inbox, and factory run before each pick, file open issues by the
+# owner, members and collaborators as items (T-034, D-054 §3, D-066, D-069).
+inbox: {}
 session:
   allowed_tools: ["Bash(make:*)", "Bash(go:*)", "Bash(git:*)", "Bash(gofmt:*)"]  # gh needs --allow-cmd gh (runner safe list)
   max_budget_usd: 10

@@ -48,11 +48,15 @@ const inboxClaude = `#!/bin/sh
 p=$(cat)
 printf '%s\n=====\n' "$p" >> "$INBOX_OUT/prompts"
 result=ok
-case "$INBOX_MODE" in
+mode=$INBOX_MODE
+if [ "$mode" = run ]; then
+  case "$p" in *"GitHub issue #"*) mode=file ;; *) mode=nothing ;; esac
+fi
+case "$mode" in
 file|noname)
   n=$(printf '%s' "$p" | sed -n 's/.*GitHub issue #\([0-9][0-9]*\)\..*/\1/p' | head -1)
   issue=""
-  [ "$INBOX_MODE" = file ] && issue="issue: $n\n"
+  [ "$mode" = file ] && issue="issue: $n\n"
   git fetch -q origin
   git worktree add -q --no-track -b docs/T-2-file "$INBOX_OUT/wt" origin/main
   cd "$INBOX_OUT/wt"
@@ -248,6 +252,46 @@ func TestInbox(t *testing.T) {
 		_, stderr, err := f.inbox(t, bin)
 		if err == nil || !strings.Contains(stderr, "issues not read") || !strings.Contains(stderr, "rate limited") {
 			t.Errorf("inbox: %v\n%s", err, stderr)
+		}
+	})
+
+	t.Run("T-034 AC-4: factory run files an open issue before it picks, then steps the new item, and files it once", func(t *testing.T) {
+		f := inboxSetup(t, inboxOn, "", "["+inboxIssue("5", "tea shops want a loyalty card", "OWNER", "")+"]", "run")
+		plugGit(t, f.repo, "config", "user.name", "t")
+		plugGit(t, f.repo, "config", "user.email", "t@example.com")
+		_, stderr, _ := plugRun(t, bin, f.env, "--repo", f.repo, "--offline", "run", "--max", "3")
+		filed := strings.Index(stderr, "inbox: #5 T-2 filed")
+		stepped := strings.Index(stderr, "T-2: ")
+		if filed < 0 || stepped < filed {
+			t.Errorf("the run did not file #5 before stepping T-2 (filed at %d, T-2 at %d):\n%s", filed, stepped, stderr)
+		}
+		if n := strings.Count(stderr, "inbox: #5"); n != 1 {
+			t.Errorf("issue 5 went through the inbox %d times, want 1:\n%s", n, stderr)
+		}
+		p, _ := os.ReadFile(filepath.Join(f.out, "prompts"))
+		if n := strings.Count(string(p), "GitHub issue #5."); n != 1 {
+			t.Errorf("%d filing sessions for #5, want 1", n)
+		}
+		if f.sessions() < 2 {
+			t.Errorf("no session ran on an item after the filing:\n%s", stderr)
+		}
+	})
+
+	t.Run("T-034 AC-4: a run whose issues cannot be read says so once, logs it once, and steps the items it has", func(t *testing.T) {
+		f := inboxSetup(t, inboxOn, "", "[]", "run")
+		plugWrite(t, filepath.Join(f.gh, "issues.fail"), "")
+		plugGit(t, f.repo, "config", "user.name", "t")
+		plugGit(t, f.repo, "config", "user.email", "t@example.com")
+		_, stderr, _ := plugRun(t, bin, f.env, "--repo", f.repo, "--offline", "run", "--max", "2")
+		if n := strings.Count(stderr, "inbox: issues not read"); n != 1 {
+			t.Errorf("%d issues-not-read lines, want 1:\n%s", n, stderr)
+		}
+		log, _, _ := plugRun(t, bin, f.env, "--repo", f.repo, "log", "--raw")
+		if n := strings.Count(log, `"step":"inbox"`); n != 1 {
+			t.Errorf("%d inbox lines in the run log, want 1:\n%s", n, log)
+		}
+		if !strings.Contains(log, `"item":"T-1"`) {
+			t.Errorf("the run did not step T-1:\n%s", log)
 		}
 	})
 }

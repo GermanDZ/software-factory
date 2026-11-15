@@ -605,7 +605,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	backoff := time.Duration(0)
 	usageNoted := false // a usage command that failed is noted once per run
 	var blockEnd time.Time
-	fetchNoted := false // a fetch that failed is noted once per run
+	fetchNoted := false          // a fetch that failed is noted once per run
+	inboxNoted := false          // issues that could not be read are noted once per run
+	skipIssues := map[int]bool{} // issues whose filing was stuck this run
 	for steps < max {
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -621,6 +623,22 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if len(out) == 0 { // before the first pick: a refused adapter picks nothing
 			if err := r.checkModels(e.Adapter); err != nil {
 				return out, err
+			}
+		}
+		if again == "" && e.Adapter.InboxOff() == "" {
+			// The inbox before each pick: at most one issue filed per
+			// pass, a step toward max and budget like any other (D-069).
+			filed, res, err := r.inboxStep(ctx, e, skipIssues, &inboxNoted)
+			if err != nil {
+				return out, err
+			}
+			if res != nil {
+				out = append(out, *res)
+				spent += res.CostUSD
+				steps++
+			}
+			if filed {
+				continue // the new item is picked by order: like any other
 			}
 		}
 		id := again
@@ -1216,4 +1234,55 @@ func (r *Runner) checkModels(a *adapter.Adapter) error {
 		return fmt.Errorf("no session started: %w", err)
 	}
 	return nil
+}
+
+// inboxStep is factory run's inbox pass: it reads the open issues and
+// files the first one no item names, after waiting for room in the budget
+// windows for a filing's median cost. filed says a filing session ran (the
+// loop goes round again, waits included); res is its row. A failure to
+// read the issues is printed and logged once per run, and the run goes on
+// with the items it has (T-034 AC-4, D-069).
+func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[int]bool, noted *bool) (filed bool, res *Result, err error) {
+	_, todo, forge, err := r.inboxScan(e)
+	if err != nil {
+		if !*noted {
+			*noted = true
+			r.logf("inbox: issues not read (%s)", firstLine(err.Error()))
+			r.record(Entry{Time: r.now(), Item: "-", Step: "inbox", Outcome: "stuck", Error: err.Error()})
+		}
+		return false, nil, nil
+	}
+	var is *tools.Issue
+	for i := range todo {
+		if !skipIssues[todo[i].Number] {
+			is = &todo[i]
+			break
+		}
+	}
+	if is == nil {
+		return false, nil, nil
+	}
+	if b := budgetFor(e.Adapter); b.HourlyUSD > 0 || b.DailyUSD > 0 {
+		entries, err := r.readLog()
+		if err != nil {
+			return false, nil, err
+		}
+		need, _, _, _ := NewMedians(entries, kindsOf(e)).Of("", "item")
+		if at, why := windowOpen(entries, r.now(), need, b); at.After(r.now()) {
+			if err := r.wait(ctx, WaitBudget, why, at); err != nil {
+				return false, nil, err
+			}
+			return true, nil, nil // read the windows and the issues again
+		}
+	}
+	line := r.fileIssue(forge, *is)
+	r.logf("inbox: %s", line)
+	if line.Stuck() {
+		skipIssues[is.Number] = true
+	}
+	item := line.ID
+	if item == "" {
+		item = "-"
+	}
+	return true, &Result{Item: item, Step: "sf-item", Advanced: line.Status == "filed" || line.Status == "covered", Attempts: 1, CostUSD: line.cost}, nil
 }

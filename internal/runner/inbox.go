@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
@@ -18,6 +19,7 @@ type InboxLine struct {
 	Issue          int
 	ID             string
 	Status, Reason string
+	cost           float64 // what its filing session cost, if one ran
 }
 
 func (l InboxLine) String() string {
@@ -62,21 +64,38 @@ func (r *Runner) Inbox(max int) ([]InboxLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	lines, todo, forge, err := r.inboxScan(e)
+	if err != nil {
+		return nil, err
+	}
+	for i, is := range todo {
+		if i >= max {
+			lines = append(lines, InboxLine{Issue: is.Number, Status: "left", Reason: fmt.Sprintf("%d filed this run, the most --max allows", max)})
+			continue
+		}
+		lines = append(lines, r.fileIssue(forge, is))
+	}
+	slices.SortStableFunc(lines, func(a, b InboxLine) int { return a.Issue - b.Issue })
+	return lines, nil
+}
+
+// inboxScan lists the open issues and says what is already settled for
+// each (named, skipped, covered, or stuck reading its comments) and which
+// are left to file, oldest first, with the forge to comment them on.
+func (r *Runner) inboxScan(e *state.Engine) (lines []InboxLine, todo []tools.Issue, forge tools.Issues, err error) {
 	if off := e.Adapter.InboxOff(); off != "" {
-		return nil, fmt.Errorf("inbox: off (%s)", off)
+		return nil, nil, forge, fmt.Errorf("inbox: off (%s)", off)
 	}
 	allowed, dropped := e.Adapter.Inbox.Allowed()
 	if len(dropped) > 0 {
-		r.logf("inbox: not filing issues by %s: inbox.authors can only narrow %s", strings.Join(dropped, ", "), strings.Join(allowed, ", "))
+		r.logf("inbox: not filing issues by %s: inbox.authors can only narrow %s", strings.Join(dropped, ", "), strings.Join(adapter.InboxAuthors, ", "))
 	}
-	forge := tools.NewIssues(r.Root)
+	forge = tools.NewIssues(r.Root)
 	list, err := forge.Open()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrIssuesNotRead, err)
+		return nil, nil, forge, fmt.Errorf("%w: %v", ErrIssuesNotRead, err)
 	}
 	names := r.issueNames(e)
-	var lines []InboxLine
-	filings := 0
 	for _, is := range list {
 		if id, ok := names[is.Number]; ok {
 			lines = append(lines, InboxLine{Issue: is.Number, ID: id, Status: "named"})
@@ -95,14 +114,9 @@ func (r *Runner) Inbox(max int) ([]InboxLine, error) {
 			lines = append(lines, InboxLine{Issue: is.Number, ID: id, Status: "covered"})
 			continue
 		}
-		if filings >= max {
-			lines = append(lines, InboxLine{Issue: is.Number, Status: "left", Reason: fmt.Sprintf("%d filed this run, the most --max allows", max)})
-			continue
-		}
-		filings++
-		lines = append(lines, r.fileIssue(forge, is))
+		todo = append(todo, is)
 	}
-	return lines, nil
+	return lines, todo, forge, nil
 }
 
 // issueNames maps each issue an item names to that item: its issue: on
@@ -175,6 +189,7 @@ func (r *Runner) fileIssue(forge tools.Issues, is tools.Issue) InboxLine {
 		line.Status, line.Reason = "stuck", err.Error()
 		return line
 	}
+	line.cost = f.entry.CostUSD
 	stuck := func(why string) InboxLine {
 		f.entry.Outcome, f.entry.Error = "stuck", strings.TrimSpace(f.entry.Error+" "+why)
 		r.record(f.entry)
