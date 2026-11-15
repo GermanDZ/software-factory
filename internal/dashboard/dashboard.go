@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
@@ -70,7 +71,7 @@ func (s *Server) Handler() http.Handler {
 		}
 	})
 	s.steer(mux)
-	return mux
+	return s.guard(mux)
 }
 
 // Serve listens on 127.0.0.1:port (0 picks a free port), prints the URL
@@ -117,5 +118,7 @@ var page = template.Must(template.New("page").Funcs(template.FuncMap{
 		}
 		return t.Local().Format("2006-01-02 15:04")
 	},
-	"join": strings.Join,
+	"join":       strings.Join,
+	"isDecision": func(id string) bool { return strings.HasPrefix(id, "D-") },
+	"priorities": func() []string { return items.Priorities },
 }).Parse(pageHTML))

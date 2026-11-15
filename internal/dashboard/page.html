@@ -11,9 +11,16 @@
 {{range .Running}}<tr><td>{{.Item}}</td><td>{{.Step}}</td><td>{{.Model}}</td><td>{{when .Time}}</td><td>{{.PID}}</td></tr>{{end}}</table>
 {{else}}<p>No session is running.</p>{{end}}
 <h2>Items</h2>
-<table><tr><th>id</th><th>state</th><th>next</th><th>priority</th><th>cost so far</th><th>estimate</th><th>due</th><th>branch</th><th>title</th></tr>
+<table><tr><th>id</th><th>state</th><th>next</th><th>priority</th><th>cost so far</th><th>estimate</th><th>due</th><th>branch</th><th>title</th><th>steer</th></tr>
 {{range .Items}}<tr><td>{{.ID}}</td><td>{{.State.State}}</td><td>{{.Next}}</td><td>{{.Priority}}</td><td>{{usd .CostUSD}}</td>
-<td>{{with .Estimate}}{{usd .CostUSD}}{{else}}-{{end}}</td><td>{{with .Estimate}}{{when .Due}}{{else}}-{{end}}</td><td>{{.Branch}}</td><td>{{.Title}}</td></tr>{{end}}</table>
+<td>{{with .Estimate}}{{usd .CostUSD}}{{else}}-{{end}}</td><td>{{with .Estimate}}{{when .Due}}{{else}}-{{end}}</td><td>{{.Branch}}</td><td>{{.Title}}</td>
+<td>{{if isDecision .ID}}<form method="post" action="/decisions/{{.ID}}/overrule"><input name="sentence" placeholder="the call instead" required><button>overrule</button></form>
+{{else if .Branch}}claimed by {{.Branch}}: an edit on the base is not read while it claims the item
+{{else if or (eq .State.State "done") (eq .State.State "parked")}}-
+{{else}}<form method="post" action="/items/{{.ID}}/park"><button>park</button></form>
+<form method="post" action="/items/{{.ID}}/priority"><select name="priority">{{range priorities}}<option>{{.}}</option>{{end}}</select><button>set priority</button></form>{{end}}</td></tr>{{end}}</table>
+<form method="post" action="/decisions/D-0/overrule" onsubmit="this.action='/decisions/'+this.id.value+'/overrule'"><label>Overrule any decision on the base: <input name="id" placeholder="D-NNN" required> <input name="sentence" placeholder="the call instead" size="60" required></label> <button>overrule</button></form>
+<p>Each action pushes a branch and opens a pull request for the owner to merge.</p>
 <h2>Budget burn</h2>
 <table><tr><th>factory</th><th>spent</th><th>budget</th></tr>
 <tr><td>last hour</td><td>{{usd .Burn.Hour}}</td><td>{{if .Burn.HourlyUSD}}{{usd .Burn.HourlyUSD}}{{else}}none{{end}}</td></tr>
