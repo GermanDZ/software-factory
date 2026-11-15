@@ -178,6 +178,9 @@ var writeRoutes = map[string]url.Values{
 	"/items/T-2/park":         nil,
 	"/items/T-2/priority":     {"priority": {"critical"}},
 	"/decisions/D-2/overrule": {"sentence": {"no"}},
+	"/pause":                  nil,
+	"/resume":                 nil,
+	"/request":                {"sentence": {"file this"}},
 }
 
 func TestDashboardGuard(t *testing.T) {

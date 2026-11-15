@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
+	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 )
@@ -23,6 +25,9 @@ func (s *Server) steer(mux *http.ServeMux) {
 		"/items/{id}/park":         s.park,
 		"/items/{id}/priority":     s.priority,
 		"/decisions/{id}/overrule": s.overrule,
+		"/pause":                   s.pause,
+		"/resume":                  s.resume,
+		"/request":                 s.request,
 	} {
 		mux.HandleFunc("POST "+path, s.write(h))
 	}
@@ -243,4 +248,61 @@ func (s *Server) overrule(e *state.Engine, r *http.Request) (string, error) {
 	}
 	title := "docs(" + newID + "): overrule " + id + " from the dashboard"
 	return s.publish(e, "docs/"+newID+"-overrule-"+id, title, newID+" overrules "+id+": "+sentence, edits)
+}
+
+func (s *Server) pause(e *state.Engine, r *http.Request) (string, error) {
+	if paused(e) != nil {
+		return "", fail(http.StatusConflict, "the run is already paused")
+	}
+	line := "paused " + s.now().UTC().Format(time.RFC3339) + " from factory dashboard\n"
+	return s.toBase(e, "chore(factory): pause the run from the dashboard", tools.FileEdit{Path: runner.PausedPath, Body: []byte(line)})
+}
+
+func (s *Server) resume(e *state.Engine, r *http.Request) (string, error) {
+	if paused(e) == nil {
+		return "", fail(http.StatusConflict, "the run is not paused")
+	}
+	return s.toBase(e, "chore(factory): resume the run from the dashboard", tools.FileEdit{Path: runner.PausedPath, Remove: true})
+}
+
+// toBase commits edit on the base's tip and pushes it to the base itself:
+// a pause that waited on a merge would not pause (D-065 §5). A push the
+// base moved under is tried once more on the new tip, then refused.
+func (s *Server) toBase(e *state.Engine, msg string, edit tools.FileEdit) (string, error) {
+	remote, branch, err := tools.BaseRemote(e.Adapter.Base)
+	if err != nil {
+		return "", err
+	}
+	for try := 0; ; try++ {
+		sha, err := tools.CommitOnRef(e.Root, e.Adapter.Base, []tools.FileEdit{edit}, msg)
+		if err != nil {
+			return "", err
+		}
+		err = tools.PushSHA(e.Root, remote, sha, branch)
+		if err == nil {
+			return "committed " + sha[:7] + " to " + adapter.Short(e.Adapter.Base) + ": " + msg, nil
+		}
+		if try == 1 {
+			return "", fail(http.StatusConflict, "push to %s: %v", branch, err)
+		}
+		if s.Fetch != nil {
+			if err := s.Fetch(); err != nil {
+				return "", err
+			}
+		}
+	}
+}
+
+// request files the sentence as factory file does (D-035), and waits for
+// the session (D-065 §7).
+func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
+	sentence := strings.TrimSpace(r.FormValue("sentence"))
+	if sentence == "" {
+		return "", fail(http.StatusBadRequest, "a request takes a sentence")
+	}
+	id, err := s.Runner.File(sentence)
+	if err != nil {
+		return "", fail(http.StatusBadGateway, "factory file: %v", err)
+	}
+	return "filed " + id + "; it reads filing until its pull request merges", nil
 }

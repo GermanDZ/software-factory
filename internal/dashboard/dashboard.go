@@ -96,11 +96,8 @@ func (s *Server) Serve(ctx context.Context, port int, out io.Writer) error {
 	return nil
 }
 
-// PausedPath is the file on the base that pauses factory run (D-065 §5).
-const PausedPath = ".claude/factory-paused"
-
 func paused(e *state.Engine) *Paused {
-	b, ok := e.Show(e.Adapter.Base, PausedPath)
+	b, ok := e.Show(e.Adapter.Base, runner.PausedPath)
 	if !ok {
 		return nil
 	}

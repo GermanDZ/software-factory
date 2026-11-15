@@ -605,6 +605,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	backoff := time.Duration(0)
 	usageNoted := false // a usage command that failed is noted once per run
 	var blockEnd time.Time
+	fetchNoted := false // a fetch that failed is noted once per run
 	for steps < max {
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -613,7 +614,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			r.logf("budget of $%.2f spent", budget)
 			break
 		}
-		e, err := r.Engine()
+		e, err := r.unpaused(ctx, &fetchNoted)
 		if err != nil {
 			return out, err
 		}

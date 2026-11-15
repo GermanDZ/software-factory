@@ -477,8 +477,12 @@ func logReport(out io.Writer, rows []runner.Row, waited runner.WaitTotals) error
 	}
 	if waited.Waits > 0 {
 		d := func(s float64) string { return time.Duration(s * float64(time.Second)).Round(time.Second).String() }
-		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s)\n", d(waited.Seconds),
-			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]))
+		paused := ""
+		if p := waited.ByReason[runner.WaitPaused]; p > 0 { // only a paused run says it (T-033)
+			paused = ", paused " + d(p)
+		}
+		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s%s)\n", d(waited.Seconds),
+			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]), paused)
 	}
 	return nil
 }

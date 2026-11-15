@@ -206,7 +206,7 @@ func Totals(rows []Row) Row {
 }
 
 // WaitTotals is the time factory run waited, in all and by reason
-// (budget, refused, usage), apart from the sessions' seconds (T-032).
+// (budget, refused, usage, paused), apart from the sessions' seconds (T-032).
 type WaitTotals struct {
 	Waits    int // the wait lines, an interrupted one included
 	Seconds  float64

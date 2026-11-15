@@ -21,6 +21,7 @@ import (
 	_ "time/tzdata" // a 429's zone reads on a machine with no zoneinfo
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // Wait is a run log line's account of one wait factory run took.
@@ -42,7 +43,54 @@ const (
 	WaitBudget  = "budget"
 	WaitRefused = "refused"
 	WaitUsage   = "usage"
+	WaitPaused  = "paused"
 )
+
+// PausedPath is the file on the base that pauses factory run: the
+// dashboard's pause commits it, its resume removes it (T-033, D-065 §5).
+const PausedPath = ".claude/factory-paused"
+
+// unpaused fetches origin and builds the engine; while the base holds
+// PausedPath it starts nothing, says so once, and fetches and reads it
+// again each minute. Once it is gone it records one wait line, reason
+// paused, for the whole pause, and returns the engine it read. A signal
+// records the line interrupted and ends the run (D-065 §5).
+func (r *Runner) unpaused(ctx context.Context, noted *bool) (*state.Engine, error) {
+	var started time.Time
+	for {
+		if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil && !*noted {
+			r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
+			*noted = true
+		}
+		e, err := r.Engine()
+		if err != nil {
+			return nil, err
+		}
+		since, paused := e.Show(e.Adapter.Base, PausedPath)
+		if !paused {
+			if !started.IsZero() {
+				ended := r.now()
+				r.record(Entry{Time: started, Item: "-", Step: "wait", Attempt: 1, Outcome: "waited", Seconds: ended.Sub(started).Seconds(),
+					Wait: &Wait{Reason: WaitPaused, Detail: "paused on " + adapter.Short(e.Adapter.Base), Started: started, Until: ended, Ended: ended}})
+			}
+			return e, nil
+		}
+		if started.IsZero() {
+			started = r.now()
+			r.logf("run paused on %s (%s); waiting for resume", adapter.Short(e.Adapter.Base), strings.TrimSpace(string(since)))
+		}
+		sleep := r.Sleep
+		if sleep == nil {
+			sleep = wallSleep
+		}
+		if err := sleep(ctx, time.Minute); err != nil {
+			ended := r.now()
+			r.record(Entry{Time: started, Item: "-", Step: "wait", Attempt: 1, Outcome: "waited", Seconds: ended.Sub(started).Seconds(),
+				Wait: &Wait{Reason: WaitPaused, Detail: "paused on " + adapter.Short(e.Adapter.Base), Started: started, Until: ended, Ended: ended, Interrupted: true}})
+			return nil, fmt.Errorf("interrupted while paused: %w", err)
+		}
+	}
+}
 
 // IsWait says whether a run log entry is a wait line, not a session's.
 func IsWait(e Entry) bool { return e.Wait != nil }
