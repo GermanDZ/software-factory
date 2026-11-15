@@ -21,3 +21,4 @@ read_first: [CLAUDE.md, docs/process.md, docs/gotchas.md]
 # judges: [questions, tests]   # the judges this repository runs; unset means all, [] means none (D-011)
 # models: {plan: {model: sonnet, effort: low}}   # a step's model and effort, by step name; unset keeps the step's (D-006, D-040)
 # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these, over the run log; block_usd, weekly_usd and usage_command pace to the account's usage (T-032)
+# inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; a bare `inbox:` is off (T-034)

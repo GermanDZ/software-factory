@@ -873,18 +873,50 @@ func (r *Runner) Inception(input string) error {
 // that does not parse leaves it stuck. One line in the run log; no retry,
 // as inception (D-035).
 func (r *Runner) File(text string) (string, error) {
+	f, err := r.file(text)
+	if err != nil {
+		return "", err
+	}
+	if f.err != nil {
+		f.entry.Outcome, f.entry.Error = "stuck", strings.TrimSpace(f.entry.Error+" "+f.err.Error())
+		r.record(f.entry)
+		return "", fmt.Errorf("filing did not leave a new item: %w", f.err)
+	}
+	r.recordFiled(f)
+	return f.id, nil
+}
+
+// filing is what one sf-item session left: the id it filed and the state
+// that reads, or why none (err); the session; and its run log entry, not
+// yet recorded.
+type filing struct {
+	id, reached string
+	sess        *Session
+	entry       Entry
+	err         error
+}
+
+func (r *Runner) recordFiled(f filing) {
+	f.entry.Item, f.entry.Outcome, f.entry.Reached = f.id, "advanced", f.reached
+	r.record(f.entry)
+	r.logf("%s filed, %s ($%.2f, %d turns)", f.id, f.reached, f.entry.CostUSD, f.entry.Turns)
+}
+
+// file runs the filing session and reads what it left. An error returned
+// is one before any session, which logs nothing.
+func (r *Runner) file(text string) (filing, error) {
 	// Fetch first, so ids pushed since the last fetch are known before the
 	// session runs and are not mistaken for its filing.
 	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
-		return "", err
+		return filing{}, err
 	}
 	e, err := r.Engine()
 	if err != nil {
-		return "", err
+		return filing{}, err
 	}
 	st, prompt, err := brief.Project(e, "item", text)
 	if err != nil {
-		return "", err
+		return filing{}, err
 	}
 	known := map[string]bool{}
 	for id := range e.Items {
@@ -907,16 +939,11 @@ func (r *Runner) File(text string) (string, error) {
 		r.logf("filing: the session ended: %v", runErr)
 	}
 	id, reached, err := r.filed(known)
-	if err != nil {
-		entry.Outcome, entry.Error = "stuck", strings.TrimSpace(entry.Error+" "+err.Error())
-		r.record(entry)
-		return "", fmt.Errorf("filing did not leave a new item: %w", err)
-	}
-	entry.Item, entry.Outcome, entry.Reached = id, "advanced", reached
-	r.record(entry)
-	r.logf("%s filed, %s ($%.2f, %d turns)", id, reached, entry.CostUSD, entry.Turns)
-	return id, nil
+	return filing{id: id, reached: reached, sess: sess, entry: entry, err: err}, nil
 }
+
+// errNoNewItem is filed's answer when a filing session left no item at all.
+var errNoNewItem = errors.New("no new item")
 
 // filed finds the one item a filing session left that known lacks, on the
 // base or on a pushed branch named after it, and the state it reads.
@@ -941,7 +968,7 @@ func (r *Runner) filed(known map[string]bool) (id, reached string, err error) {
 	}
 	slices.Sort(news)
 	if len(news) == 0 {
-		return "", "", fmt.Errorf("no new item on %s or a branch named after one", adapter.Short(e.Adapter.Base))
+		return "", "", fmt.Errorf("%w on %s or a branch named after one", errNoNewItem, adapter.Short(e.Adapter.Base))
 	}
 	var why []string
 	for _, id := range news {

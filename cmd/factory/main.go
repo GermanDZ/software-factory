@@ -52,7 +52,7 @@ func main() {
 
 // commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "retro", "log", "tools", "version", "dashboard"}
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "retro", "log", "tools", "version", "dashboard", "inbox"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -68,7 +68,7 @@ func run(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())
@@ -191,6 +191,37 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println(id)
+		return nil
+	case "inbox":
+		inf := flag.NewFlagSet("inbox", flag.ContinueOnError)
+		max := inf.Int("max", 10, "the most issues to file")
+		if err := inf.Parse(rest[1:]); err != nil {
+			return err
+		}
+		if inf.NArg() != 0 {
+			return fmt.Errorf("usage: factory inbox [--max N]")
+		}
+		if off := e.Adapter.InboxOff(); off != "" {
+			fmt.Printf("inbox: off (%s)\n", off)
+			return nil
+		}
+		if err := withPlugin(r); err != nil {
+			return err
+		}
+		lines, err := r.Inbox(*max)
+		if err != nil {
+			return err
+		}
+		stuck := 0
+		for _, l := range lines {
+			fmt.Println(l)
+			if l.Stuck() {
+				stuck++
+			}
+		}
+		if stuck > 0 {
+			return fmt.Errorf("inbox: %d issue(s) stuck", stuck)
+		}
 		return nil
 	case "dashboard":
 		df := flag.NewFlagSet("dashboard", flag.ContinueOnError)
