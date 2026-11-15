@@ -247,6 +247,10 @@ type Result struct {
 	// not where it started; Advanced is true too, so factory run goes on
 	// to the item's next step.
 	SentBack bool
+	// Held: under merge: self, a ship that left its pull request open
+	// (red, a draft, or a merge refused): logged advanced, not resumed, and
+	// factory run skips the item for the rest of the run (T-035, D-071 §4).
+	Held     bool
 	Attempts int
 	CostUSD  float64
 }
@@ -422,6 +426,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.Advanced = true
 			r.record(entry)
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
+			return res, refused(apiErr)
+		}
+		if st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() {
+			entry.Outcome = "advanced"
+			res.Advanced, res.Held = true, true
+			r.record(entry)
+			r.logf("%s: %s left its pull request open at %s%s; not resumed, skipped for the rest of the run ($%.2f, %d turns)", id, st.Skill, now.State, notes(now), entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
 		if slices.Contains(st.Back, string(now.State)) && now.State != from {
@@ -725,7 +736,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if err != nil {
 			return out, err
 		}
-		if !res.Advanced {
+		if !res.Advanced || res.Held {
 			skip[id] = true
 		}
 	}

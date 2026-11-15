@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -83,6 +85,111 @@ func TestMergeSelfPermissions(t *testing.T) {
 		kept, dropped, _ := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(gh pr merge:*)", "Bash(sh -c:*)", "Bash(gh  pr:*)", "Bash(go test:*)"}}, []string{"gh"})
 		if !slices.Equal(kept, []string{"Bash(gh pr merge:*)", "Bash(go test:*)"}) || !slices.Equal(dropped, []string{"Bash(sh -c:*)", "Bash(gh  pr:*)"}) {
 			t.Errorf("kept %v, dropped %v", kept, dropped)
+		}
+	})
+}
+
+// mergeQueueClaude is a ship session that logs "start <id>" and "end <id>"
+// to $Q/log, and "behind <id>" when its prompt carries the gate-behind
+// line and the merge-the-base sentence. For BUG-1 it merges: status done,
+// pushed to main, and the forge told the pull request merged. BUG-2's
+// leaves its pull request open.
+const mergeQueueClaude = `#!/bin/sh
+cat > "$Q/prompt"
+id=$(head -1 "$Q/prompt" | sed 's/^# sf-ship \([A-Z0-9-]*\):.*/\1/')
+echo "start $id" >> "$Q/log"
+if grep -q "Gate ran" "$Q/prompt" && grep -q "merge the base" "$Q/prompt"; then echo "behind $id" >> "$Q/log"; fi
+if [ "$id" = BUG-1 ]; then
+  sed -i.bak 's/status: in-progress/status: done/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
+  git commit -qam "docs(BUG-1): done" && git push -q origin HEAD:main && touch "$Q/merged-$id"
+fi
+echo "end $id" >> "$Q/log"
+echo '{"session_id":"s1","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"ok"}'
+`
+
+// mergeQueueRepo is bugRepo with BUG-2 beside BUG-1, each on its own
+// pushed branch with a test naming AC-1 and a gate record at the base's
+// tip, so both read shipped on one base tip once the forge says their pull
+// requests are open.
+func mergeQueueRepo(t *testing.T) (root, dir string) {
+	t.Helper()
+	root, dir = bugRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-2.md"), []byte("---\nid: BUG-2\ntitle: another\nstatus: pending\nkind: bug\npriority: high\nacceptance: [\"AC-1 fixed\"]\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, dir, "git", "add", "-A")
+	sh(t, dir, "git", "commit", "-qm", "BUG-2")
+	sh(t, dir, "git", "push", "-q", "origin", "main")
+	for _, id := range []string{"BUG-1", "BUG-2"} {
+		br := "fix/" + id + "-thing"
+		sh(t, dir, "git", "switch", "-q", "-c", br, "main")
+		sh(t, dir, "sed", "-i.bak", "s/status: pending/status: in-progress/", "docs/work-items/"+id+".md")
+		sh(t, dir, "rm", "docs/work-items/"+id+".md.bak")
+		if err := os.WriteFile(filepath.Join(dir, strings.ToLower(id)+"_test.go"), []byte("package x\n// t.Run(\""+id+" AC-1: fixed\")\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tip, _ := gitOut(dir, "rev-parse", "main")
+		if err := os.MkdirAll(filepath.Join(dir, "docs/work-items", id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "docs/work-items", id, "gate.md"), []byte("---\ntool: gate\nsha: "+strings.TrimSpace(string(tip))+"\nresult: pass\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "fix(x): "+id)
+		sh(t, dir, "git", "push", "-q", "-u", "origin", br)
+	}
+	sh(t, dir, "git", "switch", "-q", "--detach", "main")
+	return root, dir
+}
+
+func TestMergeSelfOneAtATime(t *testing.T) {
+	t.Run("T-035 AC-7: factory run ships one green pull request at a time, re-reads the base, and the other re-ships with its gate behind; a ship that leaves its pull request open runs once and is skipped", func(t *testing.T) {
+		root, dir := mergeQueueRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(mergeQueueClaude), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("Q", root)
+		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self", Judges: []string{}}
+		a.Defaults()
+		eng := func() (*state.Engine, error) {
+			return state.New(dir, a, func(branch string) (*state.PR, error) {
+				id := strings.TrimSuffix(strings.TrimPrefix(branch, "fix/"), "-thing")
+				st := "OPEN"
+				if _, err := os.Stat(filepath.Join(root, "merged-"+id)); err == nil {
+					st = "MERGED"
+				}
+				return &state.PR{Number: 1, State: st, URL: "u-" + id}, nil
+			})
+		}
+		e, err := eng()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"BUG-1", "BUG-2"} {
+			if s, _ := e.Of(id); s.State != state.Shipped || s.Next != "sf-ship" || s.GateBehind != 0 {
+				t.Fatalf("before the run %s reads %s → %s, behind %d; want shipped → sf-ship on one tip", id, s.State, s.Next, s.GateBehind)
+			}
+		}
+		r := &Runner{Root: dir, Claude: fake, Engine: eng}
+		res, err := r.Run(context.Background(), 5, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(root, "log"))
+		if got := strings.TrimSpace(string(b)); got != "start BUG-1\nend BUG-1\nstart BUG-2\nbehind BUG-2\nend BUG-2" {
+			t.Fatalf("sessions:\n%s\nwant BUG-1's ship, then BUG-2's with its gate behind, one at a time", got)
+		}
+		if len(res) != 2 || res[1].Item != "BUG-2" || res[1].Attempts != 1 || !res[1].Held {
+			t.Errorf("results %+v, want BUG-2's ship held after one attempt", res)
+		}
+		e, _ = eng()
+		if s, _ := e.Of("BUG-1"); s.State != state.Done {
+			t.Errorf("BUG-1 reads %s after its merge, want done", s.State)
+		}
+		if s, _ := e.Of("BUG-2"); s.State != state.Shipped || s.Next != "sf-ship" || s.GateBehind < 1 {
+			t.Errorf("BUG-2 reads %s → %s, behind %d; want shipped → sf-ship with its gate behind", s.State, s.Next, s.GateBehind)
 		}
 	})
 }
