@@ -816,6 +816,24 @@ esac
 if [ "$1" = api ]; then exit ${GH_API_EXIT:-0}; fi
 `
 
+// shipIssueGH is shipFakeGH that also answers an issue's comments from
+// $GH_COMMENTS, one page per comment an OWNER posted, and records a POST
+// there.
+var shipIssueGH = `#!/bin/sh
+if [ "$1" = api ] && [ "$2" = --paginate ]; then
+  echo "$*" >> "$GH_LOG"
+  if [ -f "$GH_COMMENTS" ]; then cat "$GH_COMMENTS"; else echo '[]'; fi
+  exit 0
+fi
+if [ "$1" = api ] && [ "$2" = -X ] && [ "$3" = POST ]; then
+  echo "$*" >> "$GH_LOG"
+  body=$(printf '%s' "$6" | sed 's/^body=//' | awk 'BEGIN{ORS="\\n"}1' | sed 's/\\n$//')
+  printf '[{"id":1,"body":"%s","author_association":"OWNER"}]\n' "$body" >> "$GH_COMMENTS"
+  echo '{}'
+  exit 0
+fi
+` + shipFakeGH[len("#!/bin/sh\n"):]
+
 // shipPRRepo is a claimed T-1 whose worktree holds a pull request
 // template, a passing test naming AC-1 and a passing gate.md from the real
 // factory gate; the base's adapter has the given extra lines.
@@ -936,6 +954,45 @@ func shipNotCheckedJudge(body string) string {
 }
 
 func TestPR(t *testing.T) {
+	t.Run("T-034 AC-3: an item with issue: ships with Closes #N in the body and one comment on the issue linking the pull request, and a re-ship adds no second; an item with none touches no issue", func(t *testing.T) {
+		item := "---\nid: T-1\ntitle: \"Ship it\"\nstatus: in-progress\nkind: feature\npriority: high\nissue: 3\nacceptance: [\"AC-1 x\"]\n---\n\n# T-1\n"
+		w, _, _ := shipPRRepoFiles(t, "true", "", nil, map[string]string{"docs/work-items/T-1.md": item})
+		env, logFile, bodyFile := shipGH(t)
+		d := toolsPathDir(t, map[string]string{"gh": shipIssueGH})
+		env[0] = "PATH=" + d + string(os.PathListSeparator) + os.Getenv("PATH")
+		comments := filepath.Join(filepath.Dir(logFile), "comments")
+		env = append(env, "GH_COMMENTS="+comments)
+		for i := 0; i < 2; i++ {
+			if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+				t.Fatalf("factory pr %d exited %d:\n%s%s", i+1, code, out, errs)
+			}
+			if body := shipRead(t, bodyFile); !strings.Contains(body, "\nCloses #3\n") {
+				t.Errorf("run %d: the body lacks Closes #3:\n%s", i+1, body)
+			}
+		}
+		calls := shipRead(t, logFile)
+		if n := strings.Count(calls, "api -X POST repos/{owner}/{repo}/issues/3/comments -f body=<!-- factory:shipped T-1 -->\nShipped in https://forge.test/pr/7."); n != 1 {
+			t.Errorf("%d shipped comments posted on issue 3, want 1:\n%s", n, calls)
+		}
+		if strings.Contains(calls, "PATCH") {
+			t.Errorf("an unchanged comment was edited:\n%s", calls)
+		}
+
+		w, _, _ = shipPRRepo(t, "")
+		env, logFile, bodyFile = shipGH(t)
+		env[0] = "PATH=" + d + string(os.PathListSeparator) + os.Getenv("PATH")
+		env = append(env, "GH_COMMENTS="+filepath.Join(filepath.Dir(logFile), "comments"))
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if calls := shipRead(t, logFile); strings.Contains(calls, "issues/") {
+			t.Errorf("an item with no issue touched one:\n%s", calls)
+		}
+		if body := shipRead(t, bodyFile); strings.Contains(body, "Closes #") {
+			t.Errorf("an item with no issue has a Closes line:\n%s", body)
+		}
+	})
+
 	t.Run("T-013 AC-3: factory pr pushes and opens the pull request from the template with the evidence, the gate record and Not checked, or writes shipped.md with forge none; run again it updates", func(t *testing.T) {
 		w, wt, branch := shipPRRepo(t, "")
 		env, logFile, bodyFile := shipGH(t)

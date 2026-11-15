@@ -50,6 +50,7 @@ func (evidence) Run(env Env) error {
 type Evidence struct {
 	ID, SHA, Command string
 	Title            string // the item's title at SHA
+	Issue            int    // the item's issue: at SHA, 0 for none (T-034)
 	Rows             []EvidenceRow
 	// BaseSHA is the merge base the On base column ran at; empty when it
 	// did not run. BaseSplit is whether commands.test_build told a failed
@@ -151,7 +152,7 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 	if err != nil {
 		return Evidence{}, fmt.Errorf("%s at %s: %w", id, sha[:7], err)
 	}
-	ev := Evidence{ID: id, SHA: sha, Title: it.Title, Command: strings.TrimSpace(a.Commands["test"])}
+	ev := Evidence{ID: id, SHA: sha, Title: it.Title, Issue: it.Issue, Command: strings.TrimSpace(a.Commands["test"])}
 	ran := map[string]bool{} // expanded line → passed
 	run := func(line string) bool {
 		if ok, done := ran[line]; done {
