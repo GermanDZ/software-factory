@@ -103,7 +103,7 @@ func (x *around) entries(t *testing.T) []Entry {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	es, skipped, err := ReadLog(f)
+	es, skipped, err := readEnded(f)
 	if err != nil || skipped != 0 {
 		t.Fatalf("ReadLog: %d skipped, %v", skipped, err)
 	}

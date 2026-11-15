@@ -1,0 +1,39 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="30">
+<title>factory dashboard</title>
+<style>body{font:14px system-ui,sans-serif;margin:1.5em}table{border-collapse:collapse;margin-bottom:1.5em}td,th{border-bottom:1px solid #ddd;padding:3px 8px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;margin:0}.note{color:#a50}</style>
+</head><body>
+<h1>factory dashboard <small>{{.Base}}</small></h1>
+{{range .Notes}}<p class="note">{{.}}</p>{{end}}
+{{if .Paused}}<p class="note">The run is paused: {{.Paused.Since}}</p>{{end}}
+<h2>Running now</h2>
+{{if .Running}}<table><tr><th>item</th><th>step</th><th>model</th><th>since</th><th>pid</th></tr>
+{{range .Running}}<tr><td>{{.Item}}</td><td>{{.Step}}</td><td>{{.Model}}</td><td>{{when .Time}}</td><td>{{.PID}}</td></tr>{{end}}</table>
+{{else}}<p>No session is running.</p>{{end}}
+<h2>Items</h2>
+<table><tr><th>id</th><th>state</th><th>next</th><th>priority</th><th>cost so far</th><th>estimate</th><th>due</th><th>branch</th><th>title</th></tr>
+{{range .Items}}<tr><td>{{.ID}}</td><td>{{.State.State}}</td><td>{{.Next}}</td><td>{{.Priority}}</td><td>{{usd .CostUSD}}</td>
+<td>{{with .Estimate}}{{usd .CostUSD}}{{else}}-{{end}}</td><td>{{with .Estimate}}{{when .Due}}{{else}}-{{end}}</td><td>{{.Branch}}</td><td>{{.Title}}</td></tr>{{end}}</table>
+<h2>Budget burn</h2>
+<table><tr><th>factory</th><th>spent</th><th>budget</th></tr>
+<tr><td>last hour</td><td>{{usd .Burn.Hour}}</td><td>{{if .Burn.HourlyUSD}}{{usd .Burn.HourlyUSD}}{{else}}none{{end}}</td></tr>
+<tr><td>last 24 hours</td><td>{{usd .Burn.Day}}</td><td>{{if .Burn.DailyUSD}}{{usd .Burn.DailyUSD}}{{else}}none{{end}}</td></tr></table>
+{{if .Burn.Note}}<p class="note">{{.Burn.Note}}</p>{{end}}
+{{if or .Burn.Block .Burn.Week}}<table><tr><th>account</th><th>total</th><th>limit</th><th>factory</th><th>interactive</th><th>since</th></tr>
+{{with .Burn.Block}}<tr><td>active block</td><td>{{usd .Cost}}</td><td>{{usd .Limit}}</td><td>{{usd .Factory}}</td><td>{{usd .Interactive}}</td><td>{{when .Start}}</td></tr>{{end}}
+{{with .Burn.Week}}<tr><td>last 7 days</td><td>{{usd .Cost}}</td><td>{{usd .Limit}}</td><td>{{usd .Factory}}</td><td>{{usd .Interactive}}</td><td>{{when .Start}}</td></tr>{{end}}</table>{{end}}
+<h2>The person's queue</h2>
+{{if .Queue}}<table><tr><th>id</th><th>title</th><th>reasons</th></tr>
+{{range .Queue}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td><pre>{{.Reasons}}</pre></td></tr>{{end}}</table>
+{{else}}<p>Nothing waits on a person.</p>{{end}}
+<h2>The owner judge's verdicts</h2>
+<table><tr><th>judged</th><th>verdict</th><th>reasons</th><th>read</th></tr>
+{{range .Verdicts}}<tr><td>{{.ID}}</td><td>{{.Verdict}}</td><td><pre>{{.Reasons}}</pre></td><td>{{join .Read ", "}}</td></tr>{{end}}</table>
+<h2>Timeline</h2>
+<table><tr><th>time</th><th>kind</th><th>item</th><th>step</th><th>model</th><th>cost</th><th>seconds</th><th>outcome</th></tr>
+{{range .Timeline}}<tr><td>{{when .Time}}</td><td>{{.Kind}}</td>
+{{if eq .Kind "merge"}}<td colspan="6">pull request #{{.PR}} from {{.Branch}}</td>
+{{else if eq .Kind "wait"}}<td colspan="6">waited {{printf "%.0f" .Seconds}}s ({{.Reason}}{{with .Until}} until {{when .}}{{end}}) {{.Outcome}}</td>
+{{else if eq .Kind "refused"}}<td>{{.Item}}</td><td>{{.Step}}</td><td>{{.Model}}</td><td colspan="3">refused: API error {{.Status}}{{with .Reset}}, resets {{when .}}{{end}}</td>
+{{else}}<td>{{.Item}}</td><td>{{.Step}}</td><td>{{.Model}}</td><td>{{usd .CostUSD}}</td><td>{{printf "%.0f" .Seconds}}</td><td>{{.Outcome}}</td>{{end}}</tr>{{end}}</table>
+</body></html>

@@ -47,6 +47,32 @@ const (
 // IsWait says whether a run log entry is a wait line, not a session's.
 func IsWait(e Entry) bool { return e.Wait != nil }
 
+// OutcomeStarted is a start line's outcome: written before the session
+// runs, matched by its ending line's item, step, attempt and time (T-033).
+const OutcomeStarted = "started"
+
+// IsStart says whether a run log entry is a start line, not an attempt's end.
+func IsStart(e Entry) bool { return e.Outcome == OutcomeStarted }
+
+// Spent is the run log's cost over (now-span, now], the sum windowOpen
+// compares with a budget.
+func Spent(entries []Entry, now time.Time, span time.Duration) float64 {
+	spent := 0.0
+	for _, e := range entries {
+		if e.Time.After(now.Add(-span)) && !e.Time.After(now) {
+			spent += e.CostUSD
+		}
+	}
+	return spent
+}
+
+// BudgetFor is the adapter's budget with the environment over it, as
+// factory run paces by it.
+func BudgetFor(a *adapter.Adapter) adapter.Budget { return budgetFor(a) }
+
+// ReadUsage runs the usage command and reads its blocks (D-058, D-061).
+func ReadUsage(ctx context.Context, command string) ([]Block, error) { return readUsage(ctx, command) }
+
 // wait prints until when and why, sleeps until then and records the wait
 // line. Interrupted, it records the line too and returns the context's
 // error; no session starts after it.
@@ -168,7 +194,7 @@ type stepRun struct {
 func stepRuns(entries []Entry) []stepRun {
 	by := map[[2]string][]Entry{}
 	for _, e := range entries {
-		if IsWait(e) || IsRefused(e) || e.Item == "-" {
+		if IsWait(e) || IsStart(e) || IsRefused(e) || e.Item == "-" {
 			continue
 		}
 		k := [2]string{e.Item, e.Step}

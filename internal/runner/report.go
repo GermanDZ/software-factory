@@ -99,7 +99,7 @@ func Report(entries []Entry) []Row {
 	by := map[string]*Row{}
 	steps := map[[2]string][]Entry{} // by item and step
 	for _, e := range entries {
-		if IsWait(e) { // a wait is no item's: Waited sums it (D-060)
+		if IsWait(e) || IsStart(e) { // a wait is no item's: Waited sums it (D-060); a start line is no attempt (T-033)
 			continue
 		}
 		row := by[e.Item]

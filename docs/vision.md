@@ -40,7 +40,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 - Stopping for a human. A session decides and records the call as a proposed decision; the owner judge accepts or supersedes it and answers what would have waited on the owner, in the owner's place (D-054 §1, T-031). Only deploying, deleting data, sending anything, paying, and safety, privacy or legal exposure wait on a person (`needs-person`), and the line goes on meanwhile (D-054 §2). The owner re-steers afterwards by superseding any decision.
 - Repository-specific steps such as deployment (kaze's `sf-deploy` stays in kaze).
 - Orchestrating sessions: parallel runs, and schedules or queues started by the platform; `factory run` paces itself to the adapter's budgets (D-054 §5). The platform does the rest, and a session started any other way moves the same states (D-019).
-- An ideas lifecycle, dashboards, a hosted service, or any forge other than GitHub and none, until an adopting repository needs one.
+- An ideas lifecycle, a hosted dashboard or service, or any forge other than GitHub and none, until an adopting repository needs one; the local `factory dashboard` is D-054 §4's.
 - Copying the process into a repository's tree. A repository holds only its adapter.
 
 ## Success measures

@@ -1,0 +1,121 @@
+// Package dashboard is factory dashboard (T-033, D-064): a local,
+// stateless page over what the engine reads (git, the run log, the
+// verdicts, the account's usage), and the steering routes that write to
+// git or the forge, never to a store of its own.
+package dashboard
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/state"
+)
+
+// Server serves the page. Every request reads the engine and the run log
+// again; nothing is cached across requests.
+type Server struct {
+	// Engine builds a fresh engine, as factory status does.
+	Engine func() (*state.Engine, error)
+	// Runner reads the run log, and files requests (stage 3).
+	Runner *runner.Runner
+	// Fetch, when set, fetches origin before each request.
+	Fetch func() error
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+	// Addr is the listener's host:port, which a write request's Host and
+	// Origin must name (D-065 §1).
+	Addr string
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// Handler is the page, /api/state and the write routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.view(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		enc.Encode(v)
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.view(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := page.Execute(w, v); err != nil {
+			fmt.Fprintf(w, "<p>render: %s</p>", template.HTMLEscapeString(err.Error()))
+		}
+	})
+	s.steer(mux)
+	return mux
+}
+
+// Serve listens on 127.0.0.1:port (0 picks a free port), prints the URL
+// to out and serves until ctx ends.
+func (s *Server) Serve(ctx context.Context, port int, out io.Writer) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return err
+	}
+	s.Addr = ln.Addr().String()
+	fmt.Fprintf(out, "factory: dashboard on http://%s\n", s.Addr)
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(sctx)
+	}()
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// PausedPath is the file on the base that pauses factory run (D-065 §5).
+const PausedPath = ".claude/factory-paused"
+
+func paused(e *state.Engine) *Paused {
+	b, ok := e.Show(e.Adapter.Base, PausedPath)
+	if !ok {
+		return nil
+	}
+	return &Paused{Since: strings.TrimSpace(string(b))}
+}
+
+//go:embed page.html
+var pageHTML string
+
+var page = template.Must(template.New("page").Funcs(template.FuncMap{
+	"usd": func(f float64) string { return fmt.Sprintf("$%.2f", f) },
+	"when": func(t time.Time) string {
+		if t.IsZero() {
+			return "-"
+		}
+		return t.Local().Format("2006-01-02 15:04")
+	},
+	"join": strings.Join,
+}).Parse(pageHTML))
