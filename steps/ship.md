@@ -5,7 +5,7 @@ description: Ship a built branch through the factory's tools (gate, evidence, pr
 argument_hint: <ID>
 model: sonnet
 effort: medium
-from: [built, verified, conflicted]
+from: [built, verified, conflicted, shipped]
 to: [shipped, done, commented]
 back: [built]
 reads: [item, plan, read_first, missing]
