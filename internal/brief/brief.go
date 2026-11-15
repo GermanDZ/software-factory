@@ -63,7 +63,10 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	if stepName == "" {
 		stepName = s.Next
-		if !strings.HasPrefix(stepName, "sf-") {
+		// A judged decision's pull request is sf-merge's (T-035); a filing
+		// item's merge stays a person's.
+		judgedMerge := stepName == "merge" && s.State == state.Judged && e.IsDecision(id)
+		if !judgedMerge && !strings.HasPrefix(stepName, "sf-") {
 			why := "no step is owed"
 			switch {
 			case stepName != "":
@@ -541,6 +544,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			}
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
+		MergeBy:    a.Merge,
 		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
 		Forge:      a.Forge,
 		BaseBranch: strings.TrimPrefix(base, "origin/"),

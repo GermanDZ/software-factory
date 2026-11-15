@@ -38,7 +38,11 @@ but this list.
 
 Work in the worktree the runner gives you, or your own, on a branch
 `docs/$0-judge` from <base> (`git switch -c docs/$0-judge`). That
-exact name is the one the engine reads. Before you edit anything, take the
+exact name is the one the engine reads. If `origin/docs/$0-judge` already exists
+(under `merge: self`, a judged branch that no longer merges into <base>
+reads `proposed` again), switch to it instead, merge <base>, resolve, and
+judge again on the new tip: take the blob from <base>
+(`git rev-parse <base>:<decisions>/$0.md`). Before you edit anything, take the
 decision's blob: `git hash-object <decisions>/$0.md`. That is the
 verdict's `sha`.
 

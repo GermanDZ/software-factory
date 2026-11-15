@@ -119,7 +119,7 @@ The twenty-one states are `state.Names()`; `nextStep` in `internal/state/state.g
 | `verified` | built, and a current tests verdict `pass`; with an open pull request, until `factory pr` has named the covered head in its body (D-042) | `sf-ship` |
 | `refuted` | built, and a current tests verdict `fail`; its findings are the notes | `sf-build` |
 | `filing` | an open pull request and no work: it only files or plans the item | merge |
-| `shipped` | an open pull request with work; with the tests judge running and every criterion named, only once a current `pass` covers the head and the body's Tests judge section names that verdict and head (`state.CoversHead`); with no tests judge, not while a local claim holds code its remote lacks | merge |
+| `shipped` | an open pull request with work; with the tests judge running and every criterion named, only once a current `pass` covers the head and the body's Tests judge section names that verdict and head (`state.CoversHead`); with no tests judge, not while a local claim holds code its remote lacks | merge; `sf-ship` under `merge: self` with a forge (`Engine.MergesSelf`, T-035), which merges it or runs the gate again; `sf-judge-owner` when the branch adds a decision the owner judge owes (below), `needs-person` on a current `person` |
 | `commented` | where an open pull request would read `shipped`, an unresolved review thread on it whose last comment is not an answer (`factory: fixed in <sha>` or `factory: no change: <reason>`, `state.Answer`); read online with `forge: github` only (`Engine.LookupThreads`, `state.GitHubThreads`); the threads and their count are the notes (D-043) | `sf-build` |
 | `conflicted` | where an open pull request would read `shipped` (after `Engine.reviewed`), its branch does not merge into the base's tip: `git merge-tree --write-tree <base> <ref>` exits 1 (`Engine.conflicted`, any path, `items_dir` included); git alone, no forge call; the conflicted paths are a note, and a git error is a note that leaves `shipped` (D-044) | `sf-ship` |
 
@@ -135,7 +135,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 | Field | Meaning |
 |---|---|
-| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-spec`, `sf-revise-item`, `sf-judge-questions`, `sf-judge-tests`, `sf-judge-owner`, `sf-inception`, `sf-item`, `sf-retro`). A skill only `Engine.spec` names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it. |
+| `step`, `skill` | The step's name and the skill generated from it (`sf-plan`, `sf-build`, `sf-ship`, `sf-judge-spec`, `sf-revise-item`, `sf-judge-questions`, `sf-judge-tests`, `sf-judge-owner`, `sf-merge` (a judged decision's pull request; `brief.Build` gives it for a `judged` decision's `merge`, so it is not in `state.Skills()`), `sf-inception`, `sf-item`, `sf-retro`). A skill only `Engine.spec` names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it. |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
 | `model`, `effort` | Passed to `claude -p` as `--model` and `--effort`, and copied into the skill (D-006). The adapter's `models:` overrides them for `factory brief`, `step`, `run` and `file`, resolved in `brief.Build` and `brief.Project` through `Adapter.ModelFor`; a skill run by hand keeps the frontmatter (D-040). |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |
@@ -192,11 +192,13 @@ Its one reader is **the report** (`runner.ReadLog`, `runner.Report`, `runner.Tot
 | State | Derived when | Next |
 |---|---|---|
 | `proposed` | the base's file reads `**status**: proposed`, and no current owner verdict on the base or on `docs/D-NNN-judge` | `sf-judge-owner`; none, with a note, when the adapter's `judges` leaves out `owner` |
-| `judged` | still `proposed` on the base, and a current `accept` or `supersede` on `docs/D-NNN-judge` | `merge` |
+| `judged` | still `proposed` on the base, and a current `accept` or `supersede` on `docs/D-NNN-judge`; under `merge: self` with a forge, only while that branch merges into the base (`Engine.mergeTree`), else `proposed` with a `conflicts with` note (D-071 §6) | `merge`: a person's under `merge: owner`; under `merge: self` the `merge` step (`sf-merge`) merges its pull request |
 | `needs-person` | a current `person` verdict, on the base or the judge branch: one of D-054 §2's cases | `person` |
 | `decided` | the base's status is not `proposed`, or the base holds a current `accept` or `supersede` | none; `factory state` reads it, no list shows it |
 
-`Engine.All` lists the `proposed`, `judged` and `needs-person` decisions first, lowest id first, then the items; `Engine.NextReady` returns the first `proposed` one before any ready item, and `runner.pick` takes it in the same order (D-055 §4). `factory status` keeps those rows without `--all`. Status (`proposed`, `accepted`, `superseded`) is what drops a judged decision once merged: the judge's own `accept` edit moves the blob past the verdict's `sha`.
+`Engine.All` lists the `proposed`, `judged` and `needs-person` decisions first, lowest id first, then the items; `Engine.NextReady` returns the first `proposed` one (and under `merge: self` a `judged` one) before any ready item, and `runner.pick` takes it in the same order (D-055 §4); under `merge: self`, `NextReady` takes a `shipped` item next `sf-ship` before a ready one too (T-035).
+
+**Branch decisions** (T-035, D-071 §3). Under `merge: self` with the owner judge, a `D-NNN.md` an item's branch **adds** (`Engine.BranchDecisions`, `git diff --diff-filter=A` against the merge-base, not `judgments/`) is judged on that branch: its verdict is `<decisions>/judgments/D-NNN.md` on the branch, its `sha` the decision's blob **at the branch, after the judge's last edit** (`BranchDecision.Current`). It is owed while it reads `proposed` or has a verdict, and no current `accept` or `supersede` pins it; `Engine.branchDecided` sends a `built`, `verified` or `shipped` item with an owed one to `sf-judge-owner` (notes per decision, the brief's `branch decisions` part), and makes it `needs-person` on a current `person`. A branch decision is not a row. `factory status` keeps those rows without `--all`. Status (`proposed`, `accepted`, `superseded`) is what drops a judged decision once merged: the judge's own `accept` edit moves the blob past the verdict's `sha`.
 
 ## Key invariants
 

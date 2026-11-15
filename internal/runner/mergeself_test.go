@@ -193,3 +193,47 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeSelfPicksAJudgedDecision(t *testing.T) {
+	t.Run("T-035 AC-6: factory run's pick takes a judged decision under merge self and skips it under merge owner", func(t *testing.T) {
+		_, dir := bugRepo(t)
+		sh(t, dir, "git", "switch", "-q", "-c", "fix/BUG-1-x") // BUG-1 out of the way: claimed, not ready
+		sh(t, dir, "git", "commit", "-q", "--allow-empty", "-m", "claim")
+		sh(t, dir, "git", "push", "-q", "-u", "origin", "fix/BUG-1-x")
+		sh(t, dir, "git", "switch", "-q", "main")
+		d := "# D-1 — x\n\n**status**: proposed\n"
+		if err := os.MkdirAll(filepath.Join(dir, "docs/decisions/judgments"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "docs/decisions/D-1.md"), []byte(d), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "D-1")
+		sh(t, dir, "git", "push", "-q", "origin", "main")
+		blob, _ := gitOut(dir, "rev-parse", "main:docs/decisions/D-1.md")
+		sh(t, dir, "git", "switch", "-q", "-c", "docs/D-1-judge")
+		if err := os.WriteFile(filepath.Join(dir, "docs/decisions/judgments/D-1.md"), []byte("---\njudge: owner\nverdict: accept\nsha: "+strings.TrimSpace(string(blob))+"\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "judged")
+		sh(t, dir, "git", "push", "-q", "-u", "origin", "docs/D-1-judge")
+		sh(t, dir, "git", "switch", "-q", "--detach", "main")
+		for merge, want := range map[string]string{"self": "D-1", "owner": ""} {
+			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: merge, Decisions: "docs/decisions", Judges: []string{"owner"}}
+			a.Defaults()
+			e, err := state.New(dir, a, func(string) (*state.PR, error) { return &state.PR{State: "OPEN", URL: "u"}, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s, _ := e.Of("D-1"); s.State != state.Judged {
+				t.Fatalf("D-1 reads %s, want judged", s.State)
+			}
+			skip := map[string]bool{"BUG-1": true}
+			if got, err := pick(e, skip); err != nil || got != want {
+				t.Errorf("merge %s: pick %q (%v), want %q", merge, got, err, want)
+			}
+		}
+	})
+}

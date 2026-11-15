@@ -1130,7 +1130,9 @@ func (e *Engine) All(all bool) ([]State, error) {
 func (e *Engine) NextReady() (*State, error) {
 	// A proposed decision comes before any ready item (D-055 §4).
 	for _, s := range e.decisionRows() {
-		if s.State == Proposed {
+		// Under merge: self a judged decision's pull request is the
+		// factory's to merge (T-035).
+		if s.State == Proposed || s.State == Judged && e.MergesSelf() {
 			return &s, nil
 		}
 	}

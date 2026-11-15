@@ -279,3 +279,73 @@ func TestMergeSelfShipBrief(t *testing.T) {
 		}
 	})
 }
+
+// mergeJudgedRepo is ownerRepo under the given merge with forge github,
+// and D-3 judged accept on a pushed docs/D-3-judge, which also edits
+// docs/notes.md so a base commit there conflicts with it.
+func mergeJudgedRepo(t *testing.T, merge string) string {
+	t.Helper()
+	repo := ownerRepo(t)
+	plugWrite(t, filepath.Join(repo, ".claude/factory.yml"), strings.Replace(ownerBase, "forge: none", "forge: github\nmerge: "+merge, 1))
+	plugGit(t, repo, "commit", "-qam", "merge "+merge)
+	plugGit(t, repo, "push", "-q", "origin", "main")
+	blob := claimGit(repo, "rev-parse", "main:docs/decisions/D-3.md")
+	plugGit(t, repo, "switch", "-q", "-c", "docs/D-3-judge")
+	plugWrite(t, filepath.Join(repo, "docs/decisions/D-3.md"), strings.Replace(ownerDecision, "**status**: proposed", "**status**: accepted", 1))
+	plugWrite(t, filepath.Join(repo, "docs/decisions/judgments/D-3.md"), "---\njudge: owner\nverdict: accept\nsha: "+blob+"\n---\n\nIt stands.\n")
+	plugWrite(t, filepath.Join(repo, "docs/notes.md"), "# Notes\n\nthe judge's\n")
+	plugGit(t, repo, "add", "-A")
+	plugGit(t, repo, "commit", "-qm", "docs(D-3): owner judged")
+	plugGit(t, repo, "push", "-q", "-u", "origin", "docs/D-3-judge")
+	plugGit(t, repo, "switch", "-q", "main")
+	return repo
+}
+
+func TestMergeSelfJudgedDecision(t *testing.T) {
+	t.Run("T-035 AC-6: under merge self a judged decision reads next merge, factory next takes it, and its brief merges docs/D-NNN-judge with gh pr merge --merge once its checks are green", func(t *testing.T) {
+		repo := mergeJudgedRepo(t, "self")
+		env, _ := mergeGH(t)
+		if r := mergeRow(t, repo, env, "D-3", "status"); r == nil || r["state"] != "judged" || r["next"] != "merge" {
+			t.Fatalf("status row %v, want judged → merge", r)
+		}
+		if out, errs, _ := shipRun(t, repo, env, "next"); strings.TrimSpace(out) != "D-3" {
+			t.Fatalf("factory next printed %q (%s), want D-3", out, errs)
+		}
+		out, errs, code := shipRun(t, repo, env, "brief", "D-3")
+		if code != 0 {
+			t.Fatalf("factory brief D-3 exited %d:\n%s%s", code, out, errs)
+		}
+		for _, want := range []string{"# sf-merge D-3", "gh pr merge docs/D-3-judge --merge", "statusCheckRollup", "no `factory/gate`"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the brief lacks %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("T-035 AC-6: under merge self a judged decision whose branch no longer merges into the base reads next sf-judge-owner again", func(t *testing.T) {
+		repo := mergeJudgedRepo(t, "self")
+		env, _ := mergeGH(t)
+		plugWrite(t, filepath.Join(repo, "docs/notes.md"), "# Notes\n\nthe base's\n")
+		plugGit(t, repo, "commit", "-qam", "notes on main")
+		plugGit(t, repo, "push", "-q", "origin", "main")
+		r := mergeRow(t, repo, env, "D-3", "status")
+		if r == nil || r["next"] != "sf-judge-owner" {
+			t.Fatalf("status row %v, want next sf-judge-owner", r)
+		}
+		if out, _, _ := shipRun(t, repo, env, "brief", "D-3"); !strings.Contains(out, "docs/D-3-judge") || !strings.Contains(out, "# sf-judge-owner D-3") {
+			t.Errorf("the judge's brief does not name the existing branch:\n%s", out)
+		}
+	})
+
+	t.Run("T-035 AC-6: under merge owner factory next skips a judged decision and its brief says the owner merges", func(t *testing.T) {
+		repo := mergeJudgedRepo(t, "owner")
+		env, _ := mergeGH(t)
+		if out, _, _ := shipRun(t, repo, env, "next"); strings.Contains(out, "D-3") {
+			t.Errorf("factory next printed %q under merge owner", out)
+		}
+		out, errs, code := shipRun(t, repo, env, "brief", "D-3")
+		if code != 0 || !strings.Contains(out, "Don't merge: the owner does.") || strings.Contains(out, "gh pr merge") {
+			t.Errorf("factory brief D-3 (exit %d) under merge owner:\n%s%s", code, out, errs)
+		}
+	})
+}
