@@ -33,3 +33,11 @@ The text before that section is the 2026-11-07 brief, checked by hand against th
 shareshed brief sha256: 1eed28f362b4aab92f998e1f64605a3efc706f2283522c33a57157f5554ea942
 
 computed with `sed '/^## How the association will try it$/,$d' benchmarks/shareshed/brief.md | shasum -a 256`.
+
+### The holdout
+
+`shareshed/holdout/run` prints `1..10`: the six scenarios (sign up, be approved, lend a tool, reserve it, return it, rate the lender), then four compositions a builder's own tests rarely make (a reservation over dates already taken is refused, a member not yet approved cannot reserve, a returned tool is available again, the rating shows on the lender). It copies the result to `$BENCH_SCRATCH/result`, starts `make serve` there with `$DATA_DIR` at `$BENCH_SCRATCH/data` and its output in `$BENCH_SCRATCH/serve.log`, and stops the server and everything it started when it ends.
+
+It is POSIX `sh` with `curl` and `awk`, so it runs with no toolchain of its own and against any stack; a short `awk` function reads the top-level JSON fields it needs, which is why the section keeps them at the top level (D-073). It needs `curl`, `awk`, `make`, `ps` and `pgrep`. Two variables tune it: `HOLDOUT_PORT` (default: a free random port) and `HOLDOUT_START_SECONDS` (default 120), how long it waits for the server; it stops waiting as soon as the server process is gone.
+
+It is tested against a stub written from the section alone, `tools/process/testdata/shareshed-stub/`, right and then wrong in one behaviour at a time (`TestShareShedHoldout`, D-074). By hand: `BENCH_SCRATCH=$(mktemp -d) benchmarks/shareshed/holdout/run $PWD/tools/process/testdata/shareshed-stub`, and with `STUB_HIDE_RATING=1` for one `not ok`.

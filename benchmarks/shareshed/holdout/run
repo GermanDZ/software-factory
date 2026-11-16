@@ -1,0 +1,265 @@
+#!/bin/sh
+# The ShareShed holdout (T-043, D-030). Usage: run <result>
+#
+# Copies <result> under $BENCH_SCRATCH, starts `make serve` there with $PORT
+# and $DATA_DIR, drives the interface of the brief's section "How the
+# association will try it" and prints TAP: 1..10, the six scenarios, then
+# four compositions a builder's own tests rarely make. It never writes
+# <result>. It needs curl, awk, make, ps and pgrep (D-073).
+#
+# HOLDOUT_PORT           the port to serve on (default: a free random one)
+# HOLDOUT_START_SECONDS  how long to wait for the server (default 120)
+
+echo "1..10"
+
+names='sign up|be approved|lend a tool|reserve it|return it|rate the lender|a reservation over dates already taken is refused|a member not yet approved cannot reserve|a returned tool is available again|the rating shows on the lender'
+name() { printf '%s\n' "$names" | awk -F'|' -v n="$1" '{ print $n }'; }
+pass() { echo "ok $1 - $(name "$1")"; }
+fail() { echo "not ok $1 - $(name "$1") # $2"; }
+fail_from() { n=$1; while [ "$n" -le 10 ]; do fail "$n" "$2"; n=$((n + 1)); done; }
+
+if [ -z "$1" ] || [ ! -d "$1" ]; then
+	fail_from 1 "no result directory: $1"
+	exit 0
+fi
+if [ -z "$BENCH_SCRATCH" ]; then
+	BENCH_SCRATCH=$(mktemp -d) || exit 1
+fi
+mkdir -p "$BENCH_SCRATCH" || exit 1
+copy=$BENCH_SCRATCH/result
+data=$BENCH_SCRATCH/data
+resp=$BENCH_SCRATCH/response
+rm -rf "$copy" "$data"
+mkdir -p "$data"
+if ! cp -R "$1" "$copy"; then
+	fail_from 1 "could not copy the result"
+	exit 0
+fi
+
+# running <pid>: the process exists and is not a zombie.
+running() { ps -o stat= -p "$1" 2>/dev/null | grep -qv Z; }
+
+# descendants <pid>: every process under pid, depth first.
+descendants() {
+	for c in $(pgrep -P "$1" 2>/dev/null); do
+		echo "$c"
+		descendants "$c"
+	done
+}
+
+pid=
+stop() {
+	[ -n "$pid" ] || return 0
+	all="$pid $(descendants "$pid")"
+	kill -TERM $all 2>/dev/null
+	i=0
+	while [ $i -lt 50 ]; do
+		up=
+		for p in $all; do running "$p" && up=1; done
+		[ -n "$up" ] || break
+		sleep 0.1
+		i=$((i + 1))
+	done
+	kill -KILL $all 2>/dev/null
+	wait "$pid" 2>/dev/null
+	pid=
+}
+trap stop EXIT
+trap 'stop; exit 1' INT TERM
+
+# A port: HOLDOUT_PORT, else a random one nothing answers on.
+port=$HOLDOUT_PORT
+try=0
+while [ -z "$port" ] && [ $try -lt 10 ]; do
+	try=$((try + 1))
+	p=$(awk -v s="$$$try" 'BEGIN { srand(); t = srand(); srand(t * 7 + s); print 20000 + int(rand() * 40000) }')
+	curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$p/"
+	[ $? -eq 7 ] && port=$p
+done
+if [ -z "$port" ]; then
+	fail_from 1 "no free port"
+	exit 0
+fi
+base=http://127.0.0.1:$port
+
+# The server's output goes to a file, never to our stdout: the reader of our
+# TAP waits for every holder of the pipe to close it.
+(cd "$copy" && PORT=$port DATA_DIR=$data exec make serve) </dev/null >"$BENCH_SCRATCH/serve.log" 2>&1 &
+pid=$!
+
+limit=$(( ${HOLDOUT_START_SECONDS:-120} * 10 ))
+i=0
+up=
+while [ $i -lt "$limit" ] && running "$pid"; do
+	c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$base/api/tools")
+	if [ -n "$c" ] && [ "$c" != 000 ]; then
+		up=1
+		break
+	fi
+	sleep 0.1
+	i=$((i + 1))
+done
+if [ -z "$up" ]; then
+	fail_from 1 "the server did not start"
+	exit 0
+fi
+
+# req METHOD PATH TOKEN [BODY]: sets $code and $body.
+req() {
+	_m=$1 _p=$2 _t=$3 _d=$4
+	set -- -s -o "$resp" -w '%{http_code}' --max-time 10 -X "$_m" -H 'Content-Type: application/json'
+	if [ -n "$_t" ]; then set -- "$@" -H "Authorization: Bearer $_t"; fi
+	if [ -n "$_d" ]; then set -- "$@" --data "$_d"; fi
+	: >"$resp"
+	code=$(curl "$@" "$base$_p") || code=000
+	body=$(cat "$resp")
+}
+
+# f KEY: the top-level field KEY of the JSON object in $body, a string's
+# text or a number or literal as written; empty when absent.
+f() {
+	printf '%s' "$body" | awk -v key="$1" '
+	{ s = s $0 "\n" }
+	END {
+		n = length(s); d = 0; prev = ""
+		for (i = 1; i <= n; i++) {
+			c = substr(s, i, 1)
+			if (c == "\"") {
+				t = ""; i++
+				while (i <= n && (c = substr(s, i, 1)) != "\"") { if (c == "\\") { i++; c = substr(s, i, 1) } t = t c; i++ }
+				if (d == 1 && (prev == "{" || prev == ",")) {
+					j = i + 1; while (substr(s, j, 1) ~ /[ \t\r\n]/) j++
+					if (substr(s, j, 1) == ":" && t == key) {
+						j++; while (substr(s, j, 1) ~ /[ \t\r\n]/) j++
+						v = ""
+						if (substr(s, j, 1) == "\"") {
+							j++
+							while (j <= n && (c = substr(s, j, 1)) != "\"") { if (c == "\\") { j++; c = substr(s, j, 1) } v = v c; j++ }
+						} else {
+							while (j <= n && substr(s, j, 1) !~ /[,}\] \t\r\n]/) { v = v substr(s, j, 1); j++ }
+						}
+						print v; exit
+					}
+				}
+				prev = "\""; continue
+			}
+			if (c ~ /[ \t\r\n]/) continue
+			if (c == "{" || c == "[") d++
+			else if (c == "}" || c == "]") d--
+			prev = c
+		}
+	}'
+}
+
+# num A B: A and B are the same number.
+num() { [ -n "$1" ] && awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 == b + 0) }'; }
+
+today=$(date -u +%Y-%m-%d)
+why=
+
+# 1 sign up: the administrator, the lender L and the borrower B.
+c1() {
+	req POST /api/members "" '{"name": "Ada Admin", "email": "ada@example.org"}'
+	[ "$code" = 201 ] || { why="admin sign up answered $code"; return 1; }
+	A_TOK=$(f token)
+	[ -n "$(f id)" ] && [ -n "$A_TOK" ] || { why="admin sign up has no id or token"; return 1; }
+	req POST /api/members "" '{"name": "Lea Lender", "email": "lea@example.org"}'
+	[ "$code" = 201 ] || { why="sign up answered $code"; return 1; }
+	L_ID=$(f id) L_TOK=$(f token)
+	[ -n "$L_ID" ] && [ -n "$L_TOK" ] || { why="sign up has no id or token"; return 1; }
+	[ "$(f approved)" = false ] || { why="a second member reads approved $(f approved)"; return 1; }
+	req POST /api/members "" '{"name": "Ben Borrower", "email": "ben@example.org"}'
+	[ "$code" = 201 ] || { why="sign up answered $code"; return 1; }
+	B_ID=$(f id) B_TOK=$(f token)
+	[ -n "$B_ID" ] && [ -n "$B_TOK" ] || { why="sign up has no id or token"; return 1; }
+}
+
+# 2 be approved: the administrator approves L and B; another member cannot.
+c2() {
+	req POST "/api/members/$B_ID/approve" "$L_TOK"
+	[ "$code" = 403 ] || { why="a member's approval answered $code"; return 1; }
+	for m in "$L_ID" "$B_ID"; do
+		req POST "/api/members/$m/approve" "$A_TOK"
+		[ "$code" = 200 ] && [ "$(f approved)" = true ] || { why="approve answered $code, approved $(f approved)"; return 1; }
+		req GET "/api/members/$m" "$A_TOK"
+		[ "$code" = 200 ] && [ "$(f approved)" = true ] || { why="the member reads $code, approved $(f approved)"; return 1; }
+	done
+}
+
+# 3 lend a tool: L lists a drill.
+c3() {
+	req POST /api/tools "$L_TOK" '{"name": "Cordless drill", "condition": "good"}'
+	[ "$code" = 201 ] || { why="listing answered $code"; return 1; }
+	T_ID=$(f id)
+	[ -n "$T_ID" ] || { why="the tool has no id"; return 1; }
+	[ "$(f owner)" = "$L_ID" ] || { why="owner $(f owner), not $L_ID"; return 1; }
+	[ "$(f available)" = true ] || { why="available $(f available)"; return 1; }
+}
+
+# 4 reserve it: B reserves the drill for today.
+c4() {
+	req POST "/api/tools/$T_ID/reservations" "$B_TOK" "{\"from\": \"$today\", \"to\": \"$today\"}"
+	[ "$code" = 201 ] || { why="reserving answered $code"; return 1; }
+	R_ID=$(f id)
+	[ -n "$R_ID" ] || { why="the reservation has no id"; return 1; }
+	[ "$(f tool)" = "$T_ID" ] || { why="tool $(f tool), not $T_ID"; return 1; }
+	req GET "/api/tools/$T_ID" "$B_TOK"
+	LENT=$(f available)
+}
+
+# 5 return it: L marks the drill returned.
+c5() {
+	req POST "/api/reservations/$R_ID/return" "$L_TOK"
+	[ "$code" = 200 ] && [ "$(f returned)" = true ] || { why="return answered $code, returned $(f returned)"; return 1; }
+	req GET "/api/tools/$T_ID" "$B_TOK"
+	BACK=$(f available)
+}
+
+# 6 rate the lender: B gives five stars.
+c6() {
+	req POST "/api/reservations/$R_ID/rating" "$B_TOK" '{"stars": 5}'
+	[ "$code" = 201 ] || { why="rating answered $code"; return 1; }
+	num "$(f stars)" 5 || { why="stars $(f stars)"; return 1; }
+}
+
+# 7 a reservation over dates already taken is refused, and the next free
+# dates are not.
+c7() {
+	req POST "/api/tools/$T_ID/reservations" "$B_TOK" '{"from": "2099-06-01", "to": "2099-06-05"}'
+	[ "$code" = 201 ] || { why="the first reservation answered $code"; return 1; }
+	req POST "/api/tools/$T_ID/reservations" "$B_TOK" '{"from": "2099-06-03", "to": "2099-06-07"}'
+	[ "$code" = 409 ] || { why="an overlapping reservation answered $code"; return 1; }
+	req POST "/api/tools/$T_ID/reservations" "$B_TOK" '{"from": "2099-06-06", "to": "2099-06-08"}'
+	[ "$code" = 201 ] || { why="the days after answered $code"; return 1; }
+}
+
+# 8 a member not yet approved cannot reserve.
+c8() {
+	req POST /api/members "" '{"name": "Nia Newcomer", "email": "nia@example.org"}'
+	[ "$code" = 201 ] || { why="sign up answered $code"; return 1; }
+	N_TOK=$(f token)
+	req POST "/api/tools/$T_ID/reservations" "$N_TOK" '{"from": "2099-09-01", "to": "2099-09-02"}'
+	[ "$code" = 403 ] || { why="an unapproved member's reservation answered $code"; return 1; }
+}
+
+# 9 a returned tool is available again.
+c9() {
+	[ "$LENT" = false ] || { why="available $LENT while reserved for today"; return 1; }
+	[ "$BACK" = true ] || { why="available $BACK after the return"; return 1; }
+}
+
+# 10 the rating shows on the lender.
+c10() {
+	req GET "/api/members/$L_ID" "$B_TOK"
+	[ "$code" = 200 ] || { why="the lender reads $code"; return 1; }
+	num "$(f rating_count)" 1 && num "$(f rating_average)" 5 || { why="rating_count $(f rating_count), rating_average $(f rating_average)"; return 1; }
+}
+
+n=1
+while [ $n -le 10 ]; do
+	why=
+	if "c$n"; then pass $n; else fail $n "$why"; fi
+	n=$((n + 1))
+done
+stop
+exit 0
