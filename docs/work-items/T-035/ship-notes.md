@@ -1,10 +1,10 @@
 ## Summary
 
-Ship session: the gate's merge of origin/main brought a rename (`fence` became exported `Fence`), so `internal/brief/brief.go` no longer built. Fixed in one word (`fix(brief)`), and the gate then passed at eb72b28 (make check and smoke). That commit is outside `docs/work-items`, so the tests verdict (a81fa79) is stale and the item reads `built`: sf-judge-tests runs next, then ship again. No `/code-review` or acceptance review was run here, since the judge has not yet seen this head; the fix is a one-identifier rename.
+Ship session: the tests judge passed this head's code (verdict at 98e436e); no commit outside `docs/work-items` since, so no `/code-review` or acceptance review was run here. The gate ran after the base merge and passed (make check and smoke). The earlier base merge brought a rename (`fence` became exported `Fence`), fixed in one word in eb72b28 and judged.
 
-Test plan: `factory gate T-035` (go vet, go test ./..., build, smoke), all pass.
+Test plan: `factory gate T-035` (go vet, go test ./..., build, smoke), all pass; `factory evidence T-035`.
 
-Gotchas: a base that renames a helper breaks a branch's new code only after the gate's merge, so the gate is the first place it shows.
+Gotchas: a base that renames a helper breaks a branch's new code only after the gate's merge, so the gate is the first place it shows. `factory evidence` can exceed one 600 s foreground call (cmd/factory tests take about 260 s).
 
 ## Not checked
 
