@@ -1,5 +1,11 @@
 # T-043 ship notes
 
+Summary: the ShareShed brief with its interface section, the ten-check holdout, its committed stub and the conformance tests are in git. The gate passed at the merged head; the tests judge's verdict (pass, no findings) holds for the code, and no commit outside `docs/work-items` came after it, so `/code-review` was not run again.
+
+Test plan: `factory gate T-043` (`make check` and `make smoke`, both pass); `factory evidence T-043` (AC-1 to AC-5 pass, each red on the base).
+
+Gotchas: the holdout's tests start real servers on free ports; run them one after another.
+
 ## Not checked
 
 - A real `make bench B=shareshed` run (about $52 plus the judges): the owner's, at a release, with `benchmarks/shareshed/reports/<tag>.json` committed then (item Scope).
