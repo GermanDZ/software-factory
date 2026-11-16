@@ -1,0 +1,7 @@
+go vet ./...
+# github.com/GermanDZ/software-factory/internal/brief
+internal/brief/brief.go:217:174: undefined: fence
+# github.com/GermanDZ/software-factory/internal/brief
+# [github.com/GermanDZ/software-factory/internal/brief]
+vet: internal/brief/brief.go:217:174: undefined: fence
+make: *** [lint] Error 1
