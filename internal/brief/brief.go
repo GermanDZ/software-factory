@@ -177,7 +177,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	mark("read_first")
 	for _, sec := range sections {
-		fmt.Fprintf(&b, "\n### `%s`\n\n%s\n", sec.entry, fence([]byte(sec.text)))
+		fmt.Fprintf(&b, "\n### `%s`\n\n%s\n", sec.entry, Fence([]byte(sec.text)))
 		mark("section " + sec.entry)
 	}
 
@@ -198,7 +198,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if isDecision {
 		d := e.Decisions[id]
 		text, _ := e.Show(a.Base, d.Path)
-		fmt.Fprintf(&b, "\n## The decision (`%s` at `%s`)\n\n%s\n", d.Path, adapter.Short(a.Base), fence(text))
+		fmt.Fprintf(&b, "\n## The decision (`%s` at `%s`)\n\n%s\n", d.Path, adapter.Short(a.Base), Fence(text))
 		mark("decision")
 		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
 	}
@@ -221,12 +221,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	if wants(st, "item") {
-		fmt.Fprintf(&b, "\n## The item (`%s/%s.md` at `%s`)\n\n%s\n", a.ItemsDir, id, ref, fence(itemText))
+		fmt.Fprintf(&b, "\n## The item (`%s/%s.md` at `%s`)\n\n%s\n", a.ItemsDir, id, ref, Fence(itemText))
 	}
 	mark("item")
 	if wants(st, "plan") {
 		if hasPlan {
-			fmt.Fprintf(&b, "\n## The plan (`%s/%s/plan.md`)\n\n%s\n", a.ItemsDir, id, fence(planText))
+			fmt.Fprintf(&b, "\n## The plan (`%s/%s/plan.md`)\n\n%s\n", a.ItemsDir, id, Fence(planText))
 		} else {
 			b.WriteString("\n## The plan\n\nThere is none yet.\n")
 		}
@@ -258,7 +258,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 				continue
 			}
 			if text, ok := decision(e, ref, d); ok {
-				shown = append(shown, fmt.Sprintf("### %s\n\n%s", d, fence([]byte(text))))
+				shown = append(shown, fmt.Sprintf("### %s\n\n%s", d, Fence([]byte(text))))
 				shownIDs = append(shownIDs, d)
 			} else {
 				listed = append(listed, d+" (not found in "+a.Decisions+")")
@@ -504,7 +504,7 @@ func Project(e *state.Engine, stepName, input string) (steps.Step, string, error
 			}
 		}
 		for _, sec := range sections {
-			fmt.Fprintf(&b, "\n### `%s`\n\n%s\n", sec.entry, fence([]byte(sec.text)))
+			fmt.Fprintf(&b, "\n### `%s`\n\n%s\n", sec.entry, Fence([]byte(sec.text)))
 		}
 	}
 	if len(a.Commands) > 0 {
@@ -634,7 +634,9 @@ func section(doc, id string) (string, bool) {
 }
 
 // fence quotes a file so its headings don't become the brief's.
-func fence(b []byte) string {
+// Fence fences text as markdown with a fence longer than any run of
+// backticks in it, so the text cannot close it.
+func Fence(b []byte) string {
 	s := strings.TrimSpace(string(b))
 	f := "````"
 	for strings.Contains(s, f) {

@@ -16,7 +16,9 @@ don't write code. The item is the whole job.
 1. **Is it covered?** Read `docs/vision.md` (what is in scope, what is out),
    run the adapter's `roadmap` command, and grep `<items_dir>` and the decisions for an item
    or a call that already covers it. If one does, say which and stop: file
-   nothing. If it falls outside the vision's scope, file it anyway and write
+   nothing. When the input is a GitHub issue, end that report with the line
+   `covered: <ID>`, the covering item's id, so the inbox comments the issue
+   and does not file it again. If it falls outside the vision's scope, file it anyway and write
    that as an owner question (step 5).
 2. **Kind, prefix and id.** The kind is feature, bug or chore; the prefix is
    `T` for a feature or chore and `BUG` for a bug, unless `<items_dir>` already
@@ -37,7 +39,9 @@ don't write code. The item is the whole job.
    milestone that fit the roadmap, `depends_on` for what must land first, and
    1–5 criteria `AC-n`, each an outcome a test can reach from outside (a
    command's output, a file written, a request answered, a record persisted),
-   stated from the user's side. Why says what is missing today, who notices
+   stated from the user's side. When the input is a GitHub issue, write
+   `issue: <N>`, its number, in the frontmatter, so the inbox reads it as
+   filed and the ship closes it. Why says what is missing today, who notices
    and the evidence; Scope says what changes and what does not.
 5. **Questions and calls go in the item's `## Notes`.** Nobody answers while
    you file. Write each question about scope, safety or privacy as
@@ -60,3 +64,4 @@ don't write code. The item is the whole job.
 - The filing branch holds the item's file and nothing else, pushed, from a worktree outside the checkout and the item's own worktree.
 - Each scope, safety or privacy question is written in Notes with a recommendation, never guessed and never asked of someone who is not there.
 - A call a later session would reopen is drafted in Notes with its reasons, for the item's plan to record.
+- An item filed from a GitHub issue names it (`issue: <N>`); an issue an item already covers files nothing and the report ends with `covered: <ID>`.

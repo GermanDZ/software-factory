@@ -69,6 +69,9 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Reading the forge
 
+- **GitHub's REST `issues` endpoint lists pull requests too.** Each pull request is an issue there, with a `pull_request` key; `tools.Issues.Open` drops them, or the inbox would file every open pull request. `gh issue list --json` has no author association, so the inbox reads `gh api --paginate repos/{owner}/{repo}/issues`, whose pages arrive as JSON arrays one after another (`pages`) (T-034).
+- **A bare `inbox:` in YAML decodes to nil, which is off.** `inbox: {}` turns the inbox on (`adapter.Inbox` is a pointer, T-034).
+
 - **Don't find an item's pull request by branch name.** Rework branches carry the reworked item's id (`fix/T-001-judges-default`, PR 17), and so do filing branches (`docs/BUG-008-file`). `log --outcomes` matches on the merge commit: the first first-parent commit of the base at which the item reads `status: done` (D-025).
 - **`gh pr list --json commits` fails from 50 pull requests on.** It asks for each commit's authors too, and pages 100 at a time, so GitHub refuses the query ("requesting up to 1,000,000 possible nodes"); `--limit 49` is the most it takes, and its default limit is 30. `outcome.GitHub` runs its own `gh api graphql --paginate` query with no authors, reshaped by `--jq` into one object per pull request. Its `commits(first: 100)` caps each pull request: one with more under-counts.
 - **A tests verdict can be stale at a merged head**, when a conflict with the base was resolved after the judge or the ship committed a fix (a clean gate merge keeps it current since D-041). Whether the judge passed an item is read from the verdict file at the merge, not from `tested`'s currency rule (D-025 §5).
