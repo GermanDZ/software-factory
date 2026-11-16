@@ -70,6 +70,15 @@ func run(args []string) error {
 	if len(rest) == 0 {
 		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
 	}
+	if len(rest) == 2 && isHelp(rest[1]) {
+		// A command's only argument asking for help prints its usage and
+		// does nothing else: no adapter, no engine, no plugin, no session
+		// (BUG-014). Any other text, dashes or not, is the command's.
+		if u, ok := usages[rest[0]]; ok {
+			fmt.Println(u)
+			return nil
+		}
+	}
 	if rest[0] == "version" {
 		fmt.Println(versionString())
 		return nil
@@ -82,7 +91,7 @@ func run(args []string) error {
 	r.Tools = func(a *adapter.Adapter) *tools.Registry { return tools.New(a, os.Getenv("PATH"), commands) }
 	if rest[0] == "inception" {
 		if len(rest) != 2 {
-			return fmt.Errorf("usage: factory inception <stakeholder-brief.md>")
+			return errors.New(usages["inception"])
 		}
 		if err := withPlugin(r); err != nil {
 			return err
@@ -120,7 +129,7 @@ func run(args []string) error {
 			return err
 		}
 		if tf.NArg() != 0 {
-			return fmt.Errorf("usage: factory tools [--json]")
+			return errors.New(usages["tools"])
 		}
 		return printTools(*asJSON || *j, tools.New(a, os.Getenv("PATH"), commands).List())
 	}
@@ -142,7 +151,7 @@ func run(args []string) error {
 		return outcomesCmd(e, outcomeForge(a, *repo, *offline), lo.json)
 	case "retro":
 		if len(rest) != 1 {
-			return fmt.Errorf("usage: factory retro")
+			return errors.New(usages["retro"])
 		}
 		if err := withPlugin(r); err != nil {
 			return err
@@ -161,7 +170,7 @@ func run(args []string) error {
 		sf := flag.NewFlagSet("step", flag.ContinueOnError)
 		step := sf.String("step", "", "the step to run (default: the item's next)")
 		if len(rest) < 2 {
-			return fmt.Errorf("usage: factory step <ID> [--step S]")
+			return errors.New(usages["step"])
 		}
 		if err := sf.Parse(rest[2:]); err != nil {
 			return err
@@ -181,7 +190,7 @@ func run(args []string) error {
 		return err
 	case "file":
 		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" {
-			return fmt.Errorf(`usage: factory file "<the idea, bug or chore in a sentence or two>"`)
+			return errors.New(usages["file"])
 		}
 		if err := withPlugin(r); err != nil {
 			return err
@@ -199,7 +208,7 @@ func run(args []string) error {
 			return err
 		}
 		if inf.NArg() != 0 {
-			return fmt.Errorf("usage: factory inbox [--max N]")
+			return errors.New(usages["inbox"])
 		}
 		if off := e.Adapter.InboxOff(); off != "" {
 			fmt.Printf("inbox: off (%s)\n", off)
@@ -230,7 +239,7 @@ func run(args []string) error {
 			return err
 		}
 		if df.NArg() != 0 {
-			return fmt.Errorf("usage: factory dashboard [--port N]")
+			return errors.New(usages["dashboard"])
 		}
 		if err := withPlugin(r); err != nil { // only a new request starts a session
 			fmt.Fprintf(os.Stderr, "factory: %v; a new request from the page will fail\n", err)
@@ -268,7 +277,7 @@ func run(args []string) error {
 		return err
 	case "state":
 		if len(rest) != 2 {
-			return fmt.Errorf("usage: factory state <ID>")
+			return errors.New(usages["state"])
 		}
 		s, err := e.Of(rest[1])
 		if err != nil {
@@ -307,7 +316,7 @@ func run(args []string) error {
 		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
 		step := bf.String("step", "", "the step to brief (default: the item's next)")
 		if len(rest) < 2 {
-			return fmt.Errorf("usage: factory brief <ID> [--step S]")
+			return errors.New(usages["brief"])
 		}
 		if err := bf.Parse(rest[2:]); err != nil {
 			return err
@@ -352,6 +361,29 @@ func run(args []string) error {
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }
+
+// usages are factory's own commands' usage lines, printed on stdout when a
+// command's only argument is a help flag (exit 0) and as the error of a
+// wrong call (stderr, exit 1). version takes no arguments and has none.
+var usages = map[string]string{
+	"status":    "usage: factory status [--all]",
+	"state":     "usage: factory state <ID>",
+	"next":      "usage: factory next",
+	"brief":     "usage: factory brief <ID> [--step S]",
+	"step":      "usage: factory step <ID> [--step S]",
+	"run":       "usage: factory run [--max N] [--budget USD]",
+	"inception": "usage: factory inception <stakeholder-brief.md>",
+	"file":      `usage: factory file "<the idea, bug or chore in a sentence or two>"`,
+	"retro":     "usage: factory retro",
+	"log":       "usage: factory log [--raw] [--json] | log --outcomes [--json]",
+	"tools":     "usage: factory tools [--json]",
+	"dashboard": "usage: factory dashboard [--port N]",
+	"inbox":     "usage: factory inbox [--max N]",
+}
+
+// isHelp: only an argument that is exactly -h, -help or --help asks for
+// help; "--help me find tea" is a sentence (BUG-014).
+func isHelp(arg string) bool { return arg == "-h" || arg == "-help" || arg == "--help" }
 
 type multi []string
 
@@ -409,7 +441,7 @@ func report(list []runner.Result) error {
 type logOpts struct{ raw, json, outcomes bool }
 
 func parseLog(asJSON bool, args []string) (logOpts, error) {
-	const usage = "usage: factory log [--raw] [--json] | log --outcomes [--json]"
+	usage := usages["log"]
 	o := logOpts{json: asJSON}
 	lf := flag.NewFlagSet("log", flag.ContinueOnError)
 	lf.BoolVar(&o.raw, "raw", false, "print the run log's JSON lines unchanged")
