@@ -247,6 +247,10 @@ type Result struct {
 	// not where it started; Advanced is true too, so factory run goes on
 	// to the item's next step.
 	SentBack bool
+	// Held: under merge: self, a ship that left its pull request open
+	// (red, a draft, or a merge refused): logged advanced, not resumed, and
+	// factory run skips the item for the rest of the run (T-035, D-071 §4).
+	Held     bool
 	Attempts int
 	CostUSD  float64
 }
@@ -422,6 +426,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.Advanced = true
 			r.record(entry)
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
+			return res, refused(apiErr)
+		}
+		if st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() {
+			entry.Outcome = "advanced"
+			res.Advanced, res.Held = true, true
+			r.record(entry)
+			r.logf("%s: %s left its pull request open at %s%s; not resumed, skipped for the rest of the run ($%.2f, %d turns)", id, st.Skill, now.State, notes(now), entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
 		if slices.Contains(st.Back, string(now.State)) && now.State != from {
@@ -743,7 +754,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if err != nil {
 			return out, err
 		}
-		if !res.Advanced {
+		if !res.Advanced || res.Held {
 			skip[id] = true
 		}
 	}
@@ -800,7 +811,7 @@ func pick(e *state.Engine, skip map[string]bool) (string, error) {
 		}
 	}
 	for _, s := range all {
-		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "") && !skip[s.ID] {
+		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "" || s.State == state.Judged && e.MergesSelf()) && !skip[s.ID] {
 			return s.ID, nil
 		}
 	}
@@ -1042,7 +1053,13 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(a.Session.MaxBudgetUSD, 'f', 2, 64))
 	}
 	for _, t := range tools {
+		if a.Merge != "self" && t == mergeDenied {
+			continue // denied below
+		}
 		args = append(args, "--allowedTools", t) // one rule per argument
+	}
+	if a.Merge != "self" {
+		args = append(args, "--disallowedTools", mergeDenied)
 	}
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
@@ -1108,8 +1125,16 @@ func sessionError(exit error, s *Session, stderr string) error {
 	return err
 }
 
-// toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*).
-var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)(:\*)?\)$`)
+// toolRe: a Bash rule scoped to one named command, e.g. Bash(go:*), or to
+// a subcommand of it, e.g. Bash(gh pr merge:*), checked by its first word
+// (T-035): words of letters, digits, dot, underscore and dash, one space
+// apart.
+var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)((?: [A-Za-z0-9._-]+)*)(:\*)?\)$`)
+
+// mergeDenied is the rule passed as --disallowedTools under merge: owner, so
+// no session merges whatever else allows gh (T-035, D-071 §5); Claude
+// Code's deny wins over any allow.
+const mergeDenied = "Bash(gh pr merge:*)"
 
 // SafeCommands are the commands an adapter may allow by name: build,
 // test and version-control tools. A command outside this list is allowed

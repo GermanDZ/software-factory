@@ -511,6 +511,10 @@ func (e *Engine) Of(id string) (s State, err error) {
 	default:
 		s.State, routedNext = e.spec(&s, Claimed, ref, id)
 	}
+	var owed bool
+	if s.State, owed = e.branchDecided(&s, ref, s.State); owed {
+		routedNext = "sf-judge-owner"
+	}
 	return s, nil
 }
 
@@ -1080,7 +1084,19 @@ func (e *Engine) next(it items.Item, n Name) string {
 	if n == NeedsOwner && e.Adapter.Runs("owner") {
 		return "sf-judge-owner"
 	}
+	if n == Shipped && e.MergesSelf() {
+		// The ship step merges it, or runs the gate again (T-035, D-054 §6).
+		return "sf-ship"
+	}
 	return step
+}
+
+// MergesSelf: the adapter says merge: self with a forge, so a green pull
+// request is the ship step's to merge, not a person's (T-035). With no
+// forge the ship step fast-forwards the base itself and nothing reads
+// shipped.
+func (e *Engine) MergesSelf() bool {
+	return e.Adapter.Merge == "self" && e.Adapter.Forge != "none"
 }
 
 // All derives every item's state, open items only unless all is set,
@@ -1114,7 +1130,9 @@ func (e *Engine) All(all bool) ([]State, error) {
 func (e *Engine) NextReady() (*State, error) {
 	// A proposed decision comes before any ready item (D-055 §4).
 	for _, s := range e.decisionRows() {
-		if s.State == Proposed {
+		// Under merge: self a judged decision's pull request is the
+		// factory's to merge (T-035).
+		if s.State == Proposed || s.State == Judged && e.MergesSelf() {
 			return &s, nil
 		}
 	}
@@ -1125,16 +1143,25 @@ func (e *Engine) NextReady() (*State, error) {
 		}
 	}
 	items.Sort(list, e.Adapter.Order)
+	var ready *State
 	for _, it := range list {
 		s, err := e.Of(it.ID)
 		if err != nil {
 			return nil, err
 		}
-		if s.State == Ready {
+		// Under merge: self a shipped pull request is the merge queue, and
+		// comes before any ready item (T-035).
+		if e.MergesSelf() && s.State == Shipped && strings.HasPrefix(s.Next, "sf-") {
 			return &s, nil
 		}
+		if s.State == Ready && ready == nil {
+			if !e.MergesSelf() {
+				return &s, nil
+			}
+			ready = &s
+		}
 	}
-	return nil, nil
+	return ready, nil
 }
 
 func (e *Engine) exists(ref, path string) bool {

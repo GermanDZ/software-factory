@@ -25,7 +25,7 @@ flowchart LR
     PL -->|sf-build| BU[building] -->|sf-build| BT[built]
     BT -->|sf-judge-tests, pass| VE[verified]
     BT -->|sf-judge-tests, fail| RF[refuted] -->|sf-build| BT
-    VE -->|sf-ship| SH[shipped] -->|owner merges| DN[done]
+    VE -->|sf-ship| SH[shipped] -->|owner merges, or sf-ship under merge: self| DN[done]
     SH -->|a review thread unanswered| CO[commented] -->|sf-build, a fix| BT
     CO -->|sf-build, answers only| SH
     SH -->|the base moved, the branch conflicts| CF[conflicted] -->|sf-ship, resolved in items_dir or no judge| SH

@@ -135,6 +135,8 @@ type Ctx struct {
 	Merge string
 	// Forge is github or none (the adapter's forge).
 	Forge string
+	// MergeBy is the adapter's merge: self or owner (T-035).
+	MergeBy string
 	// BaseBranch is the base's branch on origin: main for origin/main.
 	BaseBranch string
 	// Input is a project step's input file (the stakeholder brief).

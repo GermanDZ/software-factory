@@ -5,8 +5,8 @@ description: Ship a built branch through the factory's tools (gate, evidence, pr
 argument_hint: <ID>
 model: sonnet
 effort: medium
-from: [built, verified, conflicted]
-to: [shipped, done, commented]
+from: [built, verified, conflicted, shipped]
+to: [shipped, done, commented, planned]
 back: [built]
 reads: [item, plan, read_first, missing]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)

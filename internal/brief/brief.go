@@ -63,7 +63,10 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	if stepName == "" {
 		stepName = s.Next
-		if !strings.HasPrefix(stepName, "sf-") {
+		// A judged decision's pull request is sf-merge's (T-035); a filing
+		// item's merge stays a person's.
+		judgedMerge := stepName == "merge" && s.State == state.Judged && e.IsDecision(id)
+		if !judgedMerge && !strings.HasPrefix(stepName, "sf-") {
 			why := "no step is owed"
 			switch {
 			case stepName != "":
@@ -135,6 +138,9 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if len(s.Waiting) > 0 {
 		fmt.Fprintf(&b, "- Waits on: %s\n", strings.Join(s.Waiting, ", "))
 	}
+	if s.GateBehind > 0 {
+		fmt.Fprintf(&b, "- Gate ran %d commit%s behind %s\n", s.GateBehind, map[bool]string{true: "", false: "s"}[s.GateBehind == 1], adapter.Short(a.Base))
+	}
 	for _, n := range s.Notes {
 		fmt.Fprintf(&b, "- Note: %s\n", n)
 	}
@@ -195,6 +201,23 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		fmt.Fprintf(&b, "\n## The decision (`%s` at `%s`)\n\n%s\n", d.Path, adapter.Short(a.Base), Fence(text))
 		mark("decision")
 		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
+	}
+
+	if st.Skill == "sf-judge-owner" {
+		var owed []state.BranchDecision
+		for _, d := range e.BranchDecisions(ref) {
+			if d.Owed() {
+				owed = append(owed, d)
+			}
+		}
+		if len(owed) > 0 {
+			fmt.Fprintf(&b, "\n## Branch decisions\n\nThe decisions `%s` adds that the owner judge owes, judged on the item's branch (`%s`, at `%s`): write each verdict there, its `sha` the blob after your last edit (D-071 §3).\n", branch, branch, ref)
+			for _, d := range owed {
+				text, _ := e.Show(ref, d.Path)
+				fmt.Fprintf(&b, "\n### %s (`%s`, blob `%s` at the branch)\n\nVerdict: `%s/judgments/%s.md` on the item's branch.\n\n%s\n", d.ID, d.Path, d.Blob, e.DecisionsDir(), d.ID, Fence(text))
+			}
+		}
+		mark("branch decisions")
 	}
 
 	if wants(st, "item") {
@@ -521,7 +544,8 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			}
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
-		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/")),
+		MergeBy:    a.Merge,
+		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
 		Forge:      a.Forge,
 		BaseBranch: strings.TrimPrefix(base, "origin/"),
 		Tool: func(name string, args ...string) string {
@@ -530,14 +554,14 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 	}
 }
 
-func mergeRule(merge, forge, baseBranch string) string {
+func mergeRule(merge, forge, baseBranch, id string) string {
 	switch {
 	case forge == "none" && merge == "self":
 		return "Then merge it yourself, since the repository lets Claude merge green work: with no forge that is a fast-forward of the base, `git push origin HEAD:" + baseBranch + "`. If the push is refused because the base moved, merge the base again, run the gate again, and push again."
 	case forge == "none":
 		return "Don't merge: the owner does. Say the branch is ready and name it."
 	case merge == "self":
-		return "The repository lets Claude merge its own green pull request: once the gate is green, merge it."
+		return "The repository lets Claude merge its own green pull request (`merge: self`, D-071 §2): merge it with `gh pr merge <the pull request's number> --merge` (a merge commit; keep the branch), and only when all of these hold: after `git fetch`, `factory state " + id + "` reads `shipped`, next `sf-ship`, and `factory status` shows no `gate ran … behind` detail for it, so the gate ran on the branch merged with the base's current tip and the base has not moved since; `gh pr view --json isDraft` reads false; and the head's `factory/gate` is `success` (`gh pr checks`). If the base moved, or the forge refuses the merge because the branch is behind, merge the base, run the gate again from step 1, run `factory pr " + id + "`, and try once more. If the gate is red, leave the draft as it is and say why. Merge only this pull request."
 	}
 	return "Don't merge: the owner does. Give the owner the pull request's URL."
 }

@@ -10,7 +10,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 
 | Stakeholder | Needs |
 |---|---|
-| The owner | To point at a repository and get, with one command, what is in flight, what is next, and what waits on them. To change the process once and have every repository follow. To keep the merge decision. |
+| The owner | To point at a repository and get, with one command, what is in flight, what is next, and what waits on them. To change the process once and have every repository follow. |
 | A session (Claude Code) | One self-contained brief: the step, the repository's own commands, the item, its plan, the decisions it cites, and what is still missing. A clear target state it can check itself against. |
 | An adopting repository | To keep its own tooling and conventions, declared in one small file, with no copy of the process in its tree. |
 | The reviewer | The criteria, the tests that name them, and the diff, read-only. |
@@ -49,7 +49,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 |---|---|---|
 | Pull requests merged as opened, with no commit after they opened | at least 3 in 4 | `factory log --outcomes` (T-019), from the forge |
 | Shipped items reworked: a `fix` commit names the item after its merge | at most 1 in 10, reported apart for items the tests judge passed | `factory log --outcomes` (T-019), from the base's log |
-| Owner time from a pull request opening to its merge | reported per item; no target yet | `factory log --outcomes` (T-019), from the forge |
+| Time from a pull request opening to its merge | reported per item; no target; on a `merge: owner` repository it is owner time | `factory log --outcomes` (T-019), from the forge |
 | Held-out scenarios the pinned benchmark's result passes, beside the share of its own tests | reported per release; the gap between the two falling | the `make bench` report (T-016) |
 | Items and decisions waiting on a person | at most 1 in 5 items, and each for a case D-054 §2 lists | `needs-person` rows in `factory status` and the owner judge's verdicts |
 | Proposed decisions no judge has read | none older than a day | `proposed` rows in `factory status` |
@@ -62,7 +62,7 @@ Steps that reach their target state on the first attempt (at least 4 in 5, `outc
 
 ## Milestones
 
-- **M1, the factory proves itself.** Done when (a) this repository's run log shows five items taken from ready to shipped by `factory step` or `run`, with no stop for the owner except the merge; (b) a pinned benchmark report, with its holdout, exists for a tagged release (T-016); and (c) studiolo's adapter is merged there and its sessions take their briefs from `factory brief`. On the way: the judges record their verdicts, the known parts of plan, build and ship run as tools, the evidence says what the builder's own tests cannot (T-017, T-018), the owner sees what happened to each pull request after it opened (T-019), and a brief names what to read for its step and its item (T-020, T-021). Studiolo's adoption item lives in studiolo and records its own decision (D-019).
+- **M1, the factory proves itself.** Done when (a) this repository's run log shows five items taken from ready to shipped by `factory step` or `run`, with no stop for the owner; (b) a pinned benchmark report, with its holdout, exists for a tagged release (T-016); and (c) studiolo's adapter is merged there and its sessions take their briefs from `factory brief`. On the way: the judges record their verdicts, the known parts of plan, build and ship run as tools, the evidence says what the builder's own tests cannot (T-017, T-018), the owner sees what happened to each pull request after it opened (T-019), and a brief names what to read for its step and its item (T-020, T-021). Studiolo's adoption item lives in studiolo and records its own decision (D-019).
 - **M2, adoption.** kaze-webapp runs its process through the factory, and neither repository holds a copy of the process. The adoption item lives in kaze-webapp and records its own decision.
 
 ## Risks

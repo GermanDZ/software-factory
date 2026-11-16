@@ -213,6 +213,15 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 			if v == "person" {
 				s.State = NeedsPerson
 			}
+			// Under merge: self a judged branch that no longer merges goes
+			// back to the owner judge, which merges the base and judges
+			// again (T-035, D-071 §6).
+			if s.State == Judged && e.MergesSelf() {
+				if _, _, conflict, err := e.mergeTree(e.Adapter.Base, ref); err == nil && conflict {
+					s.Notes = append(s.Notes, "conflicts with "+adapter.Short(e.Adapter.Base))
+					s.State = Proposed
+				}
+			}
 			return s
 		}
 	}

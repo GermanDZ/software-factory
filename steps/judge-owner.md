@@ -6,8 +6,8 @@ argument_hint: <D-NNN or ID>
 model: opus
 effort: high
 judges: plan
-from: [proposed, needs-owner]
-to: [judged, needs-person, planned, claimed, ready]
+from: [proposed, needs-owner, built, verified, shipped]
+to: [judged, needs-person, planned, claimed, ready, built, verified, shipped]
 reads: [item, plan, decisions, items, read_first]
 source: D-054 §1, §2 (the owner judge and what still reaches a person); D-055 (its verdicts and the decision rows); D-005 §4 (accept or supersede)
 judgment:
@@ -15,7 +15,7 @@ judgment:
   - The verdict is person exactly when the call is one of D-054 §2's cases, named; never for scope, success measures or money, which are the judge's.
   - A supersede names what the new decision changes and why the old call does not stand; the new one reads accepted with the owner-judge line, the old one superseded.
   - An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdict.
-  - The sha is the decision's blob before any edit, or for an item the subject's blob after the last edit.
+  - The sha is the decision's blob before any edit (on the base; after the last edit on an item's branch), or for an item the subject's blob after the last edit.
   - The judge reads only what this brief names, opening another file only when a citation calls for it, and says so in the verdict.
 ---
 
@@ -41,7 +41,11 @@ but this list.
 
 Work in the worktree the runner gives you, or your own, on a branch
 `docs/{{.ID}}-judge` from {{.Base}} (`git switch -c docs/{{.ID}}-judge`). That
-exact name is the one the engine reads. Before you edit anything, take the
+exact name is the one the engine reads. If `origin/docs/{{.ID}}-judge` already exists
+(under `merge: self`, a judged branch that no longer merges into {{.Base}}
+reads `proposed` again), switch to it instead, merge {{.Base}}, resolve, and
+judge again on the new tip: take the blob from {{.Base}}
+(`git rev-parse {{.Base}}:{{.Decisions}}/{{.ID}}.md`). Before you edit anything, take the
 decision's blob: `git hash-object {{.Decisions}}/{{.ID}}.md`. That is the
 verdict's `sha`.
 
@@ -78,7 +82,7 @@ sha: <the blob you took before any edit>
 Commit as `docs({{.ID}}): owner judged`, and push with
 `git push -u origin docs/{{.ID}}-judge`. With `forge: github`, open its pull
 request (`gh pr create --fill`); the merge is the owner's under
-`merge: owner`. Then `factory state {{.ID}}` reads `judged` (or
+`merge: owner`; under `merge: self`, sf-merge merges it. Then `factory state {{.ID}}` reads `judged` (or
 `needs-person`).
 
 ## An item
@@ -102,3 +106,22 @@ questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
 judge's. Commit as `docs({{.ID}}): owner judged` and push. Then
 `factory state {{.ID}}` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
+
+## A decision on an item's branch
+
+Under `merge: self`, a decision the item's branch adds is judged on that
+branch before the pull request merges (D-071 §3): the brief's "Branch
+decisions" part names each one owed, with its blob at the branch. Work on the
+item's branch, in its worktree, and judge every owed decision in this one
+session.
+
+Decide each as for a decision above (accept, supersede or person), then write
+`{{.Decisions}}/judgments/D-NNN.md` on the item's branch with `sha` the
+decision's blob **after your last edit**: `git hash-object {{.Decisions}}/D-NNN.md`
+once its status reads `accepted` (for a supersede, the old decision's blob
+after setting it `superseded`; for person, its blob as it is). Unlike a
+decision on the base, a pin taken before the edit is stale the moment you
+accept. Commit as `docs({{.ID}}): owner judged D-NNN` and push the item's
+branch. Then `factory state {{.ID}}` reads the state it had (`built`,
+`verified` or `shipped`) with a next other than sf-judge-owner, or
+`needs-person`.
