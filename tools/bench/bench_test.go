@@ -296,6 +296,65 @@ func TestBench(t *testing.T) {
 			t.Errorf("bench of a missing benchmark returned %v", err)
 		}
 	})
+
+	t.Run("T-043 AC-5: make bench B=shareshed with a fake claude reaches the holdout and writes report.json with its total of 10 checks, and copies no holdout file into the repository, origin or worktrees", func(t *testing.T) {
+		benchEnv(t, "0.5")
+		// The fake's result has no Makefile, so make serve dies at once;
+		// the holdout stops waiting and reports all ten as failed.
+		t.Setenv("HOLDOUT_START_SECONDS", "5")
+		holdout := filepath.Join(moduleRoot, "benchmarks", "shareshed", "holdout")
+		out := filepath.Join(t.TempDir(), "run")
+		var so, se bytes.Buffer
+		// The flags the Makefile's bench target passes.
+		err := bench([]string{"-name", "shareshed", "-benchmarks", filepath.Join(moduleRoot, "benchmarks"), "-out", out, "-budget", "10", "-max", "200", "-factory", factoryBin}, &so, &se)
+		if err != nil {
+			t.Fatalf("bench: %v\n%s%s", err, so.String(), se.String())
+		}
+		b, err := os.ReadFile(filepath.Join(out, "report.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r Report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Holdout == nil || r.Holdout.Total != 10 || len(r.Holdout.Checks) != 10 || r.Holdout.Error != "" {
+			t.Fatalf("report.json's holdout: %+v, want a total of 10 checks\n%s", r.Holdout, b)
+		}
+		if _, ok := lineWith(so.String(), "holdout", "0/10"); !ok {
+			t.Errorf("the table does not show holdout 0/10:\n%s", so.String())
+		}
+		brief, err := os.ReadFile(filepath.Join(out, "brief.md"))
+		want, _ := os.ReadFile(filepath.Join(moduleRoot, "benchmarks", "shareshed", "brief.md"))
+		if err != nil || !bytes.Equal(brief, want) {
+			t.Errorf("the brief beside the repository is not the ShareShed brief: %v", err)
+		}
+
+		var files int
+		err = filepath.WalkDir(holdout, func(p string, d os.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			files++
+			content, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			for _, where := range []string{"repo", "origin.git", "repo-worktrees"} {
+				dir := filepath.Join(out, where)
+				if _, err := os.Stat(dir); err != nil {
+					continue
+				}
+				if found := holding(t, dir, bytes.TrimSpace(content)); len(found) > 0 {
+					t.Errorf("%s reached %s: %v", p, where, found)
+				}
+			}
+			return nil
+		})
+		if err != nil || files == 0 {
+			t.Fatalf("no holdout file to look for: %d, %v", files, err)
+		}
+	})
 }
 
 // readReport decodes the report.json a run wrote.
