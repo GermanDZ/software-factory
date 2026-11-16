@@ -44,7 +44,7 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, errHelp) {
 		fmt.Fprintln(os.Stderr, "factory:", err)
 		os.Exit(1)
 	}
@@ -63,18 +63,18 @@ func run(args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	var allowCmds multi
 	fs.Var(&allowCmds, "allow-cmd", "a command adapters may allow beyond the safe list (repeatable; operator only)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version")
+		return errors.New(usages["factory"])
 	}
 	if len(rest) == 2 && isHelp(rest[1]) {
 		// A command's only argument asking for help prints its usage and
 		// does nothing else: no adapter, no engine, no plugin, no session
 		// (BUG-014). Any other text, dashes or not, is the command's.
-		if u, ok := usages[rest[0]]; ok {
+		if u, ok := usages[rest[0]]; ok && slices.Contains(commands, rest[0]) {
 			fmt.Println(u)
 			return nil
 		}
@@ -125,7 +125,7 @@ func run(args []string) error {
 		// Needs only the adapter, not the engine, and writes nothing.
 		tf := flag.NewFlagSet("tools", flag.ContinueOnError)
 		j := tf.Bool("json", false, "print JSON")
-		if err := tf.Parse(rest[1:]); err != nil {
+		if err := parseFlags(tf, rest[1:]); err != nil {
 			return err
 		}
 		if tf.NArg() != 0 {
@@ -172,8 +172,11 @@ func run(args []string) error {
 		if len(rest) < 2 {
 			return errors.New(usages["step"])
 		}
-		if err := sf.Parse(rest[2:]); err != nil {
+		if err := parseFlags(sf, rest[2:]); err != nil {
 			return err
+		}
+		if sf.NArg() != 0 {
+			return errors.New(usages["step"])
 		}
 		if err := withPlugin(r); err != nil {
 			return err
@@ -204,7 +207,7 @@ func run(args []string) error {
 	case "inbox":
 		inf := flag.NewFlagSet("inbox", flag.ContinueOnError)
 		max := inf.Int("max", 10, "the most issues to file")
-		if err := inf.Parse(rest[1:]); err != nil {
+		if err := parseFlags(inf, rest[1:]); err != nil {
 			return err
 		}
 		if inf.NArg() != 0 {
@@ -235,7 +238,7 @@ func run(args []string) error {
 	case "dashboard":
 		df := flag.NewFlagSet("dashboard", flag.ContinueOnError)
 		port := df.Int("port", 7733, "the port on 127.0.0.1 (0 picks a free one)")
-		if err := df.Parse(rest[1:]); err != nil {
+		if err := parseFlags(df, rest[1:]); err != nil {
 			return err
 		}
 		if df.NArg() != 0 {
@@ -260,8 +263,11 @@ func run(args []string) error {
 		rf := flag.NewFlagSet("run", flag.ContinueOnError)
 		max := rf.Int("max", 20, "the most steps to run")
 		budget := rf.Float64("budget", 0, "stop once this many USD are spent (0: no limit)")
-		if err := rf.Parse(rest[1:]); err != nil {
+		if err := parseFlags(rf, rest[1:]); err != nil {
 			return err
+		}
+		if rf.NArg() != 0 {
+			return errors.New(usages["run"])
 		}
 		if err := withPlugin(r); err != nil {
 			return err
@@ -288,7 +294,15 @@ func run(args []string) error {
 		// Ready and blocked items are the roadmap's business; status shows
 		// what is in flight, and what waits on the owner (an item that does
 		// not parse among them), unless --all.
-		all := len(rest) > 1 && rest[1] == "--all"
+		stf := flag.NewFlagSet("status", flag.ContinueOnError)
+		allp := stf.Bool("all", false, "every item, not only those in flight")
+		if err := parseFlags(stf, rest[1:]); err != nil {
+			return err
+		}
+		if stf.NArg() != 0 {
+			return errors.New(usages["status"])
+		}
+		all := *allp
 		list, err := e.All(all)
 		if err != nil {
 			return err
@@ -318,7 +332,7 @@ func run(args []string) error {
 		if len(rest) < 2 {
 			return errors.New(usages["brief"])
 		}
-		if err := bf.Parse(rest[2:]); err != nil {
+		if err := parseFlags(bf, rest[2:]); err != nil {
 			return err
 		}
 		b, err := brief.Build(e, rest[1], *step)
@@ -339,6 +353,9 @@ func run(args []string) error {
 		fmt.Print(b.Text)
 		return nil
 	case "next":
+		if len(rest) != 1 {
+			return errors.New(usages["next"])
+		}
 		s, err := e.NextReady()
 		if err != nil {
 			return err
@@ -366,6 +383,7 @@ func run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var usages = map[string]string{
+	"factory":   "usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
 	"status":    "usage: factory status [--all]",
 	"state":     "usage: factory state <ID>",
 	"next":      "usage: factory next",
@@ -379,6 +397,25 @@ var usages = map[string]string{
 	"tools":     "usage: factory tools [--json]",
 	"dashboard": "usage: factory dashboard [--port N]",
 	"inbox":     "usage: factory inbox [--max N]",
+}
+
+// errHelp is returned once a usage asked for has been printed: main exits 0.
+var errHelp = errors.New("help printed")
+
+// parseFlags parses a command's flags quietly. A help flag anywhere among
+// them prints the command's usage on stdout and returns errHelp (exit 0); a
+// wrong flag is an error carrying the usage, for stderr (BUG-014).
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		fmt.Println(usages[fs.Name()])
+		return errHelp
+	case err != nil:
+		return fmt.Errorf("%w\n%s", err, usages[fs.Name()])
+	}
+	return nil
 }
 
 // isHelp: only an argument that is exactly -h, -help or --help asks for
@@ -447,7 +484,7 @@ func parseLog(asJSON bool, args []string) (logOpts, error) {
 	lf.BoolVar(&o.raw, "raw", false, "print the run log's JSON lines unchanged")
 	lf.BoolVar(&o.json, "json", asJSON, "print the rows as a JSON array")
 	lf.BoolVar(&o.outcomes, "outcomes", false, "each done item's pull request and the fixes after its merge")
-	if err := lf.Parse(args); err != nil {
+	if err := parseFlags(lf, args); err != nil {
 		return o, err
 	}
 	if lf.NArg() > 0 || (o.raw && o.json) || (o.outcomes && o.raw) {
