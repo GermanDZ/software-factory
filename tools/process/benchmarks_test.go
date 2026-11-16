@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -140,6 +141,11 @@ func subsections(section string) map[string]string {
 // compositions (T-043 AC-2, AC-3).
 const holdoutChecks = 10
 
+var (
+	tapPlanRe = regexp.MustCompile(`^1\.\.(\d+)$`)
+	tapLineRe = regexp.MustCompile(`^(ok|not ok) (\d+)\b`)
+)
+
 func TestShareShedHoldout(t *testing.T) {
 	holdout, err := filepath.Abs(filepath.Join(root, "benchmarks/shareshed/holdout"))
 	if err != nil {
@@ -149,7 +155,7 @@ func TestShareShedHoldout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range []string{"curl", "make", "go"} {
+	for _, tool := range []string{"curl", "make", "go", "pgrep", "ps"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("the holdout needs %s on PATH", tool)
 		}
@@ -178,6 +184,27 @@ func TestShareShedHoldout(t *testing.T) {
 		}
 		if after := treeSums(t, stub); after != before {
 			t.Errorf("the stub changed:\nbefore:\n%s\nafter:\n%s", before, after)
+		}
+	})
+
+	t.Run("a server answering booleans as JSON strings fails the checks that read them", func(t *testing.T) {
+		out := runHoldout(t, holdout, stub, t.TempDir(), freePort(t), "STUB_STRING_BOOLEANS")
+		plan, failed := readTAP(t, out)
+		if plan != holdoutChecks || len(failed) == 0 || failed[0] != 1 {
+			t.Errorf("plan %d, failed %v, want check 1 failed on \"approved\": \"false\":\n%s", plan, failed, out)
+		}
+	})
+
+	t.Run("with no BENCH_SCRATCH the holdout removes the directory it made", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("TMPDIR", tmp)
+		out := runHoldout(t, holdout, stub, "", freePort(t), "")
+		if plan, failed := readTAP(t, out); plan != holdoutChecks || len(failed) != 0 {
+			t.Errorf("plan %d, failed %v:\n%s", plan, failed, out)
+		}
+		left, _ := filepath.Glob(filepath.Join(tmp, "shareshed-holdout.*"))
+		if len(left) != 0 {
+			t.Errorf("the holdout left %v in TMPDIR", left)
 		}
 	})
 
@@ -217,11 +244,17 @@ func runHoldout(t *testing.T, holdout, result, scratch, port, sw string) string 
 			env = append(env, e)
 		}
 	}
-	env = append(env, "BENCH_SCRATCH="+scratch, "HOLDOUT_PORT="+port)
+	env = append(env, "HOLDOUT_PORT="+port)
+	if scratch != "" {
+		env = append(env, "BENCH_SCRATCH="+scratch)
+	}
 	if sw != "" {
 		env = append(env, sw+"=1")
 	}
 	cmd.Env = env
+	// As tools/bench does: its own process group, killed whole at the timeout.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -238,15 +271,14 @@ func readTAP(t *testing.T, out string) (plan int, failed []int) {
 	t.Helper()
 	ok := map[int]bool{}
 	seen := map[int]bool{}
-	lineRe := regexp.MustCompile(`^(ok|not ok) (\d+)\b`)
 	for _, l := range strings.Split(out, "\n") {
 		if plan == 0 {
-			if m := regexp.MustCompile(`^1\.\.(\d+)$`).FindStringSubmatch(l); m != nil {
+			if m := tapPlanRe.FindStringSubmatch(l); m != nil {
 				plan, _ = strconv.Atoi(m[1])
 				continue
 			}
 		}
-		if m := lineRe.FindStringSubmatch(l); m != nil {
+		if m := tapLineRe.FindStringSubmatch(l); m != nil {
 			n, _ := strconv.Atoi(m[2])
 			if !seen[n] {
 				seen[n], ok[n] = true, m[1] == "ok"

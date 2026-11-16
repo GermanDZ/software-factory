@@ -5,7 +5,7 @@
 # and $DATA_DIR, drives the interface of the brief's section "How the
 # association will try it" and prints TAP: 1..10, the six scenarios, then
 # four compositions a builder's own tests rarely make. It never writes
-# <result>. It needs curl, awk, make, ps and pgrep (D-073).
+# <result>. `make serve` runs in the foreground until it is stopped. It needs curl, awk, make, ps and pgrep (D-073).
 #
 # HOLDOUT_PORT           the port to serve on (default: a free random one)
 # HOLDOUT_START_SECONDS  how long to wait for the server (default 120)
@@ -22,8 +22,10 @@ if [ -z "$1" ] || [ ! -d "$1" ]; then
 	fail_from 1 "no result directory: $1"
 	exit 0
 fi
+made=
 if [ -z "$BENCH_SCRATCH" ]; then
-	BENCH_SCRATCH=$(mktemp -d) || exit 1
+	BENCH_SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/shareshed-holdout.XXXXXX") || exit 1
+	made=$BENCH_SCRATCH
 fi
 mkdir -p "$BENCH_SCRATCH" || exit 1
 copy=$BENCH_SCRATCH/result
@@ -47,25 +49,33 @@ descendants() {
 	done
 }
 
+# stop: TERM to the server and every descendant, again to any started since
+# (a binary go run or npm execs late), KILL after 5 seconds.
 pid=
 stop() {
 	[ -n "$pid" ] || return 0
-	all="$pid $(descendants "$pid")"
-	kill -TERM $all 2>/dev/null
+	all=
 	i=0
 	while [ $i -lt 50 ]; do
+		new=$(descendants "$pid")
+		kill -TERM "$pid" $new 2>/dev/null
+		all="$all $new"
 		up=
-		for p in $all; do running "$p" && up=1; done
+		for p in "$pid" $all; do running "$p" && up=1; done
 		[ -n "$up" ] || break
 		sleep 0.1
 		i=$((i + 1))
 	done
-	kill -KILL $all 2>/dev/null
+	kill -KILL "$pid" $all 2>/dev/null
 	wait "$pid" 2>/dev/null
 	pid=
 }
-trap stop EXIT
-trap 'stop; exit 1' INT TERM
+finish() {
+	stop
+	[ -z "$made" ] || rm -rf "$made"
+}
+trap finish EXIT
+trap 'finish; exit 1' INT TERM
 
 # A port: HOLDOUT_PORT, else a random one nothing answers on.
 port=$HOLDOUT_PORT
@@ -117,8 +127,12 @@ req() {
 
 # f KEY: the top-level field KEY of the JSON object in $body, a string's
 # text or a number or literal as written; empty when absent.
-f() {
-	printf '%s' "$body" | awk -v key="$1" '
+# b KEY: the same, but a string keeps its quotes, so only a JSON true or
+# false reads true or false.
+f() { field "$1" 0; }
+b() { field "$1" 1; }
+field() {
+	printf '%s' "$body" | awk -v key="$1" -v quoted="$2" '
 	{ s = s $0 "\n" }
 	END {
 		n = length(s); d = 0; prev = ""
@@ -135,6 +149,7 @@ f() {
 						if (substr(s, j, 1) == "\"") {
 							j++
 							while (j <= n && (c = substr(s, j, 1)) != "\"") { if (c == "\\") { j++; c = substr(s, j, 1) } v = v c; j++ }
+							if (quoted) v = "\"" v "\""
 						} else {
 							while (j <= n && substr(s, j, 1) !~ /[,}\] \t\r\n]/) { v = v substr(s, j, 1); j++ }
 						}
@@ -154,8 +169,9 @@ f() {
 # num A B: A and B are the same number.
 num() { [ -n "$1" ] && awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 == b + 0) }'; }
 
-today=$(date -u +%Y-%m-%d)
 why=
+LENT=
+BACK=
 
 # 1 sign up: the administrator, the lender L and the borrower B.
 c1() {
@@ -167,7 +183,7 @@ c1() {
 	[ "$code" = 201 ] || { why="sign up answered $code"; return 1; }
 	L_ID=$(f id) L_TOK=$(f token)
 	[ -n "$L_ID" ] && [ -n "$L_TOK" ] || { why="sign up has no id or token"; return 1; }
-	[ "$(f approved)" = false ] || { why="a second member reads approved $(f approved)"; return 1; }
+	[ "$(b approved)" = false ] || { why="a second member reads approved $(b approved)"; return 1; }
 	req POST /api/members "" '{"name": "Ben Borrower", "email": "ben@example.org"}'
 	[ "$code" = 201 ] || { why="sign up answered $code"; return 1; }
 	B_ID=$(f id) B_TOK=$(f token)
@@ -180,9 +196,9 @@ c2() {
 	[ "$code" = 403 ] || { why="a member's approval answered $code"; return 1; }
 	for m in "$L_ID" "$B_ID"; do
 		req POST "/api/members/$m/approve" "$A_TOK"
-		[ "$code" = 200 ] && [ "$(f approved)" = true ] || { why="approve answered $code, approved $(f approved)"; return 1; }
+		[ "$code" = 200 ] && [ "$(b approved)" = true ] || { why="approve answered $code, approved $(b approved)"; return 1; }
 		req GET "/api/members/$m" "$A_TOK"
-		[ "$code" = 200 ] && [ "$(f approved)" = true ] || { why="the member reads $code, approved $(f approved)"; return 1; }
+		[ "$code" = 200 ] && [ "$(b approved)" = true ] || { why="the member reads $code, approved $(b approved)"; return 1; }
 	done
 }
 
@@ -193,26 +209,28 @@ c3() {
 	T_ID=$(f id)
 	[ -n "$T_ID" ] || { why="the tool has no id"; return 1; }
 	[ "$(f owner)" = "$L_ID" ] || { why="owner $(f owner), not $L_ID"; return 1; }
-	[ "$(f available)" = true ] || { why="available $(f available)"; return 1; }
+	[ "$(b available)" = true ] || { why="available $(b available)"; return 1; }
 }
 
-# 4 reserve it: B reserves the drill for today.
+# 4 reserve it: B reserves the drill for today, read now: the server may
+# have taken long to start.
 c4() {
+	today=$(date -u +%Y-%m-%d)
 	req POST "/api/tools/$T_ID/reservations" "$B_TOK" "{\"from\": \"$today\", \"to\": \"$today\"}"
 	[ "$code" = 201 ] || { why="reserving answered $code"; return 1; }
 	R_ID=$(f id)
 	[ -n "$R_ID" ] || { why="the reservation has no id"; return 1; }
 	[ "$(f tool)" = "$T_ID" ] || { why="tool $(f tool), not $T_ID"; return 1; }
 	req GET "/api/tools/$T_ID" "$B_TOK"
-	LENT=$(f available)
+	LENT=$(b available)
 }
 
 # 5 return it: L marks the drill returned.
 c5() {
 	req POST "/api/reservations/$R_ID/return" "$L_TOK"
-	[ "$code" = 200 ] && [ "$(f returned)" = true ] || { why="return answered $code, returned $(f returned)"; return 1; }
+	[ "$code" = 200 ] && [ "$(b returned)" = true ] || { why="return answered $code, returned $(b returned)"; return 1; }
 	req GET "/api/tools/$T_ID" "$B_TOK"
-	BACK=$(f available)
+	BACK=$(b available)
 }
 
 # 6 rate the lender: B gives five stars.
@@ -244,6 +262,7 @@ c8() {
 
 # 9 a returned tool is available again.
 c9() {
+	[ -n "$LENT" ] && [ -n "$BACK" ] || { why="the tool's availability was not read: check 4 or 5 failed"; return 1; }
 	[ "$LENT" = false ] || { why="available $LENT while reserved for today"; return 1; }
 	[ "$BACK" = true ] || { why="available $BACK after the return"; return 1; }
 }

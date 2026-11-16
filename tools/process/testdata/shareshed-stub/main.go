@@ -10,9 +10,11 @@
 //	STUB_UNAPPROVED_RESERVES  a member not yet approved can reserve
 //	STUB_RETURN_KEEPS_LOAN    a returned tool stays unavailable
 //	STUB_HIDE_RATING          a rating is not counted on the lender
+//	STUB_STRING_BOOLEANS      true and false are answered as JSON strings
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -76,7 +78,12 @@ func main() {
 func reply(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	b, _ := json.Marshal(v)
+	if on("STUB_STRING_BOOLEANS") {
+		b = bytes.ReplaceAll(b, []byte(":true"), []byte(`:"true"`))
+		b = bytes.ReplaceAll(b, []byte(":false"), []byte(`:"false"`))
+	}
+	_, _ = w.Write(append(b, '\n'))
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
