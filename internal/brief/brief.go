@@ -214,7 +214,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			fmt.Fprintf(&b, "\n## Branch decisions\n\nThe decisions `%s` adds that the owner judge owes, judged on the item's branch (`%s`, at `%s`): write each verdict there, its `sha` the blob after your last edit (D-071 §3).\n", branch, branch, ref)
 			for _, d := range owed {
 				text, _ := e.Show(ref, d.Path)
-				fmt.Fprintf(&b, "\n### %s (`%s`, blob `%s` at the branch)\n\nVerdict: `%s/judgments/%s.md` on the item's branch.\n\n%s\n", d.ID, d.Path, d.Blob, e.DecisionsDir(), d.ID, fence(text))
+				fmt.Fprintf(&b, "\n### %s (`%s`, blob `%s` at the branch)\n\nVerdict: `%s/judgments/%s.md` on the item's branch.\n\n%s\n", d.ID, d.Path, d.Blob, e.DecisionsDir(), d.ID, Fence(text))
 			}
 		}
 		mark("branch decisions")
