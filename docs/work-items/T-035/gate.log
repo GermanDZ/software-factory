@@ -1,7 +1,15 @@
 go vet ./...
-# github.com/GermanDZ/software-factory/internal/brief
-internal/brief/brief.go:217:174: undefined: fence
-# github.com/GermanDZ/software-factory/internal/brief
-# [github.com/GermanDZ/software-factory/internal/brief]
-vet: internal/brief/brief.go:217:174: undefined: fence
-make: *** [lint] Error 1
+go test -count=1 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	274.427s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.370s
+ok  	github.com/GermanDZ/software-factory/internal/brief	11.194s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	25.638s
+ok  	github.com/GermanDZ/software-factory/internal/items	1.072s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.370s
+ok  	github.com/GermanDZ/software-factory/internal/runner	94.953s
+ok  	github.com/GermanDZ/software-factory/internal/state	67.972s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.487s
+ok  	github.com/GermanDZ/software-factory/steps	0.278s
+ok  	github.com/GermanDZ/software-factory/tools/bench	20.468s
+ok  	github.com/GermanDZ/software-factory/tools/process	7.728s
+go build -o bin/factory ./cmd/factory

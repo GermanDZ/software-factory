@@ -1,3 +1,5 @@
-# github.com/GermanDZ/software-factory/internal/brief
-internal/brief/brief.go:217:174: undefined: fence
-make: *** [smoke] Error 1
+warning: You appear to have cloned an empty repository.
+smoke: factory status --all names T-1 ready sf-judge-spec
+smoke: factory next is T-1
+smoke: factory brief T-1 names sf-judge-spec T-1 A smoke item
+smoke: pass

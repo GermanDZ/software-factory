@@ -1,42 +1,52 @@
 ---
 tool: gate
 command: make check
-sha: b5a053c7790826abb9c7ba421050add1a9c6288e
-result: fail
-exit: 2
-tree: ff7adcf5d7750e08d7ae9a664b6de46ffaebf6f7
+sha: eb72b28f8698d0c3c397abb644579f74b13b8fb6
+result: pass
+exit: 0
+tree: fc69151d2a47d93b3f8be4055c8f9062316bc9be
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 657fe0273562a40c91ff0072717d2b4c56af32655c7c13d6c40786218ffcc111
+log_sha256: 591dd9049b54688029aeb24b0913a8075088d762e64b21fd82e55ed9a8f44058
 signed: "no"
 smoke_command: make smoke
-smoke_sha: b5a053c7790826abb9c7ba421050add1a9c6288e
-smoke_result: fail
-smoke_exit: 2
+smoke_sha: eb72b28f8698d0c3c397abb644579f74b13b8fb6
+smoke_result: pass
+smoke_exit: 0
 smoke_log: smoke.log
-smoke_log_sha256: 51ba80ae3e191809bf9b0057344a82261548b7291f51c769923fdf5f9002d92a
+smoke_log_sha256: 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3
 ---
 
-# Gate: fail
+# Gate: pass
 
-`make check` at b5a053c7790826abb9c7ba421050add1a9c6288e, exit 2. The full output is gate.log, sha256 657fe0273562a40c91ff0072717d2b4c56af32655c7c13d6c40786218ffcc111. The last 7 lines of it:
+`make check` at eb72b28f8698d0c3c397abb644579f74b13b8fb6, exit 0. The full output is gate.log, sha256 591dd9049b54688029aeb24b0913a8075088d762e64b21fd82e55ed9a8f44058. The last 15 lines of it:
 
 ```
 go vet ./...
-# github.com/GermanDZ/software-factory/internal/brief
-internal/brief/brief.go:217:174: undefined: fence
-# github.com/GermanDZ/software-factory/internal/brief
-# [github.com/GermanDZ/software-factory/internal/brief]
-vet: internal/brief/brief.go:217:174: undefined: fence
-make: *** [lint] Error 1
+go test -count=1 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	274.427s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.370s
+ok  	github.com/GermanDZ/software-factory/internal/brief	11.194s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	25.638s
+ok  	github.com/GermanDZ/software-factory/internal/items	1.072s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.370s
+ok  	github.com/GermanDZ/software-factory/internal/runner	94.953s
+ok  	github.com/GermanDZ/software-factory/internal/state	67.972s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.487s
+ok  	github.com/GermanDZ/software-factory/steps	0.278s
+ok  	github.com/GermanDZ/software-factory/tools/bench	20.468s
+ok  	github.com/GermanDZ/software-factory/tools/process	7.728s
+go build -o bin/factory ./cmd/factory
 ```
 
 ## Smoke
 
-`make smoke` at b5a053c7790826abb9c7ba421050add1a9c6288e: fail (exit 2). The full output is smoke.log, sha256 51ba80ae3e191809bf9b0057344a82261548b7291f51c769923fdf5f9002d92a. The last 3 lines of it:
+`make smoke` at eb72b28f8698d0c3c397abb644579f74b13b8fb6: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
 
 ```
-# github.com/GermanDZ/software-factory/internal/brief
-internal/brief/brief.go:217:174: undefined: fence
-make: *** [smoke] Error 1
+warning: You appear to have cloned an empty repository.
+smoke: factory status --all names T-1 ready sf-judge-spec
+smoke: factory next is T-1
+smoke: factory brief T-1 names sf-judge-spec T-1 A smoke item
+smoke: pass
 ```
