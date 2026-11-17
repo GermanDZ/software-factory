@@ -1,0 +1,276 @@
+{
+  "benchmark": "shareshed",
+  "factory_version": "v0.1.0",
+  "started": "2026-11-16T16:48:32.406078Z",
+  "finished": "2026-11-16T18:21:18.668695Z",
+  "budget_usd": 80,
+  "models": {
+    "build": [
+      "opus"
+    ],
+    "inception": [
+      "opus"
+    ],
+    "judge-spec": [
+      "opus"
+    ],
+    "judge-tests": [
+      "opus"
+    ],
+    "plan": [
+      "opus"
+    ],
+    "revise-item": [
+      "sonnet"
+    ],
+    "ship": [
+      "sonnet"
+    ]
+  },
+  "items": [
+    {
+      "item": "-",
+      "steps": 1,
+      "first": 1,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 0.9655360000000001,
+      "seconds": 307.167373875,
+      "start": "2026-11-16T17:48:32.780812+01:00",
+      "shipped": null,
+      "cycle_seconds": null,
+      "tokens": {
+        "input": 20,
+        "output": 25045,
+        "cache_read": 408540,
+        "cache_creation": 47856
+      }
+    },
+    {
+      "item": "T-001",
+      "steps": 6,
+      "first": 6,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 2.7048397,
+      "seconds": 532.354164,
+      "start": "2026-11-16T17:53:41.469304+01:00",
+      "shipped": "2026-11-16T18:02:42.211251+01:00",
+      "cycle_seconds": 540.741947,
+      "tokens": {
+        "input": 94,
+        "output": 41997,
+        "cache_read": 1864199,
+        "cache_creation": 230061
+      }
+    },
+    {
+      "item": "T-002",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 3.3919553999999996,
+      "seconds": 564.28984,
+      "start": "2026-11-16T18:02:44.061716+01:00",
+      "shipped": "2026-11-16T18:12:16.501028+01:00",
+      "cycle_seconds": 572.439312,
+      "tokens": {
+        "input": 122,
+        "output": 46483,
+        "cache_read": 2543508,
+        "cache_creation": 291253
+      }
+    },
+    {
+      "item": "T-003",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 3.1701045,
+      "seconds": 467.049248,
+      "start": "2026-11-16T18:12:17.063062+01:00",
+      "shipped": "2026-11-16T18:20:11.016506+01:00",
+      "cycle_seconds": 473.953444,
+      "tokens": {
+        "input": 118,
+        "output": 39606,
+        "cache_read": 2383886,
+        "cache_creation": 283530
+      }
+    },
+    {
+      "item": "T-004",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.268344999999999,
+      "seconds": 677.5458269999999,
+      "start": "2026-11-16T18:20:11.645792+01:00",
+      "shipped": "2026-11-16T18:31:36.630178+01:00",
+      "cycle_seconds": 684.984386,
+      "tokens": {
+        "input": 138,
+        "output": 60070,
+        "cache_read": 3227670,
+        "cache_creation": 367108
+      }
+    },
+    {
+      "item": "T-005",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.871944,
+      "seconds": 891.3872929999999,
+      "start": "2026-11-16T18:31:37.325501+01:00",
+      "shipped": "2026-11-16T18:46:36.911735+01:00",
+      "cycle_seconds": 899.586234,
+      "tokens": {
+        "input": 156,
+        "output": 74517,
+        "cache_read": 3985160,
+        "cache_creation": 391137
+      }
+    },
+    {
+      "item": "T-006",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.356985,
+      "seconds": 704.8514329999999,
+      "start": "2026-11-16T18:46:37.742348+01:00",
+      "shipped": "2026-11-16T18:58:31.116507+01:00",
+      "cycle_seconds": 713.374159,
+      "tokens": {
+        "input": 160,
+        "output": 61677,
+        "cache_read": 4001425,
+        "cache_creation": 357689
+      }
+    },
+    {
+      "item": "T-007",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.6740734,
+      "seconds": 784.104976,
+      "start": "2026-11-16T18:58:31.987856+01:00",
+      "shipped": "2026-11-16T19:11:45.281674+01:00",
+      "cycle_seconds": 793.293818,
+      "tokens": {
+        "input": 142,
+        "output": 69453,
+        "cache_read": 3659551,
+        "cache_creation": 389776
+      }
+    },
+    {
+      "item": "T-008",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 3.7241572,
+      "seconds": 553.402471,
+      "start": "2026-11-16T19:11:46.225744+01:00",
+      "shipped": "2026-11-16T19:21:08.61334+01:00",
+      "cycle_seconds": 562.387596,
+      "tokens": {
+        "input": 134,
+        "output": 46255,
+        "cache_read": 3032018,
+        "cache_creation": 335692
+      }
+    }
+  ],
+  "total": {
+    "item": "total",
+    "steps": 56,
+    "first": 56,
+    "retries": 0,
+    "refused": 0,
+    "cost_usd": 32.1279402,
+    "seconds": 5482.152625874999,
+    "start": "2026-11-16T17:48:32.780812+01:00",
+    "shipped": "2026-11-16T19:21:08.61334+01:00",
+    "cycle_seconds": 5555.832528,
+    "tokens": {
+      "input": 1084,
+      "output": 465103,
+      "cache_read": 25105957,
+      "cache_creation": 2694102
+    }
+  },
+  "own_tests": {
+    "command": "make gate",
+    "exit": 0,
+    "passed": 80,
+    "total": 80,
+    "tail": "go vet ./...\ngo test ./...\nok  \tshareshed/cmd/shareshed\t1.121s\n?   \tshareshed/internal/apptest\t[no test files]\nok  \tshareshed/internal/server\t2.825s\nok  \tshareshed/internal/store\t0.339s\ngo build ./..."
+  },
+  "holdout": {
+    "passed": 10,
+    "total": 10,
+    "checks": [
+      {
+        "n": 1,
+        "name": "sign up",
+        "pass": true
+      },
+      {
+        "n": 2,
+        "name": "be approved",
+        "pass": true
+      },
+      {
+        "n": 3,
+        "name": "lend a tool",
+        "pass": true
+      },
+      {
+        "n": 4,
+        "name": "reserve it",
+        "pass": true
+      },
+      {
+        "n": 5,
+        "name": "return it",
+        "pass": true
+      },
+      {
+        "n": 6,
+        "name": "rate the lender",
+        "pass": true
+      },
+      {
+        "n": 7,
+        "name": "a reservation over dates already taken is refused",
+        "pass": true
+      },
+      {
+        "n": 8,
+        "name": "a member not yet approved cannot reserve",
+        "pass": true
+      },
+      {
+        "n": 9,
+        "name": "a returned tool is available again",
+        "pass": true
+      },
+      {
+        "n": 10,
+        "name": "the rating shows on the lender",
+        "pass": true
+      }
+    ],
+    "exit": 0
+  }
+}
