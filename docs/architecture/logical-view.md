@@ -78,7 +78,7 @@ classDiagram
 |---|---|
 | `id` | Must equal the file name. A branch belongs to it when the id is a whole segment of the branch name. |
 | `title` | Shown, never interpreted. |
-| `status` | `done` and `parked` end derivation early (`done` only when no open pull request carries the item, and, with a forge that answered it holds no pull request for the branch, only once the base says `done` too: otherwise derivation goes on and a note says it is not shipped, D-048). `pending` and `in-progress` are otherwise ignored: a pushed branch is the claim, not the status. |
+| `status` | `done` and `parked` end derivation early (`done` only when no open pull request carries the item, and, with a forge that answered it holds no pull request for the branch, only once the base says `done` too: otherwise derivation goes on and a note says it is not shipped, D-048). The base's `done` or `parked` wins over a stale claiming branch, one that forked before the base's last change to the item's file and that no open pull request carries (`Engine.stale`, D-077): the item reads the base's state, and a note names the branch. `pending` and `in-progress` are otherwise ignored: a pushed branch is the claim, not the status. |
 | `kind` | `chore` may have no criteria; kinds in `skip_plan_kinds` go from `ready` or `claimed` to `sf-build`. |
 | `priority` | Sort key (`items.Priorities`: critical, high, medium, low). |
 | `milestone` | Sort key (`items.MilestoneRank`: M1 before M2 before M10). |
@@ -105,8 +105,8 @@ The twenty-one states are `state.Names()`; `nextStep` in `internal/state/state.g
 
 | State | Derived when | Next |
 |---|---|---|
-| `done` | status `done` and no open pull request; with `forge: none`, or with a forge that holds no pull request for the branch (D-048), also `done` on the base | none |
-| `parked` | status `parked` | none |
+| `done` | status `done` and no open pull request; with `forge: none`, or with a forge that holds no pull request for the branch (D-048), also `done` on the base; or `done` on the base and the claiming branch is stale (D-077) | none |
+| `parked` | status `parked`, on the claiming branch, or on the base when the claiming branch is stale (D-077) | none |
 | `blocked` | no branch, and a dependency is not `done` | none (waits) |
 | `unready` | no branch, no criteria, kind not `chore`; or, before anything else, its file does not parse at the base or on its own branch (`Engine.Broken`, the error in a note); or it would be `ready` or `claimed` and its current spec verdict is `fail` (its findings the notes) | owner; `sf-revise-item` for a spec `fail` |
 | `questioned` | a plan with open owner questions, no work yet, and no current questions verdict (none, stale, unreadable, or a `pass` that left questions open) | `sf-judge-questions` |

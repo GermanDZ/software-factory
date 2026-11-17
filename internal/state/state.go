@@ -335,6 +335,29 @@ func (e *Engine) merged(branch string) bool {
 	return m
 }
 
+// stale: the commit that last changed the item's file on the base is not
+// in branch, so the branch forked before the base's last word on the item.
+// behind is how many of the base's commits the branch lacks, as "N
+// commits". False when git cannot tell.
+func (e *Engine) stale(branch, id string) (behind string, ok bool) {
+	last, err := git(e.Root, "rev-list", "-1", e.Adapter.Base, "--", e.Adapter.ItemsDir+"/"+id+".md")
+	if err != nil || strings.TrimSpace(string(last)) == "" {
+		return "", false
+	}
+	if _, err := git(e.Root, "merge-base", "--is-ancestor", strings.TrimSpace(string(last)), branch); err == nil {
+		return "", false
+	}
+	out, err := git(e.Root, "rev-list", "--count", branch+".."+e.Adapter.Base)
+	if err != nil {
+		return "", false
+	}
+	n := strings.TrimSpace(string(out))
+	if n == "1" {
+		return "1 commit", true
+	}
+	return n + " commits", true
+}
+
 // ahead: local holds every commit of remote and at least one more.
 func (e *Engine) ahead(local, remote string) bool {
 	if _, err := git(e.Root, "merge-base", "--is-ancestor", remote, local); err != nil {
@@ -432,6 +455,24 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL)
 		ref, name = "", ""
 	}
+	// A branch that never saw the base close the item (done or parked)
+	// and that no open pull request carries is stale: the base's reading
+	// wins, and a note names the branch for a person to delete (BUG-015).
+	noForge := e.Adapter.Forge == "none"
+	if closed := e.BaseItems[id].Status; ref != "" && !open && (closed == "done" || closed == "parked") && it.Status != closed {
+		if behind, ok := e.stale(ref, id); ok {
+			note := "stale branch " + name + ": forked before " + adapter.Short(e.Adapter.Base) + " set " + closed + ", " + behind + " behind " + adapter.Short(e.Adapter.Base) + "; not read"
+			if !noForge && !asked {
+				note += "; its pull request was not checked"
+			}
+			s.Notes = append(s.Notes, note)
+			s.State = Done
+			if closed == "parked" {
+				s.State = Parked
+			}
+			return s, nil
+		}
+	}
 	s.Branch = name
 	if open {
 		s.PR = pr.URL
@@ -445,7 +486,6 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// for which the forge holds no pull request at all, is a ship that
 	// ended before factory pr: it reads as it did before ship (BUG-011).
 	// A closed pull request is the owner's release and keeps done.
-	noForge := e.Adapter.Forge == "none"
 	baseDone := e.BaseItems[id].Status == "done"
 	switch {
 	case it.Status == "done" && noForge && !baseDone:
