@@ -14,7 +14,7 @@ judgment:
   - Every AC-n of the item was tried against the five questions, and its test's result line is in the verdict.
   - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
   - Each finding names file:line, what fails and the smallest fix; none is a matter of taste.
-  - The verdict is fail exactly when a finding stands, and a pass says "no findings".
+  - "The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says \"no findings\" or lists only `Nit` and `Pre-existing` lines."
   - The sha is the head the judge reviewed, taken before the review began.
   - Only the verdict file changes, in one commit, not pushed; the judge reviews, it does not build.
   - The smoke command's result line is in the verdict, or the verdict says none is declared.
@@ -86,12 +86,21 @@ sha: <the output of git rev-parse HEAD, taken before the review>
 
 ## Findings
 
-- <file:line>: <what fails>; <the smallest fix>
+- Important: <file:line>: <what fails>; <the smallest fix>
 ```
 
-Write one line per finding: file:line, what fails, the smallest fix. Write
-`verdict: fail` exactly when a finding stands, and `verdict: pass`, with the
-single finding line `- no findings`, when none does. Write only pass or fail:
+Write one line per finding: its severity first, then file:line, what fails,
+the smallest fix. Every finding line carries one severity, `Important`, `Nit`
+or `Pre-existing` (D-079): `Important` is a defect in what the item changes
+that a criterion, a test or a user would trip on; `Nit` is taste, naming or
+wording that changes no behaviour; `Pre-existing` is a defect the base already
+has, which may be filed as its own item with `factory file "<sentence>"`;
+a finding against a criterion's outcome is always `Important`, and a line with
+no severity is read as `Important`. Write `verdict: fail` exactly when an
+`Important` finding stands; a `Nit` or `Pre-existing` finding alone never
+sends the branch back. Write `verdict: pass`, with the single finding line
+`- no findings` when none stands, or with only its `Nit` and `Pre-existing`
+lines. Write only pass or fail:
 a criterion that would need the owner is a finding, which the build answers
 with a proposed decision. The engine carries every line that starts with
 `- ` to the build session as a finding, so use `- ` for findings only and keep

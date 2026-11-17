@@ -66,7 +66,9 @@ review, fix and decide.
    the head it pushes. A finding you leave rather than fix goes, with the
    reason, as a list item under `## Not checked` in
    `{{.Items}}/{{.ID}}/ship-notes.md`, and does not send the branch back;
-   only a fix outside `{{.Items}}` does. The build may have written that file:
+   only a fix outside `{{.Items}}` does. Every finding line, there and in
+   the reviews, carries one severity, `Important`, `Nit` or `Pre-existing`,
+   first (D-079); a line with no severity is read as `Important`. The build may have written that file:
    add to it, keeping the build's `## Not checked` lines. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.
