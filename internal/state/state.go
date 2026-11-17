@@ -161,6 +161,8 @@ type Engine struct {
 	branches  []string
 	// mergedCache memoises merged: whether the base holds a branch's head.
 	mergedCache map[string]bool
+	// staleCache memoises stale, by branch and item.
+	staleCache map[string]staleBranch
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -266,13 +268,16 @@ func (e *Engine) branchFor(id string) (ref, name string) {
 // branch neither hides the branch building the item nor keeps it claimed
 // offline (BUG-006). Of several branches still unmerged, the first in name
 // order with commits outside items_dir is read, else the first; others are
-// the rest, for the item's notes.
+// the rest, for the item's notes. A stale branch claims nothing (see stale).
 func (e *Engine) claim(id string) (ref, name string, others []string) {
 	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
 	var locals, remotes []string
 	for _, b := range e.branches {
 		short, isRemote := strings.CutPrefix(b, "origin/")
 		if b == e.Adapter.Base || short == "main" || short == "master" || !re.MatchString(short) || e.merged(b) {
+			continue
+		}
+		if _, stale := e.stale(b, id); stale {
 			continue
 		}
 		if isRemote {
@@ -333,6 +338,102 @@ func (e *Engine) merged(branch string) bool {
 	}
 	e.mergedCache[branch] = m
 	return m
+}
+
+// staleBranch is what stale found for one branch and item.
+type staleBranch struct {
+	stale   bool
+	behind  int  // the base's commits the branch lacks
+	checked bool // the forge answered for the branch
+	closed  string
+}
+
+// stale: branch is stale for item id when the base says the item is done
+// or parked, the branch never saw that (the commit that last changed the
+// item's status line on the base, else its file, is not in it), its copy of
+// the item does not say the same, and no open pull request carries it, as
+// far as the forge answered: offline or on a failed lookup a stale branch
+// reads stale (D-077). A stale branch claims nothing, so the base's copy is
+// the one read everywhere. Memoised per engine.
+func (e *Engine) stale(branch, id string) (staleBranch, bool) {
+	key := branch + "\x00" + id
+	if sb, ok := e.staleCache[key]; ok {
+		return sb, sb.stale
+	}
+	sb := e.staleOf(branch, id)
+	if e.staleCache == nil {
+		e.staleCache = map[string]staleBranch{}
+	}
+	e.staleCache[key] = sb
+	return sb, sb.stale
+}
+
+func (e *Engine) staleOf(branch, id string) staleBranch {
+	closed := e.BaseItems[id].Status
+	if closed != "done" && closed != "parked" {
+		return staleBranch{}
+	}
+	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	out, err := git(e.Root, "log", "-1", "--format=%H", "-G^status:", e.Adapter.Base, "--", path)
+	last := strings.TrimSpace(string(out))
+	if err == nil && last == "" {
+		out, err = git(e.Root, "log", "-1", "--format=%H", e.Adapter.Base, "--", path)
+		last = strings.TrimSpace(string(out))
+	}
+	if err != nil || last == "" {
+		return staleBranch{}
+	}
+	if _, err := git(e.Root, "merge-base", "--is-ancestor", last, branch); err == nil {
+		return staleBranch{}
+	}
+	if body, err := git(e.Root, "show", branch+":"+path); err == nil {
+		if it, err := items.Parse(body); err == nil && it.Status == closed {
+			return staleBranch{}
+		}
+	}
+	sb := staleBranch{stale: true, closed: closed}
+	if e.LookupPR != nil {
+		pr, err := e.LookupPR(strings.TrimPrefix(branch, "origin/"))
+		if err == nil {
+			sb.checked = true
+			if pr != nil && pr.State == "OPEN" {
+				return staleBranch{}
+			}
+		}
+	}
+	if n, err := git(e.Root, "rev-list", "--count", branch+".."+e.Adapter.Base); err == nil {
+		sb.behind, _ = strconv.Atoi(strings.TrimSpace(string(n)))
+	}
+	return sb
+}
+
+// staleNotes names each branch stale for item id, for its notes.
+func (e *Engine) staleNotes(id string) []string {
+	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
+	var notes []string
+	seen := map[string]bool{}
+	for _, b := range e.branches {
+		short, _ := strings.CutPrefix(b, "origin/")
+		if b == e.Adapter.Base || short == "main" || short == "master" || !re.MatchString(short) || seen[short] || e.merged(b) {
+			continue
+		}
+		sb, stale := e.stale(b, id)
+		if !stale {
+			continue
+		}
+		seen[short] = true
+		base := adapter.Short(e.Adapter.Base)
+		unit := "commits"
+		if sb.behind == 1 {
+			unit = "commit"
+		}
+		note := fmt.Sprintf("stale branch %s: forked before %s set %s, %d %s behind %s; not read", short, base, sb.closed, sb.behind, unit, base)
+		if e.Adapter.Forge != "none" && !sb.checked {
+			note += "; its pull request was not checked"
+		}
+		notes = append(notes, note)
+	}
+	return notes
 }
 
 // ahead: local holds every commit of remote and at least one more.
@@ -410,6 +511,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	}()
 
 	ref, name, others := e.claim(id)
+	s.Notes = append(s.Notes, e.staleNotes(id)...)
 	if len(others) > 0 {
 		s.Notes = append(s.Notes, "also named after it, not read: "+strings.Join(others, ", "))
 	}
@@ -432,6 +534,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL)
 		ref, name = "", ""
 	}
+	noForge := e.Adapter.Forge == "none"
 	s.Branch = name
 	if open {
 		s.PR = pr.URL
@@ -445,7 +548,6 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// for which the forge holds no pull request at all, is a ship that
 	// ended before factory pr: it reads as it did before ship (BUG-011).
 	// A closed pull request is the owner's release and keeps done.
-	noForge := e.Adapter.Forge == "none"
 	baseDone := e.BaseItems[id].Status == "done"
 	switch {
 	case it.Status == "done" && noForge && !baseDone:
