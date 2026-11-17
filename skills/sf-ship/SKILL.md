@@ -50,6 +50,14 @@ review, fix and decide.
    Otherwise (no judge runs here),
    start the sf-ac-reviewer agent with the item id, and run `/code-review` on
    the branch.
+   Whenever you start the sf-ac-reviewer agent or run `/code-review`, hand it
+   the findings of the rounds before it on this item (the tests verdict,
+   `<items_dir>/$0/judgments/tests.md`, and the build's `## Not checked`
+   lines in `<items_dir>/$0/ship-notes.md`, both under `## Earlier rounds`
+   above) and the fix commits since (the `git log` range there), so it builds
+   on them rather than starting over (D-079 §6). Tell both not to raise again
+   a finding an earlier round left under `## Not checked` with a reason,
+   unless a commit since that round changed the file the finding names.
 3. Fix what the reviews and the gate found, and run `factory gate $0` again after
    any fix. A fix outside `<items_dir>` sends the branch back to the tests
    judge when one runs here: if the item read `verified` in step 2,
@@ -65,7 +73,10 @@ review, fix and decide.
    only a fix outside `<items_dir>` does. Every finding line, there and in
    the reviews, carries one severity, `Important`, `Nit` or `Pre-existing`,
    first (D-079); a line with no severity is read as `Important`. The build may have written that file:
-   add to it, keeping the build's `## Not checked` lines. Above that section,
+   add to it, keeping the build's `## Not checked` lines. List there too each
+   earlier round's finding you leave unfixed, with its reason, and copy there
+   every `Nit` and `Pre-existing` line of the tests verdict, whether it passed
+   or failed: the verdict keeps them, and only the pull request shows them. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.
 4. Run `factory evidence $0` and read the table. A `fail` or `none` row is fixed,
@@ -91,6 +102,6 @@ review, fix and decide.
 - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
 - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
 - `/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked.
-- The reviewer's findings are fixed, or listed with the reason they were left; none is dropped.
+- The reviewers were handed the earlier rounds' findings and fix commits; every finding, theirs and the earlier rounds', is fixed or listed with its reason, and the verdict's `Nit` and `Pre-existing` lines are under Not checked; none is dropped.
 - The pull request says what it did not check.
 - The item's status tells the truth: done only when every criterion is met.
