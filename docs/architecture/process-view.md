@@ -74,7 +74,7 @@ sequenceDiagram
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes, gate_behind}
 ```
 
-`factory brief` then calls `brief.Build`, which reads the same engine and adds the item, plan and cited decisions with `git show`. Nothing is written.
+`factory brief` then calls `brief.Build`, which reads the same engine and adds the item, plan and cited decisions with `git show`; for a step that reads `earlier` (the tests judge, the ship) it also walks the tests verdict's first-parent history since the base (`Engine.Earlier`: one `git log --name-only`, one `git cat-file --batch`) and reads `ship-notes.md` at the ref and at the base (T-054). Nothing is written.
 
 ## One step
 

@@ -45,5 +45,10 @@ Where they apply, hold each document the branch adds to the rubric for its kind
 (a plan: every AC-n in a stage, facts with file:line, owner questions only for
 calls that change scope, safety or privacy).
 
-Report one line per finding: file:line, what fails, the smallest fix. If there
-are none, say "no findings".
+Report one line per finding, its severity first: file:line, what fails, the
+smallest fix. Each line carries one severity, `Important`, `Nit` or
+`Pre-existing`: `Important` is a defect in what the item changes that a
+criterion, a test or a user would trip on, and always a finding against a
+criterion's outcome; `Nit` is taste, naming or wording that changes no
+behaviour; `Pre-existing` is a defect the base already has; a line with no
+severity is read as `Important`. If there are none, say "no findings".
