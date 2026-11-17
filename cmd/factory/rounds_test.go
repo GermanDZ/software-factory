@@ -80,3 +80,33 @@ func TestJudgeRoundsInStatus(t *testing.T) {
 		}
 	})
 }
+
+func TestJudgeRoundsInBrief(t *testing.T) {
+	t.Run("T-055 AC-3: factory brief <ID> shows every round's findings under the round and the sha its verdict judged", func(t *testing.T) {
+		dir, shas := roundsClone(t, 3)
+		out := factory(t, dir, "brief", "T-7")
+		if !strings.HasPrefix(out, "# sf-judge-owner T-7") {
+			t.Fatalf("brief is not the owner judge's:\n%.400s", out)
+		}
+		at := strings.Index(out, "## The rounds")
+		if at < 0 {
+			t.Fatalf("no rounds part:\n%s", out)
+		}
+		for i, sha := range shas {
+			head := fmt.Sprintf("### Round %d: the spec judge at %s", i+1, sha[:7])
+			h := strings.Index(out[at:], head)
+			if h < 0 {
+				t.Fatalf("no heading %q:\n%s", head, out[at:])
+			}
+			body := out[at+h+len(head):]
+			if next := strings.Index(body, "### Round"); next >= 0 {
+				body = body[:next]
+			}
+			for _, f := range []string{fmt.Sprintf("- AC-1 names no output, round %d", i+1), fmt.Sprintf("- AC-1 cannot be reached from outside, round %d", i+1)} {
+				if !strings.Contains(body, f) {
+					t.Fatalf("round %d lacks %q:\n%s", i+1, f, body)
+				}
+			}
+		}
+	})
+}

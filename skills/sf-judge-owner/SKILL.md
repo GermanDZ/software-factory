@@ -110,8 +110,8 @@ When a note reads "the spec judge failed it in <n> rounds" or "the tests
 judge failed it in <n> rounds", no question is open: the judge failed the
 item (or the branch) at that many subjects in a row, and each fix did not
 satisfy it (T-055). The notes name each round's subject and commit and carry
-the last round's findings; the brief's "The rounds" part, when there is one,
-carries every round's findings. Read what was tried before deciding.
+the last round's findings; the brief's "The rounds" part carries every
+round's findings under its round and the sha its verdict judged. Read what was tried before deciding.
 
 - For the spec judge's loop, rewrite the item's criteria or scope so the
   findings no longer stand, keeping its owner questions and draft decisions
