@@ -116,9 +116,12 @@ round's findings under its round and the sha its verdict judged. Read what was t
 - For the spec judge's loop, rewrite the item's criteria or scope so the
   findings no longer stand, keeping its owner questions and draft decisions
   in its Notes.
-- For the tests judge's loop, write a proposed decision the build can
-  follow (what the criterion means, or how a test can reach it), and a note
-  under the plan's `## For the build session` naming it.
+- For the tests judge's loop, draft the call the build should follow (what
+  the criterion means, or how a test can reach it) under the plan's
+  `## For the build session`, as a draft decision the build writes. Change
+  nothing outside <items_dir>: a file there, a decision included, makes the
+  tests verdict stale and sends the item back to the tests judge instead of
+  the build.
 - Keep it for a person only for one of the five cases, naming the case.
 
 Write <items_dir>/$0/judgments/owner.md with `judge: owner`,

@@ -202,3 +202,51 @@ func TestJudgeRounds(t *testing.T) {
 		}
 	})
 }
+
+func TestJudgeRoundsEdges(t *testing.T) {
+	t.Run("T-055 AC-1: a revise that goes back to an earlier version of the item is a new round", func(t *testing.T) {
+		r := specRepo(t)
+		r.claimT7()
+		for _, n := range []int{1, 2, 1} {
+			r.specRound(n, "vague")
+		}
+		if s := r.state(r.parsed(""), "T-7"); s.State != NeedsOwner || len(s.Rounds) != 3 {
+			t.Fatalf("A, B, A: %+v", s)
+		}
+	})
+
+	t.Run("T-055 AC-2: a re-judge of the same code after a commit only in items_dir is not a new round", func(t *testing.T) {
+		r := builtRepo(t)
+		r.testsRound(1, "fail", "a")
+		r.testsRound(2, "fail", "b")
+		for i := 0; i < 2; i++ {
+			if err := os.Remove(filepath.Join(r.dir, testsPath)); err != nil {
+				t.Fatal(err)
+			}
+			r.write(planPath, closedPlan+fmt.Sprintf("\nNote %d.\n", i))
+			r.commit("docs(T-7): plan note")
+			r.write(testsPath, testsVerdict("fail", r.out("rev-parse", "HEAD"), "b again"))
+			r.commit("docs(T-7): tests judged")
+		}
+		if s := r.state(r.parsed(""), "T-7"); s.State != Refuted || s.Next != "sf-build" {
+			t.Fatalf("re-judged twice with no code change: %+v", s)
+		}
+	})
+
+	t.Run("T-055 AC-5: deleting the owner person verdict puts the item back to needs-owner", func(t *testing.T) {
+		r := specRepo(t)
+		r.claimT7()
+		for n := 1; n <= 3; n++ {
+			r.specRound(n, "vague")
+		}
+		r.onBranch(ownerPath, itemOwnerVerdict("person", r.out("hash-object", specItem), "a deploy"))
+		if s := r.state(r.parsed(""), "T-7"); s.State != NeedsPerson {
+			t.Fatalf("person: %+v", s)
+		}
+		r.git("rm", "-q", ownerPath)
+		r.git("commit", "-qm", "a person deletes the verdict")
+		if s := r.state(r.parsed(""), "T-7"); s.State != NeedsOwner || s.Next != "sf-judge-owner" {
+			t.Fatalf("person deleted: %+v", s)
+		}
+	})
+}
