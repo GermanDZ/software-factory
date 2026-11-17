@@ -39,7 +39,7 @@ type Brief struct {
 }
 
 // Part is one block of a brief and its size: head, step, read_first,
-// rounds, "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
+// rounds, earlier, "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
 type Part struct {
 	Name  string `json:"name"`
 	Bytes int    `json:"bytes"`
@@ -161,6 +161,10 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		}
 	}
 	mark("rounds")
+	if wants(st, "earlier") {
+		earlier(&b, e, ref, id)
+	}
+	mark("earlier")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)

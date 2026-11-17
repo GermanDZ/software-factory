@@ -250,3 +250,43 @@ func TestJudgeRoundsEdges(t *testing.T) {
 		}
 	})
 }
+
+func TestEarlierRounds(t *testing.T) {
+	t.Run("Earlier keeps a pass, collapses a rerun at the same subject, skips a deleted file and a verdict that is neither pass nor fail", func(t *testing.T) {
+		r := builtRepo(t)
+		e := r.parsed("")
+		if rs, err := e.Earlier("HEAD", "T-7", "tests"); err != nil || len(rs) != 0 {
+			t.Fatalf("no verdict yet: %+v, %v", rs, err)
+		}
+		one := r.testsRound(1, "pass", "Nit: x.go:1: a name")
+		two := r.testsRound(2, "fail", "Important: x_test.go:6: asserts nothing")
+		// A rerun at the same head with another body: the same round, its findings the later ones.
+		r.write(testsPath, testsVerdict("fail", two, "Important: x_test.go:6: still asserts nothing"))
+		r.commit("docs(T-7): tests judged again")
+		rerun := r.out("rev-parse", "HEAD")
+		r.write(testsPath, "---\njudge: tests\nverdict: owner\nsha: "+two+"\n---\n")
+		r.commit("docs(T-7): a verdict the tests judge never writes")
+		r.testsRound(3, "fail", "x") // deletes the verdict, then judges again
+		if err := os.Remove(filepath.Join(r.dir, testsPath)); err != nil {
+			t.Fatal(err)
+		}
+		r.commit("fix: verdict deleted")
+
+		rs, err := e.Earlier("HEAD", "T-7", "tests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rs) != 3 {
+			t.Fatalf("want 3 rounds, got %+v", rs)
+		}
+		if rs[0].Subject != one || rs[0].Verdict != "pass" || !slices.Equal(rs[0].Findings, []string{"Nit: x.go:1: a name"}) {
+			t.Errorf("round 1: %+v", rs[0])
+		}
+		if rs[1].Subject != two || rs[1].Verdict != "fail" || rs[1].Commit != rerun || !slices.Equal(rs[1].Findings, []string{"Important: x_test.go:6: still asserts nothing"}) {
+			t.Errorf("round 2, rerun %s: %+v", rerun[:7], rs[1])
+		}
+		if rs[2].Verdict != "fail" || rs[2].Judge != "tests" {
+			t.Errorf("round 3: %+v", rs[2])
+		}
+	})
+}

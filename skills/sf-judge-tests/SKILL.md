@@ -37,6 +37,16 @@ Put the smoke's result line in the verdict as a `smoke` row of the Criteria
 table, or say there that none is declared. A failing smoke is a finding unless
 the plan or the item says why it fails.
 
+Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
+the lines an earlier round left under `## Not checked`, and the command that
+lists the fix commits since (D-079 §5, §6). You are the next round, not the
+first: run that command and read those commits. For each earlier finding (each
+`Important` one, and each Not checked line), say in the verdict whether it is
+fixed, still stands or was wrongly raised, in a table under
+`## Earlier findings`, never as `- ` lines. One that still stands is also a
+finding line of yours, with its severity. With no earlier round, leave the
+table out.
+
 For each AC-n of the item, try to refute it:
 
 1. Read its `On base` result in the evidence table. A test green on the base
@@ -80,6 +90,12 @@ sha: <the output of git rev-parse HEAD, taken before the review>
 |----|------------------|-------------|
 | AC-1 | <…> | <…> |
 
+## Earlier findings
+
+| Finding (round's sha) | Now |
+|-----------------------|-----|
+| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |
+
 ## Findings
 
 - Important: <file:line>: <what fails>; <the smallest fix>
@@ -119,3 +135,4 @@ ship step pushes after the gate. Change nothing else.
 - The sha is the head the judge reviewed, taken before the review began.
 - Only the verdict file changes, in one commit, not pushed; the judge reviews, it does not build.
 - The smoke command's result line is in the verdict, or the verdict says none is declared.
+- Each earlier round's finding is marked fixed, still stands or wrongly raised.
