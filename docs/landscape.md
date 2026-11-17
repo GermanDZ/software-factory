@@ -108,6 +108,34 @@ Ona's factory is weaker than this one on evidence (no criteria named by tests, n
 
 D-029 decides what to do about it; T-023 to T-027 are the items.
 
+## Fourth read, 2026-11-17: verification at Claude Code
+
+Addy Osmani's "How the Claude Code team thinks about verification" (2026-11-17). About 90% of that team's code is written and reviewed by Claude, and verification loops are what let them run many sessions at once: "your job shifts from reading every diff to defining what 'done' looks like and reviewing the evidence". D-076 decides what to do about it, and T-044 to T-052 are the items.
+
+| Their practice | Here today | Gap |
+|---|---|---|
+| A separate grader against a rubric (up to 10 points on hard tasks) | the judges (D-005) | none |
+| A review counts only for the commit it saw | verdicts pinned to their subject's sha (D-017, D-041) | none |
+| Cheap checks first: tests, build and lint before the pull request | the build's `fast`, `factory gate` before `factory pr` | none |
+| Review rounds build on each other | ship reviews only the commits the tests judge has not seen (D-039) | a re-judge does not read the last fail verdict, which the build deletes (T-046) |
+| Differential tests: the old system is the oracle | `factory evidence`'s `On base` column (D-023) | none for this repository; a migration would add its own |
+| Changes can't modify their own checks | the adapter is read from the base (D-010) | the gate runs the branch's own `Makefile`, conformance tests and judge steps (T-044) |
+| `REVIEW.md` from the base, and a 39-entry reliability checklist with triggers read from the diff | one rubric for every diff; `gotchas.md`, which no judge reads by default | T-045 |
+| Still failing after three rounds: bring in a person | refuted, built, judged again, with no bound | T-046 (the owner judge, D-054) |
+| Findings tagged Important, Nit, Pre-existing | `pass` or `fail`; every finding of a fail is the build's | T-047 |
+| Verification means running the change: a `verify` skill drives the app | `smoke`, a script that makes one request (D-033) | T-048 |
+| Each commit stamped with how it was verified, "none" included | the evidence files pin their shas; nothing lists the merges with none | T-049 |
+| A new gate starts in observe mode | judges route from their first verdict; D-038 measured one on a benchmark | T-050 |
+| An evaluation from past incidents with answer keys, stable changes as control, tune and test sets apart, recall at each stage | `log --outcomes` counts rework apart for judge-passed items; "Judge calibration" reads `behind` (second read) | T-051 |
+| Flaky tests are never skipped, slept on or retried; property tests for invariants | neither is written down | T-052 |
+| Misses become rules; rules are pruned on a routine | the retrospective files items and gotchas, and names what no row justifies (D-050) | review rules join it (T-045) |
+
+### Not taken
+
+- **A commit gate that blocks a commit** with no `/verify` or `/code-review` in the session, in off, observe and enforce modes. The engine adds no gates (D-001, and "Gates in the engine" below). Observe mode, for a judge, is T-050.
+- **A hook that runs the tests when the session ends.** The runner already judges a session by the state it reached (D-003), and the build runs `fast` before it ends.
+- **A second, costlier reviewer on top of the first.** The article argues against it too; D-019 §5 holds.
+
 ## Rejected, and why
 
 - **State held by an orchestrator** (Factory Missions, InterCode's planner agent): state here is derived from git on every read, so stopping the engine loses nothing.
