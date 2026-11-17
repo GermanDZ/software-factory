@@ -3,15 +3,17 @@ package state
 import (
 	"errors"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
 )
 
 const (
-	staleBranch = "feat/T-7-old"
-	staleNote   = "stale branch " + staleBranch
+	staleRef    = "feat/T-7-old"
+	staleNote   = "stale branch " + staleRef
 	uncheckNote = "its pull request was not checked"
 )
 
-// staleRepo files T-7 pending on the base, pushes staleBranch, which claims
+// staleRepo files T-7 pending on the base, pushes staleRef, which claims
 // it (in-progress) with code on it, and then has the base set T-7 to status:
 // the branch forked before the base closed the item.
 func staleRepo(t *testing.T, status string) *repo {
@@ -20,11 +22,11 @@ func staleRepo(t *testing.T, status string) *repo {
 	r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
 	r.commit("docs(T-7): file")
 	r.git("push", "-q", "origin", "main")
-	r.git("switch", "-q", "-c", staleBranch)
+	r.git("switch", "-q", "-c", staleRef)
 	r.write("docs/work-items/T-7.md", item("T-7", "in-progress", "feature", "", "AC-1"))
 	r.write("x.go", "package x\n")
 	r.commit("feat(T-7): start")
-	r.git("push", "-q", "-u", "origin", staleBranch)
+	r.git("push", "-q", "-u", "origin", staleRef)
 	r.git("switch", "-q", "main")
 	r.write("docs/work-items/T-7.md", item("T-7", status, "feature", "", "AC-1"))
 	r.write("y.go", "package y\n")
@@ -61,8 +63,8 @@ func TestStaleBranch(t *testing.T) {
 
 	t.Run("BUG-015 AC-3: a branch cut after the base's parked that reopens the item, or a stale branch an open pull request carries, reads from the branch", func(t *testing.T) {
 		r := staleRepo(t, "parked")
-		r.git("push", "-q", "origin", "--delete", staleBranch)
-		r.git("branch", "-q", "-D", staleBranch)
+		r.git("push", "-q", "origin", "--delete", staleRef)
+		r.git("branch", "-q", "-D", staleRef)
 		r.git("switch", "-q", "-c", "feat/T-7-again", "main")
 		r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
 		r.write("z.go", "package z\n")
@@ -74,8 +76,8 @@ func TestStaleBranch(t *testing.T) {
 		}
 
 		r = staleRepo(t, "done")
-		s = r.state(r.forged(judges, map[string]PR{staleBranch: {State: "OPEN", URL: "u1"}}), "T-7")
-		if s.State == Done || s.Branch != staleBranch || s.PR != "u1" || hasNote(s, "stale branch") {
+		s = r.state(r.forged(judges, map[string]PR{staleRef: {State: "OPEN", URL: "u1"}}), "T-7")
+		if s.State == Done || s.Branch != staleRef || s.PR != "u1" || hasNote(s, "stale branch") {
 			t.Fatalf("stale branch with an open pull request: %+v", s)
 		}
 	})
@@ -95,8 +97,15 @@ func TestStaleBranch(t *testing.T) {
 		if s := r.state(r.parsed(judges), "T-7"); s.State != Done || !hasNote(s, staleNote) || !hasNote(s, uncheckNote) {
 			t.Fatalf("offline: %+v", s)
 		}
-		failing := r.forged(judges, nil)
-		failing.LookupPR = func(string) (*PR, error) { return nil, errors.New("gh: offline") }
+		// The lookup fails from New on, as gh does when the forge is down.
+		a, err := adapter.Parse([]byte("items_dir: docs/work-items\nbase: origin/main\n"+judges), "factory.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		failing, err := New(r.dir, a, func(string) (*PR, error) { return nil, errors.New("gh: offline") })
+		if err != nil {
+			t.Fatal(err)
+		}
 		if s := r.state(failing, "T-7"); s.State != Done || !hasNote(s, staleNote) || !hasNote(s, uncheckNote) {
 			t.Fatalf("failed lookup: %+v", s)
 		}
@@ -113,7 +122,7 @@ func TestStaleBranch(t *testing.T) {
 		r.commit("other work")
 		r.git("push", "-q", "origin", "main")
 		s := r.state(r.forged(judges, nil), "T-7")
-		if s.State != Building || s.Next != "sf-build" || s.Branch != staleBranch || hasNote(s, "stale branch") {
+		if s.State != Building || s.Next != "sf-build" || s.Branch != staleRef || hasNote(s, "stale branch") {
 			t.Fatalf("pending on the base, old branch: %+v", s)
 		}
 
@@ -123,11 +132,76 @@ func TestStaleBranch(t *testing.T) {
 		r.write("z.go", "package z\n")
 		r.commit("feat(T-7): reopen")
 		r.git("push", "-q", "-u", "origin", "feat/T-7-after")
-		r.git("push", "-q", "origin", "--delete", staleBranch)
-		r.git("branch", "-q", "-D", staleBranch)
+		r.git("push", "-q", "origin", "--delete", staleRef)
+		r.git("branch", "-q", "-D", staleRef)
 		s = r.state(r.forged(judges, nil), "T-7")
 		if s.State != Building || s.Branch != "feat/T-7-after" || hasNote(s, "stale branch") {
 			t.Fatalf("branch cut after the base's done: %+v", s)
+		}
+	})
+
+	t.Run("a stale branch whose pull request merged or closed reads the base's done, not ready", func(t *testing.T) {
+		for _, st := range []string{"MERGED", "CLOSED"} {
+			r := staleRepo(t, "done")
+			s := r.state(r.forged(judges, map[string]PR{staleRef: {State: st, URL: "u1"}}), "T-7")
+			if s.State != Done || !hasNote(s, staleNote) {
+				t.Errorf("%s pull request: %+v", st, s)
+			}
+		}
+	})
+
+	t.Run("a reopen branch cut after the close is read beside a stale branch with code", func(t *testing.T) {
+		r := staleRepo(t, "done")
+		r.git("switch", "-q", "-c", "feat/T-7-new", "main")
+		r.write("docs/work-items/T-7.md", item("T-7", "in-progress", "feature", "", "AC-1"))
+		r.commit("docs(T-7): reopen")
+		r.git("push", "-q", "-u", "origin", "feat/T-7-new")
+		s := r.state(r.forged(judges, nil), "T-7")
+		if s.State != Claimed || s.Branch != "feat/T-7-new" || !hasNote(s, staleNote) {
+			t.Fatalf("reopen beside a stale branch: %+v", s)
+		}
+	})
+
+	t.Run("a later edit to the closed item on the base that keeps its status does not make a reopen branch stale", func(t *testing.T) {
+		r := staleRepo(t, "done")
+		r.git("switch", "-q", "-c", "feat/T-7-after", "main")
+		r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
+		r.write("z.go", "package z\n")
+		r.commit("feat(T-7): reopen")
+		r.git("push", "-q", "-u", "origin", "feat/T-7-after")
+		r.git("switch", "-q", "main")
+		r.write("docs/work-items/T-7.md", item("T-7", "done", "feature", "", "AC-1", "AC-2"))
+		r.commit("docs(T-7): a note")
+		r.git("push", "-q", "origin", "main")
+		s := r.state(r.forged(judges, nil), "T-7")
+		if s.Branch != "feat/T-7-after" || s.State == Done || hasNote(s, "stale branch feat/T-7-after") {
+			t.Fatalf("reopen branch after a base edit: %+v", s)
+		}
+	})
+
+	t.Run("an item that depends on a closed item with a stale branch is not blocked, and Ref reads the base", func(t *testing.T) {
+		r := staleRepo(t, "done")
+		r.write("docs/work-items/T-8.md", item("T-8", "pending", "feature", "T-7", "AC-1"))
+		r.commit("docs(T-8): file")
+		r.git("push", "-q", "origin", "main")
+		e := r.forged(judges, nil)
+		if s := r.state(e, "T-8"); s.State == Blocked || len(s.Waiting) > 0 {
+			t.Fatalf("T-8 waits on a closed T-7: %+v", s)
+		}
+		if ref, name := e.Ref("T-7"); name != "" || ref != e.Adapter.Base {
+			t.Errorf("Ref(T-7) = %q %q, want the base", ref, name)
+		}
+	})
+
+	t.Run("a stale branch whose copy of the item does not parse leaves the item the base's", func(t *testing.T) {
+		r := staleRepo(t, "done")
+		r.git("switch", "-q", staleRef)
+		r.write("docs/work-items/T-7.md", "---\nid: T-7\nstatus: [\n")
+		r.commit("break T-7")
+		r.git("push", "-q")
+		r.git("switch", "-q", "main")
+		if s := r.state(r.forged(judges, nil), "T-7"); s.State != Done || !hasNote(s, staleNote) {
+			t.Fatalf("broken copy on a stale branch: %+v", s)
 		}
 	})
 }

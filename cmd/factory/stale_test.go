@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,9 +10,8 @@ import (
 // engine asks gh for the claiming branch's pull request.
 var staleAdapter = strings.Replace(cliAdapter, "forge: none\n", "", 1)
 
-// staleRun runs the binary on dir with cfg, the fake gh and claude in fake
-// first on PATH, and returns stdout and stderr; it fails the test on a
-// non-zero exit.
+// staleRun runs the binary on dir with cfg in env (plugRun) and fails the
+// test on a non-zero exit.
 func staleRun(t *testing.T, env []string, dir, cfg string, args ...string) (string, string) {
 	t.Helper()
 	out, errs, err := staleTry(t, env, dir, cfg, args...)
@@ -26,13 +24,7 @@ func staleRun(t *testing.T, env []string, dir, cfg string, args ...string) (stri
 // staleTry is staleRun for a command that may exit non-zero.
 func staleTry(t *testing.T, env []string, dir, cfg string, args ...string) (string, string, error) {
 	t.Helper()
-	cmd := exec.Command(bin, append([]string{"--repo", dir, "--config", cfg}, args...)...)
-	cmd.Dir = t.TempDir()
-	cmd.Env = env
-	var out, errb strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
-	return out.String(), errb.String(), err
+	return plugRun(t, bin, env, append([]string{"--repo", dir, "--config", cfg}, args...)...)
 }
 
 func TestStaleBranchOnTheBinary(t *testing.T) {
