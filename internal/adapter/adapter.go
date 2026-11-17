@@ -169,7 +169,8 @@ type Session struct {
 	AllowedTools   []string `yaml:"allowed_tools"`
 	MaxBudgetUSD   float64  `yaml:"max_budget_usd"` // per session; 0 means no cap
 	// Worktrees is the directory item worktrees go in, relative to the
-	// repository (default ../<repo>-worktrees).
+	// repository (default ../<repo>-worktrees); with {id} in it, the
+	// worktree itself, such as ../<repo>-{id} (T-053).
 	Worktrees string `yaml:"worktrees"`
 	Retries   int    `yaml:"retries"` // re-prompts before stuck (default 3)
 }
@@ -206,9 +207,19 @@ func Resolve(root, path string) (*Adapter, error) {
 
 // WorktreePath is where item id's worktree lives for the repository at
 // root: under session.worktrees, relative to root, default
-// ../<repo>-worktrees. It says where; it makes nothing.
+// ../<repo>-worktrees. A session.worktrees holding {id} names the
+// worktree itself, {id} replaced by the item's id, so a repository whose
+// own tool makes ../<repo>-<ID> can say so (T-053). It says where; it
+// makes nothing.
 func (a *Adapter) WorktreePath(root, id string) string {
 	dir := a.Session.Worktrees
+	if strings.Contains(dir, "{id}") {
+		p := strings.ReplaceAll(dir, "{id}", id)
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(root, p)
+		}
+		return filepath.Clean(p)
+	}
 	if dir == "" {
 		abs, err := filepath.Abs(root)
 		if err != nil {
