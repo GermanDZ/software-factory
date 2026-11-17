@@ -1,20 +1,15 @@
 ---
 judge: spec
-verdict: fail
-sha: c7465e78e46b7840b4dc1a95804926dbe20349f9
+verdict: pass
+sha: 953376727839e01dada48d756d017a4995ff20f6
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-4 |
+| 1 testable from outside | yes | AC-1 to AC-6 |
 | 2 one session's worth | yes | |
-| 3 scope in and out | yes | |
-| 4 no open call | no | Notes, Scope (offline / failed lookup) |
+| 3 scope in and out | yes | Scope |
+| 4 no open call | yes | Notes |
 | 5 within the vision | yes | |
 
-The rule itself is sound and read from git alone: the cited lines (`state.go:270` claim, `:299` preferWork, `:449-460` the done/parked switch) match the code, AC-1 to AC-3 are each one outcome a state test with a fake `LookupPR` and a runner test can reach, and the three draft decisions close the main calls.
-
-## Findings
-
-- 1 testable from outside, AC-4: "`factory status --json` on this repository's own items reads the same states and nexts as at the base" has no fixed reference a test can reach: "as at the base" can be read as "as the base's item files say" or "as the binary built from the base reads", and this repository's items change with every merge, so no test pins it; replace that half with a fixture outcome, e.g. "a pushed branch that forked after the base's last change to the item, or an item `pending` on the base with an old branch, reads the same state and next as before the change", or move the self-check to the plan's evidence and keep AC-4 to the `forge: none` case.
-- 4 no open call, Scope/Notes: the rule turns on "no open pull request carries the branch", but the item does not say what happens with a forge when the forge was not asked (`--offline`) or the lookup failed, which D-048 §3 decided explicitly for its own case ("the engine does not guess"); "offline reads beyond what --offline already says" leaves the build to choose between the base's `done`/`parked` and today's branch reading; add a draft decision (agent's choice) to Notes naming which one wins when the forge gave no answer, e.g. "with no answer from the forge the stale rule applies as with `forge: none`, and the note says the pull request was not checked", and an AC or a line in AC-1 for it.
+The revision answers both findings of the earlier verdict. AC-6 now pins "reads as before" with a fixture (an item `pending` on the base with an old branch; a branch forked after the base's last change to the item), and the plan's `factory status --json` before/after check is evidence, not a criterion. AC-5 and a third draft decision in Notes settle the no-answer forge case (`--offline` or a failed lookup): the stale rule applies as with `forge: none`, and the note says the pull request was not checked; the item gives the reason it departs from D-048 §3. Each criterion is one outcome that a state test with a fake forge lookup, or a runner test, can reach through `factory status`/`--json`, `factory next` and `factory run`. The stale rule ("the base's last commit to the item file is not an ancestor of the branch, and no open pull request carries it") is read from git alone, adds no gate (D-001), deletes no branch (D-054 §2), and keeps the reopened-on-purpose case (AC-3). The cited code (`Engine.claim` and `preferWork` in `internal/state/state.go`, the done/parked switch) matches the item's description. The fix sits within the vision's scope (the engine and its state graph, GitHub and no forge).
