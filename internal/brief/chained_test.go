@@ -42,7 +42,7 @@ func TestTheShipChainsTheReviews(t *testing.T) {
 		if !strings.Contains(earlier, "## Earlier rounds") || !strings.Contains(earlier, "- Nit: x.go:1: name it Y") || !strings.Contains(earlier, "..HEAD -- . ':(exclude)docs/work-items'") {
 			t.Errorf("the ship brief's earlier part lacks the verdict's line or the range:\n%s", earlier)
 		}
-		want := "Whenever you start the sf-ac-reviewer agent or run `/code-review`, hand it the findings of the rounds before it on this item (the tests verdict, `docs/work-items/T-7/judgments/tests.md`, and the build's `## Not checked` lines in `docs/work-items/T-7/ship-notes.md`, both under `## Earlier rounds` above) and the fix commits since (the `git log` range there)"
+		want := "Whenever you start the sf-ac-reviewer agent or run `/code-review`, hand it the findings of the rounds before it on this item (the tests verdict, `docs/work-items/T-7/judgments/tests.md`, and the build's `## Not checked` lines in `docs/work-items/T-7/ship-notes.md`, both under `## Earlier rounds` above; by hand without `factory`, `git log --first-parent -p` of the verdict) and the fix commits since (the `git log` range there)"
 		if !strings.Contains(text, want) {
 			t.Errorf("the ship brief lacks %q:\n%s", want, text)
 		}

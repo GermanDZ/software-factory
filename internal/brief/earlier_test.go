@@ -46,3 +46,32 @@ func TestEarlierPartCaps(t *testing.T) {
 		}
 	})
 }
+
+func TestEarlierPartLeavesTheBaseOut(t *testing.T) {
+	t.Run("Not checked lines an earlier stage merged to the base are not this branch's; a verdict sha naming no commit gives the range from the base", func(t *testing.T) {
+		_, dir := testsFixture(t)
+		run(t, dir, "git", "switch", "-q", "main")
+		write(t, dir, "docs/work-items/T-7/ship-notes.md", "## Not checked\n\n- Nit: a.go:1: stage one's line\n")
+		run(t, dir, "git", "add", "-A")
+		run(t, dir, "git", "commit", "-qm", "stage 1 shipped")
+		run(t, dir, "git", "push", "-q", "origin", "main")
+		run(t, dir, "git", "switch", "-q", "feat/T-7-seventh")
+		run(t, dir, "git", "merge", "-q", "--no-edit", "main")
+		write(t, dir, "docs/work-items/T-7/ship-notes.md", "## Not checked\n\n- Nit: a.go:1: stage one's line\n- Nit: b.go:2: stage two's line\n")
+		write(t, dir, "docs/work-items/T-7/judgments/tests.md", "---\njudge: tests\nverdict: pass\nsha: 0123456789abcdef0123456789abcdef01234567\n---\n\n- no findings\n")
+		run(t, dir, "git", "add", "-A")
+		run(t, dir, "git", "commit", "-qm", "notes")
+		b, err := Build(engine(t, dir), "T-7", "judge-tests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, end := strings.Index(b.Text, "## Earlier rounds"), strings.Index(b.Text, "## The step")
+		part := b.Text[at:end]
+		if !strings.Contains(part, "stage two's line") || strings.Contains(part, "stage one's line") {
+			t.Errorf("the base's Not checked lines are shown, or the branch's are not:\n%s", part)
+		}
+		if strings.Contains(part, "0123456..HEAD") || !strings.Contains(part, "origin/main..HEAD") || strings.Contains(part, "- no findings") {
+			t.Errorf("a sha naming no commit is used for the range, or no findings is a finding:\n%s", part)
+		}
+	})
+}

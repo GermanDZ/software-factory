@@ -16,6 +16,8 @@ import (
 // Round is one failed round of a judge's fix loop (T-055): a fail verdict
 // committed for a subject (the item file's blob for the spec judge, the
 // reviewed commit for the tests judge) no earlier round of the loop named.
+// Earlier (T-054) returns it for a pass too, with Verdict set, and Commit the
+// latest version at the subject rather than the first; see Earlier.
 type Round struct {
 	Judge    string   `json:"judge"`
 	Subject  string   `json:"subject"`           // the verdict's sha: what it judged
@@ -33,11 +35,12 @@ type version struct {
 	deleted, unparsed bool
 }
 
-// verdictHistory reads every change to paths on ref's first-parent line,
-// oldest first, with one git log and one git cat-file --batch. A git error
-// is returned.
-func (e *Engine) verdictHistory(ref string, paths ...string) ([]version, error) {
-	args := append([]string{"-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--format=%H", "--name-only", ref, "--"}, paths...)
+// verdictHistory reads every change to paths on the first-parent line of
+// revs (a ref, and for Earlier "--not" and the base), oldest first, with one
+// git log and one git cat-file --batch. A git error is returned.
+func (e *Engine) verdictHistory(revs []string, paths ...string) ([]version, error) {
+	args := append([]string{"-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--format=%H", "--name-only"}, revs...)
+	args = append(append(args, "--"), paths...)
 	out, err := git(e.Root, args...)
 	if err != nil {
 		return nil, err
@@ -109,7 +112,7 @@ func (e *Engine) verdictHistory(ref string, paths ...string) ([]version, error) 
 func (e *Engine) rounds(ref, id, judge string) (rs []Round, person *Verdict, err error) {
 	dir := e.Adapter.ItemsDir + "/" + id + "/judgments/"
 	jpath, opath := dir+judge+".md", dir+"owner.md"
-	vs, err := e.verdictHistory(ref, jpath, opath)
+	vs, err := e.verdictHistory([]string{ref}, jpath, opath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -144,14 +147,18 @@ func (e *Engine) rounds(ref, id, judge string) (rs []Round, person *Verdict, err
 }
 
 // Earlier reads every round of judge on id from its verdict file's history
-// on ref's first-parent line, oldest first (T-054, D-079 §5): each version
-// that parses, says pass or fail and pins a valid sha, a pass kept, Verdict
-// set. A version at the last round's subject (sameSubject) replaces it, as a
-// rerun; Commit is then the later version's, the one that holds its
-// findings. A deleted file and anything else is skipped. A git error is
+// on ref's first-parent line since the base, oldest first (T-054, D-079 §5),
+// so an earlier stage of the item merged to the base is not a round of this
+// branch: each version that parses, says pass or fail and pins a valid sha,
+// a pass kept, Verdict set, its findings without the "no findings" line. A
+// version with the last round's verdict at its subject (sameSubject)
+// replaces it, as a rerun; Commit is then the later version's, the one that
+// holds its findings (unlike rounds, which keeps the first). A pass after a
+// fail at the same subject is a round of its own, so the fail's findings
+// stay. A deleted file and anything else is skipped. A git error is
 // returned, for the brief to show.
 func (e *Engine) Earlier(ref, id, judge string) ([]Round, error) {
-	vs, err := e.verdictHistory(ref, e.Adapter.ItemsDir+"/"+id+"/judgments/"+judge+".md")
+	vs, err := e.verdictHistory([]string{ref, "--not", e.Adapter.Base}, e.Adapter.ItemsDir+"/"+id+"/judgments/"+judge+".md")
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +172,14 @@ func (e *Engine) Earlier(ref, id, judge string) ([]Round, error) {
 		if (verdict != "pass" && verdict != "fail") || !shaRe.MatchString(sha) {
 			continue
 		}
-		r := Round{Judge: judge, Subject: sha, Commit: c.commit, Verdict: verdict, Findings: c.v.Findings()}
-		if len(rs) > 0 && e.sameSubject(judge, rs[len(rs)-1].Subject, sha) {
+		var fs []string
+		for _, f := range c.v.Findings() {
+			if !strings.EqualFold(strings.TrimSpace(f), "no findings") {
+				fs = append(fs, f)
+			}
+		}
+		r := Round{Judge: judge, Subject: sha, Commit: c.commit, Verdict: verdict, Findings: fs}
+		if last := len(rs) - 1; last >= 0 && rs[last].Verdict == verdict && e.sameSubject(judge, rs[last].Subject, sha) {
 			rs[len(rs)-1] = r
 			continue
 		}

@@ -2,6 +2,7 @@ package brief
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -32,8 +33,15 @@ func earlier(b *strings.Builder, e *state.Engine, ref, id string) {
 	if err != nil {
 		fmt.Fprintf(b, "The tests verdict's history could not be read (%s): read it with `git log --first-parent -p -- %s`.\n\n", strings.TrimSpace(err.Error()), verdict)
 	}
+	// The lines the base already holds are an earlier stage's, merged.
 	notes, _ := e.Show(ref, notesPath)
-	left := tools.NotChecked(string(notes))
+	baseNotes, _ := e.Show(e.Adapter.Base, notesPath)
+	var left []string
+	for _, l := range tools.NotChecked(string(notes)) {
+		if !slices.Contains(tools.NotChecked(string(baseNotes)), l) {
+			left = append(left, l)
+		}
+	}
 	if err == nil && len(rs) == 0 && len(left) == 0 {
 		fmt.Fprintf(b, "None: the branch's history holds no earlier tests verdict and `%s` has no `## Not checked` lines.\n", notesPath)
 		return
@@ -65,8 +73,11 @@ func earlier(b *strings.Builder, e *state.Engine, ref, id string) {
 		fmt.Fprintf(b, "\n### Left under Not checked\n\nWhat an earlier round left, with its reason, in `%s` at the branch:\n\n%s\n", notesPath, strings.Join(left, "\n"))
 	}
 	since := adapter.Short(e.Adapter.Base)
-	if len(rs) > 0 {
-		since = short(rs[len(rs)-1].Subject) // rs is never cut: the latest round is last
+	for i := len(rs) - 1; i >= 0; i-- { // the latest round whose sha names a commit
+		if e.IsCommit(rs[i].Subject) {
+			since = short(rs[i].Subject)
+			break
+		}
 	}
 	fmt.Fprintf(b, "\nThe fix commits since, the branch's own outside `%s`: `git log --first-parent --no-merges --oneline %s..HEAD -- . ':(exclude)%s'`.\n", items, since, items)
 }

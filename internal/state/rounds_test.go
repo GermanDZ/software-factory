@@ -290,3 +290,39 @@ func TestEarlierRounds(t *testing.T) {
 		}
 	})
 }
+
+func TestEarlierRoundsEdges(t *testing.T) {
+	t.Run("Earlier keeps a fail and the pass that followed it at the same code, and leaves out verdicts the base already holds", func(t *testing.T) {
+		r := builtRepo(t)
+		e := r.parsed("")
+		fail := r.testsRound(1, "fail", "Important: T-7.md: status says more than the tests")
+		// The build fixes only the item and deletes the verdict; the judge passes the same code.
+		r.write("docs/work-items/T-7/plan.md", closedPlan+"\nA note.\n")
+		if err := os.Remove(filepath.Join(r.dir, testsPath)); err != nil {
+			t.Fatal(err)
+		}
+		r.commit("docs(T-7): fix the status")
+		pass := r.out("rev-parse", "HEAD")
+		r.write(testsPath, testsVerdict("pass", pass))
+		r.commit("docs(T-7): tests judged")
+		rs, err := e.Earlier("HEAD", "T-7", "tests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rs) != 2 || rs[0].Subject != fail || rs[0].Verdict != "fail" || rs[1].Verdict != "pass" {
+			t.Fatalf("a fail then a pass at the same code: %+v", rs)
+		}
+
+		// The branch, merged to the base, is an earlier stage: a new branch from the base has no earlier round.
+		r.git("switch", "-q", "main")
+		r.git("merge", "-q", "--no-ff", "-m", "merge stage 1", "feat/T-7-tested")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "-c", "feat/T-7-stage-2")
+		r.write("x.go", "package x\n\nfunc X() int { return 2 }\n")
+		r.commit("stage 2")
+		e = r.parsed("")
+		if rs, err := e.Earlier("HEAD", "T-7", "tests"); err != nil || len(rs) != 0 {
+			t.Fatalf("stage 1's verdicts, on the base, read as earlier rounds of stage 2: %+v, %v", rs, err)
+		}
+	})
+}

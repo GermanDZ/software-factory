@@ -13,7 +13,7 @@ source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (
 judgment:
   - Every AC-n of the item was tried against the five questions, and its test's result line is in the verdict.
   - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
-  - Each finding names file:line, what fails and the smallest fix; none is a matter of taste.
+  - Each finding names its severity, file:line, what fails and the smallest fix; a matter of taste is a `Nit`, never `Important`.
   - "The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says \"no findings\" or lists only `Nit` and `Pre-existing` lines."
   - The sha is the head the judge reviewed, taken before the review began.
   - Only the verdict file changes, in one commit, not pushed; the judge reviews, it does not build.
@@ -44,13 +44,17 @@ the plan or the item says why it fails.
 
 Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
 the lines an earlier round left under `## Not checked`, and the command that
-lists the fix commits since (D-079 §5, §6). You are the next round, not the
+lists the fix commits since (D-079 §5, §6). Run by hand without `factory`,
+read them yourself: `git log --first-parent -p -- {{.Items}}/{{.ID}}/judgments/tests.md`
+and `{{.Items}}/{{.ID}}/ship-notes.md`. You are the next round, not the
 first: run that command and read those commits. For each earlier finding (each
 `Important` one, and each Not checked line), say in the verdict whether it is
 fixed, still stands or was wrongly raised, in a table under
-`## Earlier findings`, never as `- ` lines. One that still stands is also a
-finding line of yours, with its severity. With no earlier round, leave the
-table out.
+`## Earlier findings`, never as `- ` lines. A line an earlier round left under
+`## Not checked` with a reason is not raised again unless a commit since that
+round changed the file it names: mark it `left` in the table, and it sends
+nothing back. Any other earlier finding that still stands is also a finding
+line of yours, with its severity. With no earlier round, leave the table out.
 
 For each AC-n of the item, try to refute it:
 

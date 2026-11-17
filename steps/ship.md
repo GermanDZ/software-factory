@@ -58,7 +58,8 @@ review, fix and decide.
    the findings of the rounds before it on this item (the tests verdict,
    `{{.Items}}/{{.ID}}/judgments/tests.md`, and the build's `## Not checked`
    lines in `{{.Items}}/{{.ID}}/ship-notes.md`, both under `## Earlier rounds`
-   above) and the fix commits since (the `git log` range there), so it builds
+   above; by hand without `factory`, `git log --first-parent -p` of the
+   verdict) and the fix commits since (the `git log` range there), so it builds
    on them rather than starting over (D-079 §6). Tell both not to raise again
    a finding an earlier round left under `## Not checked` with a reason,
    unless a commit since that round changed the file the finding names.
@@ -80,7 +81,8 @@ review, fix and decide.
    add to it, keeping the build's `## Not checked` lines. List there too each
    earlier round's finding you leave unfixed, with its reason, and copy there
    every `Nit` and `Pre-existing` line of the tests verdict, whether it passed
-   or failed: the verdict keeps them, and only the pull request shows them. Above that section,
+   or failed, once: a line already there is not copied again. The verdict
+   keeps them, and only the pull request shows them. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.
 4. Run {{tool "evidence"}} and read the table. A `fail` or `none` row is fixed,
