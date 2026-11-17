@@ -110,6 +110,10 @@ type State struct {
 	// when the gate ran at the base's tip or there is no usable record. A
 	// detail: it routes nothing (T-024).
 	GateBehind int `json:"gate_behind,omitempty"`
+	// Rounds are the failed rounds of the judge whose loop sent the item to
+	// needs-owner (or needs-person), each with its findings; empty under
+	// the limit (T-055).
+	Rounds []Round `json:"rounds,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -706,7 +710,9 @@ const maxFindingNotes = 10
 
 // tested is the state of a built item: every criterion is named by a test
 // on ref, its branch. With the tests judge running, a current pass is
-// verified and a current fail refuted, with its findings as notes; no
+// verified and a current fail refuted, with its findings as notes, or
+// needs-owner once the judge has failed it judge_rounds times (roundsRoute,
+// T-055); no
 // verdict, a stale or broken one, or one that is neither pass nor fail
 // leaves it built, owed to the judge (D-005 §2, D-017).
 func (e *Engine) tested(s *State, ref, id string) Name {
@@ -740,13 +746,15 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
 		return Verified
 	case verdict == "fail":
-		f := v.Findings()
-		if len(f) == 0 {
+		if f := v.Findings(); len(f) == 0 {
 			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
-			return Refuted
+		} else {
+			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
+			s.Notes = append(s.Notes, findingNotes(f, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")...)
 		}
-		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
-		s.Notes = append(s.Notes, findingNotes(f, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")...)
+		if n, ok := e.roundsRoute(s, ref, id, "tests"); ok {
+			return n
+		}
 		return Refuted
 	}
 	s.Notes = append(s.Notes, "the tests verdict is "+strconv.Quote(v.Verdict)+", not pass or fail: it counts as none")
@@ -951,8 +959,9 @@ func findingNotes(f []string, path string) []string {
 // makes it stale. It returns the state and the next step the verdict
 // chooses, "" for the state's usual next. With no current verdict the item
 // keeps its state and is owed the judge; a pass keeps the usual next; a
-// fail is unready, next sf-revise-item, with the findings as notes; owner
-// is needs-owner. Anything else counts as none, with a note (D-005, T-008).
+// fail is unready, next sf-revise-item, with the findings as notes, or
+// needs-owner once the judge has failed it judge_rounds times (roundsRoute,
+// T-055); owner is needs-owner. Anything else counts as none, with a note (D-005, T-008).
 func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	if !e.Adapter.Runs("spec") {
 		return usual, ""
@@ -984,6 +993,9 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 			f = []string{"in " + path}
 		}
 		s.Notes = append(s.Notes, findingNotes(f, path)...)
+		if n, ok := e.roundsRoute(s, ref, id, "spec"); ok {
+			return n, "" // e.next names the owner judge, or the owner without one
+		}
 		return Unready, "sf-revise-item"
 	case verdict == "owner":
 		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
