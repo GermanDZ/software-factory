@@ -1,5 +1,11 @@
 # T-055 ship notes
 
+## Summary
+
+A spec or tests judge's `judge_rounds`-th failed round in a row (3 by default, `0` for no limit) now reads `needs-owner`, with every round's findings in `State.Rounds` and the owner judge's brief. The tests judge passed the head (3418e26). The branch has no commit of its own outside `docs/work-items` since that verdict, so `/code-review` was not run here (the build ran it before the judge). Test plan: `factory gate T-055` (make check and smoke, pass at fa337fd).
+
+Gotchas: a round counts only at a new sha; deleting a verdict does not reset the count, a `pass` or an owner `answered` does.
+
 ## Not checked
 
 - The history walk (`Engine.rounds`) reads the whole first-parent history of the two verdict files on every `Engine.Of` of an item with a current `fail`, not only the tail since the last restart. Left as is: it runs only for items whose verdict is a current `fail`, and `bin/factory --offline status` on this repository took about 7 s after the change, not timed before it (no item here reads a current fail, so none walks history). Reading newest first and stopping at a restart is a later optimisation if kaze's history makes it slow.
