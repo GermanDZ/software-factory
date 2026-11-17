@@ -104,6 +104,37 @@ judge's. Commit as `docs($0): owner judged` and push. Then
 `factory state $0` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
 
+### An item a judge failed `judge_rounds` times
+
+When a note reads "the spec judge failed it in <n> rounds" or "the tests
+judge failed it in <n> rounds", no question is open: the judge failed the
+item (or the branch) at that many subjects in a row, and each fix did not
+satisfy it (T-055). The notes name each round's subject and commit and carry
+the last round's findings; the brief's "The rounds" part carries every
+round's findings under its round and the sha its verdict judged. Read what was tried before deciding.
+
+- For the spec judge's loop, rewrite the item's criteria or scope so the
+  findings no longer stand, keeping its owner questions and draft decisions
+  in its Notes.
+- For the tests judge's loop, draft the call the build should follow (what
+  the criterion means, or how a test can reach it) under the plan's
+  `## For the build session`, as a draft decision the build writes. Change
+  nothing outside <items_dir>: a file there, a decision included, makes the
+  tests verdict stale and sends the item back to the tests judge instead of
+  the build.
+- Keep it for a person only for one of the five cases, naming the case.
+
+Write <items_dir>/$0/judgments/owner.md with `judge: owner`,
+`verdict: answered` (or `person`), the reasons and the files you read, and
+`sha` `git hash-object <items_dir>/$0.md` after your last edit (the spec
+loop) or the commit the last failed tests verdict names (the tests loop).
+The engine counts the rounds again from your verdict's commit, so the item
+gets the full number of rounds before it comes back. Commit as
+`docs($0): owner judged` and push. Then `factory state $0` reads
+`unready` (next `sf-revise-item`), `ready` or `claimed` (next
+`sf-judge-spec`, when you rewrote the item), `refuted` (next `sf-build`), or
+`needs-person`.
+
 ## A decision on an item's branch
 
 Under `merge: self`, a decision the item's branch adds is judged on that
