@@ -70,14 +70,20 @@ func (replies) Run(env Env) error {
 		return fmt.Errorf("forge %q is neither github nor none", f)
 	}
 	g := newGitHub(env, wt)
+	_, tracked := git(wt, "ls-files", "--error-unmatch", "--", p)
 	for i, r := range rs {
 		if _, err := g.gh("api", "graphql", "-f", "query="+replyMutation, "-f", "thread="+r.Thread, "-f", "body="+r.Body); err != nil {
+			if tracked != nil && i > 0 { // keep only what is left, so a rerun posts nothing twice
+				if left, jerr := json.Marshal(rs[i:]); jerr == nil {
+					_ = os.WriteFile(p, left, 0o644)
+				}
+			}
 			return fmt.Errorf("reply to %s (%d of %d posted): %w", r.Thread, i, len(rs), err)
 		}
 		fmt.Fprintf(env.Stdout, "replies: %s answered\n", r.Thread)
 	}
 	// Posted: a file git does not track goes, so a rerun posts nothing twice.
-	if _, err := git(wt, "ls-files", "--error-unmatch", "--", p); err != nil {
+	if tracked != nil {
 		return os.Remove(p)
 	}
 	return nil
