@@ -112,7 +112,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 			{"a new file on the dated branch pushed to origin", "branch", false, false, "docs/retros/" + d + ".md"},
 			{"a new file beside an older retrospective the base already holds", "branch", false, true, "docs/retros/" + d + ".md"},
 			{"a second run the same day that adds a file beside the first", "second", true, false, "docs/retros/" + d + "-2.md"},
-			{"a branch left local is stuck", "local", false, false, ""},
+			{"T-041 AC-3: a retrospective the session committed on a local branch is pushed by the runner after it", "local", false, false, "docs/retros/" + d + ".md"},
 			{"a session that writes nothing is stuck", "nothing", false, false, ""},
 			{"a pushed branch not named after the day is stuck", "misnamed", false, false, ""},
 			{"a second run the same day that rewrites the first file is stuck", "again", true, false, ""},

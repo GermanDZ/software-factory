@@ -833,7 +833,7 @@ func (r *Runner) Inception(input string) error {
 	}
 	branch := adapter.DefaultBranch(r.Root)
 	base := "origin/" + branch
-	body, err := st.Render(steps.Ctx{ID: "", Base: base, Items: "docs/work-items",
+	body, err := st.Render(steps.Ctx{ID: "", Base: base, Items: "docs/work-items", Runner: true,
 		Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: branch, Input: filepath.Base(input)})
 	if err != nil {
 		return err
@@ -860,6 +860,12 @@ func (r *Runner) Inception(input string) error {
 		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("inception: the session ended: %v", runErr)
 	}
+	// The session holds no credentials (T-041): the runner pushes what it
+	// committed to the base, before the check reads origin.
+	r.toolFunc(&entry, "push", func(io.Writer) error {
+		_, err := gitOut(r.Root, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+		return err
+	})
 	// The check: an adapter on the base, and items the engine can read.
 	ok := func() error {
 		if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
@@ -967,8 +973,57 @@ func (r *Runner) file(text string) (filing, error) {
 		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("filing: the session ended: %v", runErr)
 	}
+	r.pushFiled(&entry, known)
 	id, reached, err := r.filed(known)
 	return filing{id: id, reached: reached, sess: sess, entry: entry, err: err}, nil
+}
+
+// pushFiled runs push and open-pr for each new item a filing session left
+// on a local branch, since the session holds no credentials (T-041, D-C):
+// their runs join the entry's tools, a failure its error.
+func (r *Runner) pushFiled(entry *Entry, known map[string]bool) {
+	e, err := r.Engine()
+	if err != nil {
+		entry.Error = strings.TrimPrefix(entry.Error+"; push: "+err.Error(), "; ")
+		return
+	}
+	var news []string
+	for id := range e.Items {
+		if !known[id] {
+			news = append(news, id)
+		}
+	}
+	slices.Sort(news)
+	for _, id := range news {
+		runs, err := r.runTools(id, []string{"push", "open-pr"})
+		entry.Tools = append(entry.Tools, runs...)
+		if err != nil {
+			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+		}
+	}
+}
+
+// toolFunc runs one of the runner's own pushes or forge calls as a tool run
+// on entry: its result in entry.Tools, a failure joined into entry.Error
+// (D-047 §3, §5). Its output goes to the progress output.
+func (r *Runner) toolFunc(entry *Entry, name string, f func(out io.Writer) error) error {
+	out := r.Out
+	if out == nil {
+		out = io.Discard
+	}
+	start := time.Now()
+	err := f(out)
+	run := ToolRun{Name: name, Seconds: time.Since(start).Seconds(), Result: "ok"}
+	if err != nil {
+		err = fmt.Errorf("tool %s: %w", name, err)
+		run.Result, run.Error = "failed", err.Error()
+		entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+		r.logf("tool %s failed: %v", name, err)
+	} else {
+		r.logf("tool %s ok", name)
+	}
+	entry.Tools = append(entry.Tools, run)
+	return err
 }
 
 // errNoNewItem is filed's answer when a filing session left no item at all.

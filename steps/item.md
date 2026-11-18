@@ -67,8 +67,11 @@ don't write code. The item is the whole job.
    decision text, marked "(agent's choice)"; the build records it. Write
    nothing outside `{{.Items}}/<ID>.md`: any other file makes the branch read
    as work.
-6. **Push the claim.** Commit `docs(<ID>): file work item`, push with
+6. **{{if .Runner}}Commit the claim.** Commit `docs(<ID>): file work item` on
+   `docs/<ID>-file`; the runner pushes the branch{{if eq .Forge "github"}} and opens its pull
+   request, so the item reads `filing`,{{end}} after the session (you hold no
+   credentials to push){{else}}Push the claim.** Commit `docs(<ID>): file work item`, push with
    `git push -u origin docs/<ID>-file`, and{{if eq .Forge "github"}} open its pull request (`gh pr create`)
    so the item reads `filing`; if you can't, give the command in your report{{else}}
-   name the branch for the owner to merge{{end}}. Then remove the worktree
+   name the branch for the owner to merge{{end}}{{end}}. Then remove the worktree
    (`git worktree remove`). Report the id, its title and the branch.

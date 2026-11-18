@@ -9,6 +9,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -251,8 +252,10 @@ func TestBrief(t *testing.T) {
 			if !ok {
 				t.Fatalf("no %s brief: got %v", step, text)
 			}
-			if !strings.Contains(body, "`factory claim T-1`") {
-				t.Errorf("the %s brief does not call `factory claim T-1`", step)
+			// The runner claims before the session (before: [claim], T-041):
+			// the brief says so and the skill keeps the call.
+			if strings.Contains(body, "factory claim") || !strings.Contains(body, "The runner claimed it before this session") {
+				t.Errorf("the %s brief does not say the runner claimed it, or still calls factory claim", step)
 			}
 			for _, gone := range []string{"status: in-progress", "<type>/T-1-<slug>", "pushed. A pushed branch is the claim"} {
 				if strings.Contains(body, gone) {
@@ -294,15 +297,12 @@ func TestBrief(t *testing.T) {
 			t.Fatalf("the kaze example's claim is %q, want an override reading $FACTORY_", line)
 		}
 		e.Adapter.Tools = kaze.Tools
-		b, err := Build(e, "T-1", "")
-		if err != nil {
-			t.Fatal(err)
+		got := tools.Render(e.Adapter, "claim", tools.Vars{ID: "T-1", Base: e.Adapter.Base, ItemsDir: e.Adapter.ItemsDir})
+		if want := "`factory claim T-1` (the adapter's override: `" + line + "`)"; got != want {
+			t.Errorf("claim with kaze's override renders %q, want %q", got, want)
 		}
-		if want := "`factory claim T-1` (the adapter's override: `" + line + "`)"; !strings.Contains(b.Text, want) {
-			t.Errorf("the plan brief with kaze's override lacks %q:\n%s", want, b.Text)
-		}
-		if strings.Contains(b.Text, "`"+line+"`.") || strings.Contains(b.Text, "Claim it: `bin/") {
-			t.Errorf("the override's line is shown as the command to run:\n%s", b.Text)
+		if strings.HasPrefix(got, "`"+line+"`") {
+			t.Errorf("the override's line is shown as the command to run: %s", got)
 		}
 	})
 

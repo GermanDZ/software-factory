@@ -70,7 +70,7 @@ Stages merge in order. The credentials are removed last (stage 4), so that every
 - Every tool reports and never grades (D-001, D-007 §1).
 - The adapter cannot widen permissions (physical view).
 
-### Stage 1: pushes and pull requests move to runner tools (AC-3, AC-3b, AC-3c)
+### Stage 1: pushes and pull requests move to runner tools (AC-3, AC-8, AC-9)
 
 Adds:
 - Built-in tool `push <ID>` (`internal/tools/push.go`). It pushes the branch that `Engine.Ref` names for the item or decision, `refs/heads/<b>:refs/heads/<b>`, with no force. It does nothing, and says so, when the remote already has that sha. It refuses a branch that is the base's own (decision C §2).
@@ -82,7 +82,7 @@ Changes:
   - `plan`, `revise-item`, `judge-spec`, `judge-questions`: `[push]`.
   - `judge-owner`: `[push, open-pr]`. `open-pr` opens a pull request only for a `docs/D-NNN-judge` branch, and is a no-op on an item's branch, where the ship opens one.
 - `before: [claim]` on `build`, `judge-spec` and `revise-item`. `judge-questions` starts from `questioned`, which is always claimed, so it gets none.
-- `runner.file`, `runner.Retro` and `runner.Inception` run the push, and the pull request where the brief used to ask for one, between the session and their origin check. Each records them as `Tools` on its entry and joins a failure into `error` (AC-3c):
+- `runner.file`, `runner.Retro` and `runner.Inception` run the push, and the pull request where the brief used to ask for one, between the session and their origin check. Each records them as `Tools` on its entry and joins a failure into `error` (AC-9):
   - `file` finds the new id from the engine's local overlay and runs `push` and `open-pr` with that id.
   - `Retro` pushes `docs/retro-<day>` from `r.Root`'s local branch and opens its pull request.
   - `Inception` pushes `HEAD:<base>`.
@@ -93,8 +93,8 @@ Leaves alone: build, judge-tests, ship and merge; `runner.claude`; adopt.
 
 Tests reach the system through a fake `claude` on `PATH` that commits in its worktree and exits, a local bare origin, and `shipFakeGH`-style fake `gh` for the pull requests:
 - `T-041 AC-3`, a table over plan, revise-item, judge-spec, judge-questions and judge-owner through `runner.Step`, and `factory file`, the inbox and `factory retro` through the binary: `git ls-remote` of the bare origin shows the session's commit on its branch. Build and judge-tests through `runner.Step`: the origin's refs are unchanged.
-- `T-041 AC-3b`: with `forge: github`, the fake `gh`'s log holds a `pr create` for `docs/<ID>-file`, `docs/D-NNN-judge` and `docs/retro-<day>`.
-- `T-041 AC-3c`: the run log entry's `tools` lists `push` (and `open-pr`). With an origin whose `pre-receive` hook exits 1, `error` names `push`, and the outcome is what `factory state` reads.
+- `T-041 AC-8`: with `forge: github`, the fake `gh`'s log holds a `pr create` for `docs/<ID>-file`, `docs/D-NNN-judge` and `docs/retro-<day>`.
+- `T-041 AC-9`: the run log entry's `tools` lists `push` (and `open-pr`). With an origin whose `pre-receive` hook exits 1, `error` names `push`, and the outcome is what `factory state` reads.
 
 ### Stage 2: review-thread replies through a runner tool (AC-7)
 

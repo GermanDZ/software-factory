@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,10 +11,11 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
 // A fake claude that reports modelUsage the way claude -p does: per model,
-// subagents included, and cumulative over a resumed session. Attempt 1 claims
+// subagents included, and cumulative over a resumed session. The runner claims
 // the bug; the resumed attempt writes the test and reports the session's
 // totals so far.
 const fakeClaudeUsage = `#!/bin/sh
@@ -27,9 +29,6 @@ case "$*" in
 "modelUsage":{"claude-opus":{"inputTokens":90,"outputTokens":15,"cacheReadInputTokens":1800,"cacheCreationInputTokens":8,"costUSD":0.6},
 "claude-sonnet":{"inputTokens":60,"outputTokens":10,"cacheReadInputTokens":800,"cacheCreationInputTokens":4,"costUSD":0.3}}}' ;;
 *)
-  git switch -q -c fix/BUG-1-thing
-  sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
-  git commit -qam "docs(BUG-1): claim" && git push -q -u origin fix/BUG-1-thing
   echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"short",
 "usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":1},
 "modelUsage":{"claude-opus":{"inputTokens":60,"outputTokens":6,"cacheReadInputTokens":700,"cacheCreationInputTokens":3,"costUSD":0.35},
@@ -74,8 +73,16 @@ func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
 			a.Defaults()
 			a.Judges = []string{"questions", "tests"} // not about the spec judge
 			engine := func() (*state.Engine, error) { return state.New(dir, a, nil) }
+			// The build claims before its session (T-041), and the brief the
+			// session gets is built after the claim, naming its branch.
 			e, err := engine()
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tools.Run(tools.New(a, "", nil), tools.Env{Engine: e, Stdout: io.Discard, Stderr: io.Discard}, "claim", []string{"BUG-1"}); err != nil {
+				t.Fatal(err)
+			}
+			if e, err = engine(); err != nil {
 				t.Fatal(err)
 			}
 			b, err := brief.Build(e, "BUG-1", "")

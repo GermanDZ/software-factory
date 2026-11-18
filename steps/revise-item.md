@@ -6,6 +6,8 @@ argument_hint: <ID>
 model: sonnet
 effort: medium
 from: [unready]
+before: [claim]
+after: [push]
 to: [ready, claimed]
 reads: [item, decisions, items, read_first]
 source: kaze-webapp .claude/skills/sf-item, its criteria section (2026-11-07); steps/item.md (T-003) and D-035 §4 for questions and draft decisions in the item's Notes; D-005 §5; T-008's plan
@@ -20,9 +22,9 @@ judgment:
 The spec judge failed {{.ID}}. Rewrite the item, {{.Items}}/{{.ID}}.md, from
 its findings, so the judge can pass it.
 
-If no branch claims the item, claim it: {{tool "claim"}}. It makes the branch,
+{{if .Runner}}The runner claimed it before this session: you are in its worktree, on its branch. Work there.{{else}}If no branch claims the item, claim it: {{tool "claim"}}. It makes the branch,
 the worktree and the pushed claim, or says which branch already claims it and
-changes nothing. Work in the worktree it names.
+changes nothing. Work in the worktree it names.{{end}}
 
 Read the verdict, {{.Items}}/{{.ID}}/judgments/spec.md, and the findings in the
 notes above. Then rewrite only the item file:
@@ -42,5 +44,5 @@ text marked "(agent's choice)", for its plan to record. A question that only
 the owner can answer (D-005 §3) goes there as `Owner question:` with a
 recommendation. Write nothing into the decisions directory.
 
-Commit the item alone as `docs({{.ID}}): criteria revised` and push. Leave the
+Commit the item alone as `docs({{.ID}}): criteria revised`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Leave the
 verdict where it is: the edit makes it stale, and the spec judge runs again.

@@ -93,7 +93,7 @@ func TestFileReadsANewItem(t *testing.T) {
 		}{
 			{"a branch named after the new item pushed to origin", "branch", true, ""},
 			{"the item pushed to the base", "base", true, ""},
-			{"a branch left local is stuck", "local", false, "T-2 is on no branch pushed to origin"},
+			{"T-041 AC-3: a filing the session committed on a local branch is pushed by the runner after it, and filed", "local", true, ""},
 			{"a pushed branch not named after the item is stuck", "misnamed", false, "no new item"},
 			{"a session that files nothing is stuck", "nothing", false, "no new item"},
 		} {

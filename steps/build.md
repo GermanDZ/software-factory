@@ -6,6 +6,7 @@ argument_hint: <ID> [stage]
 model: opus
 effort: medium
 from: [ready, claimed, planned, building, refuted, commented]
+before: [claim]
 to: [built, shipped]
 reads: [item, plan, decisions, items, read_first, missing]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
@@ -20,9 +21,9 @@ judgment:
 
 Build {{.ID}} on its branch, in its own worktree. The plan is
 {{.Items}}/{{.ID}}/plan.md; for a bug or chore with no plan, the item is the
-spec. Claim it first: {{tool "claim"}}. It makes the branch, the worktree and
+spec. {{if .Runner}}The runner claimed it before this session: you are in its worktree, on its branch. Work there.{{else}}Claim it first: {{tool "claim"}}. It makes the branch, the worktree and
 the pushed claim, or says which branch already claims it and changes nothing.
-Work in the worktree it names.
+Work in the worktree it names.{{end}}
 
 Build every stage the plan has left, in the plan's order: each stage whose
 criteria no test names yet. `built` needs a test naming every criterion, so a

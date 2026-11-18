@@ -7,6 +7,7 @@ model: opus
 effort: medium
 judges: plan
 from: [questioned]
+after: [push]
 to: [planned, needs-owner]
 reads: [item, plan, decisions, items, read_first]
 source: D-005 §3 (the contact policy); kaze-webapp .claude/skills/sf-plan, its owner-questions section (2026-11-07); OpenUP task-spec rubric, blocking vs. non-blocking questions (open-up-for-ai-agents .claude/rubrics/task-spec-rubric.md)
@@ -23,9 +24,9 @@ Judge the owner questions of {{.ID}}'s plan, {{.Items}}/{{.ID}}/plan.md. You
 decide which of them truly need the owner; you answer the rest yourself. You
 edit the plan you judge: you are a decider, not an independent reviewer.
 
-If no branch claims the item yet, claim it: a branch `<type>/{{.ID}}-<slug>`
+{{if .Runner}}A branch already claims the item: you are in its worktree, on its branch.{{else}}If no branch claims the item yet, claim it: a branch `<type>/{{.ID}}-<slug>`
 from {{.Base}} in its own worktree, `status: in-progress` in its work item,
-pushed. A pushed branch is the claim.
+pushed. A pushed branch is the claim.{{end}}
 
 **The cases that reach the owner** (D-005 §3). A question reaches the owner
 only when it is one of these:
@@ -82,5 +83,6 @@ kept none. Set `sha:` to the output of
 plan: the verdict holds for the plan as you left it, and any later edit to the
 plan makes it stale.
 
-Commit the plan and the verdict together as `docs({{.ID}}): questions judged`
-and push. Change nothing else: building is the next session's.
+Commit the plan and the verdict together as `docs({{.ID}}): questions judged`{{if .Runner}};
+the runner pushes the branch after the session (you hold no credentials to push).{{else}}
+and push.{{end}} Change nothing else: building is the next session's.

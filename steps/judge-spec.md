@@ -6,6 +6,8 @@ argument_hint: <ID>
 model: opus
 effort: medium
 from: [ready, claimed]
+before: [claim]
+after: [push]
 to: [claimed, unready, needs-owner]
 reads: [item, decisions, items, read_first]
 source: OpenUP task-spec rubric (open-up-for-ai-agents .claude/rubrics/task-spec-rubric.md), cut to five points; D-005 §1 and §3; T-008's plan
@@ -21,11 +23,11 @@ Judge whether {{.ID}}, {{.Items}}/{{.ID}}.md, is good enough to plan or build.
 You read; you do not rewrite. A fail sends the item to a session that
 rewrites it from your findings, so each finding must say what to change.
 
-Claim it first: {{tool "claim"}}. It makes the branch, the worktree and the
+{{if .Runner}}The runner claimed it before this session: you are in its worktree, on its branch. Work there.{{else}}Claim it first: {{tool "claim"}}. It makes the branch, the worktree and the
 pushed claim, or says which branch already claims it and changes nothing. Work
-in the worktree it names. The claim edits the item's `status:`, which changes
+in the worktree it names.{{end}} The claim edits the item's `status:`, which changes
 the item file's blob, so judge and hash the item only after the claim is
-committed and pushed.
+committed{{if not .Runner}} and pushed{{end}}.
 
 Read the item, the items and decisions it cites, `docs/vision.md`'s scope, and
 the code the criteria are about. Then check the item against these five points:
@@ -79,5 +81,5 @@ next session as its notes. Set `sha:` to the output of
 verdict holds for the item as it is, and any later edit to it makes the verdict
 stale, so the judge runs again after a rewrite.
 
-Commit only the verdict as `docs({{.ID}}): spec judged` and push. Don't edit
+Commit only the verdict as `docs({{.ID}}): spec judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Don't edit
 the item, and change nothing else.

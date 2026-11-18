@@ -7,6 +7,7 @@ model: opus
 effort: high
 judges: plan
 from: [proposed, needs-owner, built, verified, shipped]
+after: [push, open-pr]
 to: [judged, needs-person, planned, claimed, ready, built, verified, shipped, unready, refuted]
 reads: [item, plan, decisions, items, read_first, rounds]
 source: D-054 §1, §2 (the owner judge and what still reaches a person); D-055 (its verdicts and the decision rows); D-005 §4 (accept or supersede)
@@ -82,9 +83,10 @@ sha: <the blob you took before any edit>
 - every file you read
 ```
 
-Commit as `docs({{.ID}}): owner judged`, and push with
+Commit as `docs({{.ID}}): owner judged` on `docs/{{.ID}}-judge`{{if .Runner}}; the runner pushes the branch
+and opens its pull request after the session (you hold no credentials to push){{else}}, and push with
 `git push -u origin docs/{{.ID}}-judge`. With `forge: github`, open its pull
-request (`gh pr create --fill`); the merge is the owner's under
+request (`gh pr create --fill`){{end}}; the merge is the owner's under
 `merge: owner`; under `merge: self`, sf-merge merges it. Then `factory state {{.ID}}` reads `judged` (or
 `needs-person`).
 
@@ -106,7 +108,7 @@ Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
 you read, and `sha` the blob, **after your last edit**, of the file whose
 questions you answered: `git hash-object {{.Items}}/{{.ID}}/plan.md` for the
 questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
-judge's. Commit as `docs({{.ID}}): owner judged` and push. Then
+judge's. Commit as `docs({{.ID}}): owner judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Then
 `factory state {{.ID}}` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
 
@@ -136,7 +138,7 @@ Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
 loop) or the commit the last failed tests verdict names (the tests loop).
 The engine counts the rounds again from your verdict's commit, so the item
 gets the full number of rounds before it comes back. Commit as
-`docs({{.ID}}): owner judged` and push. Then `factory state {{.ID}}` reads
+`docs({{.ID}}): owner judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Then `factory state {{.ID}}` reads
 `unready` (next `sf-revise-item`), `ready` or `claimed` (next
 `sf-judge-spec`, when you rewrote the item), `refuted` (next `sf-build`), or
 `needs-person`.
@@ -155,7 +157,7 @@ decision's blob **after your last edit**: `git hash-object {{.Decisions}}/D-NNN.
 once its status reads `accepted` (for a supersede, the old decision's blob
 after setting it `superseded`; for person, its blob as it is). Unlike a
 decision on the base, a pin taken before the edit is stale the moment you
-accept. Commit as `docs({{.ID}}): owner judged D-NNN` and push the item's
-branch. Then `factory state {{.ID}}` reads the state it had (`built`,
+accept. Commit as `docs({{.ID}}): owner judged D-NNN` on the item's
+branch{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push){{else}}, and push it{{end}}. Then `factory state {{.ID}}` reads the state it had (`built`,
 `verified` or `shipped`) with a next other than sf-judge-owner, or
 `needs-person`.

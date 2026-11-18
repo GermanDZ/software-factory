@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -280,6 +281,9 @@ func TestInbox(t *testing.T) {
 		plugGit(t, f.repo, "config", "user.name", "t")
 		plugGit(t, f.repo, "config", "user.email", "t@example.com")
 		_, stderr, _ := plugRun(t, bin, f.env, "--repo", f.repo, "--offline", "run", "--max", "3")
+		// The filing's own push and open-pr log as "T-2: tool …" (T-041);
+		// the step of T-2 is any other T-2 line.
+		stderr = regexp.MustCompile(`(?m)^.*T-2: tool .*\n`).ReplaceAllString(stderr, "")
 		filed := strings.Index(stderr, "inbox: #5 T-2 filed")
 		stepped := strings.Index(stderr, "T-2: ")
 		if filed < 0 || stepped < filed {

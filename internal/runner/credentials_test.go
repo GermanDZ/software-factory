@@ -1,0 +1,258 @@
+package runner
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
+)
+
+// A fake gh that logs its argv and answers pr list with none and pr create
+// with a URL (T-041).
+const fakeGHLog = `#!/bin/sh
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$1 $2" in
+"pr list") echo '[]' ;;
+"pr create") echo 'https://github.example/o/r/pull/7' ;;
+esac
+`
+
+// ghOnPath puts fakeGHLog first on PATH and returns its log's path.
+func ghOnPath(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGHLog), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(bin, "gh.log")
+	t.Setenv("GH_LOG", log)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+// A session that commits in its worktree and pushes nothing: a spec
+// verdict, or, for the build, the test naming the bug's criterion.
+const fakeCommitOnly = `#!/bin/sh
+cat > /dev/null
+case "$FAKE_STEP" in
+judge-spec)
+  mkdir -p docs/work-items/BUG-1/judgments
+  printf -- '---\njudge: spec\nverdict: pass\nsha: %s\n---\n' "$(git hash-object docs/work-items/BUG-1.md)" > docs/work-items/BUG-1/judgments/spec.md
+  git add -A && git commit -qm "docs(BUG-1): spec judged" ;;
+build)
+  printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
+  git add -A && git commit -qm "fix(x): BUG-1" ;;
+esac
+echo '{"session_id":"","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"done"}'
+`
+
+func remoteRefs(t *testing.T, root string) string {
+	t.Helper()
+	out, err := gitOut(filepath.Join(root, "o.git"), "for-each-ref", "--format=%(refname) %(objectname)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func lastLogEntry(t *testing.T, r *Runner) Entry {
+	t.Helper()
+	p, err := r.LogPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := readEndedFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	var e Entry
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &e); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func toolNames(e Entry) []string {
+	var n []string
+	for _, r := range e.Tools {
+		n = append(n, r.Name+" "+r.Result)
+	}
+	return n
+}
+
+func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
+	step := func(t *testing.T, name string, judges []string) (*Runner, string, *Result) {
+		t.Helper()
+		root, dir := bugRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAKE_STEP", name)
+		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
+		a.Defaults()
+		a.Judges = judges
+		a.Session.Retries = 0
+		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+		res, err := r.Step("BUG-1", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, root, res
+	}
+
+	t.Run("T-041 AC-3: after a spec judge, the plan, a revised item, the questions and owner judges, the runner pushes the branch the session committed; after a build, nothing", func(t *testing.T) {
+		for _, name := range []string{"plan", "revise-item", "judge-spec", "judge-questions", "judge-owner"} {
+			st, err := steps.Get(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(st.After) == 0 || st.After[0] != "push" {
+				t.Errorf("%s runs after its session %v, want push first", name, st.After)
+			}
+		}
+		for _, name := range []string{"build", "judge-tests"} {
+			st, _ := steps.Get(name)
+			for _, tool := range st.After {
+				if tool == "push" {
+					t.Errorf("%s pushes after its session; the fix stays local until ship (D-024 §4)", name)
+				}
+			}
+		}
+
+		r, root, res := step(t, "judge-spec", nil)
+		if !res.Advanced {
+			t.Fatalf("judge-spec: %+v, want advanced", res)
+		}
+		local, err := gitOut(r.Root, "rev-parse", "refs/heads/"+mustBranch(t, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs := remoteRefs(t, root)
+		if !strings.Contains(refs, strings.TrimSpace(string(local))) {
+			t.Errorf("origin lacks the verdict commit %s:\n%s", local, refs)
+		}
+		if out, _ := gitOut(filepath.Join(root, "o.git"), "log", "--format=%s", "refs/heads/"+mustBranch(t, r)); !strings.Contains(string(out), "spec judged") {
+			t.Errorf("origin's branch log %q lacks the verdict", out)
+		}
+
+		r, root, _ = step(t, "build", []string{"questions"})
+		before := remoteRefs(t, root)
+		if out, _ := gitOut(filepath.Join(root, "o.git"), "log", "--all", "--format=%s"); strings.Contains(string(out), "fix(x): BUG-1") {
+			t.Errorf("origin holds the build's commit:\n%s\n%s", out, before)
+		}
+		if out, _ := gitOut(r.Root, "log", "--all", "--format=%s"); !strings.Contains(string(out), "fix(x): BUG-1") {
+			t.Errorf("the build's commit is not in the clone:\n%s", out)
+		}
+	})
+
+	t.Run("T-041 AC-9: the entry lists the push as a tool run; a refused push names push in error and the state decides", func(t *testing.T) {
+		r, _, _ := step(t, "judge-spec", nil)
+		if e := lastLogEntry(t, r); !strings.Contains(strings.Join(toolNames(e), ","), "push ok") || e.Error != "" {
+			t.Errorf("entry tools %v error %q, want push ok and no error", toolNames(e), e.Error)
+		}
+
+		root, dir := bugRepo(t)
+		hook := filepath.Join(root, "o.git", "hooks", "pre-receive")
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAKE_STEP", "judge-spec")
+		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
+		a.Defaults()
+		a.Session.Retries = 0
+		engine := func() (*state.Engine, error) { return state.New(dir, a, nil) }
+		r = &Runner{Root: dir, Claude: fake, Engine: engine}
+		// The claim pushes before the session; refuse every push after it.
+		r.Tools = nil
+		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stepOverride = func(st *steps.Step) {
+			if st.Step == "judge-spec" {
+				st.Before = []string{"claim", "refuse"}
+			}
+		}
+		t.Cleanup(func() { stepOverride = nil })
+		a.Tools = map[string]string{"refuse": "printf '#!/bin/sh\\necho refused >&2\\nexit 1\\n' > " + hook + " && chmod +x " + hook}
+		res, err := r.Step("BUG-1", "judge-spec")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := lastLogEntry(t, r)
+		if !strings.Contains(e.Error, "tool push") || !strings.Contains(strings.Join(toolNames(e), ","), "push failed") {
+			t.Errorf("entry error %q tools %v, want push failed named", e.Error, toolNames(e))
+		}
+		now, err := engine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := now.Of("BUG-1")
+		if string(res.To) != string(s.State) || e.Reached != string(s.State) || e.Outcome != "advanced" {
+			t.Errorf("result %+v entry %+v, want the state the engine reads (%s), advanced", res, e, s.State)
+		}
+	})
+}
+
+func mustBranch(t *testing.T, r *Runner) string {
+	t.Helper()
+	e, err := r.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, name := e.Ref("BUG-1")
+	if name == "" {
+		t.Fatal("no branch claims BUG-1")
+	}
+	return name
+}
+
+func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
+	t.Run("T-041 AC-8: with forge github, the runner opens the filing's and the retrospective's pull request after the session", func(t *testing.T) {
+		log := ghOnPath(t)
+		root, dir := bugRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAKE_MODE", "local")
+		a := &adapter.Adapter{Forge: "github", Merge: "owner"}
+		a.Defaults()
+		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { c := *a; return state.New(dir, &c, nil) }}
+		if id, err := r.File("tea shops want a loyalty card"); err != nil || id != "T-2" {
+			t.Fatalf("file: %q, %v", id, err)
+		}
+		b, _ := os.ReadFile(log)
+		if !strings.Contains(string(b), "pr create --head docs/T-2-file --base main") {
+			t.Errorf("the fake forge holds no pull request for docs/T-2-file:\n%s", b)
+		}
+		if e := lastLogEntry(t, r); strings.Join(toolNames(e), ",") != "push ok,open-pr ok" {
+			t.Errorf("the filing's tools %v, want push ok,open-pr ok (T-041 AC-9)", toolNames(e))
+		}
+
+		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		d := "2026-11-13"
+		t.Setenv("FAKE_DATE", d)
+		r.Now = func() time.Time { return time.Date(2026, 11, 13, 12, 0, 0, 0, time.Local) }
+		if _, err := r.Retro(Reports{Log: "x\n", LogRows: 1}); err != nil {
+			t.Fatalf("retro: %v", err)
+		}
+		b, _ = os.ReadFile(log)
+		if !strings.Contains(string(b), "pr create --head docs/retro-"+d+" --base main") {
+			t.Errorf("the fake forge holds no pull request for docs/retro-%s:\n%s", d, b)
+		}
+		if e := lastLogEntry(t, r); strings.Join(toolNames(e), ",") != "push ok,open-pr ok" {
+			t.Errorf("the retrospective's tools %v, want push ok,open-pr ok", toolNames(e))
+		}
+	})
+}

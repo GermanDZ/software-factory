@@ -573,6 +573,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
 		MergeBy:    a.Merge,
+		Runner:     true,
 		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
 		Forge:      a.Forge,
 		BaseBranch: strings.TrimPrefix(base, "origin/"),

@@ -2,11 +2,13 @@ package runner
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
 // Reports are what `factory log` and `factory log --outcomes` print, as
@@ -78,6 +80,19 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 	if runErr != nil {
 		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("retrospective: the session ended: %v", runErr)
+	}
+	// The session holds no credentials (T-041): the runner pushes the
+	// branch it committed and opens its pull request.
+	if r.toolFunc(&entry, "push", func(out io.Writer) error {
+		return tools.PushBranch(r.Root, base, branch, out)
+	}) == nil {
+		r.toolFunc(&entry, "open-pr", func(out io.Writer) error {
+			where, err := tools.OpenPRIfNone(r.Root, e.Adapter.Forge, base, branch)
+			if err == nil {
+				fmt.Fprintf(out, "open-pr: %s\n", where)
+			}
+			return err
+		})
 	}
 	path, err := r.newRetro(ref, base, known)
 	if err == nil && path == "" {

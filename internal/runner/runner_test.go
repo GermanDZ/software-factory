@@ -258,8 +258,7 @@ func TestAWorktreeIsOnlyMadeForAnItemID(t *testing.T) {
 // (or to $FAKE_PUSH, to play a session that pushes elsewhere).
 const fakeInception = `#!/bin/sh
 cat > ../prompt.md
-target=$(grep -o 'HEAD:[A-Za-z0-9._/-]*' ../prompt.md | head -1 | sed 's/^HEAD://')
-[ -n "$FAKE_PUSH" ] && target=$FAKE_PUSH
+[ -n "$FAKE_NOTHING" ] && { echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"nothing"}'; exit 0; }
 mkdir -p .claude docs/work-items
 { echo 'items_dir: docs/work-items'; grep -o 'base: origin/[A-Za-z0-9._/-]*' ../prompt.md | head -1; } > .claude/factory.yml
 cat > docs/work-items/T-001.md <<'ITEM'
@@ -272,7 +271,7 @@ priority: high
 milestone: M1
 ---
 ITEM
-git add -A && git commit -qm "docs: inception from the stakeholder brief" && git push -q origin HEAD:"$target"
+git add -A && git commit -qm "docs: inception from the stakeholder brief" # the runner pushes (T-041)
 echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
 `
 
@@ -318,7 +317,7 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 			t.Fatalf("inception: %v", err)
 		}
 		p := read(t, prompt)
-		for _, want := range []string{"git push origin HEAD:trunk", "base: origin/trunk", "A tool for tea shops."} {
+		for _, want := range []string{"pushes it to `trunk` after the session", "base: origin/trunk", "A tool for tea shops."} {
 			if !strings.Contains(p, want) {
 				t.Errorf("the prompt lacks %q:\n%s", want, p)
 			}
@@ -328,9 +327,9 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 		}
 	})
 
-	t.Run("a session that pushes to another branch leaves inception stuck", func(t *testing.T) {
+	t.Run("a session that commits nothing leaves inception stuck", func(t *testing.T) {
 		dir, fake, _ := newRepo(t, "trunk")
-		t.Setenv("FAKE_PUSH", "main")
+		t.Setenv("FAKE_NOTHING", "1")
 		r := &Runner{Root: dir, Claude: fake}
 		err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md"))
 		if err == nil || !strings.Contains(err.Error(), "origin/trunk") {
@@ -345,7 +344,7 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
 			t.Fatalf("inception: %v", err)
 		}
-		if p := read(t, prompt); !strings.Contains(p, "git push origin HEAD:main") || !strings.Contains(p, "base: origin/main") {
+		if p := read(t, prompt); !strings.Contains(p, "pushes it to `main`") || !strings.Contains(p, "base: origin/main") {
 			t.Errorf("the prompt does not push to main:\n%s", p)
 		}
 	})

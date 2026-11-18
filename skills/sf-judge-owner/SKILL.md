@@ -79,7 +79,7 @@ sha: <the blob you took before any edit>
 - every file you read
 ```
 
-Commit as `docs($0): owner judged`, and push with
+Commit as `docs($0): owner judged` on `docs/$0-judge`, and push with
 `git push -u origin docs/$0-judge`. With `forge: github`, open its pull
 request (`gh pr create --fill`); the merge is the owner's under
 `merge: owner`; under `merge: self`, sf-merge merges it. Then `factory state $0` reads `judged` (or
@@ -152,8 +152,8 @@ decision's blob **after your last edit**: `git hash-object <decisions>/D-NNN.md`
 once its status reads `accepted` (for a supersede, the old decision's blob
 after setting it `superseded`; for person, its blob as it is). Unlike a
 decision on the base, a pin taken before the edit is stale the moment you
-accept. Commit as `docs($0): owner judged D-NNN` and push the item's
-branch. Then `factory state $0` reads the state it had (`built`,
+accept. Commit as `docs($0): owner judged D-NNN` on the item's
+branch, and push it. Then `factory state $0` reads the state it had (`built`,
 `verified` or `shipped`) with a next other than sf-judge-owner, or
 `needs-person`.
 
