@@ -1,5 +1,9 @@
 # T-060 ship notes
 
+## Summary
+
+Ship round: no commit outside `docs/work-items` since the tests verdict's sha (03024a3), so `/code-review` and the acceptance reviewer did not run; the gate passed at the merged head and smoke passed. The tests verdict has no findings; the build's Not checked lines are carried below. Test plan: `factory gate T-060` (`make check`, `make smoke`). Gotchas: AC-5 (`[tried]`) is not met, so the item is not marked done.
+
 ## Timings (8-core Mac, warm build cache)
 
 | Run | Before (origin/main 443c207) | After |
