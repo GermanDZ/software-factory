@@ -477,6 +477,8 @@ func ProjectCommand(step string) string {
 		return `factory file "<sentence>"`
 	case "inception":
 		return "factory inception <brief.md>"
+	case "adopt":
+		return "factory adopt <repo>"
 	}
 	return "factory " + step
 }

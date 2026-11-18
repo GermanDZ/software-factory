@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -52,7 +53,7 @@ func main() {
 
 // commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "file", "retro", "log", "tools", "version", "dashboard", "inbox"}
+var commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox"}
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -98,6 +99,27 @@ func run(args []string) error {
 		}
 		return r.Inception(rest[1])
 	}
+	if rest[0] == "adopt" {
+		return adoptCmd(r, rest[1:], *offline)
+	}
+	// status --base reads the adapter and the items at a ref the operator
+	// names, so its flags are read before the adapter is (T-036, D-080 §6).
+	var statusAll bool
+	var statusBase string
+	if rest[0] == "status" {
+		stf := flag.NewFlagSet("status", flag.ContinueOnError)
+		stf.BoolVar(&statusAll, "all", false, "every item, not only those in flight")
+		stf.StringVar(&statusBase, "base", "", "read the adapter and the items at this remote-tracking ref; lists every item")
+		if err := parseFlags(stf, rest[1:]); err != nil {
+			return err
+		}
+		if stf.NArg() != 0 {
+			return errors.New(usages["status"])
+		}
+		if statusBase != "" && *config != "" {
+			return errors.New("status --base reads the adapter at the ref; --config cannot go with it\n" + usages["status"])
+		}
+	}
 	var lo logOpts
 	if rest[0] == "log" {
 		var err error
@@ -110,16 +132,23 @@ func run(args []string) error {
 			return logCmd(r, lo)
 		}
 	}
-	a, err := loadAdapter(*repo, *config)
-	if err != nil {
-		return err
-	}
+	// Fetch first, so the adapter and a --base ref are read as origin has them.
 	if *fetch {
 		cmd := exec.Command("git", "fetch", "--quiet", "--prune", "origin")
 		cmd.Dir, cmd.Stderr = *repo, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("git fetch: %w", err)
 		}
+	}
+	var a *adapter.Adapter
+	var err error
+	if statusBase != "" {
+		a, err = adapter.AtRef(*repo, statusBase)
+	} else {
+		a, err = loadAdapter(*repo, *config)
+	}
+	if err != nil {
+		return err
 	}
 	if rest[0] == "tools" {
 		// Needs only the adapter, not the engine, and writes nothing.
@@ -294,15 +323,9 @@ func run(args []string) error {
 		// Ready and blocked items are the roadmap's business; status shows
 		// what is in flight, and what waits on the owner (an item that does
 		// not parse among them), unless --all.
-		stf := flag.NewFlagSet("status", flag.ContinueOnError)
-		allp := stf.Bool("all", false, "every item, not only those in flight")
-		if err := parseFlags(stf, rest[1:]); err != nil {
-			return err
-		}
-		if stf.NArg() != 0 {
-			return errors.New(usages["status"])
-		}
-		all := *allp
+		// --base lists every item: nothing on an unmerged adopt branch has
+		// a branch of its own yet (D-080 §6).
+		all := statusAll || statusBase != ""
 		list, err := e.All(all)
 		if err != nil {
 			return err
@@ -383,14 +406,15 @@ func run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var usages = map[string]string{
-	"factory":   "usage: factory [flags] status [--all] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
-	"status":    "usage: factory status [--all]",
+	"factory":   "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
+	"status":    "usage: factory status [--all] [--base <origin/branch>]",
 	"state":     "usage: factory state <ID>",
 	"next":      "usage: factory next",
 	"brief":     "usage: factory brief <ID> [--step S]",
 	"step":      "usage: factory step <ID> [--step S]",
 	"run":       "usage: factory run [--max N] [--budget USD]",
 	"inception": "usage: factory inception <stakeholder-brief.md>",
+	"adopt":     "usage: factory adopt [--brief] <path to a local clone> (with --offline for a repository not on GitHub)",
 	"file":      `usage: factory file "<the idea, bug or chore in a sentence or two>"`,
 	"retro":     "usage: factory retro",
 	"log":       "usage: factory log [--raw] [--json] | log --outcomes [--json]",
@@ -836,4 +860,46 @@ func retroReports(r *runner.Runner, e *state.Engine, forge outcome.Forge) (runne
 		return rep, err
 	}
 	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil
+}
+
+// adoptCmd is factory adopt [--brief] <repo>: --brief prints the session's
+// prompt and starts nothing, needing no plugin; otherwise the plugin, one
+// session in a worktree of repo, and the branch and pull request on stdout
+// (T-036, D-080).
+func adoptCmd(r *runner.Runner, args []string, offline bool) error {
+	af := flag.NewFlagSet("adopt", flag.ContinueOnError)
+	only := af.Bool("brief", false, "print the adopt step's brief and start no session")
+	if err := parseFlags(af, args); err != nil {
+		return err
+	}
+	if af.NArg() != 1 || strings.TrimSpace(af.Arg(0)) == "" {
+		return errors.New(usages["adopt"])
+	}
+	// Absolute: the worktree is placed from it, and git and the session
+	// would otherwise resolve a relative one from different directories.
+	root, err := filepath.Abs(af.Arg(0))
+	if err != nil {
+		return err
+	}
+	r.Root = root
+	if *only {
+		_, text, err := runner.AdoptBrief(r.Root)
+		if err != nil {
+			return err
+		}
+		fmt.Print(text)
+		return nil
+	}
+	if err := withPlugin(r); err != nil {
+		return err
+	}
+	res, err := r.Adopt(runner.AdoptOptions{Offline: offline})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("branch %s\n", res.Branch)
+	if res.PR != "" {
+		fmt.Printf("pull request %s\n", res.PR)
+	}
+	return nil
 }
