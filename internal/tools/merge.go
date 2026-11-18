@@ -81,7 +81,27 @@ func (mergeTool) Run(env Env) error {
 		return say("the pull request of %s is %s, not MERGEABLE; not merged", branch, pr.Mergeable)
 	}
 	if decision {
+		// Every file the branch changes, from git, not the forge's list,
+		// which stops at its page size; and the forge's head must be the
+		// branch read here.
 		dir := e.DecisionsDir() + "/"
+		ref := "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
+		head, err := git(env.Root, "rev-parse", ref)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(head)) != pr.HeadRefOid {
+			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, ref)
+		}
+		names, err := git(env.Root, "diff", "--name-only", e.Adapter.Base+"..."+ref)
+		if err != nil {
+			return err
+		}
+		for _, f := range strings.Fields(string(names)) {
+			if !strings.HasPrefix(f, dir) {
+				return say("the branch changes %s, outside %s; not merged", f, dir)
+			}
+		}
 		for _, f := range pr.Files {
 			if !strings.HasPrefix(f.Path, dir) {
 				return say("the pull request changes %s, outside %s; not merged", f.Path, dir)
