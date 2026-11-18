@@ -39,7 +39,7 @@ type Brief struct {
 }
 
 // Part is one block of a brief and its size: head, step, read_first,
-// "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
+// rounds, earlier, "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
 type Part struct {
 	Name  string `json:"name"`
 	Bytes int    `json:"bytes"`
@@ -146,6 +146,25 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	mark("head")
+	if len(s.Rounds) > 0 && wants(st, "rounds") {
+		// Every round's findings, uncapped, so the owner judge reads what
+		// was tried without opening git history (T-055, D-078).
+		fmt.Fprintf(&b, "\n## The rounds\n\nThe %s judge failed it in %d rounds in a row; each round's findings, oldest first.\n", s.Rounds[0].Judge, len(s.Rounds))
+		for i, r := range s.Rounds {
+			fmt.Fprintf(&b, "\n### Round %d: the %s judge at %s (verdict commit %s)\n\n", i+1, r.Judge, short(r.Subject), short(r.Commit))
+			if len(r.Findings) == 0 {
+				b.WriteString("No findings listed.\n")
+			}
+			for _, f := range r.Findings {
+				fmt.Fprintf(&b, "- %s\n", f)
+			}
+		}
+	}
+	mark("rounds")
+	if wants(st, "earlier") {
+		earlier(&b, e, ref, id)
+	}
+	mark("earlier")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)
@@ -744,4 +763,12 @@ func decisionReads(e *state.Engine, id string) []string {
 		cite(c.path)
 	}
 	return out
+}
+
+// short is a sha's first seven digits.
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }

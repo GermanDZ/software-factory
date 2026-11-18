@@ -7,8 +7,8 @@ model: opus
 effort: high
 judges: plan
 from: [proposed, needs-owner, built, verified, shipped]
-to: [judged, needs-person, planned, claimed, ready, built, verified, shipped]
-reads: [item, plan, decisions, items, read_first]
+to: [judged, needs-person, planned, claimed, ready, built, verified, shipped, unready, refuted]
+reads: [item, plan, decisions, items, read_first, rounds]
 source: D-054 §1, §2 (the owner judge and what still reaches a person); D-055 (its verdicts and the decision rows); D-005 §4 (accept or supersede)
 judgment:
   - Every verdict gives its reasons, citing the decision's lines and the files read, and lists every file it read.
@@ -106,6 +106,37 @@ questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
 judge's. Commit as `docs({{.ID}}): owner judged` and push. Then
 `factory state {{.ID}}` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
+
+### An item a judge failed `judge_rounds` times
+
+When a note reads "the spec judge failed it in <n> rounds" or "the tests
+judge failed it in <n> rounds", no question is open: the judge failed the
+item (or the branch) at that many subjects in a row, and each fix did not
+satisfy it (T-055). The notes name each round's subject and commit and carry
+the last round's findings; the brief's "The rounds" part carries every
+round's findings under its round and the sha its verdict judged. Read what was tried before deciding.
+
+- For the spec judge's loop, rewrite the item's criteria or scope so the
+  findings no longer stand, keeping its owner questions and draft decisions
+  in its Notes.
+- For the tests judge's loop, draft the call the build should follow (what
+  the criterion means, or how a test can reach it) under the plan's
+  `## For the build session`, as a draft decision the build writes. Change
+  nothing outside {{.Items}}: a file there, a decision included, makes the
+  tests verdict stale and sends the item back to the tests judge instead of
+  the build.
+- Keep it for a person only for one of the five cases, naming the case.
+
+Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
+`verdict: answered` (or `person`), the reasons and the files you read, and
+`sha` `git hash-object {{.Items}}/{{.ID}}.md` after your last edit (the spec
+loop) or the commit the last failed tests verdict names (the tests loop).
+The engine counts the rounds again from your verdict's commit, so the item
+gets the full number of rounds before it comes back. Commit as
+`docs({{.ID}}): owner judged` and push. Then `factory state {{.ID}}` reads
+`unready` (next `sf-revise-item`), `ready` or `claimed` (next
+`sf-judge-spec`, when you rewrote the item), `refuted` (next `sf-build`), or
+`needs-person`.
 
 ## A decision on an item's branch
 

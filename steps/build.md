@@ -32,7 +32,10 @@ cause in two sentences with file:line before changing code.
 
 If the item is refuted, the tests judge's findings, in the notes above or in
 {{.Items}}/{{.ID}}/judgments/tests.md, are the whole job: fix each one, or
-answer it with a proposed decision. Delete {{.Items}}/{{.ID}}/judgments/tests.md in
+answer it with a proposed decision. A finding line carries one severity,
+`Important`, `Nit` or `Pre-existing`, and a line with no severity is read as
+`Important`; a `Nit` or `Pre-existing` line is fixed or left under
+`## Not checked` with its reason. Delete {{.Items}}/{{.ID}}/judgments/tests.md in
 the same commit: a fix inside {{.Items}} alone leaves the verdict current, and
 the deleted verdict sends the item back to the judge. Before that commit, note the verdict's `sha`:
 the review below covers only the commits since it.
@@ -68,8 +71,8 @@ reviewed code. On a refuted item, review only the commits since the refuted
 verdict's `sha` you noted (`<sha>..HEAD`); on a `commented` item, only the
 commits the pull request does not have yet (`origin/<branch>..HEAD`). Fix what it finds test-first like
 any other change (a failing test first where the finding is behaviour),
-committing as above. What you leave, write as list items (`- `), each with the
-reason, under `## Not checked` in {{.Items}}/{{.ID}}/ship-notes.md (add to
+committing as above. What you leave, write as list items (`- `), each with its
+severity first and the reason, under `## Not checked` in {{.Items}}/{{.ID}}/ship-notes.md (add to
 that section when the file has one), and commit it; the ship keeps those lines.
 
 Update the docs the change affects, and write what the plan's `## For the build

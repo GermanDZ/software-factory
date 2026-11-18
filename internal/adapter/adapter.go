@@ -60,6 +60,11 @@ type Adapter struct {
 	// skips every judge (D-005 §5, D-011 §5). It names which judges run,
 	// not which step a judge reviews, nor any model.
 	Judges []string `yaml:"judges"`
+	// JudgeRounds is how many failed rounds of the spec or the tests judge
+	// send an item to needs-owner instead of another fix (T-055): 3 when
+	// unset, 0 for no limit; a negative value is refused. A pointer, so 0
+	// and unset differ.
+	JudgeRounds *int `yaml:"judge_rounds"`
 	// Models overrides a step's model and effort by step name (build, not
 	// sf-build) for factory step, run and file (D-006 §3, D-040). A skill
 	// run by hand keeps its frontmatter.
@@ -150,6 +155,18 @@ func (a *Adapter) ModelFor(step, model, effort string) (string, string) {
 	return model, effort
 }
 
+// DefaultJudgeRounds is judge_rounds when the adapter leaves it unset.
+const DefaultJudgeRounds = 3
+
+// Rounds is how many failed rounds of one judge send an item to
+// needs-owner: judge_rounds, DefaultJudgeRounds when unset, 0 for no limit.
+func (a *Adapter) Rounds() int {
+	if a.JudgeRounds == nil {
+		return DefaultJudgeRounds
+	}
+	return *a.JudgeRounds
+}
+
 // KnownJudges are the judges the engine reads a verdict from:
 // <items_dir>/<ID>/judgments/<judge>.md. questions picks which of a plan's
 // owner questions reach the owner (T-007); tests tries to refute a built
@@ -169,7 +186,8 @@ type Session struct {
 	AllowedTools   []string `yaml:"allowed_tools"`
 	MaxBudgetUSD   float64  `yaml:"max_budget_usd"` // per session; 0 means no cap
 	// Worktrees is the directory item worktrees go in, relative to the
-	// repository (default ../<repo>-worktrees).
+	// repository (default ../<repo>-worktrees); with {id} in it, the
+	// worktree itself, such as ../<repo>-{id} (T-053).
 	Worktrees string `yaml:"worktrees"`
 	Retries   int    `yaml:"retries"` // re-prompts before stuck (default 3)
 }
@@ -189,6 +207,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	if err := yaml.Unmarshal(b, &a); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
+	if a.JudgeRounds != nil && *a.JudgeRounds < 0 {
+		return nil, fmt.Errorf("%s: judge_rounds is %d: it must be 0 (no limit) or more", name, *a.JudgeRounds)
+	}
 	a.defaults()
 	return &a, nil
 }
@@ -206,9 +227,19 @@ func Resolve(root, path string) (*Adapter, error) {
 
 // WorktreePath is where item id's worktree lives for the repository at
 // root: under session.worktrees, relative to root, default
-// ../<repo>-worktrees. It says where; it makes nothing.
+// ../<repo>-worktrees. A session.worktrees holding {id} names the
+// worktree itself, {id} replaced by the item's id, so a repository whose
+// own tool makes ../<repo>-<ID> can say so (T-053). It says where; it
+// makes nothing.
 func (a *Adapter) WorktreePath(root, id string) string {
 	dir := a.Session.Worktrees
+	if strings.Contains(dir, "{id}") {
+		p := strings.ReplaceAll(dir, "{id}", id)
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(root, p)
+		}
+		return filepath.Clean(p)
+	}
 	if dir == "" {
 		abs, err := filepath.Abs(root)
 		if err != nil {
@@ -237,6 +268,10 @@ func (a *Adapter) defaults() {
 	}
 	if a.Judges == nil {
 		a.Judges = slices.Clone(KnownJudges)
+	}
+	if a.JudgeRounds == nil {
+		n := DefaultJudgeRounds
+		a.JudgeRounds = &n
 	}
 	if a.Merge == "" {
 		a.Merge = "owner"

@@ -177,3 +177,26 @@ func TestReadList(t *testing.T) {
 		t.Error("a scalar read_first parsed")
 	}
 }
+
+func TestJudgeRounds(t *testing.T) {
+	t.Run("T-055 AC-4: judge_rounds is 3 when unset, keeps 0 and 5, and refuses a negative value", func(t *testing.T) {
+		for _, c := range []struct {
+			yml  string
+			want int
+		}{{"", 3}, {"judge_rounds: 0\n", 0}, {"judge_rounds: 5\n", 5}} {
+			a, err := Parse([]byte("base: origin/main\n"+c.yml), "factory.yml")
+			if err != nil {
+				t.Fatalf("%q: %v", c.yml, err)
+			}
+			if a.Rounds() != c.want || a.JudgeRounds == nil || *a.JudgeRounds != c.want {
+				t.Fatalf("%q: Rounds() = %d, want %d", c.yml, a.Rounds(), c.want)
+			}
+		}
+		if _, err := Parse([]byte("judge_rounds: -1\n"), "factory.yml"); err == nil || !strings.Contains(err.Error(), "judge_rounds") {
+			t.Fatalf("judge_rounds: -1 was not refused by name: %v", err)
+		}
+		if n := (&Adapter{}).Rounds(); n != 3 {
+			t.Fatalf("an adapter built in code: Rounds() = %d, want 3", n)
+		}
+	})
+}

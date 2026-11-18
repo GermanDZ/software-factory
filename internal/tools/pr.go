@@ -415,6 +415,13 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 	return text, false, "the tests verdict at " + short(sha) + " is " + cell(verdict) + ", neither pass nor fail"
 }
 
+// NotChecked returns the list items of notes' "## Not checked" section, each
+// as "- <text>", the lines factory pr carries (T-054 reads them for the brief).
+func NotChecked(notes string) []string {
+	_, lines := splitNotChecked(notes)
+	return lines
+}
+
 var notCheckedRe = regexp.MustCompile(`(?im)^##\s*not checked\s*$`)
 
 // splitNotChecked takes the "## Not checked" section out of notes and

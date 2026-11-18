@@ -110,6 +110,10 @@ type State struct {
 	// when the gate ran at the base's tip or there is no usable record. A
 	// detail: it routes nothing (T-024).
 	GateBehind int `json:"gate_behind,omitempty"`
+	// Rounds are the failed rounds of the judge whose loop sent the item to
+	// needs-owner (or needs-person), each with its findings; empty under
+	// the limit (T-055).
+	Rounds []Round `json:"rounds,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -161,6 +165,8 @@ type Engine struct {
 	branches  []string
 	// mergedCache memoises merged: whether the base holds a branch's head.
 	mergedCache map[string]bool
+	// staleCache memoises stale, by branch and item.
+	staleCache map[string]staleBranch
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -266,13 +272,16 @@ func (e *Engine) branchFor(id string) (ref, name string) {
 // branch neither hides the branch building the item nor keeps it claimed
 // offline (BUG-006). Of several branches still unmerged, the first in name
 // order with commits outside items_dir is read, else the first; others are
-// the rest, for the item's notes.
+// the rest, for the item's notes. A stale branch claims nothing (see stale).
 func (e *Engine) claim(id string) (ref, name string, others []string) {
 	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
 	var locals, remotes []string
 	for _, b := range e.branches {
 		short, isRemote := strings.CutPrefix(b, "origin/")
 		if b == e.Adapter.Base || short == "main" || short == "master" || !re.MatchString(short) || e.merged(b) {
+			continue
+		}
+		if _, stale := e.stale(b, id); stale {
 			continue
 		}
 		if isRemote {
@@ -333,6 +342,102 @@ func (e *Engine) merged(branch string) bool {
 	}
 	e.mergedCache[branch] = m
 	return m
+}
+
+// staleBranch is what stale found for one branch and item.
+type staleBranch struct {
+	stale   bool
+	behind  int  // the base's commits the branch lacks
+	checked bool // the forge answered for the branch
+	closed  string
+}
+
+// stale: branch is stale for item id when the base says the item is done
+// or parked, the branch never saw that (the commit that last changed the
+// item's status line on the base, else its file, is not in it), its copy of
+// the item does not say the same, and no open pull request carries it, as
+// far as the forge answered: offline or on a failed lookup a stale branch
+// reads stale (D-077). A stale branch claims nothing, so the base's copy is
+// the one read everywhere. Memoised per engine.
+func (e *Engine) stale(branch, id string) (staleBranch, bool) {
+	key := branch + "\x00" + id
+	if sb, ok := e.staleCache[key]; ok {
+		return sb, sb.stale
+	}
+	sb := e.staleOf(branch, id)
+	if e.staleCache == nil {
+		e.staleCache = map[string]staleBranch{}
+	}
+	e.staleCache[key] = sb
+	return sb, sb.stale
+}
+
+func (e *Engine) staleOf(branch, id string) staleBranch {
+	closed := e.BaseItems[id].Status
+	if closed != "done" && closed != "parked" {
+		return staleBranch{}
+	}
+	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	out, err := git(e.Root, "log", "-1", "--format=%H", "-G^status:", e.Adapter.Base, "--", path)
+	last := strings.TrimSpace(string(out))
+	if err == nil && last == "" {
+		out, err = git(e.Root, "log", "-1", "--format=%H", e.Adapter.Base, "--", path)
+		last = strings.TrimSpace(string(out))
+	}
+	if err != nil || last == "" {
+		return staleBranch{}
+	}
+	if _, err := git(e.Root, "merge-base", "--is-ancestor", last, branch); err == nil {
+		return staleBranch{}
+	}
+	if body, err := git(e.Root, "show", branch+":"+path); err == nil {
+		if it, err := items.Parse(body); err == nil && it.Status == closed {
+			return staleBranch{}
+		}
+	}
+	sb := staleBranch{stale: true, closed: closed}
+	if e.LookupPR != nil {
+		pr, err := e.LookupPR(strings.TrimPrefix(branch, "origin/"))
+		if err == nil {
+			sb.checked = true
+			if pr != nil && pr.State == "OPEN" {
+				return staleBranch{}
+			}
+		}
+	}
+	if n, err := git(e.Root, "rev-list", "--count", branch+".."+e.Adapter.Base); err == nil {
+		sb.behind, _ = strconv.Atoi(strings.TrimSpace(string(n)))
+	}
+	return sb
+}
+
+// staleNotes names each branch stale for item id, for its notes.
+func (e *Engine) staleNotes(id string) []string {
+	re := regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`)
+	var notes []string
+	seen := map[string]bool{}
+	for _, b := range e.branches {
+		short, _ := strings.CutPrefix(b, "origin/")
+		if b == e.Adapter.Base || short == "main" || short == "master" || !re.MatchString(short) || seen[short] || e.merged(b) {
+			continue
+		}
+		sb, stale := e.stale(b, id)
+		if !stale {
+			continue
+		}
+		seen[short] = true
+		base := adapter.Short(e.Adapter.Base)
+		unit := "commits"
+		if sb.behind == 1 {
+			unit = "commit"
+		}
+		note := fmt.Sprintf("stale branch %s: forked before %s set %s, %d %s behind %s; not read", short, base, sb.closed, sb.behind, unit, base)
+		if e.Adapter.Forge != "none" && !sb.checked {
+			note += "; its pull request was not checked"
+		}
+		notes = append(notes, note)
+	}
+	return notes
 }
 
 // ahead: local holds every commit of remote and at least one more.
@@ -410,6 +515,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	}()
 
 	ref, name, others := e.claim(id)
+	s.Notes = append(s.Notes, e.staleNotes(id)...)
 	if len(others) > 0 {
 		s.Notes = append(s.Notes, "also named after it, not read: "+strings.Join(others, ", "))
 	}
@@ -432,6 +538,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL)
 		ref, name = "", ""
 	}
+	noForge := e.Adapter.Forge == "none"
 	s.Branch = name
 	if open {
 		s.PR = pr.URL
@@ -445,7 +552,6 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// for which the forge holds no pull request at all, is a ship that
 	// ended before factory pr: it reads as it did before ship (BUG-011).
 	// A closed pull request is the owner's release and keeps done.
-	noForge := e.Adapter.Forge == "none"
 	baseDone := e.BaseItems[id].Status == "done"
 	switch {
 	case it.Status == "done" && noForge && !baseDone:
@@ -604,7 +710,9 @@ const maxFindingNotes = 10
 
 // tested is the state of a built item: every criterion is named by a test
 // on ref, its branch. With the tests judge running, a current pass is
-// verified and a current fail refuted, with its findings as notes; no
+// verified and a current fail refuted, with its findings as notes, or
+// needs-owner once the judge has failed it judge_rounds times (roundsRoute,
+// T-055); no
 // verdict, a stale or broken one, or one that is neither pass nor fail
 // leaves it built, owed to the judge (D-005 §2, D-017).
 func (e *Engine) tested(s *State, ref, id string) Name {
@@ -638,13 +746,15 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
 		return Verified
 	case verdict == "fail":
-		f := v.Findings()
-		if len(f) == 0 {
+		if f := v.Findings(); len(f) == 0 {
 			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
-			return Refuted
+		} else {
+			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
+			s.Notes = append(s.Notes, findingNotes(f, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")...)
 		}
-		s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
-		s.Notes = append(s.Notes, findingNotes(f, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")...)
+		if n, ok := e.roundsRoute(s, ref, id, "tests"); ok {
+			return n
+		}
 		return Refuted
 	}
 	s.Notes = append(s.Notes, "the tests verdict is "+strconv.Quote(v.Verdict)+", not pass or fail: it counts as none")
@@ -849,8 +959,9 @@ func findingNotes(f []string, path string) []string {
 // makes it stale. It returns the state and the next step the verdict
 // chooses, "" for the state's usual next. With no current verdict the item
 // keeps its state and is owed the judge; a pass keeps the usual next; a
-// fail is unready, next sf-revise-item, with the findings as notes; owner
-// is needs-owner. Anything else counts as none, with a note (D-005, T-008).
+// fail is unready, next sf-revise-item, with the findings as notes, or
+// needs-owner once the judge has failed it judge_rounds times (roundsRoute,
+// T-055); owner is needs-owner. Anything else counts as none, with a note (D-005, T-008).
 func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	if !e.Adapter.Runs("spec") {
 		return usual, ""
@@ -882,6 +993,9 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 			f = []string{"in " + path}
 		}
 		s.Notes = append(s.Notes, findingNotes(f, path)...)
+		if n, ok := e.roundsRoute(s, ref, id, "spec"); ok {
+			return n, "" // e.next names the owner judge, or the owner without one
+		}
 		return Unready, "sf-revise-item"
 	case verdict == "owner":
 		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
