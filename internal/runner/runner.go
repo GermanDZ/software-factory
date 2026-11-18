@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -505,9 +506,11 @@ func notes(s state.State) string {
 // returned either way. A tool's output goes to the progress output, never
 // to factory step's stdout (D-047 §1).
 func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
-	out := r.Out
-	if out == nil {
-		out = io.Discard
+	var out io.Writer = io.Discard
+	if r.Out != nil {
+		// A tool's stdout and stderr are two writers over this one, and
+		// os/exec copies each in its own goroutine (BUG-018).
+		out = &lockedWriter{w: r.Out}
 	}
 	var runs []ToolRun
 	for _, name := range names {
@@ -543,6 +546,20 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 		r.logf("%s: tool %s ok", id, name)
 	}
 	return runs, nil
+}
+
+// lockedWriter lets a tool's stdout and stderr copy goroutines share the
+// progress output: one Write at a time, so neither interleaves inside the
+// other's chunk and an output not safe for concurrent use stays intact.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // tail keeps the last line a tool wrote to stderr, up to a bound.
