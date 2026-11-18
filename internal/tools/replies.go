@@ -40,7 +40,16 @@ const replyMutation = `mutation($thread:ID!,$body:String!){addPullRequestReviewT
 func (replies) Run(env Env) error {
 	id := env.Vars.ID
 	wt := env.Engine.Adapter.WorktreePath(env.Root, id)
-	p := filepath.Join(wt, RepliesFile(env.Engine.Adapter.ItemsDir, id))
+	rel := RepliesFile(env.Engine.Adapter.ItemsDir, id)
+	p := filepath.Join(wt, rel)
+	// The session wrote this file: read and rewrite it only as a regular
+	// file under the worktree, never through a symlink it planted.
+	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file; nothing posted", p)
+	}
+	if err := noSymlinkBelow(wt, filepath.ToSlash(rel)); err != nil {
+		return err
+	}
 	b, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		_, err := fmt.Fprintln(env.Stdout, "replies: none")
