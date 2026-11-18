@@ -373,4 +373,3 @@ func outsideFences(text string) []string {
 	}
 	return out
 }
-
