@@ -1,18 +1,17 @@
 ---
 judge: spec
-verdict: fail
-sha: 7b280e0e8fd495269d48c73256a624f876d64b7d
+verdict: owner
+sha: 4028976d0b772022029e5cd5d14a280e2aefcbea
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-5 cites the wrong criterion for the person's queue |
-| 2 one session's worth | no | Notes, "Size" still uses the old AC numbers |
-| 3 scope in and out | yes | |
-| 4 no open call | yes | Notes: draft decisions, including superseding D-082 §3 |
-| 5 within the vision | owner case once 1 and 2 are fixed | Notes, both owner questions: they name the vision's "Stopping for a human" sentence and its "Items and decisions waiting on a person" measure (D-005 §3, a change to the vision's scope and a success measure). Keep them as written: the next spec judge routes the item as `owner` |
+| 1 testable from outside | yes | AC-1 to AC-7 each end in a command's output, an exit code, a pull request or a file on a branch; AC-5 now cites T-031 AC-10, AC-11, the `needs-person` rows and the runner skipping them |
+| 2 one session's worth | yes | Notes, "Size": AC-1 to AC-5 first (needs T-031), AC-6 and AC-7 as a second item (needs T-033), numbers now match the criteria |
+| 3 scope in and out | yes | Scope, with its "Not in scope" line |
+| 4 no open call | yes | Notes: the `[tried]` prefix, the `tried/AC-n.md` record, merging with marks open, and superseding D-082 §3 are drafted as agent's choices |
+| 5 within the vision | owner | D-005 §3 case 1, a change to the vision's scope and to a success measure: docs/vision.md:40 ("Stopping for a human": only deploying, deleting data, sending, paying and safety, privacy or legal exposure wait on a person) and docs/vision.md:54 ("Items and decisions waiting on a person", at most 1 in 5 items, each for a D-054 §2 case). A `try` row in the person's queue (AC-5 to AC-7) and a merged item carrying a criterion no test names (AC-1, AC-4) contradict both lines as written |
 
 ## Findings
 
-- 1 testable from outside, AC-5: "the person's queue (T-031 AC-5)" points at the wrong criterion. T-031 AC-5 is about `factory brief <D-NNN>` for `sf-judge-owner`. The person's queue is T-031 AC-10 (`needs-person` rows in `factory status`) and AC-11 (`factory run` skips them). A test written from AC-5 would follow the wrong reference. Fix: change "(T-031 AC-5)" to "(T-031 AC-10, AC-11)".
-- 2 one session's worth, Notes "Size": the split still uses the numbers from before the rewrite. It says "AC-1 to AC-3 first (the mark, the evidence, the judges, the queue in `factory status`)" and "AC-4 and AC-5 (the dashboard actions; needs T-033)". Now the judges are AC-4, the queue in `factory status` is AC-5, and the dashboard actions are AC-6 and AC-7. Fix: "ship AC-1 to AC-5 first (the mark, the evidence, the pull request, the judges, the queue in `factory status`; needs T-031 only), and AC-6 and AC-7 (the dashboard actions; needs T-033) as a second item depending on it".
+- 5 within the vision, AC-1, AC-4, AC-5 and Notes' two owner questions: the item adds a kind of work that waits on a person outside D-054 §2's list and lets a done item hold a criterion no test names, which changes docs/vision.md:40 (out of scope, "Stopping for a human") and docs/vision.md:54 (success measure, "Items and decisions waiting on a person"). This is D-005 §3 case 1, the owner judge's to decide (D-054 §2 leaves scope and measures to it). The item's Notes already carry both questions with the exact lines and a recommended rewrite (add the try, which waits after the merge; count `try` rows apart from `needs-person`, outside the 1-in-5 bound); keep them as written. Nothing else in the item needs to change: once the owner judge answers, the item can be planned as it stands.
