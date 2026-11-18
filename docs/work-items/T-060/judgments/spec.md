@@ -1,19 +1,21 @@
 ---
 judge: spec
 verdict: fail
-sha: 84460d3a64e8d27b232a5fc9e6d7f28999874aa1
+sha: a818893238bff516f483f241e19c4719b265254d
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-1 |
+| 1 testable from outside | yes | |
 | 2 one session's worth | yes | |
-| 3 scope in and out | no | Scope, third bullet |
-| 4 no open call | no | Scope, first bullet, against AC-1 |
+| 3 scope in and out | no | Scope, second and third bullets |
+| 4 no open call | no | Scope, third bullet; Notes, second bullet; AC-3 |
 | 5 within the vision | yes | |
+
+The last verdict's findings are fixed: what the base holds is drafted in Notes, AC-1 says which arguments, `newRepo` is at `runner_test.go:284`, and the third Scope bullet lists every fake variable AC-3 checks. AC-5's `[tried]` mark fits D-085, since the time depends on the hardware.
 
 ## Findings
 
-- 4 no open call, Scope first bullet and AC-1: the base is "bare origin and the first commit", but in `cmd/factory` the first commit holds the caller's arguments: `clone(t, files)` (`main_test.go:42`) commits the given work items with the adapter in its only commit, and `newRepo(t, decisions, template)` (`new_test.go:21`) commits an adapter naming `decisions` and an optional `_TEMPLATE.md`; `internal/runner`'s `newRepo(t, branch)` builds its origin on the given branch. So two calls with different arguments cannot share a first commit as the fixtures stand, and the plan must reopen what the base holds; decide it in the item (e.g. "the base is the bare origin and a clone with an empty first commit on `main`; the fixture's own files go in a second commit, pushed by the test" or "one base per distinct argument set, built once"), and draft it as an agent's-choice Note.
-- 1 testable from outside, AC-1: "two calls of the package's repository fixture" does not say with which arguments, and with different ones (above) the same-sha outcome either cannot hold or depends on the open call; state it as "two calls with the same arguments" or "two calls with any arguments" to match the decision above, and fix `internal/runner`'s `newRepo` location to `runner_test.go:284` (it reads `:281`, which is the fake's script).
-- 3 scope in and out, Scope third bullet: it lists the helpers whose fake settings move (`aroundRepo`, `refusedRunner`, the `FAIL_*` tests, `mergeself_test.go`'s `ARGV` and `Q`, `newPaced`'s `FAKE_*`), but AC-3 fails on every `FAKE_*` set by `t.Setenv` in the package, which also covers `FAKE_MODE` (`file_test.go:54`, `retro_test.go:51`, `models_test.go:83`), `FAKE_DATE` (`retro_test.go:52`), `FAKE_VERDICT` (`spec_test.go:39`), `FAKE_IS_ERROR` (`runner_test.go:154`, `:208`, `tokens_test.go:72`), `FAKE_PUSH` (`runner_test.go:336`) and `FAKE_REFUSALS`/`FAKE_WORK`/`FAKE_RESULT`/`FAKE_STATUS` in `pace_test.go:192-285`; word the bullet as "every `t.Setenv` in `internal/runner`'s tests of a variable only a fake reads (the list in AC-3), including …" so the scope and AC-3 cover the same tests.
+- 4 no open call, Scope third bullet and AC-3: `FAIL_GATE`, `FAIL_EVIDENCE` (`around_test.go:245`, `:269`, `:289`) and `FAKE_DIR` are read by the tool override lines `tracer` builds (`around_test.go:46-48`), not by the fake claude. Those lines run through the tools registry with `childEnv` (`internal/tools/shell.go:48`, os.Environ plus FACTORY_*), so a `Runner` field that reaches only the `claude` child (`runner.go:1091`) does not reach them. AC-3 still forbids `t.Setenv` for them, so the item cannot be built as written. Decide in Notes (agent's choice) how they reach the tools. Option (a): the test bakes the values into the override lines it builds (a literal `FAKE_DIR` path, and an override that fails or not per test), which leaves the engine unchanged. Option (b): the field also reaches tools, which is an engine change and needs its own criterion. Then reword the third Scope bullet to say which of the two each variable takes.
+- 4 no open call, Notes second bullet: the bullet says the `ADOPT_*` settings are read "only" by the fake claude, but `ADOPT_OUT` is also read by the `scripts/worktree` the fake writes (`adopt_test.go:22`), which `Adopt` runs through `shellIn` (`adopt.go:279`, os.Environ plus `extra`). Moving it into a claude-only field breaks that test, and "where the adopt flow's extra can carry them" leaves open whether `Runner`'s field is appended to `shellIn`'s `extra`, which would change what the engine passes to an adopted repository's scripts. Decide it: either the fake writes the path as a literal into `scripts/worktree` (no engine change), or the field reaches `shellIn` (then say so in the second Scope bullet and AC-2).
+- 3 scope in and out, Scope second bullet and AC-2: the field is scoped to "the `claude` child" alone. Whatever the two findings above decide, state there which children it reaches and which it does not (tools, `shellIn`, `gh`), so the scope and AC-2 match what the build changes.
