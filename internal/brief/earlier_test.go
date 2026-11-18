@@ -7,6 +7,7 @@ import (
 )
 
 func TestEarlierPartCaps(t *testing.T) {
+	t.Parallel()
 	t.Run("the earlier part shows the last five rounds, ten findings each, and names the rest", func(t *testing.T) {
 		_, dir := testsFixture(t)
 		for n := 1; n <= 6; n++ {
@@ -48,6 +49,7 @@ func TestEarlierPartCaps(t *testing.T) {
 }
 
 func TestEarlierPartLeavesTheBaseOut(t *testing.T) {
+	t.Parallel()
 	t.Run("Not checked lines an earlier stage merged to the base are not this branch's; a verdict sha naming no commit gives the range from the base", func(t *testing.T) {
 		_, dir := testsFixture(t)
 		run(t, dir, "git", "switch", "-q", "main")

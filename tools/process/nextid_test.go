@@ -107,6 +107,7 @@ func nextID(t *testing.T, dir, prefix string) string {
 }
 
 func TestNextIDReadsWhatBranchesHold(t *testing.T) {
+	t.Parallel()
 	clone := nextIDRepo(t)
 
 	t.Run("BUG-004 AC-1: a decision committed only on another pushed branch is not handed out again", func(t *testing.T) {

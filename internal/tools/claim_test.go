@@ -10,6 +10,7 @@ import (
 )
 
 func TestClaimBranch(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ kind, title, want string }{
 		{"feature", "Add a Thing, now!", "feat/T-7-add-a-thing-now"},
 		{"bug", "  --Ünïcode ćhars--  ", "fix/T-7-n-code-hars"},
@@ -32,6 +33,7 @@ func TestClaimBranch(t *testing.T) {
 }
 
 func TestSetStatus(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, in, want string }{
 		{"the line changes, nothing else", "---\nid: T-7\nstatus: pending # note\nkind: feature\n---\n\nstatus: pending\n", "---\nid: T-7\nstatus: in-progress\nkind: feature\n---\n\nstatus: pending\n"},
 		{"CRLF is kept", "---\r\nid: T-7\r\nstatus: pending\r\n---\r\n", "---\r\nid: T-7\r\nstatus: in-progress\r\n---\r\n"},

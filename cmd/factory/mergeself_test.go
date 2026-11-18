@@ -105,6 +105,7 @@ func mergeRow(t *testing.T, w string, env []string, id string, args ...string) m
 }
 
 func TestMergeSelfShipped(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-4: under merge self a shipped pull request reads next sf-ship in status and next, and under merge owner next merge, not named by next", func(t *testing.T) {
 		w, _, _ := mergeShipped(t, "self", "")
 		env, _ := mergeGH(t)
@@ -164,6 +165,7 @@ func TestMergeSelfShipped(t *testing.T) {
 }
 
 func TestMergeSelfBranchDecisions(t *testing.T) {
+	t.Parallel()
 	branchD := map[string]string{"docs/decisions/D-9.md": mergeDecision}
 
 	t.Run("T-035 AC-5: a proposed decision the branch adds with no verdict reads next sf-judge-owner, its brief names the branch and the blob, and an accept verdict for the blob lets it on", func(t *testing.T) {
@@ -245,6 +247,7 @@ func TestMergeSelfBranchDecisions(t *testing.T) {
 }
 
 func TestMergeSelfShipBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-2: under merge self the ship brief says to merge with gh pr merge --merge only once the gate ran on the base's current tip and factory/gate is success", func(t *testing.T) {
 		w, _, _ := mergeShipped(t, "self", "")
 		env, _ := mergeGH(t)
@@ -302,6 +305,7 @@ func mergeJudgedRepo(t *testing.T, merge string) string {
 }
 
 func TestMergeSelfJudgedDecision(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-6: under merge self a judged decision reads next merge, factory next takes it, and its brief merges docs/D-NNN-judge with gh pr merge --merge once its checks are green", func(t *testing.T) {
 		repo := mergeJudgedRepo(t, "self")
 		env, _ := mergeGH(t)

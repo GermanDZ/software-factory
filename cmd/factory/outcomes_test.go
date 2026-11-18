@@ -180,6 +180,7 @@ func outLogged(t *testing.T, p string) string {
 }
 
 func TestOutcomes(t *testing.T) {
+	t.Parallel()
 	t.Run("T-019 AC-1: factory log --outcomes lists each merged item with the hours from opening to merge and the commits after opening, from the forge; the filing pull request is no row", func(t *testing.T) {
 		w, m := outRepo(t, "")
 		env, logFile := outGH(t, outPRs(m))

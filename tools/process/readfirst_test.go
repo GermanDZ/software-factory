@@ -33,6 +33,7 @@ func readFirstBytes(t *testing.T, entry string) int {
 }
 
 func TestReadFirstSets(t *testing.T) {
+	t.Parallel()
 	a, err := adapter.Load(filepath.Join(root, ".claude/factory.yml"))
 	if err != nil {
 		t.Fatal(err)

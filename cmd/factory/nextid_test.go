@@ -43,6 +43,7 @@ func nextidRun(dir string, args ...string) (string, string, error) {
 }
 
 func TestNextID(t *testing.T) {
+	t.Parallel()
 	t.Run("T-012 AC-2: next-id counts the base, every local and remote branch's files and the worktrees, and two clones asking after one pushes get different ids", func(t *testing.T) {
 		root := t.TempDir()
 		origin, a, b := filepath.Join(root, "o.git"), filepath.Join(root, "a"), filepath.Join(root, "b")

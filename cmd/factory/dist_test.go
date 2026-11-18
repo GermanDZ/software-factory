@@ -147,6 +147,7 @@ func distCheck(t *testing.T, dir, want string) {
 }
 
 func TestDist(t *testing.T) {
+	t.Parallel()
 	t.Run("T-005 AC-3: make dist builds darwin/arm64 and linux/amd64 into dist with the version embedded", func(t *testing.T) {
 		dir := distMake(t, "VERSION=v0.0.0-dist-test")
 		distCheck(t, dir, "v0.0.0-dist-test")

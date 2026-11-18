@@ -161,6 +161,7 @@ func toolsRead(t *testing.T, path string) string {
 }
 
 func TestTools(t *testing.T) {
+	t.Parallel()
 	t.Run("T-011 AC-2: an adapter override renders in the brief and runs instead of the built-in", func(t *testing.T) {
 		dir := toolsRepo(t, "tools:\n  claim: \"bin/claim {id}\"\n  noop: \"bin/claim {id}\"\n", "feat/T-2-x")
 

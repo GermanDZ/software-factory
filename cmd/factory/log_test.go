@@ -123,6 +123,7 @@ func logSample(t *testing.T) []byte {
 }
 
 func TestLogReportsPerItem(t *testing.T) {
+	t.Parallel()
 	t.Run("T-004 AC-1: factory log prints one row per item with steps, retries, cost, seconds and cycle time", func(t *testing.T) {
 		// A partial last line, as a kill mid-write leaves, is skipped, not an error.
 		body := append(logSample(t), []byte(`{"time":"2026-11-03T10:00:00Z","item":"T-1","st`)...)
@@ -155,6 +156,7 @@ func TestLogReportsPerItem(t *testing.T) {
 }
 
 func TestLogRaw(t *testing.T) {
+	t.Parallel()
 	t.Run("T-004 AC-2: factory log --raw prints the run log unchanged", func(t *testing.T) {
 		body := append(logSample(t), []byte("not json at all\n\n{\"item\":\"T-9\"")...)
 		dir, _ := logRepo(t, body)
@@ -184,6 +186,7 @@ type logJSONRow struct {
 }
 
 func TestLogJSON(t *testing.T) {
+	t.Parallel()
 	bin := logBinary(t)
 
 	t.Run("T-004 AC-3: factory log --json prints the same rows, and no run log prints an empty table or list", func(t *testing.T) {

@@ -16,6 +16,7 @@ func logOldLine(item string, when time.Time) string {
 }
 
 func TestLogTokens(t *testing.T) {
+	t.Parallel()
 	t.Run("T-020 AC-3: factory log shows tokens per item and in total beside cost, and an entry written before this change reads as a dash, not as zero", func(t *testing.T) {
 		t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 		size := 9000

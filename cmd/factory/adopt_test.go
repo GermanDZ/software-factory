@@ -65,6 +65,7 @@ func adoptSetup(t *testing.T, mode string) (repo, out string, env []string) {
 }
 
 func TestAdoptCommand(t *testing.T) {
+	t.Parallel()
 	t.Run("T-036 AC-1: factory adopt prints the pushed branch and the pull request's URL and exits 0", func(t *testing.T) {
 		repo, _, env := adoptSetup(t, "ok")
 		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "adopt", repo)
@@ -164,6 +165,7 @@ var adoptBriefLines = []string{
 }
 
 func TestAdoptBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-036 AC-3: factory adopt --brief prints the adopt step's brief, starts no session, and tells the session to write the adapter, the four scripts, the items, the decisions, the note and the adoption decision, and nothing outside the repository", func(t *testing.T) {
 		repo, out, env := adoptSetup(t, "ok")
 		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "adopt", "--brief", repo)

@@ -124,6 +124,7 @@ func inboxIssue(n, title, assoc, labels string) string {
 const inboxOn = "forge: github\ninbox: {}\ntest_globs: [\"*_test.go\"]\njudges: []\nsession: {retries: 1}\n"
 
 func TestInbox(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 
 	t.Run("T-034 AC-1: an open issue no item names is filed as an item naming it, and is not filed again once an item on a pushed branch or the base names it", func(t *testing.T) {

@@ -62,6 +62,7 @@ func bugRepo(t *testing.T) (root, dir string) {
 }
 
 func TestStepResumesUntilTheStateIsReached(t *testing.T) {
+	t.Parallel()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
 	if err := os.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
@@ -225,6 +226,7 @@ func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
 }
 
 func TestTheAdapterCannotWidenPermissions(t *testing.T) {
+	t.Parallel()
 	if _, _, err := checkSession(adapter.Session{PermissionMode: "bypassPermissions"}, nil); err == nil {
 		t.Error("bypassPermissions was accepted")
 	}
@@ -244,6 +246,7 @@ func TestTheAdapterCannotWidenPermissions(t *testing.T) {
 }
 
 func TestAWorktreeIsOnlyMadeForAnItemID(t *testing.T) {
+	t.Parallel()
 	r := &Runner{Root: t.TempDir()}
 	a := &adapter.Adapter{}
 	a.Defaults()
@@ -399,6 +402,7 @@ func verifiedRepo(t *testing.T) (root, dir string) {
 }
 
 func TestASessionThatSendsTheItemBack(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-008 AC-3: factory run runs the tests judge after a ship session that commits a fix and ends at built, rather than retrying the ship", func(t *testing.T) {
 		root, dir := verifiedRepo(t)
 		fake := filepath.Join(root, "claude")
@@ -485,6 +489,7 @@ echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"re
 }
 
 func TestTheJudgeOnAnOpenPullRequest(t *testing.T) {
+	t.Parallel()
 	t.Run("T-023 AC-6: factory step on a built item with an open pull request runs the judge and counts it done at verified, shipped or refuted", func(t *testing.T) {
 		for _, c := range []struct {
 			verdict string
@@ -543,6 +548,7 @@ func TestTheJudgeOnAnOpenPullRequest(t *testing.T) {
 }
 
 func TestInceptionTurnEndsTheSession(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-010 AC-2: the inception prompt, the project step's brief, says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on", func(t *testing.T) {
 		dir, fake, prompt := newRepo(t, "main")
 		r := &Runner{Root: dir, Claude: fake}
@@ -616,6 +622,7 @@ func reviewEngine(root, dir string, retries int) func() (*state.Engine, error) {
 }
 
 func TestAReviewRound(t *testing.T) {
+	t.Parallel()
 	// setup: verifiedRepo, its pull request's next body naming the judged
 	// head; body is what the pull request says now, threads whether a
 	// thread is open.
@@ -715,6 +722,7 @@ echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"re
 }
 
 func TestAShipFromAConflict(t *testing.T) {
+	t.Parallel()
 	t.Run("T-024 AC-3: factory step on a conflicted item runs the ship step and counts it done at shipped, or sent back at built when the resolution changed files outside items_dir and the tests judge runs", func(t *testing.T) {
 		for _, c := range []struct {
 			what    string

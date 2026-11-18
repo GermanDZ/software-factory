@@ -9,6 +9,7 @@ import (
 )
 
 func TestTheMedians(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
 	entries := []Entry{
@@ -43,6 +44,7 @@ func TestTheMedians(t *testing.T) {
 }
 
 func TestTheDueDatesPlaceTheQueueAgainstTheBudgets(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	// A ship has cost $3 and ten minutes, two days ago.
 	entries := []Entry{{Time: now.Add(-48 * time.Hour), Item: "T-8", Step: "ship", Attempt: 1, CostUSD: 3, Seconds: 600, Outcome: "advanced"}}
@@ -71,6 +73,7 @@ func TestTheDueDatesPlaceTheQueueAgainstTheBudgets(t *testing.T) {
 }
 
 func TestThePassPath(t *testing.T) {
+	t.Parallel()
 	a := &adapter.Adapter{}
 	a.Defaults()
 	for _, c := range []struct {

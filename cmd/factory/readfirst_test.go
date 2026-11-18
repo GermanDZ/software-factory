@@ -52,6 +52,7 @@ func readFirstTiles(t *testing.T, b briefJSON) map[string]string {
 }
 
 func TestReadFirstByStep(t *testing.T) {
+	t.Parallel()
 	files := func() map[string]string {
 		return map[string]string{"docs/a.md": "a\n", "docs/b.md": "b\n", "docs/s.md": "s\n"}
 	}
@@ -91,6 +92,7 @@ func TestReadFirstByStep(t *testing.T) {
 }
 
 func TestReadFirstSections(t *testing.T) {
+	t.Parallel()
 	const doc = "# Doc\n\nintro text\n\n## A\n\na text\n\n```sh\n# not a heading\nafter the comment\n```\n\n### A.1\n\na1 text\n\n## 2. Two, words\n\ntwo text\n\n## B\n\nb text\n"
 	t.Run("T-021 AC-2: a read_first entry of the form path#heading makes the brief name that section of the file and no other part of it, and an entry whose file or heading does not exist is shown in the brief as missing instead of failing the brief", func(t *testing.T) {
 		rf := "read_first:\n  - docs/whole.md\n  - docs/doc.md#A\n  - docs/doc.md#2-two-words\n  - docs/doc.md#Nope\n  - docs/gone.md#A\n"
@@ -156,6 +158,7 @@ func readsItem(kind, extra string) string {
 }
 
 func TestReadsByItem(t *testing.T) {
+	t.Parallel()
 	t.Run("T-021 AC-4: an item's reads frontmatter, a list of the same entries, is added to the brief of every step of that item, so a bug or a chore that skips the plan still has its own set", func(t *testing.T) {
 		rf := "read_first:\n  all: [docs/doc.md#A]\n"
 		for _, c := range []struct{ kind, step string }{{"bug", "build"}, {"bug", "ship"}, {"chore", "judge-tests"}, {"feature", "plan"}} {
@@ -183,6 +186,7 @@ func TestReadsByItem(t *testing.T) {
 }
 
 func TestReadsByPlan(t *testing.T) {
+	t.Parallel()
 	const plan = "# T-1 plan\n\n## Stages\n\nStage 1.\n\n## Read first\n\n- `docs/doc.md#C`: the third part\n- docs/doc.md#B\n\n## Later\n\n- `docs/doc.md#A`\n"
 	t.Run("T-021 AC-3: a plan's Read first section, a list of path#heading entries the plan session chose for this item, is added to the brief of every later step of that item, and the rendered plan step tells the session to write it", func(t *testing.T) {
 		files := func() map[string]string {

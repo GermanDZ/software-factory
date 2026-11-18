@@ -155,6 +155,7 @@ func plugPassed(t *testing.T, argsFile string) string {
 }
 
 func TestPluginDir(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 
 	// step must fail before any worktree or session, naming the variable.

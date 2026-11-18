@@ -124,6 +124,7 @@ func states(t *testing.T, out string) map[string]st {
 }
 
 func TestBrokenItem(t *testing.T) {
+	t.Parallel()
 	dir := clone(t, map[string]string{
 		"docs/work-items/BUG-1.md": unclosed,
 		"docs/work-items/T-1.md":   item("T-1", "pending"),
@@ -248,6 +249,7 @@ func status(dir string, flags ...string) ([]byte, error) {
 }
 
 func TestTheAdapterIsReadFromItsBase(t *testing.T) {
+	t.Parallel()
 	const onTrunk = "items_dir: docs/work-items\nbase: origin/trunk\n"
 	// The checkout's change points at the other items; it has not merged.
 	const inCheckout = "items_dir: other/items\nbase: origin/trunk\n"

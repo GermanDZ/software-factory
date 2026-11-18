@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckOrder(t *testing.T) {
+	t.Parallel()
 	step := func(name, model, judges string) Step { return Step{Step: name, Model: model, Judges: judges} }
 
 	t.Run("T-010 AC-2: a step that sets a judge below the step it judges is refused, naming both", func(t *testing.T) {

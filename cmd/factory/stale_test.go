@@ -28,6 +28,7 @@ func staleTry(t *testing.T, env []string, dir, cfg string, args ...string) (stri
 }
 
 func TestStaleBranchOnTheBinary(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-015 AC-1: factory status reads an item the base closed done, with the stale branch noted; next offers nothing and run starts no session", func(t *testing.T) {
 		// T-1 is claimed by cliClaim, pushed before the base sets it done;
 		// T-2 is done, so nothing else is work.

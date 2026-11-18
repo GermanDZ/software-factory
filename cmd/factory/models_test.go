@@ -46,6 +46,7 @@ func modelsFlag(args []string, flag string) string {
 }
 
 func TestModelOverrides(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 	plugin := plugPlugin(t, t.TempDir())
 
@@ -118,6 +119,7 @@ func modelsRefused(t *testing.T, stderr string, err error, argsFile, repo string
 }
 
 func TestJudgesAreNeverWeaker(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 	plugin := plugPlugin(t, t.TempDir())
 

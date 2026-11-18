@@ -148,6 +148,7 @@ func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
 }
 
 func TestAttemptTokens(t *testing.T) {
+	t.Parallel()
 	prev := Tokens{Input: 100, Output: 10, CacheRead: 1000, CacheCreation: 5}
 	if got := attemptTokens(Tokens{Input: 150, Output: 25, CacheRead: 2600, CacheCreation: 12}, &prev); got != (Tokens{50, 15, 1600, 7}) {
 		t.Errorf("cumulative: %+v", got)

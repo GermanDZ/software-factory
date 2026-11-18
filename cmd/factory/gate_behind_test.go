@@ -10,6 +10,7 @@ import (
 )
 
 func TestGateBehind(t *testing.T) {
+	t.Parallel()
 	t.Run("T-024 AC-2: status and status --json show how many base commits an open pull request's gate record has not seen, and nothing at the base's tip, with no record, or with a sha that names no commit", func(t *testing.T) {
 		w, body := reviewRepo(t, "")
 		env, _ := reviewGH(t, body, nil)

@@ -41,6 +41,7 @@ func (r *repo) testsRound(n int, v string, findings ...string) string {
 }
 
 func TestJudgeRounds(t *testing.T) {
+	t.Parallel()
 	t.Run("T-055 AC-1: three spec fails at three item shas read needs-owner with a note naming the rounds; two read unready", func(t *testing.T) {
 		r := specRepo(t)
 		r.claimT7()
@@ -204,6 +205,7 @@ func TestJudgeRounds(t *testing.T) {
 }
 
 func TestJudgeRoundsEdges(t *testing.T) {
+	t.Parallel()
 	t.Run("T-055 AC-1: a revise that goes back to an earlier version of the item is a new round", func(t *testing.T) {
 		r := specRepo(t)
 		r.claimT7()
@@ -252,6 +254,7 @@ func TestJudgeRoundsEdges(t *testing.T) {
 }
 
 func TestEarlierRounds(t *testing.T) {
+	t.Parallel()
 	t.Run("Earlier keeps a pass, collapses a rerun at the same subject, skips a deleted file and a verdict that is neither pass nor fail", func(t *testing.T) {
 		r := builtRepo(t)
 		e := r.parsed("")
@@ -292,6 +295,7 @@ func TestEarlierRounds(t *testing.T) {
 }
 
 func TestEarlierRoundsEdges(t *testing.T) {
+	t.Parallel()
 	t.Run("Earlier keeps a fail and the pass that followed it at the same code, and leaves out verdicts the base already holds", func(t *testing.T) {
 		r := builtRepo(t)
 		e := r.parsed("")

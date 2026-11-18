@@ -35,6 +35,7 @@ func (r *repo) onBaseTip(msg string, files map[string]string) {
 }
 
 func TestAConflictWithTheBase(t *testing.T) {
+	t.Parallel()
 	t.Run("T-024 AC-1: an item that would read shipped whose branch conflicts with the base's tip reads conflicted, next sf-ship, with no call to the forge; a clean one reads shipped", func(t *testing.T) {
 		read := func(t *testing.T, r *repo, body string, threads []Thread) (State, int, int) {
 			t.Helper()

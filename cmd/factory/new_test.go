@@ -53,6 +53,7 @@ func newStatus(t *testing.T, dir string) string {
 }
 
 func TestNew(t *testing.T) {
+	t.Parallel()
 	t.Run("T-012 AC-3: new writes an item, a plan and a decision from their templates with the id and frontmatter filled, and refuses to overwrite", func(t *testing.T) {
 		// The base's template, not the built-in one: its own section, and
 		// T-000 where the id goes.

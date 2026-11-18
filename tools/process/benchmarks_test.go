@@ -25,6 +25,7 @@ const tryItHeading = "## How the association will try it"
 var shareShedScenarios = []string{"Sign up", "Approve a member", "List a tool", "Reserve it", "Return it", "Rate the lender"}
 
 func TestShareShedBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-043 AC-1: the ShareShed brief ends with one section naming make serve, $PORT, $DATA_DIR and the request and answer of each of the six scenarios, and the text before it hashes to the sha256 in benchmarks/README.md", func(t *testing.T) {
 		brief, err := os.ReadFile(filepath.Join(root, "benchmarks/shareshed/brief.md"))
 		if err != nil {
@@ -331,6 +332,7 @@ func treeSums(t *testing.T, dir string) string {
 }
 
 func TestBenchmarksAreWellFormed(t *testing.T) {
+	t.Parallel()
 	t.Run("T-043 AC-4: every directory under benchmarks/ has brief.md and an executable holdout/run, and a problem names the directory", func(t *testing.T) {
 		if p := benchmarkProblems(filepath.Join(root, "benchmarks")); len(p) != 0 {
 			t.Errorf("benchmarks/: %v", p)

@@ -47,6 +47,7 @@ func ownerRepo(t *testing.T) string {
 }
 
 func TestOwnerJudgeCommands(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 	run := func(t *testing.T, repo string, args ...string) (string, string, error) {
 		t.Helper()
@@ -231,6 +232,7 @@ func personRepo(t *testing.T) string {
 }
 
 func TestOwnerJudgePerson(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 
 	t.Run("T-031 AC-10: factory status lists a needs-person item with the verdict's findings", func(t *testing.T) {

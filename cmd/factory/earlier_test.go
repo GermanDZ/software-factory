@@ -28,6 +28,7 @@ func earlierPart(t *testing.T, out string) string {
 }
 
 func TestTheTestsJudgeReadsTheEarlierRounds(t *testing.T) {
+	t.Parallel()
 	t.Run("T-054 AC-1: factory brief --step judge-tests prints the earlier tests verdicts in the branch's history and ship-notes' Not checked lines, the command listing the commits since, and asks the judge to mark each fixed, still standing or wrongly raised; with none it says so", func(t *testing.T) {
 		dir, first := builtClone(t)
 		verdictAt(t, dir, "fail", first, "- Important: x.go:3: round one breaks; fix one\n")

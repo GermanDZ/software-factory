@@ -29,6 +29,7 @@ func doneRow(out string) string {
 }
 
 func TestDoneOnlyOnItsBranchOnTheBinary(t *testing.T) {
+	t.Parallel()
 	plugin := plugPlugin(t, t.TempDir())
 
 	t.Run("BUG-011 AC-1: factory status lists an item done only on its branch with no pull request, verified and next sf-ship, with a note", func(t *testing.T) {

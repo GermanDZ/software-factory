@@ -12,6 +12,7 @@ import (
 )
 
 func TestARetriedStepCountsItsCostOnce(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-009 AC-1: a resumed attempt's run log entry, and the step's result, carry the cost that attempt added, so factory log counts a retried step's cost once", func(t *testing.T) {
 		near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 		step := func(t *testing.T, script string) (*Runner, *Result) {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestTriedShipsAndMerges(t *testing.T) {
+	t.Parallel()
 	t.Run("T-037 AC-4: an item whose unmarked criteria are named and whose tests pass at its head reads shipped with its pull request open and done after the merge", func(t *testing.T) {
 		const branch = "feat/T-7-tested"
 		r := builtRepo(t)

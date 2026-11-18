@@ -50,6 +50,7 @@ func refusedCols(t *testing.T, header, row []string) string {
 }
 
 func TestLogRefused(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) time.Time { return t0.Add(d) }
 
