@@ -129,6 +129,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Running sessions
 
+- **A build's review-thread replies are `<items_dir>/<ID>/replies.json`, not committed** (T-041, D-094). The session writes it and the runner's `replies` tool posts it after the session and deletes it; a committed one is not deleted and is posted again by the next build's tool.
+
 - **Under `claude -p` the end of the turn is the end of the session.** A check moved to the background (`make lint test` passes the Bash tool's default 2-minute timeout) and a turn ended on "waiting for it to finish" leaves the check unread; the resume opens on "background shell command tasks didn't finish" and spends a retry (BUG-009's and T-016's builds, BUG-010). Run checks in the foreground with `timeout` up to 600000 ms. Every brief says so (`brief.TurnEnds`, D-034).
 
 - **A filing session's worktree lives outside `<worktrees>/<ID>` and is removed after the push.** `tools.Worktree` (and so `factory claim` and the runner) reuses an existing `<worktrees>/<ID>` as it is, so a filing worktree left there would put the item's plan or build session on `docs/<ID>-file`. The `sf-item` step adds its own elsewhere and removes it (D-035).

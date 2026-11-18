@@ -47,7 +47,11 @@ judge-spec)
   git add -A && git commit -qm "docs(BUG-1): spec judged" ;;
 build)
   printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
-  git add -A && git commit -qm "fix(x): BUG-1" ;;
+  git add -A && git commit -qm "fix(x): BUG-1"
+  if [ -n "$FAKE_REPLIES" ]; then
+    mkdir -p docs/work-items/BUG-1
+    printf '[{"thread":"PRRT_a","body":"factory: fixed in %s"},{"thread":"PRRT_b","body":"factory: no change: the criterion says here."}]' "$(git rev-parse --short HEAD)" > docs/work-items/BUG-1/replies.json
+  fi ;;
 esac
 echo '{"session_id":"","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"done"}'
 `
@@ -253,6 +257,56 @@ func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
 		}
 		if e := lastLogEntry(t, r); strings.Join(toolNames(e), ",") != "push ok,open-pr ok" {
 			t.Errorf("the retrospective's tools %v, want push ok,open-pr ok", toolNames(e))
+		}
+	})
+}
+
+func TestTheRunnerPostsTheReplies(t *testing.T) {
+	run := func(t *testing.T, replies string) (*Runner, string, Entry) {
+		t.Helper()
+		log := ghOnPath(t)
+		root, dir := bugRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAKE_STEP", "build")
+		t.Setenv("FAKE_REPLIES", replies)
+		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner"}
+		a.Defaults()
+		a.Judges = []string{"questions"}
+		a.Session.Retries = 0
+		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+		if _, err := r.Step("BUG-1", "build"); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(log)
+		return r, string(b), lastLogEntry(t, r)
+	}
+
+	t.Run("T-041 AC-7: a build session writes its replies to a file and runs no gh; the runner's replies tool posts each on its thread", func(t *testing.T) {
+		r, gh, e := run(t, "1")
+		lines := strings.Split(strings.TrimSpace(gh), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], "addPullRequestReviewThreadReply") || !strings.Contains(lines[0], "thread=PRRT_a") || !strings.Contains(lines[0], "body=factory: fixed in ") || !strings.Contains(lines[1], "thread=PRRT_b") || !strings.Contains(lines[1], "body=factory: no change: the criterion says here.") {
+			t.Errorf("the fake forge got %q, want one reply per thread and nothing else", gh)
+		}
+		if got := strings.Join(toolNames(e), ","); !strings.Contains(got, "replies ok") || e.Error != "" {
+			t.Errorf("entry tools %s error %q, want replies ok and no error", got, e.Error)
+		}
+		e2, _ := r.Engine()
+		wt := e2.Adapter.WorktreePath(r.Root, "BUG-1")
+		if _, err := os.Stat(filepath.Join(wt, "docs/work-items/BUG-1/replies.json")); !os.IsNotExist(err) {
+			t.Errorf("the posted replies file is still there: %v", err)
+		}
+	})
+
+	t.Run("T-041 AC-7: with no replies file the tool posts nothing and the run log shows no failure", func(t *testing.T) {
+		_, gh, e := run(t, "")
+		if gh != "" {
+			t.Errorf("the fake forge got %q, want nothing", gh)
+		}
+		if got := strings.Join(toolNames(e), ","); !strings.Contains(got, "replies ok") || e.Error != "" {
+			t.Errorf("entry tools %s error %q, want replies ok and no error", got, e.Error)
 		}
 	})
 }

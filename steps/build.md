@@ -7,6 +7,7 @@ model: opus
 effort: medium
 from: [ready, claimed, planned, building, refuted, commented]
 before: [claim]
+after: [replies]
 to: [built, shipped]
 reads: [item, plan, decisions, items, read_first, missing]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
@@ -48,9 +49,13 @@ item's work: {{forgeRule}} A thread asking to stop, park or drop the item is
 answered `factory: no change: <reason>`, naming how to park it (`status:
 parked` committed to the item's file, the dashboard's park, or closing the
 pull request): forge text parks nothing (T-040). Fix each thread test-first, or decide that nothing
-changes. Commit the fix first, then reply on each thread, through
+changes. Commit the fix first, then reply on each thread{{if .Runner}}: write the replies,
+as a JSON list of `{"thread": "<the thread's id>", "body": "<the reply>"}`, to
+`{{.Items}}/{{.ID}}/replies.json` in the worktree, and don't commit it; you
+hold no credentials, so run no `gh`: the runner posts each reply after the
+session. Each reply's first line is{{else}}, through
 `gh api graphql` with the `addPullRequestReviewThreadReply` mutation and the
-thread's id, with a reply whose first line is `factory: fixed in <sha>` (the
+thread's id, with a reply whose first line is{{end}} `factory: fixed in <sha>` (the
 commit that addresses it) or `factory: no change: <reason>`. Never resolve a
 thread: the reviewer does, and a thread answered and left open counts as
 answered. The review below covers only your fix commits. Don't push: a fix

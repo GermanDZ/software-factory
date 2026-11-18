@@ -113,7 +113,7 @@ type Registry struct {
 }
 
 // builtIns are the tools the engine ships.
-var builtIns = []Tool{noop{}, nextID{}, newFile{}, claim{}, done{}, gate{}, evidence{}, pr{}, push{}, openPR{}}
+var builtIns = []Tool{noop{}, nextID{}, newFile{}, claim{}, done{}, gate{}, evidence{}, pr{}, push{}, openPR{}, replies{}}
 
 // New is the registry for a repository with adapter a, the PATH-style list
 // path, and factory's own commands, which win over any tool of their name.
