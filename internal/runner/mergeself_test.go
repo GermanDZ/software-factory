@@ -26,11 +26,10 @@ func mergeArgv(t *testing.T, merge string, allowed, allowCmd []string) []string 
 	if err := os.WriteFile(fake, []byte(argvClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ARGV", argv)
 	a := &adapter.Adapter{Merge: merge, Forge: "github"}
 	a.Defaults()
 	a.Session.AllowedTools = allowed
-	r := &Runner{Root: root, Claude: fake, AllowCommands: allowCmd}
+	r := &Runner{Env: []string{"ARGV=" + argv}, Root: root, Claude: fake, AllowCommands: allowCmd}
 	st, err := steps.Get("ship")
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +56,7 @@ func flagValues(argv []string, flag string) []string {
 }
 
 func TestMergeSelfPermissions(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-2: under merge self an adapter rule Bash(gh pr merge:*) is passed with --allow-cmd gh, and nothing denies it", func(t *testing.T) {
 		argv := mergeArgv(t, "self", []string{"Bash(gh pr merge:*)", "Bash(git:*)"}, []string{"gh"})
 		if got := flagValues(argv, "--allowedTools"); !slices.Contains(got, "Bash(gh pr merge:*)") {
@@ -144,13 +144,13 @@ func mergeQueueRepo(t *testing.T) (root, dir string) {
 }
 
 func TestMergeSelfOneAtATime(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-7: factory run ships one green pull request at a time, re-reads the base, and the other re-ships with its gate behind; a ship that leaves its pull request open runs once and is skipped", func(t *testing.T) {
 		root, dir := mergeQueueRepo(t)
 		fake := filepath.Join(root, "claude")
 		if err := os.WriteFile(fake, []byte(mergeQueueClaude), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("Q", root)
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self", Judges: []string{}}
 		a.Defaults()
 		eng := func() (*state.Engine, error) {
@@ -172,7 +172,7 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 				t.Fatalf("before the run %s reads %s → %s, behind %d; want shipped → sf-ship on one tip", id, s.State, s.Next, s.GateBehind)
 			}
 		}
-		r := &Runner{Root: dir, Claude: fake, Engine: eng}
+		r := &Runner{Env: []string{"Q=" + root}, Root: dir, Claude: fake, Engine: eng}
 		res, err := r.Run(context.Background(), 5, 0)
 		if err != nil {
 			t.Fatal(err)

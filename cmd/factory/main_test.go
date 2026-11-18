@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // bin is the factory binary these tests run, built once from this package.
@@ -33,6 +35,7 @@ func TestMain(m *testing.M) {
 		panic("go build: " + err.Error() + "\n" + string(out))
 	}
 	code := m.Run()
+	gitfixture.Cleanup()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -42,11 +45,7 @@ func TestMain(m *testing.M) {
 func clone(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
-	upstr, dir := filepath.Join(root, "origin.git"), filepath.Join(root, "work")
-	sh(t, root, "git", "init", "-q", "--bare", "-b", "main", upstr)
-	sh(t, root, "git", "clone", "-q", upstr, dir)
-	sh(t, dir, "git", "config", "user.email", "t@example.com")
-	sh(t, dir, "git", "config", "user.name", "t")
+	_, dir := gitfixture.Copy(t, root, "main", "origin.git", "work")
 	files[".claude/factory.yml"] = "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\norder: [priority, id]\nforge: none\n"
 	for path, body := range files {
 		write(t, dir, path, body)

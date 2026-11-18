@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
@@ -43,12 +44,7 @@ echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"re
 func bugRepo(t *testing.T) (root, dir string) {
 	t.Helper()
 	root = t.TempDir()
-	up := filepath.Join(root, "o.git")
-	dir = filepath.Join(root, "repo")
-	sh(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	sh(t, root, "git", "clone", "-q", up, dir)
-	sh(t, dir, "git", "config", "user.email", "t@example.com")
-	sh(t, dir, "git", "config", "user.name", "t")
+	_, dir = gitfixture.Copy(t, root, "main", "o.git", "repo")
 	if err := os.MkdirAll(filepath.Join(dir, "docs/work-items"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +121,7 @@ fi
 `
 
 func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-003 AC-1: when the fresh engine or its read of the item fails after a session, factory step still appends that attempt to the run log with its cost, its session and the error", func(t *testing.T) {
 		cases := []struct {
 			name, isError string
@@ -151,12 +148,11 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 				if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				t.Setenv("FAKE_IS_ERROR", c.isError)
 				a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 				a.Defaults()
 				a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 				calls := 0
-				r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+				r := &Runner{Env: []string{"FAKE_IS_ERROR=" + c.isError}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
 					if calls++; calls == 1 {
 						return state.New(dir, a, nil)
 					}
@@ -200,17 +196,17 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 }
 
 func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
+	t.Parallel()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
 	if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_IS_ERROR", "")
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 	a.Defaults()
 	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	calls := 0
-	r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+	r := &Runner{Env: []string{"FAKE_IS_ERROR="}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
 		if calls++; calls <= 2 { // Run's pick and Step's brief
 			return state.New(dir, a, nil)
 		}
@@ -284,15 +280,7 @@ echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"re
 func newRepo(t *testing.T, branch string) (dir, fake, prompt string) {
 	t.Helper()
 	root := t.TempDir()
-	up, seed := filepath.Join(root, "o.git"), filepath.Join(root, "seed")
-	dir = filepath.Join(root, "repo")
-	sh(t, root, "git", "init", "-q", "--bare", "-b", branch, up)
-	sh(t, root, "git", "init", "-q", "-b", branch, seed)
-	sh(t, seed, "git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
-	sh(t, seed, "git", "push", "-q", up, branch)
-	sh(t, root, "git", "clone", "-q", up, dir) // records origin/HEAD -> origin/<branch>
-	sh(t, dir, "git", "config", "user.email", "t@example.com")
-	sh(t, dir, "git", "config", "user.name", "t")
+	_, dir = gitfixture.Copy(t, root, branch, "o.git", "repo") // records origin/HEAD -> origin/<branch>
 	fake = filepath.Join(root, "claude")
 	if err := os.WriteFile(fake, []byte(fakeInception), 0o755); err != nil {
 		t.Fatal(err)
@@ -305,6 +293,7 @@ func newRepo(t *testing.T, branch string) (dir, fake, prompt string) {
 }
 
 func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
+	t.Parallel()
 	read := func(t *testing.T, p string) string {
 		t.Helper()
 		b, err := os.ReadFile(p)
@@ -333,8 +322,7 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 
 	t.Run("a session that pushes to another branch leaves inception stuck", func(t *testing.T) {
 		dir, fake, _ := newRepo(t, "trunk")
-		t.Setenv("FAKE_PUSH", "main")
-		r := &Runner{Root: dir, Claude: fake}
+		r := &Runner{Env: []string{"FAKE_PUSH=main"}, Root: dir, Claude: fake}
 		err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md"))
 		if err == nil || !strings.Contains(err.Error(), "origin/trunk") {
 			t.Fatalf("inception returned %v, want it stuck on origin/trunk", err)

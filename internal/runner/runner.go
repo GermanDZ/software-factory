@@ -55,11 +55,19 @@ type Runner struct {
 	// Sleep waits d or until ctx ends, for factory run's waits (T-032);
 	// nil means wallSleep, which follows the wall clock.
 	Sleep func(ctx context.Context, d time.Duration) error
-}
+	// Env holds extra environment entries ("KEY=value") for the claude
+	// child alone, appended after the environment the runner inherited, so
+	// an entry overrides an inherited one of the same name. No other child
+	// sees them: the tools, the adopt flow's scripts, gh and git start as
+	// before. factory step and factory run leave it empty; tests pass their
+	// fakes' settings through it (T-060).
+	Env []string
 
-// stepOverride, set only by tests, changes the step once it is resolved,
-// so a test lists tools on a real step without editing its file.
-var stepOverride func(*steps.Step)
+	// stepOverride, set only by tests, changes the step once it is
+	// resolved, so a test lists tools on a real step without editing its
+	// file. A field, not a package variable, so such tests run in parallel.
+	stepOverride func(*steps.Step)
+}
 
 // Session is what one claude -p call reported.
 //
@@ -276,8 +284,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		return nil, err
 	}
 	st := b.Step
-	if stepOverride != nil {
-		stepOverride(&st)
+	if r.stepOverride != nil {
+		r.stepOverride(&st)
 	}
 	from := b.State.State // the state before any tool ran (D-047 §4)
 	res := &Result{Item: id, Step: st.Step, From: from}
@@ -324,8 +332,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			return res, err
 		}
 		st = b.Step
-		if stepOverride != nil {
-			stepOverride(&st)
+		if r.stepOverride != nil {
+			r.stepOverride(&st)
 		}
 		// A tool that moved the item off the step's from states (a claim
 		// that found another clone's work) leaves no session owed: done at
@@ -1090,6 +1098,9 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
+	if len(r.Env) > 0 {
+		cmd.Env = append(os.Environ(), r.Env...)
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

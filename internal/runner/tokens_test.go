@@ -61,6 +61,7 @@ func runLog(t *testing.T, r *Runner) ([]string, []Entry) {
 }
 
 func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
+	t.Parallel()
 	t.Run("T-020 AC-1: every run log entry of a session records the input, output and cache-read tokens the session reported and the brief's size in bytes", func(t *testing.T) {
 		step := func(t *testing.T, script string) (*Runner, int) {
 			t.Helper()
@@ -69,7 +70,6 @@ func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
 			if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("FAKE_IS_ERROR", "")
 			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 			a.Defaults()
 			a.Judges = []string{"questions", "tests"} // not about the spec judge
@@ -82,7 +82,7 @@ func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := &Runner{Root: dir, Claude: fake, Engine: engine}
+			r := &Runner{Env: []string{"FAKE_IS_ERROR="}, Root: dir, Claude: fake, Engine: engine}
 			if _, err := r.Step("BUG-1", ""); err != nil {
 				t.Fatal(err)
 			}

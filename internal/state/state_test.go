@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // repo builds a git repository with an "origin" remote, so the engine reads
@@ -23,10 +24,7 @@ func newRepo(t *testing.T) *repo {
 	t.Helper()
 	root := t.TempDir()
 	r := &repo{t: t, dir: filepath.Join(root, "work"), upstr: filepath.Join(root, "origin.git")}
-	r.run(root, "git", "init", "-q", "--bare", "-b", "main", r.upstr)
-	r.run(root, "git", "clone", "-q", r.upstr, r.dir)
-	r.git("config", "user.email", "t@example.com")
-	r.git("config", "user.name", "t")
+	gitfixture.Copy(t, root, "main", "origin.git", "work")
 	r.write("README.md", "x\n")
 	r.commit("init")
 	r.git("push", "-q", "origin", "main")

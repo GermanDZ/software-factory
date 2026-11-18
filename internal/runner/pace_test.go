@@ -51,7 +51,7 @@ type paced struct {
 
 func newPaced(t *testing.T, b adapter.Budget) *paced {
 	t.Helper()
-	for _, k := range []string{"FACTORY_USAGE_COMMAND", "FACTORY_BLOCK_USD", "FACTORY_WEEKLY_USD", "FAKE_REFUSALS", "FAKE_WORK", "FAKE_STATUS", "FAKE_RESULT"} {
+	for _, k := range []string{"FACTORY_USAGE_COMMAND", "FACTORY_BLOCK_USD", "FACTORY_WEEKLY_USD"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
@@ -66,7 +66,6 @@ func newPaced(t *testing.T, b adapter.Budget) *paced {
 	if err := os.WriteFile(fake, []byte(paceFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_CALLS", filepath.Join(root, "calls"))
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Budget: b}
 	a.Defaults()
 	a.Judges = []string{"questions", "tests"}
@@ -74,7 +73,10 @@ func newPaced(t *testing.T, b adapter.Budget) *paced {
 	p := &paced{root: root, dir: dir, out: &strings.Builder{}}
 	p.t0 = time.Now().Round(0).Truncate(time.Second)
 	p.clock = p.t0
-	p.r = &Runner{Root: dir, Claude: fake, Out: p.out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+	// The fake's settings go to it alone, through Env; those a test sets
+	// later are appended and override these.
+	env := []string{"FAKE_CALLS=" + filepath.Join(root, "calls"), "FAKE_REFUSALS=", "FAKE_WORK=", "FAKE_STATUS=", "FAKE_RESULT="}
+	p.r = &Runner{Env: env, Root: dir, Claude: fake, Out: p.out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 	p.r.Now = func() time.Time { return p.clock }
 	p.r.Sleep = func(ctx context.Context, d time.Duration) error {
 		p.callsAt = append(p.callsAt, calls(t, root))
@@ -189,9 +191,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p := newPaced(t, adapter.Budget{})
 			p.t0, p.clock = c.start, c.start
-			t.Setenv("FAKE_REFUSALS", "1")
-			t.Setenv("FAKE_RESULT", c.result)
-			t.Setenv("FAKE_WORK", "1")
+			p.r.Env = append(p.r.Env, "FAKE_REFUSALS=1", "FAKE_RESULT="+c.result, "FAKE_WORK=1")
 			res, err := p.r.Run(context.Background(), 1, 0)
 			if err != nil {
 				t.Fatalf("Run returned %v, want it to wait and go on\n%s", err, p.out)
@@ -241,9 +241,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 		t.Run(fmt.Sprintf("BUG-017 AC-1: a session started on Runner.Now at %s Madrid reads its reset as stale and waits the back-off, whatever the wall clock reads", c.start.Format("15:04")), func(t *testing.T) {
 			p := newPaced(t, adapter.Budget{})
 			p.t0, p.clock = c.start, c.start
-			t.Setenv("FAKE_REFUSALS", "1")
-			t.Setenv("FAKE_RESULT", c.result)
-			t.Setenv("FAKE_WORK", "1")
+			p.r.Env = append(p.r.Env, "FAKE_REFUSALS=1", "FAKE_RESULT="+c.result, "FAKE_WORK=1")
 			if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
 				t.Fatalf("Run returned %v\n%s", err, p.out)
 			}
@@ -259,9 +257,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 
 	t.Run("T-032 AC-2: a 429 with no reset it can read waits the back-off, doubling, and the run never stops on it", func(t *testing.T) {
 		p := newPaced(t, adapter.Budget{})
-		t.Setenv("FAKE_REFUSALS", "2")
-		t.Setenv("FAKE_RESULT", "Rate limited, try later")
-		t.Setenv("FAKE_WORK", "1")
+		p.r.Env = append(p.r.Env, "FAKE_REFUSALS=2", "FAKE_RESULT=Rate limited, try later", "FAKE_WORK=1")
 		if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
 			t.Fatalf("Run returned %v\n%s", err, p.out)
 		}
@@ -280,9 +276,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 	for _, status := range []int{403, 401} {
 		t.Run(fmt.Sprintf("T-032 AC-2: a refusal with %d ends the run with the status in its error and waits for nothing", status), func(t *testing.T) {
 			p := newPaced(t, adapter.Budget{HourlyUSD: 5})
-			t.Setenv("FAKE_REFUSALS", "1")
-			t.Setenv("FAKE_STATUS", fmt.Sprint(status))
-			t.Setenv("FAKE_RESULT", "Failed to authenticate")
+			p.r.Env = append(p.r.Env, "FAKE_REFUSALS=1", "FAKE_STATUS="+fmt.Sprint(status), "FAKE_RESULT=Failed to authenticate")
 			_, err := p.r.Run(context.Background(), 5, 0)
 			var api *APIError
 			if !errors.As(err, &api) || api.Status != status || !strings.Contains(err.Error(), fmt.Sprint(status)) {
