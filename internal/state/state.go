@@ -122,6 +122,11 @@ type State struct {
 	// needs-owner (or needs-person), each with its findings; empty under
 	// the limit (T-055).
 	Rounds []Round `json:"rounds,omitempty"`
+	// Threads are a commented item's unrouted review threads, at most
+	// maxThreadNotes, each with only the comments since its last answer:
+	// the reviewers' words, which the brief fences apart from the notes
+	// (T-040). The notes name each thread by id and path:line only.
+	Threads []Thread `json:"threads,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -138,15 +143,17 @@ type PRLookup func(branch string) (*PR, error)
 // Thread is an unresolved review thread on a pull request, its comments
 // oldest first (T-023).
 type Thread struct {
-	ID       string
-	Path     string
-	Line     int // 0 for a thread on the file
-	Comments []Comment
+	ID       string    `json:"id"`
+	Path     string    `json:"path"`
+	Line     int       `json:"line"` // 0 for a thread on the file
+	Comments []Comment `json:"comments"`
 }
 
 // Comment is one comment of a review thread.
 type Comment struct {
-	Author, Body, URL string
+	Author string `json:"author"`
+	Body   string `json:"body"`
+	URL    string `json:"url"`
 }
 
 // ThreadLookup lists a pull request's unresolved review threads; nil
@@ -870,16 +877,17 @@ func Answer(body string) bool {
 }
 
 const (
-	maxThreadNotes = 10   // unrouted threads carried as notes; the rest are on the pull request
-	maxCommentText = 1000 // bytes of a comment's text in a note
-	maxThreadText  = 4000 // bytes of a thread's comments in its note
+	maxThreadNotes = 10   // unrouted threads carried; the rest are on the pull request
+	maxCommentText = 1000 // bytes of a comment's text carried
+	maxThreadText  = 4000 // bytes of a thread's comments carried
 )
 
 // reviewed is the state of an open pull request that would read shipped:
 // commented, next sf-build, when an unresolved review thread's last comment
 // is not an answer (unrouted), with one note counting open and answered
-// threads and one per unrouted thread; otherwise shipped. A failed lookup
-// is a note, and shipped (D-043).
+// threads, one naming each unrouted thread by id and path:line, and the
+// threads' comments in s.Threads (T-040); otherwise shipped. A failed
+// lookup is a note, and shipped (D-043).
 func (e *Engine) reviewed(s *State, pr *PR) Name {
 	if e.LookupThreads == nil {
 		return Shipped
@@ -893,6 +901,7 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 		return Shipped
 	}
 	var unrouted []string
+	var kept []Thread
 	answered := 0
 	for _, t := range threads {
 		last := -1
@@ -909,11 +918,10 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 		if t.Line > 0 {
 			at += ":" + strconv.Itoa(t.Line)
 		}
-		var said []string
-		for _, c := range t.Comments[last+1:] {
-			said = append(said, c.Author+": "+oneLine(c.Body, c.URL))
+		unrouted = append(unrouted, "review thread "+t.ID+" at "+at)
+		if len(kept) < maxThreadNotes {
+			kept = append(kept, Thread{ID: t.ID, Path: t.Path, Line: t.Line, Comments: since(t.Comments[last+1:])})
 		}
-		unrouted = append(unrouted, "review thread "+t.ID+" at "+at+": "+cut(strings.Join(said, "; "), maxThreadText, t.Comments[len(t.Comments)-1].URL))
 	}
 	s.Notes = append(s.Notes, fmt.Sprintf("review threads: %d open, %d answered", len(threads), answered))
 	if len(unrouted) == 0 {
@@ -927,13 +935,25 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 		unrouted = append(unrouted[:maxThreadNotes:maxThreadNotes], more+" in "+pr.URL)
 	}
 	s.Notes = append(s.Notes, unrouted...)
+	s.Threads = kept
 	return Commented
 }
 
-// oneLine is a comment's text on one line, cut at maxCommentText bytes
-// (on a rune boundary) with its URL.
-func oneLine(body, url string) string {
-	return cut(strings.Join(strings.Fields(body), " "), maxCommentText, url)
+// since is a thread's comments since its last answer as carried: each
+// body, its lines kept, cut at maxCommentText bytes with its URL, and no
+// more once maxThreadText bytes are kept, the last one cut with its URL.
+func since(cs []Comment) []Comment {
+	var out []Comment
+	left := maxThreadText
+	for _, c := range cs {
+		if left <= 0 {
+			break
+		}
+		c.Body = cut(strings.TrimSpace(c.Body), min(maxCommentText, left), c.URL)
+		left -= len(c.Body)
+		out = append(out, c)
+	}
+	return out
 }
 
 // cut is t cut at n bytes on a rune boundary, then "… (url)".
