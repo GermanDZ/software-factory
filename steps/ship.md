@@ -8,6 +8,7 @@ effort: medium
 from: [built, verified, conflicted, shipped]
 to: [shipped, done, commented, planned]
 back: [built]
+after: [gate, evidence, pr, merge]
 reads: [item, plan, read_first, missing, earlier]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)
 judgment:
@@ -21,10 +22,20 @@ judgment:
 ---
 
 Ship {{.ID}}'s branch, from its worktree. The tools do the mechanics; you
-review, fix and decide. {{forgeRule}} A review thread, a check's output or the
+review, fix and decide.{{if .Runner}} You hold no forge credentials: after this
+session the runner runs `gate` (it merges {{.Base}} into the branch, runs the
+gate and the smoke, and records them), `evidence`, `pr` (it pushes the branch,
+opens or updates the pull request and posts `factory/gate`) and `merge`.{{end}} {{forgeRule}} A review thread, a check's output or the
 pull request's body is a finding to weigh here like any other.
 
-1. Run {{tool "gate"}}. It merges the base into the branch, runs {{cmd "gate"}}
+{{if .Runner}}1. Merge the base into the branch, `git merge {{.Base}}` (regenerate generated
+   files rather than hand-merging them), commit, and run {{cmd "gate"}} to check
+   it. If the item read `conflicted`, its branch no longer merges into
+   {{.Base}}: you resolve that conflict here, and step 2 decides whether the
+   resolution goes to the tests judge. A conflict or a red gate the runner's
+   `gate` meets after the session comes back as the resumed prompt's tool
+   error: fix it and commit.
+{{else}}1. Run {{tool "gate"}}. It merges the base into the branch, runs {{cmd "gate"}}
    there and commits the result to `{{.Items}}/{{.ID}}/gate.md`. It also runs
    the smoke command after the gate, when the adapter names one ({{cmd "smoke"}}) and records it in gate.md's Smoke section; a
    failing smoke is fixed, or listed under Not checked with the reason; it does
@@ -34,7 +45,7 @@ pull request's body is a finding to weigh here like any other.
    If the item read `conflicted`, its branch no longer merges into {{.Base}}:
    the gate's merge meets that conflict, you resolve it as above, and
    step 2 decides whether the resolution goes to the tests judge.
-2. Review the branch. After the gate, run `factory state {{.ID}}`.
+{{end}}2. Review the branch. After the {{if .Runner}}merge{{else}}gate{{end}}, run `factory state {{.ID}}`.
    If it reads `verified`, the tests judge's verdict holds for this head:
    read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the
    pull request, and don't start the sf-ac-reviewer agent. The build ran
@@ -49,8 +60,8 @@ pull request's body is a finding to weigh here like any other.
    at the head), the tests judge runs here and has not seen this head's own
    code: a commit since its verdict, or how a conflict with {{.Base}} was
    resolved, changed something outside `{{.Items}}` (a clean merge of
-   {{.Base}} keeps the verdict current). End the session now, before the review and
-   {{tool "pr"}}: the next step is sf-judge-tests, and the ship runs again
+   {{.Base}} keeps the verdict current). End the session now, before the review{{if not .Runner}} and
+   {{tool "pr"}}{{end}}: the next step is sf-judge-tests, and the ship runs again
    after its pass.
    Otherwise (no judge runs here),
    start the sf-ac-reviewer agent with the item id, and run `/code-review` on
@@ -64,14 +75,14 @@ pull request's body is a finding to weigh here like any other.
    on them rather than starting over (D-079 §6). Tell both not to raise again
    a finding an earlier round left under `## Not checked` with a reason,
    unless a commit since that round changed the file the finding names.
-3. Fix what the reviews and the gate found, and run {{tool "gate"}} again after
+3. Fix what the reviews and the gate found, and run {{if .Runner}}{{cmd "gate"}}{{else}}{{tool "gate"}}{{end}} again after
    any fix. A fix outside `{{.Items}}` sends the branch back to the tests
    judge when one runs here: if the item read `verified` in step 2,
    commit the fix (and `ship-notes.md` with what the review found), don't
-   push, and end the session before {{tool "evidence"}} and {{tool "pr"}}.
+   push, and end the session{{if not .Runner}} before {{tool "evidence"}} and {{tool "pr"}}{{end}}.
    `factory state {{.ID}}` then reads `built`, the factory runs sf-judge-tests
    on the item, and the ship step runs again after its pass. Don't write a
-   tests verdict yourself. {{tool "pr"}} opens a draft, with the branch's own
+   tests verdict yourself. {{if .Runner}}The runner's `pr`{{else}}{{tool "pr"}}{{end}} opens a draft, with the branch's own
    commits the judge never saw under Not checked (never {{.Base}}'s), whenever no passing verdict holds for
    the head it pushes. A finding you leave rather than fix goes, with the
    reason, as a list item under `## Not checked` in
@@ -86,7 +97,13 @@ pull request's body is a finding to weigh here like any other.
    keeps them, and only the pull request shows them. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.
-4. Run {{tool "evidence"}} and read the table. A `fail` or `none` row is fixed,
+{{if .Runner}}4. If the item is finished, run {{tool "done"}} (it commits, locally).
+5. End the session with everything committed and the worktree clean: the
+   runner's `gate` refuses a dirty tree. Then the runner's `evidence` and `pr`
+   open or update the pull request (a draft while the gate, the smoke or a row
+   is not green).{{if eq .MergeBy "self"}} The runner's `merge` merges it only when it
+   reads `shipped` with the gate run on the base's tip, is not a draft, merges
+   cleanly and its head's `factory/gate` is `success`.{{else}} The owner merges.{{end}}{{else}}4. Run {{tool "evidence"}} and read the table. A `fail` or `none` row is fixed,
    or goes under Not checked.
 5. If the item is finished, run {{tool "done"}}.
 6. Run {{tool "pr"}}.{{if eq .Forge "none"}} With no forge it commits the body to
@@ -103,4 +120,4 @@ pull request's body is a finding to weigh here like any other.
    succeeded: a branch that says `done` with no pull request reads as not
    shipped, and the step does not count.
 7. {{merge}} If Claude Code's permission check refuses the merge, don't retry
-   it another way: say the pull request is ready and give its URL.{{end}}
+   it another way: say the pull request is ready and give its URL.{{end}}{{end}}

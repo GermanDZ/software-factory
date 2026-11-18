@@ -1,0 +1,140 @@
+package tools
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/state"
+)
+
+// mergeTool is the built-in merge <ID> (T-041, D-E): under merge: self the
+// runner merges the pull request of the item's or the decision's own branch
+// after the ship or merge session, which holds no credentials, on the
+// conditions steps/merge.md and D-071 §2 already set. A pull request it
+// does not merge is not a failure: it says why and exits 0.
+type mergeTool struct{}
+
+func (mergeTool) Name() string   { return "merge" }
+func (mergeTool) Source() Source { return BuiltIn }
+
+type prView struct {
+	Number     int    `json:"number"`
+	State      string `json:"state"`
+	IsDraft    bool   `json:"isDraft"`
+	Mergeable  string `json:"mergeable"`
+	HeadRefOid string `json:"headRefOid"`
+	Files      []struct {
+		Path string `json:"path"`
+	} `json:"files"`
+	Checks []struct {
+		State      string `json:"state"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+	} `json:"statusCheckRollup"`
+}
+
+func (mergeTool) Run(env Env) error {
+	e, id := env.Engine, env.Vars.ID
+	say := func(f string, a ...any) error {
+		_, err := fmt.Fprintf(env.Stdout, "merge: "+f+"\n", a...)
+		return err
+	}
+	if e.Adapter.Merge != "self" {
+		return say("the owner merges (merge: %s)", e.Adapter.Merge)
+	}
+	s, err := e.Of(id)
+	if err != nil {
+		return err
+	}
+	_, branch := e.Ref(id)
+	if branch == "" {
+		return say("no branch holds %s", id)
+	}
+	decision := e.IsDecision(id)
+	switch {
+	case decision && s.State != state.Judged:
+		return say("%s reads %s, not judged; not merged", id, s.State)
+	case !decision && e.Adapter.Forge != "none" && s.State != state.Shipped:
+		return say("%s reads %s, not shipped; not merged", id, s.State)
+	case !decision && s.GateBehind > 0:
+		return say("the gate ran %d commits behind the base; not merged", s.GateBehind)
+	}
+	if e.Adapter.Forge == "none" {
+		return mergeNoForge(env, id, branch, say)
+	}
+	g := newGitHub(env, env.Root)
+	out, err := g.gh("pr", "view", branch, "--json", "number,state,isDraft,mergeable,headRefOid,files,statusCheckRollup")
+	if err != nil {
+		return err
+	}
+	var pr prView
+	if err := json.Unmarshal(out, &pr); err != nil {
+		return fmt.Errorf("gh pr view: %w", err)
+	}
+	switch {
+	case pr.State != "OPEN":
+		return say("the pull request of %s is %s; not merged", branch, pr.State)
+	case pr.IsDraft:
+		return say("the pull request of %s is a draft; not merged", branch)
+	case pr.Mergeable != "MERGEABLE":
+		return say("the pull request of %s is %s, not MERGEABLE; not merged", branch, pr.Mergeable)
+	}
+	if decision {
+		dir := e.DecisionsDir() + "/"
+		for _, f := range pr.Files {
+			if !strings.HasPrefix(f.Path, dir) {
+				return say("the pull request changes %s, outside %s; not merged", f.Path, dir)
+			}
+		}
+		for _, c := range pr.Checks {
+			if c.State != "" && c.State != "SUCCESS" || c.Status != "" && c.Status != "COMPLETED" || c.Conclusion != "" && c.Conclusion != "SUCCESS" && c.Conclusion != "NEUTRAL" && c.Conclusion != "SKIPPED" {
+				return say("a check is not green; not merged")
+			}
+		}
+	} else {
+		st, err := g.gateState(pr.HeadRefOid)
+		if err != nil {
+			return err
+		}
+		if st != "success" {
+			return say("factory/gate at %.12s is %q, not success; not merged", pr.HeadRefOid, st)
+		}
+	}
+	if _, err := g.gh("pr", "merge", fmt.Sprint(pr.Number), "--merge"); err != nil {
+		return err
+	}
+	if remote := remoteOf(e.Adapter.Base); remote != "" {
+		if _, err := git(env.Root, "fetch", "--quiet", remote); err != nil {
+			return err
+		}
+	}
+	return say("merged pull request #%d of %s", pr.Number, branch)
+}
+
+// mergeNoForge fast-forwards the base to the item's pushed branch under
+// forge none, once the item's file there says done and its gate record
+// passes: what the ship session did by hand (D-071 §2).
+func mergeNoForge(env Env, id, branch string, say func(string, ...any) error) error {
+	e := env.Engine
+	remote := remoteOf(e.Adapter.Base)
+	if remote == "" {
+		return fmt.Errorf("base %s names no remote", e.Adapter.Base)
+	}
+	ref := "refs/remotes/" + remote + "/" + branch
+	item, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md")
+	if !strings.Contains(string(item), "\nstatus: done\n") {
+		return say("%s is not done on %s; not merged", id, branch)
+	}
+	if g, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+"/gate.md"); !strings.Contains(string(g), "\nresult: pass\n") {
+		return say("%s's gate record on %s does not pass; not merged", id, branch)
+	}
+	base := strings.TrimPrefix(e.Adapter.Base, "refs/remotes/"+remote+"/")
+	if _, err := git(env.Root, "-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-verify", remote, ref+":refs/heads/"+base); err != nil {
+		return err
+	}
+	if _, err := git(env.Root, "fetch", "--quiet", remote); err != nil {
+		return err
+	}
+	return say("fast-forwarded %s to %s", base, branch)
+}

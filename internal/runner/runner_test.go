@@ -32,9 +32,7 @@ case "$*" in
   printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
   git add -A && git commit -qm "fix(x): BUG-1" ;;
 *)
-  git switch -q -c fix/BUG-1-thing
-  sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
-  git commit -qam "docs(BUG-1): claim" && git push -q -u origin fix/BUG-1-thing ;;
+  : # the runner claimed it before the session (before: [claim], T-041) ;;
 esac
 echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done, all good"}'
 `
@@ -156,7 +154,7 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 				a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 				calls := 0
 				r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
-					if calls++; calls == 1 {
+					if calls++; calls <= 3 { // the step's read, its before claim (T-041) and the brief after it
 						return state.New(dir, a, nil)
 					}
 					return c.after(dir, a)
@@ -210,7 +208,7 @@ func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
 	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	calls := 0
 	r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
-		if calls++; calls <= 2 { // Run's pick and Step's brief
+		if calls++; calls <= 4 { // Run's pick, Step's brief, its before claim (T-041) and the brief after it
 			return state.New(dir, a, nil)
 		}
 		return nil, errors.New("git fetch: network is down")

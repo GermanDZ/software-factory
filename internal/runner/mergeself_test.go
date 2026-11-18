@@ -98,7 +98,7 @@ const mergeQueueClaude = `#!/bin/sh
 cat > "$Q/prompt"
 id=$(head -1 "$Q/prompt" | sed 's/^# sf-ship \([A-Z0-9-]*\):.*/\1/')
 echo "start $id" >> "$Q/log"
-if grep -q "Gate ran" "$Q/prompt" && grep -q "merge the base" "$Q/prompt"; then echo "behind $id" >> "$Q/log"; fi
+if grep -q "Gate ran" "$Q/prompt" && grep -q "git merge origin/main" "$Q/prompt"; then echo "behind $id" >> "$Q/log"; fi
 if [ "$id" = BUG-1 ]; then
   sed -i.bak 's/status: in-progress/status: done/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
   git commit -qam "docs(BUG-1): done" && git push -q origin HEAD:main && touch "$Q/merged-$id"
@@ -151,6 +151,7 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("Q", root)
+		ghOnPath(t) // the ship's after tools call the forge (T-041)
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self", Judges: []string{}}
 		a.Defaults()
 		eng := func() (*state.Engine, error) {
