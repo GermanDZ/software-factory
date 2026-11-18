@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +20,8 @@ import (
 // "session" to $FAKE_DIR/order, where the tools add their names too. With
 // FAKE_BUILD=1 the first call, and with FAKE_BUILD=resume only a resumed
 // one, does the build: the bug's branch with a test naming its criterion,
-// pushed. FAKE_SID is the session id it reports (none: one attempt).
+// pushed. FAKE_SID is the session id it reports (none: one attempt). Its
+// settings reach it through the Runner's Env, not the test's environment.
 const fakeAround = `#!/bin/sh
 n=$(ls "$FAKE_DIR" | grep -c '^prompt-')
 n=$((n+1))
@@ -42,10 +44,15 @@ echo '{"session_id":"'"$FAKE_SID"'","total_cost_usd":0.5,"num_turns":3,"is_error
 `
 
 // tracer is an override line that adds the tool's name to $FAKE_DIR/order,
-// and fails with "<name> is red" on stderr when $FAIL_<NAME> is set.
-func tracer(name string) string {
-	v := "FAIL_" + strings.ToUpper(name)
-	return `echo ` + name + ` >> "$FAKE_DIR/order"; if [ -n "$` + v + `" ]; then echo "` + name + ` is red" >&2; exit 1; fi`
+// and, when red, fails with "<name> is red" on stderr. aroundRepo writes
+// the fake directory's path in place of $FAKE_DIR, so the line reads no
+// environment: the Runner's Env reaches the claude child alone.
+func tracer(name string, red bool) string {
+	line := `echo ` + name + ` >> "$FAKE_DIR/order"`
+	if red {
+		line += `; echo "` + name + ` is red" >&2; exit 1`
+	}
+	return line
 }
 
 type around struct {
@@ -56,7 +63,9 @@ type around struct {
 
 // aroundRepo is bugRepo with the fake above, an adapter that overrides
 // tools (judges questions and tests, so a ready bug goes to sf-build), and
-// the step's before and after lists set through stepOverride.
+// the step's before and after lists set through stepOverride. $FAKE_DIR (or ${FAKE_DIR}) in
+// an override is replaced by the fake directory's path; the fake claude
+// gets it through the Runner's Env.
 func aroundRepo(t *testing.T, overrides map[string]string, before, after []string) *around {
 	t.Helper()
 	root, dir := bugRepo(t)
@@ -68,15 +77,20 @@ func aroundRepo(t *testing.T, overrides map[string]string, before, after []strin
 	if err := os.Mkdir(fakeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_DIR", fakeDir)
-	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Tools: overrides}
+	tools := map[string]string{}
+	for k, v := range overrides {
+		tools[k] = strings.NewReplacer("${FAKE_DIR}", fakeDir, "$FAKE_DIR", fakeDir).Replace(v)
+	}
+	if overrides == nil {
+		tools = nil
+	}
+	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Tools: tools}
 	a.Defaults()
 	a.Judges = []string{"questions", "tests"}
 	a.Session.Retries = 1
-	stepOverride = func(st *steps.Step) { st.Before, st.After = before, after }
-	t.Cleanup(func() { stepOverride = nil })
 	out := &bytes.Buffer{}
-	r := &Runner{Root: dir, Claude: fake, Out: out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+	r := &Runner{Root: dir, Claude: fake, Out: out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }, Env: []string{"FAKE_DIR=" + fakeDir}}
+	r.stepOverride = func(st *steps.Step) { st.Before, st.After = before, after }
 	return &around{root: root, dir: dir, fakeDir: fakeDir, r: r, out: out}
 }
 
@@ -119,6 +133,7 @@ func names(runs []ToolRun) string {
 }
 
 func TestBeforeTools(t *testing.T) {
+	t.Parallel()
 	t.Run("T-014 AC-1: a step listing before: [claim] has the runner claim first: the branch is there when the session starts, and its brief says so", func(t *testing.T) {
 		x := aroundRepo(t, nil, []string{"claim"}, nil)
 		res, err := x.r.Step("BUG-1", "")
@@ -145,7 +160,7 @@ func TestBeforeTools(t *testing.T) {
 	})
 
 	t.Run("T-014 AC-2: a failing before tool stops the list and no session starts; the step fails naming the tool, logged stuck with zero turns", func(t *testing.T) {
-		x := aroundRepo(t, map[string]string{"claim": "echo nope >&2; exit 3", "noop": tracer("noop")}, []string{"claim", "noop"}, []string{"noop"})
+		x := aroundRepo(t, map[string]string{"claim": "echo nope >&2; exit 3", "noop": tracer("noop", false)}, []string{"claim", "noop"}, []string{"noop"})
 		res, err := x.r.Step("BUG-1", "")
 		var te *ToolError
 		if err == nil || !errors.As(err, &te) || !strings.Contains(err.Error(), "tool claim") || !strings.Contains(err.Error(), "exit status 3") || !strings.Contains(err.Error(), "nope") {
@@ -190,7 +205,7 @@ func TestBeforeTools(t *testing.T) {
 		}
 
 		y := aroundRepo(t, nil, []string{"claim"}, nil)
-		stepOverride = func(st *steps.Step) { st.Before, st.From = []string{"claim"}, []string{"ready"} }
+		y.r.stepOverride = func(st *steps.Step) { st.Before, st.From = []string{"claim"}, []string{"ready"} }
 		res, err = y.r.Step("BUG-1", "")
 		if err != nil {
 			t.Fatal(err)
@@ -216,13 +231,19 @@ func TestBeforeTools(t *testing.T) {
 }
 
 func TestAfterTools(t *testing.T) {
-	gates := func() map[string]string {
-		return map[string]string{"gate": tracer("gate"), "evidence": tracer("evidence"), "pr": tracer("pr"), "noop": tracer("noop")}
+	t.Parallel()
+	// gates overrides the tools with tracers, those named in red failing.
+	gates := func(red ...string) map[string]string {
+		m := map[string]string{}
+		for _, n := range []string{"gate", "evidence", "pr", "noop"} {
+			m[n] = tracer(n, slices.Contains(red, n))
+		}
+		return m
 	}
 
 	t.Run("T-014 AC-3: after: [gate, evidence, pr] run in order after the session and before the state is read; the entry lists them in order", func(t *testing.T) {
 		x := aroundRepo(t, gates(), nil, []string{"gate", "evidence", "pr"})
-		t.Setenv("FAKE_BUILD", "1")
+		x.r.Env = append(x.r.Env, "FAKE_BUILD=1")
 		res, err := x.r.Step("BUG-1", "")
 		if err != nil {
 			t.Fatal(err)
@@ -240,9 +261,8 @@ func TestAfterTools(t *testing.T) {
 	})
 
 	t.Run("T-014 AC-4: a failing after tool stops the list; the entry's error and factory step's output name it and its error", func(t *testing.T) {
-		x := aroundRepo(t, gates(), nil, []string{"gate", "evidence", "pr"})
-		t.Setenv("FAKE_BUILD", "1")
-		t.Setenv("FAIL_EVIDENCE", "1")
+		x := aroundRepo(t, gates("evidence"), nil, []string{"gate", "evidence", "pr"})
+		x.r.Env = append(x.r.Env, "FAKE_BUILD=1")
 		if _, err := x.r.Step("BUG-1", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -263,10 +283,8 @@ func TestAfterTools(t *testing.T) {
 
 	t.Run("T-014 AC-5: a failing after tool and a short state: the resumed prompt names the tool and its error; a reached state: advanced, the error kept", func(t *testing.T) {
 		t.Run("retry", func(t *testing.T) {
-			x := aroundRepo(t, gates(), nil, []string{"gate"})
-			t.Setenv("FAKE_SID", "s1")
-			t.Setenv("FAKE_BUILD", "resume")
-			t.Setenv("FAIL_GATE", "1")
+			x := aroundRepo(t, gates("gate"), nil, []string{"gate"})
+			x.r.Env = append(x.r.Env, "FAKE_SID=s1", "FAKE_BUILD=resume")
 			res, err := x.r.Step("BUG-1", "")
 			if err != nil {
 				t.Fatal(err)
@@ -284,9 +302,8 @@ func TestAfterTools(t *testing.T) {
 			}
 		})
 		t.Run("advanced", func(t *testing.T) {
-			x := aroundRepo(t, gates(), nil, []string{"gate"})
-			t.Setenv("FAKE_BUILD", "1")
-			t.Setenv("FAIL_GATE", "1")
+			x := aroundRepo(t, gates("gate"), nil, []string{"gate"})
+			x.r.Env = append(x.r.Env, "FAKE_BUILD=1")
 			res, err := x.r.Step("BUG-1", "")
 			if err != nil {
 				t.Fatal(err)
@@ -301,8 +318,7 @@ func TestAfterTools(t *testing.T) {
 	t.Run("T-014 AC-6: turns and cost are the session's; every tool run is on its attempt's entry; factory log counts as without tools", func(t *testing.T) {
 		run := func(t *testing.T, before, after []string) []Entry {
 			x := aroundRepo(t, gates(), before, after)
-			t.Setenv("FAKE_SID", "s1")
-			t.Setenv("FAKE_BUILD", "resume")
+			x.r.Env = append(x.r.Env, "FAKE_SID=s1", "FAKE_BUILD=resume")
 			if _, err := x.r.Step("BUG-1", ""); err != nil {
 				t.Fatal(err)
 			}

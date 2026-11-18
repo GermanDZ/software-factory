@@ -35,6 +35,7 @@ func chatty(n int) string {
 }
 
 func TestToolOutputRace(t *testing.T) {
+	t.Parallel()
 	const n = 200
 
 	t.Run("BUG-018 AC-1: a before and an after tool writing stdout and stderr at once never write the progress output from two goroutines at once", func(t *testing.T) {

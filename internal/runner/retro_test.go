@@ -39,6 +39,7 @@ echo '{"session_id":"r1","total_cost_usd":0.4,"num_turns":3,"is_error":false,"re
 `
 
 func TestRetroReadsANewFile(t *testing.T) {
+	t.Parallel()
 	day := time.Date(2026, 11, 13, 9, 30, 0, 0, time.Local)
 	const d = "2026-11-13"
 	setup := func(t *testing.T, mode string) (r *Runner, root string) {
@@ -48,11 +49,9 @@ func TestRetroReadsANewFile(t *testing.T) {
 		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_MODE", mode)
-		t.Setenv("FAKE_DATE", d)
 		a := &adapter.Adapter{Forge: "none", Merge: "self"}
 		a.Defaults()
-		return &Runner{Root: dir, Claude: fake, Now: func() time.Time { return day }, Engine: func() (*state.Engine, error) {
+		return &Runner{Env: []string{"FAKE_MODE=" + mode, "FAKE_DATE=" + d}, Root: dir, Claude: fake, Now: func() time.Time { return day }, Engine: func() (*state.Engine, error) {
 			c := *a
 			return state.New(dir, &c, nil)
 		}}, root

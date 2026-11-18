@@ -54,6 +54,7 @@ func modelsRunner(t *testing.T, fake string, models map[string]adapter.ModelOver
 }
 
 func TestTheLogRecordsModelAndEffort(t *testing.T) {
+	t.Parallel()
 	t.Run("T-010 AC-3: every run log entry records the model and the effort the session ran with", func(t *testing.T) {
 		for _, c := range []struct {
 			name          string
@@ -80,8 +81,8 @@ func TestTheLogRecordsModelAndEffort(t *testing.T) {
 			})
 		}
 		t.Run("file, overridden by the adapter", func(t *testing.T) {
-			t.Setenv("FAKE_MODE", "branch")
 			r := modelsRunner(t, fakeFile, map[string]adapter.ModelOverride{"item": {Model: "haiku", Effort: "low"}})
+			r.Env = append(r.Env, "FAKE_MODE=branch")
 			if _, err := r.File("tea shops want a loyalty card"); err != nil {
 				t.Fatal(err)
 			}

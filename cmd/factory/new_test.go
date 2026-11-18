@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/items"
 )
 
@@ -21,11 +22,7 @@ import (
 func newRepo(t *testing.T, decisions, template string) string {
 	t.Helper()
 	root := t.TempDir()
-	origin, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	toolsGit(t, root, "clone", "-q", origin, dir)
-	toolsGit(t, dir, "config", "user.email", "t@example.com")
-	toolsGit(t, dir, "config", "user.name", "t")
+	_, dir := gitfixture.Copy(t, root, "main", "o.git", "w")
 	toolsWrite(t, dir, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: "+decisions+"\ntest_globs: [\"*_test.go\"]\n", 0o644)
 	toolsWrite(t, dir, "docs/work-items/T-1.md", "---\nid: T-1\ntitle: The first thing\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n", 0o644)
 	if template != "" {
