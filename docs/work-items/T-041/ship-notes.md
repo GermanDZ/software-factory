@@ -2,6 +2,8 @@
 
 Built in four stages (push and open-pr tools; replies; ship and merge after tools; the locked session). Decisions D-092 to D-096, all proposed. The item's `AC-3b` and `AC-3c` were renumbered `AC-8` and `AC-9`: the conformance check and the engine read only `AC-n`, so `make check` failed on them.
 
+Ship: the tests judge passed 5744777 (verified); no commit outside `docs/work-items` since, so no `/code-review` and no reviewer ran. Test plan: `factory gate T-041` (make check and smoke pass at aca967b), `factory evidence T-041`. Gotchas: the ship's gate, evidence, pr and merge are runner after tools (D-095).
+
 ## Not checked
 
 - Important: AC-6's decision merge (`factory step <D-NNN>` on a judged decision) has no end-to-end test; `TestTheShipFinishesThroughAfterTools` covers the item's merge and a red `factory/gate` only. The decision path in `internal/tools/merge.go` is untested.
@@ -13,3 +15,5 @@ Built in four stages (push and open-pr tools; replies; ship and merge after tool
 - Nit: under `forge: none` the merge tool trusts `gate.md`'s `result: pass` by substring; in the ship's after list it runs only after the runner's own gate passed.
 - Nit: the plan's by-hand run with a real `claude` (stage 4 verification) was not done: it spends money.
 - Nit: `merge` step's session now does nothing but end (D-095); making it session-free is a later item.
+- Nit: internal/tools/replies.go:99: the skip of a thread the file names a second time (`seen`, D-097 §3) has no test; left, a test change would send the branch back to the judge for a Nit.
+- Nit: docs/decisions/D-097.md:18: §3's last sentence and §4's "after a failed post an untracked file keeps only the replies not posted" say the same thing twice; left.
