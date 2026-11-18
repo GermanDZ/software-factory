@@ -249,6 +249,13 @@ func TestReviewThreads(t *testing.T) {
 		if len(got) != 4 || total > 4000+4*len("… (u/0)") {
 			t.Errorf("kept %d comments, %d bytes; want 4, at most 4000 bytes of text", len(got), total)
 		}
+		// A comment the thread's limit would cut to no text at all is not kept.
+		tight := []Comment{comment("owner", strings.Repeat("a", 999)), comment("owner", strings.Repeat("b", 1000)), comment("owner", strings.Repeat("c", 1000)), comment("owner", strings.Repeat("d", 1000)), comment("owner", "ééé")}
+		threads = []Thread{{ID: "PRRT_8", Path: "x.go", Comments: tight}}
+		s = r.state(r.threadsEngine(&body, &threads), "T-7")
+		if len(s.Threads) != 1 || len(s.Threads[0].Comments) != 4 {
+			t.Fatalf("a comment cut to nothing is kept: %+v", s.Threads)
+		}
 	})
 
 	t.Run("T-040 AC-4: a thread whose only comment is a stop phrase reads commented, next sf-build, exactly as one with any other text, and never parked", func(t *testing.T) {

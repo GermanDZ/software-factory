@@ -149,6 +149,14 @@ type Thread struct {
 	Comments []Comment `json:"comments"`
 }
 
+// At is the thread's path:line, or its path for a thread on the file.
+func (t Thread) At() string {
+	if t.Line > 0 {
+		return t.Path + ":" + strconv.Itoa(t.Line)
+	}
+	return t.Path
+}
+
 // Comment is one comment of a review thread.
 type Comment struct {
 	Author string `json:"author"`
@@ -914,11 +922,7 @@ func (e *Engine) reviewed(s *State, pr *PR) Name {
 			answered++
 			continue
 		}
-		at := t.Path
-		if t.Line > 0 {
-			at += ":" + strconv.Itoa(t.Line)
-		}
-		unrouted = append(unrouted, "review thread "+t.ID+" at "+at)
+		unrouted = append(unrouted, "review thread "+t.ID+" at "+t.At())
 		if len(kept) < maxThreadNotes {
 			kept = append(kept, Thread{ID: t.ID, Path: t.Path, Line: t.Line, Comments: since(t.Comments[last+1:])})
 		}
@@ -950,6 +954,9 @@ func since(cs []Comment) []Comment {
 			break
 		}
 		c.Body = cut(strings.TrimSpace(c.Body), min(maxCommentText, left), c.URL)
+		if strings.HasPrefix(c.Body, "…") {
+			break // the limit left none of its text
+		}
 		left -= len(c.Body)
 		out = append(out, c)
 	}

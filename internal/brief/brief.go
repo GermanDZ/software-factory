@@ -12,7 +12,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -678,11 +677,7 @@ func threads(b *strings.Builder, ts []state.Thread) {
 		if i > 0 {
 			q.WriteString("\n")
 		}
-		at := t.Path
-		if t.Line > 0 {
-			at += ":" + strconv.Itoa(t.Line)
-		}
-		fmt.Fprintf(&q, "thread %s at %s\n", t.ID, at)
+		fmt.Fprintf(&q, "thread %s at %s\n", t.ID, t.At())
 		for _, c := range t.Comments {
 			fmt.Fprintf(&q, "\n%s (%s):\n%s\n", c.Author, c.URL, c.Body)
 		}
