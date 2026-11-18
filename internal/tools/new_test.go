@@ -10,6 +10,7 @@ import (
 )
 
 func TestNewTemplates(t *testing.T) {
+	t.Parallel()
 	t.Run("the plan template holds every section the plan step names", func(t *testing.T) {
 		st, err := steps.Get("plan")
 		if err != nil {

@@ -68,6 +68,7 @@ func fixture(t *testing.T, decisions string) *state.Engine {
 }
 
 func TestBrief(t *testing.T) {
+	t.Parallel()
 	e := fixture(t, "docs/decisions")
 	b, err := Build(e, "T-2", "")
 	if err != nil {
@@ -349,6 +350,7 @@ func questionsFixture(t *testing.T) *state.Engine {
 }
 
 func TestQuestionsJudgeBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-007 AC-2: the judge's brief carries D-005's contact policy and tells the session to answer the rest as the agent's choice", func(t *testing.T) {
 		e := questionsFixture(t)
 		b, err := Build(e, "T-3", "judge-questions")
@@ -467,6 +469,7 @@ func judge(t *testing.T, dir, verdict, finding string) *state.Engine {
 }
 
 func TestTestsJudgeBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-017 AC-4: the judge's brief tells it to read the evidence table's On base column first and to report a test green on the base as a finding unless the criterion describes behaviour the base already had", func(t *testing.T) {
 		e, _ := testsFixture(t)
 		b, err := Build(e, "T-7", "")
@@ -676,6 +679,7 @@ func TestTestsJudgeBrief(t *testing.T) {
 }
 
 func TestHeading(t *testing.T) {
+	t.Parallel()
 	doc := []byte("# Top\n\n## One ##\n\none\n\n~~~~\n## fenced\n~~~\n## still fenced\n~~~~\n\n## Two\n\ntwo\n")
 	for _, c := range []struct {
 		frag, want string
@@ -695,6 +699,7 @@ func TestHeading(t *testing.T) {
 }
 
 func TestProjectBrief(t *testing.T) {
+	t.Parallel()
 	e := fixture(t, "docs/decisions")
 	e.Adapter.Commands["next_id"] = "make next-id P={prefix}"
 	e.Adapter.ReadFirst = adapter.ReadList{"all": {"CLAUDE.md"}, "item": {"docs/decisions.md#D-2 — another"}}

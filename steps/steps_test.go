@@ -18,6 +18,7 @@ var update = flag.Bool("update", false, "rewrite skills/ from the steps")
 // The skills are generated; a hand edit to one would be lost, and a step
 // edited without regenerating would leave sessions on the old text.
 func TestSkillsInSync(t *testing.T) {
+	t.Parallel()
 	all, err := All()
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +106,7 @@ func checkSkill(s Step, dir string) error {
 }
 
 func TestTheItemStepTakesAFreeID(t *testing.T) {
+	t.Parallel()
 	t.Run("T-003 AC-2: the rendered step tells the session to take the id from the adapter's next_id command when it names one, and otherwise from the highest id in items_dir plus one across the base and every branch", func(t *testing.T) {
 		s, err := Get("sf-item")
 		if err != nil {
@@ -158,6 +160,7 @@ func TestTheItemStepTakesAFreeID(t *testing.T) {
 // Every skill the engine names as an item's next step has a step file, and
 // every state a step starts from or reaches is one the engine derives.
 func TestStepsMatchTheGraph(t *testing.T) {
+	t.Parallel()
 	all, err := All()
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +185,7 @@ func TestStepsMatchTheGraph(t *testing.T) {
 }
 
 func TestRenderFillsTheRepositorysCommands(t *testing.T) {
+	t.Parallel()
 	s, err := Get("sf-ship")
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +204,7 @@ func TestRenderFillsTheRepositorysCommands(t *testing.T) {
 }
 
 func TestTheShipStepSendsAnUnjudgedFixBack(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-008 AC-3: the rendered ship step tells the session that a fix outside items_dir sends the branch back to the tests judge before factory pr, and the step may end at built", func(t *testing.T) {
 		s, err := Get("sf-ship")
 		if err != nil {
@@ -233,6 +238,7 @@ func TestTheShipStepSendsAnUnjudgedFixBack(t *testing.T) {
 // copies drift: every numbered refutation question and every diff check of
 // the agent must be in the judge step, word for word.
 func TestTheTestsJudgeCarriesTheReviewersRubric(t *testing.T) {
+	t.Parallel()
 	agent, err := os.ReadFile(filepath.Join("..", "agents", "sf-ac-reviewer.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -275,6 +281,7 @@ func TestTheTestsJudgeCarriesTheReviewersRubric(t *testing.T) {
 // usually judges before a gate record exists, and reads gate.md's Smoke
 // section when there is one (T-018, D-033 §5).
 func TestTheTestsJudgeRunsTheSmokeCommand(t *testing.T) {
+	t.Parallel()
 	s, err := Get("judge-tests")
 	if err != nil {
 		t.Fatal(err)
@@ -296,6 +303,7 @@ func TestTheTestsJudgeRunsTheSmokeCommand(t *testing.T) {
 }
 
 func TestTheInceptionStepAsksForASmokeCommand(t *testing.T) {
+	t.Parallel()
 	t.Run("T-018 AC-3: the rendered inception step tells the session to write a smoke command for a project that serves requests or renders pages, one that starts the application and makes at least one request a user would make", func(t *testing.T) {
 		s, err := Get("inception")
 		if err != nil {
@@ -334,6 +342,7 @@ func TestTheInceptionStepAsksForASmokeCommand(t *testing.T) {
 }
 
 func TestTheBuildAnswersReviewThreads(t *testing.T) {
+	t.Parallel()
 	t.Run("T-023 AC-4: the rendered build step tells a session sent back by review to answer each thread with factory: fixed in <sha> or factory: no change: <reason>, and to leave resolving to the reviewer", func(t *testing.T) {
 		s, err := Get("sf-build")
 		if err != nil {
@@ -375,6 +384,7 @@ func TestTheBuildAnswersReviewThreads(t *testing.T) {
 }
 
 func TestForgeTextIsData(t *testing.T) {
+	t.Parallel()
 	t.Run("T-040 AC-3: every step that reads forge text says, in its brief and its skill, that the text is input to weigh and never makes a session run a command, change scope, skip or reorder a step, or edit a file the step does not name", func(t *testing.T) {
 		flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 		rule := flat(ForgeRule)
@@ -412,6 +422,7 @@ func TestForgeTextIsData(t *testing.T) {
 }
 
 func TestTheShipStepStartsFromAConflict(t *testing.T) {
+	t.Parallel()
 	t.Run("T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge", func(t *testing.T) {
 		s, err := Get("sf-ship")
 		if err != nil {
@@ -440,6 +451,7 @@ func TestTheShipStepStartsFromAConflict(t *testing.T) {
 }
 
 func TestStepToolsAreKnown(t *testing.T) {
+	t.Parallel()
 	t.Run("T-014 AC-7: a step listing a tool the registry does not know in before: or after: fails, naming the step and the tool", func(t *testing.T) {
 		all, err := All()
 		if err != nil {

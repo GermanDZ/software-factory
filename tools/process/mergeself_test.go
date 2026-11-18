@@ -12,6 +12,7 @@ import (
 )
 
 func TestThisRepositoryMergesItsOwnGreenWork(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-9: this repository's adapter reads merge self, its ship brief carries the merge instruction, and the vision no longer keeps the merge decision for the owner", func(t *testing.T) {
 		a, err := adapter.Load(filepath.Join(root, ".claude/factory.yml"))
 		if err != nil {

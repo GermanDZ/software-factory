@@ -82,6 +82,7 @@ func claimRegistered(dir, wt string) bool {
 }
 
 func TestClaim(t *testing.T) {
+	t.Parallel()
 	t.Run("T-012 AC-1: claim makes the branch from the base with the kind's type, sets in-progress, commits, pushes and adds the worktree; run again it changes nothing", func(t *testing.T) {
 		w, v := claimRepo(t, "", map[string]string{
 			"T-1":   claimItem("T-1", "Add a Thing, now!", "pending", "feature"),

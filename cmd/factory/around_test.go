@@ -36,6 +36,7 @@ func readOr(t *testing.T, p string) string {
 }
 
 func TestToolsAroundTheSession(t *testing.T) {
+	t.Parallel()
 	// The plan step on a ready feature, the spec judge left out so plan is
 	// what a person would run next; claim commits, so the clone has a name.
 	setup := func(t *testing.T) (repo, fake string, env []string) {

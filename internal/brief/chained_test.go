@@ -37,6 +37,7 @@ func chainedShip(t *testing.T) (text, earlier, skill string) {
 }
 
 func TestTheShipChainsTheReviews(t *testing.T) {
+	t.Parallel()
 	t.Run("T-054 AC-2: the ship brief hands sf-ac-reviewer and /code-review the findings of the rounds before them (the tests verdict, the build's Not checked lines) and the fix commits since", func(t *testing.T) {
 		text, earlier, skill := chainedShip(t)
 		if !strings.Contains(earlier, "## Earlier rounds") || !strings.Contains(earlier, "- Nit: x.go:1: name it Y") || !strings.Contains(earlier, "..HEAD -- . ':(exclude)docs/work-items'") {

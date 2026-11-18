@@ -91,6 +91,7 @@ var reviewThreads = []map[string]any{
 }
 
 func TestReviewThreadsOnTheBinary(t *testing.T) {
+	t.Parallel()
 	t.Run("T-023 AC-1: factory status shows a commented item and counts its open and answered threads; with --offline, or forge none, it reads shipped", func(t *testing.T) {
 		w, body := reviewRepo(t, "")
 		env, logFile := reviewGH(t, body, reviewThreads)

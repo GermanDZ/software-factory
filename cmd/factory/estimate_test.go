@@ -14,6 +14,7 @@ func estItem(id, status, kind, priority string) string {
 }
 
 func TestStatusEstimates(t *testing.T) {
+	t.Parallel()
 	dir := clone(t, map[string]string{
 		"docs/work-items/T-1.md":   estItem("T-1", "pending", "feature", "high"),
 		"docs/work-items/T-3.md":   estItem("T-3", "pending", "chore", "low"),

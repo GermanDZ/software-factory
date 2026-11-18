@@ -35,6 +35,7 @@ echo '{"session_id":"r1","total_cost_usd":0.1,"num_turns":1,"is_error":false,"re
 const retroLine = `{"time":"2026-11-12T10:00:00Z","item":"T-1","step":"sf-plan","attempt":1,"model":"opus","turns":4,"cost_usd":0.75,"seconds":60,"from":"ready","reached":"planned","outcome":"advanced"}` + "\n"
 
 func TestRetroCommand(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 	retroEnv := func(t *testing.T, mode string) (out string, env []string) {
 		t.Helper()

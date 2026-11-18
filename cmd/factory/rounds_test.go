@@ -28,6 +28,7 @@ func roundsClone(t *testing.T, n int) (string, []string) {
 }
 
 func TestJudgeRoundsInStatus(t *testing.T) {
+	t.Parallel()
 	t.Run("T-055 AC-1: factory status and status --json read three spec fails as needs-owner with the rounds; two as unready", func(t *testing.T) {
 		dir, _ := roundsClone(t, 2)
 		if s := states(t, factory(t, dir, "--json", "status", "--all"))["T-7"]; s.State != "unready" || s.Next != "sf-revise-item" {
@@ -82,6 +83,7 @@ func TestJudgeRoundsInStatus(t *testing.T) {
 }
 
 func TestJudgeRoundsInBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-055 AC-3: factory brief <ID> shows every round's findings under the round and the sha its verdict judged", func(t *testing.T) {
 		dir, shas := roundsClone(t, 3)
 		out := factory(t, dir, "brief", "T-7")

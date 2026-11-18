@@ -94,6 +94,7 @@ func bgateLeftTemp(t *testing.T, tmp string) []string {
 }
 
 func TestGateBase(t *testing.T) {
+	t.Parallel()
 	t.Run("T-025 AC-1: factory gate --base runs the gate at the fetched tip in a scratch worktree, prints the command, the sha, the result and the last lines, and leaves branches, the checkout and the worktrees as they were", func(t *testing.T) {
 		for _, red := range []bool{false, true} {
 			t.Run("red="+strconv.FormatBool(red), func(t *testing.T) {
@@ -385,6 +386,7 @@ func bgateAfter(t *testing.T, out string) string {
 }
 
 func TestGateBaseWalk(t *testing.T) {
+	t.Parallel()
 	t.Run("T-025 AC-3: on a red tip with forge github it walks back at most 20 first-parent commits, names the newest with a factory/gate success, and lists exactly the merges above it", func(t *testing.T) {
 		//            0    1    2    3    4    5    6
 		steps := "mpmpmpm" // 3 is green, 6 the red tip

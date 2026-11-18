@@ -27,6 +27,7 @@ func specFixture(t *testing.T) string {
 }
 
 func TestSpecJudgeBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("a ready item is briefed for the spec judge, which must reach claimed, unready or needs-owner", func(t *testing.T) {
 		dir := specFixture(t)
 		b, err := Build(engine(t, dir), "T-7", "")

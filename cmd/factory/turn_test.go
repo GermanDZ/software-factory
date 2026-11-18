@@ -16,6 +16,7 @@ const (
 )
 
 func TestBuildAsksForEveryStage(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-010 AC-1: the build brief for a planned or building item asks for every stage the plan has left, so a session that does what it says reaches built in one attempt, not one per stage", func(t *testing.T) {
 		got := readFirstBrief(t, map[string]string{
 			"docs/work-items/T-1.md":      stagedItem,
@@ -57,6 +58,7 @@ func TestBuildAsksForEveryStage(t *testing.T) {
 }
 
 func TestTurnEndsTheSession(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-010 AC-2: every step's brief says that the end of the session's turn ends the session, and that a check runs in the foreground with a timeout long enough for it, never in the background or under a watch the turn ends waiting on", func(t *testing.T) {
 		all, err := steps.All()
 		if err != nil {

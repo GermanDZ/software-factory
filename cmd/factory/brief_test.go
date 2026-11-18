@@ -24,6 +24,7 @@ type briefJSON struct {
 }
 
 func TestBriefSizes(t *testing.T) {
+	t.Parallel()
 	t.Run("T-020 AC-2: factory brief <ID> --json reports the size in bytes of each part of the brief (the step, the item, the plan, each cited decision, the list of files to read first) and of each file that list names", func(t *testing.T) {
 		const (
 			itemText = "---\nid: T-1\ntitle: sized\nstatus: pending\nkind: feature\npriority: high\nmilestone: M1\nacceptance:\n  - \"AC-1 it is sized\"\n---\n\n# T-1\n\nAfter T-2, as D-1 says; D-9 is cited but not written.\n"

@@ -420,6 +420,7 @@ func TestEveryWaitIsARunLogLine(t *testing.T) {
 }
 
 func TestParseReset(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 14, 19, 0, 0, 0, time.UTC) // 20:00 in Madrid
 	got, ok := parseReset("resets 6:40pm (Europe/Madrid)", at)
 	if want := time.Date(2026, 11, 15, 17, 40, 0, 0, time.UTC); !ok || !got.Equal(want) {
@@ -448,6 +449,7 @@ func TestARunInterruptedBetweenSessions(t *testing.T) {
 }
 
 func TestAStaleResetIsNotADayAway(t *testing.T) {
+	t.Parallel()
 	madrid, _ := time.LoadLocation("Europe/Madrid")
 	at := time.Date(2026, 11, 14, 18, 0, 30, 0, madrid)
 	if got, ok := parseReset("resets 6pm (Europe/Madrid)", at); ok {

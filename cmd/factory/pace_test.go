@@ -42,6 +42,7 @@ func paceHead(t *testing.T, dir, ref string) string {
 }
 
 func TestARunThatWaits(t *testing.T) {
+	t.Parallel()
 	repo := paceRepo(t, "{hourly_usd: 5, daily_usd: 40}")
 	fake, argsFile := plugFake(t)
 	env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()))

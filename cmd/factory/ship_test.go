@@ -89,6 +89,7 @@ func shipGate(t *testing.T, w string, env ...string) (stdout, stderr string, cod
 const shipGateCmd = "commands:\n  gate: sh ci/gate.sh\n"
 
 func TestGate(t *testing.T) {
+	t.Parallel()
 	t.Run("T-013 AC-1: factory gate merges the base, runs the gate in the worktree and commits gate.md with the command, the sha and the last lines", func(t *testing.T) {
 		w, wt, branch := shipRepo(t, shipGateCmd)
 		later := claimGit(w, "rev-parse", "main")
@@ -585,6 +586,7 @@ var shipEvidenceFiles = map[string]string{
 }
 
 func TestEvidence(t *testing.T) {
+	t.Parallel()
 	t.Run("T-013 AC-2: factory evidence prints one row per AC-n with the test by file:line, or none, and the test command's result at the head", func(t *testing.T) {
 		w, wt := shipEvidenceRepo(t, "commands:\n  test: sh {paths}\n", shipEvidenceFiles)
 		out, errs, code := shipRun(t, w, nil, "--offline", "evidence", "T-1")
@@ -954,6 +956,7 @@ func shipNotCheckedJudge(body string) string {
 }
 
 func TestPR(t *testing.T) {
+	t.Parallel()
 	t.Run("T-034 AC-3: an item with issue: ships with Closes #N in the body and one comment on the issue linking the pull request, and a re-ship adds no second; an item with none touches no issue", func(t *testing.T) {
 		item := "---\nid: T-1\ntitle: \"Ship it\"\nstatus: in-progress\nkind: feature\npriority: high\nissue: 3\nacceptance: [\"AC-1 x\"]\n---\n\n# T-1\n"
 		w, _, _ := shipPRRepoFiles(t, "true", "", nil, map[string]string{"docs/work-items/T-1.md": item})
@@ -1755,6 +1758,7 @@ func TestPR(t *testing.T) {
 }
 
 func TestShipRecordsRefuseSymlinks(t *testing.T) {
+	t.Parallel()
 	w, wt, _ := shipRepo(t, shipGateCmd)
 	outside := filepath.Join(t.TempDir(), "outside")
 	if err := os.Symlink(outside, filepath.Join(wt, "docs/work-items/T-1")); err != nil {

@@ -12,6 +12,7 @@ import (
 func reviewFlat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func TestTheBuildReviewsItsBranch(t *testing.T) {
+	t.Parallel()
 	t.Run("T-028 AC-1: The build brief, after the stage's criteria pass and before the session ends, runs /code-review on the branch's diff against the base, fixes what it finds and records what it leaves, so the tests judge sees reviewed code.", func(t *testing.T) {
 		got := readFirstBrief(t, map[string]string{
 			"docs/work-items/T-1.md":      stagedItem,

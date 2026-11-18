@@ -45,6 +45,7 @@ func prBody(tests string) string {
 }
 
 func TestAnOpenPullRequest(t *testing.T) {
+	t.Parallel()
 	judge := func(r *repo, body string) {
 		r.write(testsPath, body)
 		r.git("add", testsPath)
@@ -184,6 +185,7 @@ func comment(author, body string) Comment {
 }
 
 func TestReviewThreads(t *testing.T) {
+	t.Parallel()
 	asked := Thread{ID: "PRRT_1", Path: "x.go", Line: 3, Comments: []Comment{comment("owner", "X should return 2 here.\nSee the spec.")}}
 	answered := Thread{ID: "PRRT_2", Path: "x_test.go", Line: 6, Comments: []Comment{comment("owner", "Rename this?"), comment("owner", "\nfactory: no change: the name follows the criterion.")}}
 

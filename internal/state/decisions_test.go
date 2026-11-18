@@ -49,6 +49,7 @@ func decisionRowsOf(t *testing.T, e *Engine) map[string]State {
 }
 
 func TestOwnerJudgeDecisions(t *testing.T) {
+	t.Parallel()
 	t.Run("T-031 AC-1: a proposed decision with no verdict is listed proposed, next sf-judge-owner, before any ready item", func(t *testing.T) {
 		r := decRepo(t)
 		e := r.parsed(decYml)

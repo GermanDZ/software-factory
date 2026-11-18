@@ -46,6 +46,7 @@ func fakeSeesLog(seen string) string {
 }
 
 func TestTheRunLogHasAStartLine(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*Runner, string) {
 		root, dir := bugRepo(t)
 		seen := filepath.Join(root, "seen")

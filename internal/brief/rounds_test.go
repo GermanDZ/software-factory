@@ -74,6 +74,7 @@ func testsRoundsFixture(t *testing.T, n int) (string, []string) {
 }
 
 func TestRoundsBrief(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		judge   string
 		fixture func(*testing.T, int) (string, []string)

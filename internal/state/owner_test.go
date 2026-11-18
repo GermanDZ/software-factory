@@ -25,6 +25,7 @@ func ownerQuestionsRepo(t *testing.T) *repo {
 }
 
 func TestOwnerJudgeItems(t *testing.T) {
+	t.Parallel()
 	t.Run("T-031 AC-8: a questions owner verdict goes to the owner judge, and an answered plan reads planned", func(t *testing.T) {
 		r := ownerQuestionsRepo(t)
 		if s := r.state(r.parsed(""), "T-7"); s.State != NeedsOwner || s.Next != "sf-judge-owner" {

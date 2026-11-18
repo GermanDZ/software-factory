@@ -27,6 +27,7 @@ echo '{"session_id":"f1","total_cost_usd":0.1,"num_turns":1,"is_error":false,"re
 `
 
 func TestFileCommand(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 	setup := func(t *testing.T, mode string) (repo, out string, env []string) {
 		t.Helper()

@@ -42,6 +42,7 @@ func severityStep(t *testing.T, step string) string {
 }
 
 func TestFindingsCarryASeverity(t *testing.T) {
+	t.Parallel()
 	t.Run("T-054 AC-5: the judge-tests, ship and build briefs and the sf-ac-reviewer agent say every finding line carries one severity, Important, Nit or Pre-existing, and the tests judge fails exactly when an Important finding stands", func(t *testing.T) {
 		texts := map[string]string{}
 		for _, step := range []string{"judge-tests", "ship", "build"} {

@@ -36,6 +36,7 @@ func staleRepo(t *testing.T, status string) *repo {
 }
 
 func TestStaleBranch(t *testing.T) {
+	t.Parallel()
 	const judges = "judges: [questions, tests]\n"
 
 	t.Run("BUG-015 AC-1: with a forge and no pull request, a branch that forked before the base's done reads done, with a stale note naming it", func(t *testing.T) {

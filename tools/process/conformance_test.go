@@ -18,6 +18,7 @@ const root = "../.."
 
 // Every item parses, its id matches its file, and its fields are in range.
 func TestWorkItemsAreWellFormed(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(root, "docs/work-items")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -68,6 +69,7 @@ func TestWorkItemsAreWellFormed(t *testing.T) {
 // of a test: a t.Run or a Test function, not a comment (docs/process.md §2).
 // A criterion marked [tried] is a person's to accept, not a test's (T-037).
 func TestDoneItemsCriteriaAreNamedByTests(t *testing.T) {
+	t.Parallel()
 	for _, e := range unnamedCriteria(t, root) {
 		t.Error(e)
 	}
@@ -114,6 +116,7 @@ func unnamedCriteria(t *testing.T, dir string) []string {
 }
 
 func TestTriedCriteria(t *testing.T) {
+	t.Parallel()
 	t.Run("T-037 AC-1: a criterion marked [tried] needs no test name, an unmarked one still does", func(t *testing.T) {
 		if got := unnamedCriteria(t, "testdata/tried"); len(got) != 1 || !strings.Contains(got[0], `"T-2 AC-2"`) {
 			t.Fatalf("want only T-2 AC-2 unnamed (T-1's AC-2 is marked [tried]), got %q", got)
@@ -158,6 +161,7 @@ func testDeclarations(t *testing.T, dir string) []string {
 
 // Every decision is D-NNN.md with the heading and a status line.
 func TestDecisionsAreWellFormed(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(root, "docs/decisions")
 	entries, err := os.ReadDir(dir)
 	if err != nil {

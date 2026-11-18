@@ -92,6 +92,7 @@ func cliTable(t *testing.T, out string) (header []string, rows [][]string) {
 }
 
 func TestReadOnlyCommands(t *testing.T) {
+	t.Parallel()
 	dir, cfg := cliRepo(t, nil)
 
 	t.Run("T-002 AC-1: factory status --offline on a fixture with one claimed and one ready item prints one row, for the claimed item, with its state and next step; --all adds the ready one.", func(t *testing.T) {

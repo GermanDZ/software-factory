@@ -5,6 +5,7 @@ import "testing"
 func ip(n int) *int { return &n }
 
 func TestReworks(t *testing.T) {
+	t.Parallel()
 	t.Run("T-019 AC-2: a fix subject reworks the item it names as a whole segment; T-1 is not reworked by a fix naming T-15", func(t *testing.T) {
 		for _, c := range []struct {
 			subject string
@@ -31,6 +32,7 @@ func TestReworks(t *testing.T) {
 }
 
 func TestSum(t *testing.T) {
+	t.Parallel()
 	t.Run("T-019 AC-3: merged as opened counts rows with a pull request and none after it, over rows with one; reworked counts over all rows; each split by the tests verdict", func(t *testing.T) {
 		fix := []Fix{{SHA: "a", Subject: "fix: T-3"}}
 		rows := []Row{

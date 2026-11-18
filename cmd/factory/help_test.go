@@ -67,6 +67,7 @@ func (h *helpFix) untouched(t *testing.T) {
 }
 
 func TestHelpFlags(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 
 	t.Run("BUG-014 AC-1: factory file with -h, -help or --help prints file's usage, exits 0, and starts no session, writes no run log and pushes no branch", func(t *testing.T) {

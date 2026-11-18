@@ -35,6 +35,7 @@ func readDoc(t *testing.T, rel string) string {
 func named(doc, name string) bool { return strings.Contains(doc, "`"+name+"`") }
 
 func TestDevelopmentViewNamesEveryPackage(t *testing.T) {
+	t.Parallel()
 	t.Run("T-015 AC-1: every Go package is in the development view's package map", func(t *testing.T) {
 		view := readDoc(t, "docs/architecture/development-view.md")
 		pkgs := map[string]bool{}
@@ -93,6 +94,7 @@ func yamlFields(v any) []string {
 }
 
 func TestLogicalViewNamesTheModel(t *testing.T) {
+	t.Parallel()
 	t.Run("T-015 AC-2: every state, step, skill, adapter field and work-item field is in the logical view", func(t *testing.T) {
 		view := readDoc(t, "docs/architecture/logical-view.md")
 		check := func(kind, name string) {
@@ -130,6 +132,7 @@ func TestLogicalViewNamesTheModel(t *testing.T) {
 var citedTest = regexp.MustCompile("(?m)^- `([^`]+_test\\.go)` `(Test\\w+)`(?: \"(.*)\")?\\s*$")
 
 func TestScenariosQuoteRealTests(t *testing.T) {
+	t.Parallel()
 	t.Run("T-015 AC-3: every test a scenario quotes exists in the file it names", func(t *testing.T) {
 		cites, problems := citationProblems(root, scenarioDocs(t, root))
 		if cites == 0 {
@@ -146,6 +149,7 @@ func TestScenariosQuoteRealTests(t *testing.T) {
 var mdLink = regexp.MustCompile(`\]\(([^)#\s]*)(?:#([^)\s]*))?\)`)
 
 func TestDocLinksResolve(t *testing.T) {
+	t.Parallel()
 	t.Run("T-015 AC-4: links from the architecture views and the docs lead to files that exist", func(t *testing.T) {
 		var files []string
 		scenarios, err := scenarioFiles(root)

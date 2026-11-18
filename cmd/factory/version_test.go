@@ -91,6 +91,7 @@ func verRun(t *testing.T, bin string) string {
 }
 
 func TestVersion(t *testing.T) {
+	t.Parallel()
 	t.Run("T-005 AC-1: factory version prints the ldflags version, else the module version, else dev", func(t *testing.T) {
 		mod := verModule(t)
 		t.Run("ldflags win over the module version", func(t *testing.T) {

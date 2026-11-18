@@ -265,6 +265,7 @@ func TestTheResultIsReadWhateverTheStatusFieldHolds(t *testing.T) {
 }
 
 func TestAnAPIErrorNamesItself(t *testing.T) {
+	t.Parallel()
 	if got := (&APIError{Status: 429}).Error(); !strings.Contains(got, "429") {
 		t.Errorf("an APIError with no Err reads %q", got)
 	}

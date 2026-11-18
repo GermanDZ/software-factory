@@ -195,6 +195,7 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 }
 
 func TestMergeSelfPicksAJudgedDecision(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-6: factory run's pick takes a judged decision under merge self and skips it under merge owner", func(t *testing.T) {
 		_, dir := bugRepo(t)
 		sh(t, dir, "git", "switch", "-q", "-c", "fix/BUG-1-x") // BUG-1 out of the way: claimed, not ready

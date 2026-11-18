@@ -18,6 +18,7 @@ var triedOnBranch = map[string]string{
 }
 
 func TestTried(t *testing.T) {
+	t.Parallel()
 	t.Run("T-037 AC-1: an item whose only unnamed criterion is marked [tried] reads built, and the same item unmarked reads building", func(t *testing.T) {
 		for _, c := range []struct {
 			item, want string
@@ -78,6 +79,7 @@ func TestTried(t *testing.T) {
 }
 
 func TestTriedBrief(t *testing.T) {
+	t.Parallel()
 	t.Run("T-037 AC-4: the tests judge's brief lists a marked criterion as left to a person and not among the criteria to refute", func(t *testing.T) {
 		w, _ := shipEvidenceRepo(t, "commands:\n  test: sh {paths}\n", triedOnBranch)
 		out, errs, code := shipRun(t, w, nil, "--offline", "brief", "T-1", "--step", "judge-tests")
@@ -127,6 +129,7 @@ func tryRecord(t *testing.T, dir, body string) {
 }
 
 func TestTryQueue(t *testing.T) {
+	t.Parallel()
 	bin := plugBuild(t)
 	const line = "AC-2 [tried] drive it and say it feels right"
 

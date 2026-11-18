@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorktreesPattern(t *testing.T) {
+	t.Parallel()
 	t.Run("T-053 AC-1: with session.worktrees ../<repo>-{id}, claim makes the item's worktree there, and done and gate find it", func(t *testing.T) {
 		w, _ := claimRepo(t, "commands: {gate: \"true\"}\nsession: {worktrees: \"../w-{id}\"}\n", map[string]string{
 			"T-1": claimItem("T-1", "A sibling worktree", "pending", "feature"),

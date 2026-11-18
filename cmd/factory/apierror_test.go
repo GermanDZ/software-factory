@@ -9,6 +9,7 @@ import (
 )
 
 func TestAStepTheAPIRefused(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-012 AC-3: factory step on a session that exits non-zero with an api_error_status runs one attempt, logs it stuck naming the API error, and exits non-zero saying the API refused the session", func(t *testing.T) {
 		repo := plugRepo(t)
 		plugGit(t, repo, "config", "user.name", "t")

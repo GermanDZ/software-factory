@@ -46,6 +46,7 @@ func itemsRepo(t *testing.T) string {
 }
 
 func TestParse(t *testing.T) {
+	t.Parallel()
 	t.Run("T-001 AC-2: an item with no frontmatter, or with frontmatter not closed, is rejected naming the file", func(t *testing.T) {
 		bad := map[string]string{
 			"T-1": "# T-1\n\nno frontmatter here\n",
@@ -115,6 +116,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestCriteria(t *testing.T) {
+	t.Parallel()
 	t.Run("an acceptance line without AC-n is ignored, and AC-10 is not AC-1", func(t *testing.T) {
 		it := Item{Acceptance: []string{
 			"AC-1 the first",
@@ -134,6 +136,7 @@ func TestCriteria(t *testing.T) {
 }
 
 func TestSort(t *testing.T) {
+	t.Parallel()
 	ids := func(list []Item) []string {
 		var out []string
 		for _, it := range list {
@@ -193,6 +196,7 @@ func TestSort(t *testing.T) {
 }
 
 func TestLoadRef(t *testing.T) {
+	t.Parallel()
 	t.Run("T-001 AC-4: LoadRef reads an item as the ref holds it while the working tree holds another version", func(t *testing.T) {
 		work := itemsRepo(t)
 		dir := filepath.Join(work, "docs/work-items")
