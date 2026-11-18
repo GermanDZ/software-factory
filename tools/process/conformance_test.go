@@ -66,15 +66,26 @@ func TestWorkItemsAreWellFormed(t *testing.T) {
 
 // Every AC-n of a done item is named, with the item's id, in the declaration
 // of a test: a t.Run or a Test function, not a comment (docs/process.md §2).
+// A criterion marked [tried] is a person's to accept, not a test's (T-037).
 func TestDoneItemsCriteriaAreNamedByTests(t *testing.T) {
-	its, broken, err := items.Load(filepath.Join(root, "docs/work-items"))
+	for _, e := range unnamedCriteria(t, root) {
+		t.Error(e)
+	}
+}
+
+// unnamedCriteria checks the done items under dir/docs/work-items against
+// the test declarations under dir, and says what is not named.
+func unnamedCriteria(t *testing.T, dir string) []string {
+	t.Helper()
+	its, broken, err := items.Load(filepath.Join(dir, "docs/work-items"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	var out []string
 	for _, err := range broken {
-		t.Error(err) // TestWorkItemsAreWellFormed names it too
+		out = append(out, err.Error()) // TestWorkItemsAreWellFormed names it too
 	}
-	decls := testDeclarations(t)
+	decls := testDeclarations(t, dir)
 	ids := make([]string, 0, len(its))
 	for id := range its {
 		ids = append(ids, id)
@@ -85,7 +96,7 @@ func TestDoneItemsCriteriaAreNamedByTests(t *testing.T) {
 		if it.Status != "done" {
 			continue
 		}
-		for _, ac := range it.Criteria() {
+		for _, ac := range it.Untried() {
 			re := regexp.MustCompile(regexp.QuoteMeta(id+" "+ac) + `([^0-9]|$)`)
 			found := false
 			for _, d := range decls {
@@ -95,23 +106,32 @@ func TestDoneItemsCriteriaAreNamedByTests(t *testing.T) {
 				}
 			}
 			if !found {
-				t.Errorf("%s is done but no test declaration names %q", id, id+" "+ac)
+				out = append(out, id+" is done but no test declaration names \""+id+" "+ac+"\"")
 			}
 		}
 	}
+	return out
+}
+
+func TestTriedCriteria(t *testing.T) {
+	t.Run("T-037 AC-1: a criterion marked [tried] needs no test name, an unmarked one still does", func(t *testing.T) {
+		if got := unnamedCriteria(t, "testdata/tried"); len(got) != 1 || !strings.Contains(got[0], `"T-2 AC-2"`) {
+			t.Fatalf("want only T-2 AC-2 unnamed (T-1's AC-2 is marked [tried]), got %q", got)
+		}
+	})
 }
 
 // testDeclarations collects every t.Run and Test function line in the
 // repository's _test.go files.
-func testDeclarations(t *testing.T) []string {
+func testDeclarations(t *testing.T, dir string) []string {
 	t.Helper()
 	var out []string
 	declRe := regexp.MustCompile(`^\s*(t\.Run\(|func Test)`)
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "bin" || d.Name() == "dist") {
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "bin" || d.Name() == "dist" || (d.Name() == "testdata" && path != dir)) {
 			return filepath.SkipDir
 		}
 		if d.IsDir() || !strings.HasSuffix(d.Name(), "_test.go") {

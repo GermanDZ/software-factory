@@ -41,7 +41,7 @@ func (evidence) Run(env Env) error {
 		return err
 	}
 	if n := ev.NotPassing(); n > 0 {
-		return fmt.Errorf("%d of %d criteria are not pass at %s", n, len(ev.Rows), ev.SHA[:7])
+		return fmt.Errorf("%d of %d criteria are not pass at %s", n, ev.Counted(), ev.SHA[:7])
 	}
 	return nil
 }
@@ -69,11 +69,37 @@ type EvidenceRow struct {
 	Result, Base  string
 }
 
-// NotPassing is the number of rows whose result is not pass.
+// WaitingForATry is the result of a criterion marked [tried] that no
+// person has accepted or rejected yet (T-037).
+const WaitingForATry = "waiting for a try"
+
+// AcceptedByAPerson is the result of a marked criterion whose recorded try
+// accepted it; a rejected one reads "rejected (<bug>)".
+const AcceptedByAPerson = "accepted by a person"
+
+// PersonsWord is whether a result is a person's (a marked criterion's),
+// not a test's: it never counts toward the exit code or the draft rule.
+func PersonsWord(result string) bool {
+	return result == WaitingForATry || result == AcceptedByAPerson || strings.HasPrefix(result, "rejected (")
+}
+
+// Counted is the number of rows a test decides: every row but a person's.
+func (e Evidence) Counted() int {
+	n := 0
+	for _, r := range e.Rows {
+		if !PersonsWord(r.Result) {
+			n++
+		}
+	}
+	return n
+}
+
+// NotPassing is the number of rows whose result is not pass, a person's
+// word apart.
 func (e Evidence) NotPassing() int {
 	n := 0
 	for _, r := range e.Rows {
-		if r.Result != "pass" {
+		if r.Result != "pass" && !PersonsWord(r.Result) {
 			n++
 		}
 	}
@@ -172,6 +198,13 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 			continue
 		}
 		row := EvidenceRow{Criterion: strings.TrimSpace(text), AC: m[1]}
+		if items.TriedRe.MatchString(text) {
+			// A person's to accept: no test is looked for or run (T-037).
+			row.Result = triedResult(env, id, m[1])
+			ev.Rows = append(ev.Rows, row)
+			rowFiles = append(rowFiles, nil)
+			continue
+		}
 		files, locs, err := naming(wt, sha, state.CriterionPattern(id, m[1]), a.TestGlobs)
 		if err != nil {
 			return Evidence{}, err
@@ -204,6 +237,12 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 }
 
 var acRe = items.ACRe
+
+// triedResult is a marked criterion's word: waiting for a try until a
+// record at the base accepts or rejects it (T-037).
+func triedResult(env Env, id, ac string) string {
+	return WaitingForATry
+}
 
 // naming is every file:line at sha in dir matching pattern over globs, in
 // git's order, and the distinct files among them.

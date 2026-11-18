@@ -83,10 +83,11 @@ Write each action outside the repository you find (a deploy, a secret to fetch, 
 - an owner question in the item's `## Notes` (`- Owner question: …`), when an item cannot be done or accepted without it; a secret the checkout lacks is always such a question. The spec judge keeps it for the owner judge, which passes it to a person when it is irreversible or outside the repository.
 - a `proposed` decision, when it is a call about how the repository works (who deploys, which contract holds); the owner judge accepts or supersedes it.
 
-A criterion a person accepts by trying the work is not an `AC-n`, since every
-`AC-n` must be named by a test: write it in the item's `## Notes` under
-"Accepted by a person:", with an owner question, so the item waits for that
-person rather than reading done.
+A criterion a person accepts by trying the work (as a repository accepts its
+work "by driving" it) is written `AC-n [tried] <how to try it>` in the
+item's acceptance list (D-085, D-087): no test names it, the item ships with
+it open, and it waits in the person's queue after the merge until a person
+accepts or rejects it. Never put it in `## Notes` with an owner question.
 
 ## 4. Push and open the pull request
 

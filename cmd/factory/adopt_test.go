@@ -160,7 +160,7 @@ var adoptBriefLines = []string{
 	"a deploy, a secret to fetch, a sibling repository's contract",
 	"an owner question in the item's `## Notes`",
 	"a `proposed` decision",
-	"Accepted by a person:",
+	"`AC-n [tried] <how to try it>`", // D-087 superseded D-082 §3's "Accepted by a person:"
 }
 
 func TestAdoptBrief(t *testing.T) {

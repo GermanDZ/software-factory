@@ -78,7 +78,7 @@ func (pr) Run(env Env) error {
 	}
 	var mine []string
 	for _, r := range ev.Rows {
-		if r.Result != "pass" {
+		if r.Result != "pass" && r.Result != AcceptedByAPerson {
 			mine = append(mine, fmt.Sprintf("- %s: %s", cell(r.Criterion), r.Result))
 		}
 	}

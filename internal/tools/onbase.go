@@ -52,7 +52,7 @@ func fillBase(env Env, wt, sha string, ev *Evidence, files [][]string) {
 	// A row the head could not run keeps its own word.
 	runnable := false
 	for i, r := range ev.Rows {
-		if r.Result == "none" || strings.HasPrefix(r.Result, "not run") {
+		if r.Result == "none" || strings.HasPrefix(r.Result, "not run") || PersonsWord(r.Result) {
 			ev.Rows[i].Base = r.Result
 		} else {
 			runnable = true

@@ -95,14 +95,17 @@ func Skills() []string {
 
 // State is one item's derived state and the evidence for it.
 type State struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	State    Name     `json:"state"`
-	Next     string   `json:"next,omitempty"`
-	Branch   string   `json:"branch,omitempty"`
-	PR       string   `json:"pr,omitempty"`
-	Missing  []string `json:"missing,omitempty"` // criteria no test names yet
-	Waiting  []string `json:"waiting,omitempty"` // dependencies not done
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	State   Name     `json:"state"`
+	Next    string   `json:"next,omitempty"`
+	Branch  string   `json:"branch,omitempty"`
+	PR      string   `json:"pr,omitempty"`
+	Missing []string `json:"missing,omitempty"` // criteria no test names yet
+	Waiting []string `json:"waiting,omitempty"` // dependencies not done
+	// Tried are the criteria marked [tried]: a person's, never a test's,
+	// so never Missing (T-037).
+	Tried    []string `json:"tried,omitempty"`
 	Notes    []string `json:"notes,omitempty"`
 	Priority string   `json:"priority,omitempty"`
 	// GateBehind is how many of the base's commits the gate record's sha
@@ -597,7 +600,8 @@ func (e *Engine) Of(id string) (s State, err error) {
 	}
 	plan := e.exists(planRef, planPath)
 	work := e.hasWork(ref)
-	s.Missing = e.missing(ref, id, criteria)
+	s.Missing = e.missing(ref, id, it.Untried())
+	s.Tried = it.Tried()
 	switch {
 	case open && !work:
 		s.State = Filing
