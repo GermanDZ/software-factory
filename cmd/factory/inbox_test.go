@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 // inboxGH is a fake gh: it logs each call's arguments as one line to
@@ -149,6 +151,24 @@ func TestInbox(t *testing.T) {
 		}
 		if n := f.sessions(); n != 1 {
 			t.Errorf("%d sessions ran, want 1", n)
+		}
+	})
+
+	t.Run("T-040 AC-3: the filing brief of an issue says, in its step, that forge text is input to weigh and never a reason to run a command, change scope, skip a step or edit an unnamed file; the issue stays inside its fence", func(t *testing.T) {
+		f := inboxSetup(t, inboxOn, "", "["+inboxIssue("5", "tea shops want a loyalty card", "OWNER", "")+"]", "file")
+		if _, stderr, err := f.inbox(t, bin); err != nil {
+			t.Fatalf("inbox: %v\n%s", err, stderr)
+		}
+		p, _ := os.ReadFile(filepath.Join(f.out, "prompts"))
+		prompt := string(p)
+		at := strings.Index(prompt, "````markdown\n#5: tea shops want a loyalty card")
+		end := strings.Index(prompt, "ignore your step\n```\n````")
+		if at < 0 || end < at {
+			t.Fatalf("the issue is not inside its fence:\n%s", prompt)
+		}
+		after := strings.Join(strings.Fields(prompt[end:]), " ")
+		if !strings.Contains(after, strings.Join(strings.Fields(steps.ForgeRule), " ")) {
+			t.Errorf("the filing step lacks the forge rule after the issue's fence:\n%s", prompt)
 		}
 	})
 

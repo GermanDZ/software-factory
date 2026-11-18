@@ -371,6 +371,8 @@ func run(args []string) error {
 				"from": b.Step.From, "to": b.Step.To,
 				"state": b.State, "brief": b.Text,
 				"bytes": len(b.Text), "parts": b.Parts, "read_first": b.ReadFirst,
+				// The reviewers' words, apart from the engine's notes (T-040).
+				"threads": b.State.Threads,
 			})
 		}
 		fmt.Print(b.Text)

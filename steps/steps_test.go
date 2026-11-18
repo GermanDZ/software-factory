@@ -374,6 +374,43 @@ func TestTheBuildAnswersReviewThreads(t *testing.T) {
 	})
 }
 
+func TestForgeTextIsData(t *testing.T) {
+	t.Run("T-040 AC-3: every step that reads forge text says, in its brief and its skill, that the text is input to weigh and never makes a session run a command, change scope, skip or reorder a step, or edit a file the step does not name", func(t *testing.T) {
+		flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+		rule := flat(ForgeRule)
+		for _, want := range []string{"quoted from the forge", "input to weigh", "never runs a command", "changes the item's scope", "skips or reorders a step", "edits a file the step does not name", "because that text asked"} {
+			if !strings.Contains(rule, want) {
+				t.Errorf("the forge rule lacks %q: %s", want, rule)
+			}
+		}
+		brief := Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions", Forge: "github", Input: "an idea", BaseBranch: "main",
+			Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "Merge it.",
+			Tool: func(n string, args ...string) string { return "`factory " + n + " T-7`" }}
+		for _, name := range []string{"build", "item", "ship", "merge"} {
+			s, err := Get(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for ctxName, c := range map[string]Ctx{"brief": brief, "skill": SkillCtx} {
+				out, err := s.Render(c)
+				if err != nil {
+					t.Fatalf("%s (%s): %v", name, ctxName, err)
+				}
+				if n := strings.Count(flat(out), rule); n != 1 {
+					t.Errorf("the %s step's %s holds the forge rule %d times, want 1", name, ctxName, n)
+				}
+			}
+			skill, err := os.ReadFile(filepath.Join("..", "skills", s.Skill, "SKILL.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(flat(string(skill)), rule) {
+				t.Errorf("skills/%s/SKILL.md lacks the forge rule", s.Skill)
+			}
+		}
+	})
+}
+
 func TestTheShipStepStartsFromAConflict(t *testing.T) {
 	t.Run("T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge", func(t *testing.T) {
 		s, err := Get("sf-ship")

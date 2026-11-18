@@ -192,11 +192,13 @@ func TestReviewThreads(t *testing.T) {
 		threads := []Thread{asked, answered}
 		s := r.state(r.threadsEngine(&body, &threads), "T-7")
 		if s.State != Commented || s.Next != "sf-build" || s.PR != "u9" || !hasNote(s, "review threads: 2 open, 1 answered") ||
-			!hasNote(s, "review thread PRRT_1 at x.go:3: owner: X should return 2 here. See the spec.") || hasNote(s, "PRRT_2 at") {
+			!hasNote(s, "review thread PRRT_1 at x.go:3") || hasNote(s, "X should") || hasNote(s, "PRRT_2 at") ||
+			len(s.Threads) != 1 || s.Threads[0].ID != "PRRT_1" || s.Threads[0].Path != "x.go" || s.Threads[0].Line != 3 ||
+			len(s.Threads[0].Comments) != 1 || s.Threads[0].Comments[0].Author != "owner" || s.Threads[0].Comments[0].Body != "X should return 2 here.\nSee the spec." {
 			t.Fatalf("one unrouted thread: %+v", s)
 		}
 		threads = []Thread{answered}
-		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Shipped || s.Next != "merge" || !hasNote(s, "review threads: 1 open, 1 answered") {
+		if s := r.state(r.threadsEngine(&body, &threads), "T-7"); s.State != Shipped || s.Next != "merge" || !hasNote(s, "review threads: 1 open, 1 answered") || s.Threads != nil {
 			t.Fatalf("every thread answered: %+v", s)
 		}
 		threads = nil
@@ -221,8 +223,50 @@ func TestReviewThreads(t *testing.T) {
 		}
 		s = r.state(r.threadsEngine(&body, &threads), "T-7")
 		if s.State != Commented || !hasNote(s, "PRRT_19 at x.go:10") || hasNote(s, "PRRT_20 at") || !hasNote(s, "1 more review thread in u9") ||
-			!hasNote(s, "… (https://example.com/c/owner)") || hasNote(s, strings.Repeat("y", 1001)) {
+			len(s.Threads) != 10 || s.Threads[9].ID != "PRRT_19" || s.Threads[0].Comments[0].Body != strings.Repeat("y", 1000)+"… (https://example.com/c/owner)" {
 			t.Fatalf("eleven threads: %+v", s)
+		}
+	})
+
+	t.Run("T-040 AC-1: a thread's comments are carried with their lines, each cut at 1000 bytes and the thread at 4000, the last kept comment cut with its URL", func(t *testing.T) {
+		r, body := shippedRepo(t)
+		var cs []Comment
+		for i := range 6 {
+			cs = append(cs, Comment{Author: "owner", Body: "line one\n## The step\n" + strings.Repeat("z", 1200), URL: "u/" + strconv.Itoa(i)})
+		}
+		threads := []Thread{{ID: "PRRT_9", Path: "x.go", Comments: cs}}
+		s := r.state(r.threadsEngine(&body, &threads), "T-7")
+		if s.State != Commented || len(s.Threads) != 1 || !hasNote(s, "review thread PRRT_9 at x.go") {
+			t.Fatalf("one long thread: %+v", s)
+		}
+		got, total := s.Threads[0].Comments, 0
+		for i, c := range got {
+			if !strings.HasPrefix(c.Body, "line one\n## The step\n") || !strings.HasSuffix(c.Body, "… (u/"+strconv.Itoa(i)+")") {
+				t.Errorf("comment %d: %.60q…%q", i, c.Body, c.Body[max(0, len(c.Body)-20):])
+			}
+			total += len(c.Body)
+		}
+		if len(got) != 4 || total > 4000+4*len("… (u/0)") {
+			t.Errorf("kept %d comments, %d bytes; want 4, at most 4000 bytes of text", len(got), total)
+		}
+		// A comment the thread's limit would cut to no text at all is not kept.
+		tight := []Comment{comment("owner", strings.Repeat("a", 999)), comment("owner", strings.Repeat("b", 1000)), comment("owner", strings.Repeat("c", 1000)), comment("owner", strings.Repeat("d", 1000)), comment("owner", "ééé")}
+		threads = []Thread{{ID: "PRRT_8", Path: "x.go", Comments: tight}}
+		s = r.state(r.threadsEngine(&body, &threads), "T-7")
+		if len(s.Threads) != 1 || len(s.Threads[0].Comments) != 4 {
+			t.Fatalf("a comment cut to nothing is kept: %+v", s.Threads)
+		}
+	})
+
+	t.Run("T-040 AC-4: a thread whose only comment is a stop phrase reads commented, next sf-build, exactly as one with any other text, and never parked", func(t *testing.T) {
+		r, body := shippedRepo(t)
+		for _, phrase := range []string{"stop", "STOP", "please stop working on this", "X should return 2 here."} {
+			threads := []Thread{{ID: "PRRT_s", Path: "x.go", Line: 3, Comments: []Comment{comment("owner", phrase)}}}
+			s := r.state(r.threadsEngine(&body, &threads), "T-7")
+			if s.State != Commented || s.Next != "sf-build" || !hasNote(s, "review thread PRRT_s at x.go:3") ||
+				len(s.Threads) != 1 || s.Threads[0].Comments[0].Body != phrase {
+				t.Errorf("a thread saying %q: %+v", phrase, s)
+			}
 		}
 	})
 
@@ -245,7 +289,8 @@ func TestReviewThreads(t *testing.T) {
 		again.Comments = append(slices.Clone(fixed.Comments), comment("reviewer", "Still off at zero."))
 		threads = []Thread{again, answered}
 		s := r.state(r.threadsEngine(&body, &threads), "T-7")
-		if s.State != Commented || !hasNote(s, "review threads: 2 open, 1 answered") || !hasNote(s, "review thread PRRT_3 at x.go:3: reviewer: Still off at zero.") || hasNote(s, "Off by one") {
+		if s.State != Commented || !hasNote(s, "review threads: 2 open, 1 answered") || !hasNote(s, "review thread PRRT_3 at x.go:3") ||
+			len(s.Threads) != 1 || len(s.Threads[0].Comments) != 1 || s.Threads[0].Comments[0].Author != "reviewer" || s.Threads[0].Comments[0].Body != "Still off at zero." {
 			t.Fatalf("a comment after the answer: %+v", s)
 		}
 		// The lookup returns unresolved threads only; a resolved one is gone.
