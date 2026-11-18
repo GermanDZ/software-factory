@@ -57,7 +57,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 | Cost per shipped feature item | known, and falling release over release | `cost_usd` summed per item in the run log, on the pinned benchmark (T-016) |
 | Process copies in adopting repositories | zero `sf-*` skills under a repository's `.claude/skills` | a listing of kaze-webapp and studiolo |
 | Time for the owner to learn what is in flight | one command, under 10 seconds for a repository of 200 items | `time factory status` |
-| Repositories running on the factory | this one, then kaze-webapp and studiolo | each repository's adapter and its adoption decision |
+| Repositories running on the factory | this one, then kaze-webapp, studiolo and bugbunny-sim; bugbunny-sim is the first adopted with `factory adopt`, which a person starts (D-084) | each repository's adapter and its adoption decision |
 
 Steps that reach their target state on the first attempt (at least 4 in 5, `outcome` and `attempt` in `.git/factory/runs.jsonl`) stays as a number about the harness. It is not a measure of success: the first benchmark met it with every retry a bookkeeping miss (D-019).
 
