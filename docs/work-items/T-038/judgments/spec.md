@@ -1,19 +1,17 @@
 ---
 judge: spec
 verdict: fail
-sha: 5903fe12d4629c23b9147a2822b4683f19922207
+sha: 4cc2de17611b8d8414a2e982b4ee38616ccdbf3c
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | yes | AC-1 is a line of `docs/vision.md` a test here reads |
-| 2 one session's worth | yes | one vision row, as a chore |
-| 3 scope in and out | no | title; Scope "Also here, when the person-started run…" |
-| 4 no open call | no | Notes "Draft decision … a person starts `factory adopt`"; Scope second bullet; Notes "Later item" |
-| 5 within the vision | yes | D-084 §1 adds bugbunny-sim to the measure; the row stays a target |
+| 1 testable from outside | no | AC-2 (AC-1 holds: a line of `docs/vision.md` a test here reads) |
+| 2 one session's worth | yes | one vision row and one filed item file |
+| 3 scope in and out | yes | Scope's two "Here" bullets and its "Not in scope" list; the title now says what this item delivers |
+| 4 no open call | yes | Notes "Answered (finding 4, done condition)": T-038 ends with the row and the filed item; the run and any `fix(adopt)` are the pilot item's, drafted in Notes |
+| 5 within the vision | yes | D-084 §1 (accepted) makes the measure change; the row stays a target until bugbunny-sim's adapter and adoption decision exist |
 
 ## Findings
 
-- 4 no open call, Notes "Draft decision (agent's choice): a person starts `factory adopt`" with Scope's second bullet and Notes "Later item": the item leaves open when it is done. The draft decision says the item "waits as needs-person meanwhile" and Scope takes in `steps/adopt.md` fixes "when the person-started run shows the adopt step wrong", so T-038 would stay open across the person's `factory adopt` run; yet the pilot item, which holds that run's outcomes (its AC-1 is the adoption pull request), is `depends_on: [T-038]`, so it cannot start until T-038 is done, and no adopt run happens while T-038 is open. Also `needs-person` is reached only by an owner judge's `person` verdict (docs/design.md, state table), so a chore's build cannot make the item wait there. A build or ship session would reopen the call. Smallest rewrite: say T-038 is done once the vision row (and the pilot record's template, if kept) ships; move "a person starts `factory adopt`, then `factory run`" and any `fix(adopt)` commits to the pilot item's Notes; drop "the item waits as needs-person meanwhile" from T-038.
-- 3 scope in and out, title: the title still promises "adopted by factory adopt, with one GPX import item taken from ready to merged by factory run there", which Scope now puts outside this item (in the later pilot item); docs/process.md §1 has the title say what changes for whom. Smallest rewrite: retitle to what this item delivers, e.g. "The vision names bugbunny-sim as the first `factory adopt` target (D-084), and the pilot run to adopt it and merge one GPX import item is filed", and keep the adoption-and-run wording for the pilot item's title.
-- 3 scope in and out, Notes "The build session of this item prepares and checks only (the vision row, any `steps/adopt.md` fix, the pilot record's template)": the pilot record's template and filing the pilot item are work the build does that neither Scope nor a criterion names. Smallest rewrite: list both in Scope's "Here" bullets (filing the pilot item through `factory new item` with the criteria in Notes, and, if kept, `docs/work-items/T-038/pilot.md`'s headings), or drop the template and leave the record's form to the pilot item.
+- 1 testable from outside, AC-2: the criterion names output `factory status --json` does not give. Its rows carry `id`, `title`, `state`, `next`, `waiting` and the like (`internal/state/state.go:100-124`), but no `depends_on` field, and `pending` is a frontmatter `status:`, not a derived state (`internal/state/state.go:30-46`; a pending item with an undone dependency reads `blocked`, and once T-038 is done it reads `ready` or `unready` with no dependency shown at all). So no test can check "pending" or "`depends_on` is `[T-038]`" in that output, and what it can check changes when T-038 merges. Smallest rewrite: state it on the file the build commits, e.g. "AC-2 a new item file under `docs/work-items/`, added by a `docs(T-038)` commit, reads `status: pending`, `kind: chore`, `milestone: M2`, `depends_on: [T-038]`, a title naming adopting bugbunny-sim with `factory adopt` and merging one GPX import item with `factory run`, and the criteria listed in Notes \"Pilot item\"; `factory status --json` on the branch lists it with no parse error"; or, if the status output is kept, "lists it as `blocked` with `waiting: [\"T-038\"]`" (true only while T-038 is open, which the test on the branch is).
