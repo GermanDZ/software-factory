@@ -863,7 +863,7 @@ func (r *Runner) Inception(input string) error {
 	// The session holds no credentials (T-041): the runner pushes what it
 	// committed to the base, before the check reads origin.
 	r.toolFunc(&entry, "push", func(io.Writer) error {
-		_, err := gitOut(r.Root, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+		_, err := gitOut(r.Root, "-c", "core.hooksPath=/dev/null", "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/"+branch)
 		return err
 	})
 	// The check: an adapter on the base, and items the engine can read.
