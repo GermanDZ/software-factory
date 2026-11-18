@@ -1222,7 +1222,7 @@ const mergeDenied = "Bash(gh pr merge:*)"
 var lockedOut = []string{"Bash(git push:*)", "Bash(gh:*)", "Bash(git -c:*)"}
 
 // credentialVars are left out of a locked session's environment.
-var credentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK"}
+var credentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS"}
 
 // lockedEnv is the operator's environment without the forge and SSH
 // credentials, with gh pointed at an empty config, no terminal prompt, and

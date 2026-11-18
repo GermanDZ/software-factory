@@ -126,7 +126,7 @@ func TestBrief(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"the runner runs `gate`", "`evidence`", "`pr`", "`make check`", "sf-ac-reviewer", "/code-review", "ship-notes.md", "## Not checked", "The owner merges."} {
+			for _, want := range []string{"the runner runs `gate`", "it runs the evidence", "`pr`", "`make check`", "sf-ac-reviewer", "/code-review", "ship-notes.md", "## Not checked", "The owner merges."} {
 				if !strings.Contains(b.Text, want) {
 					t.Errorf("the %s ship brief lacks %q:\n%s", forge, want, b.Text)
 				}

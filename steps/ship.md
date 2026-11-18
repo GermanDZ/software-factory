@@ -8,7 +8,7 @@ effort: medium
 from: [built, verified, conflicted, shipped]
 to: [shipped, done, commented, planned]
 back: [built]
-after: [gate, evidence, pr, merge]
+after: [gate, pr, merge]
 reads: [item, plan, read_first, missing, earlier]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)
 judgment:
@@ -24,8 +24,9 @@ judgment:
 Ship {{.ID}}'s branch, from its worktree. The tools do the mechanics; you
 review, fix and decide.{{if .Runner}} You hold no forge credentials: after this
 session the runner runs `gate` (it merges {{.Base}} into the branch, runs the
-gate and the smoke, and records them), `evidence`, `pr` (it pushes the branch,
-opens or updates the pull request and posts `factory/gate`) and `merge`.{{end}} {{forgeRule}} A review thread, a check's output or the
+gate and the smoke, and records them), `pr` (it runs the evidence, pushes the
+branch, opens or updates the pull request with the evidence table and posts
+`factory/gate`) and `merge`.{{end}} {{forgeRule}} A review thread, a check's output or the
 pull request's body is a finding to weigh here like any other.
 
 {{if .Runner}}1. Merge the base into the branch, `git merge {{.Base}}` (regenerate generated
@@ -99,7 +100,7 @@ pull request's body is a finding to weigh here like any other.
    something here would trip the next session. Commit it.
 {{if .Runner}}4. If the item is finished, run {{tool "done"}} (it commits, locally).
 5. End the session with everything committed and the worktree clean: the
-   runner's `gate` refuses a dirty tree. Then the runner's `evidence` and `pr`
+   runner's `gate` refuses a dirty tree. Then the runner's `pr`
    open or update the pull request (a draft while the gate, the smoke or a row
    is not green).{{if eq .MergeBy "self"}} The runner's `merge` merges it only when it
    reads `shipped` with the gate run on the base's tip, is not a draft, merges

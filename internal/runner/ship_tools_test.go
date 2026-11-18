@@ -87,7 +87,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 		if !strings.Contains(gh, "statuses/"+strings.TrimSpace(string(head))+" -f state=success -f context=factory/gate") {
 			t.Errorf("no factory/gate success at the pushed head %s:\n%s", head, gh)
 		}
-		if got := strings.Join(toolNames(e), ","); !strings.HasPrefix(got, "gate ok,evidence ok,pr ok") {
+		if got := strings.Join(toolNames(e), ","); !strings.HasPrefix(got, "gate ok,pr ok") {
 			t.Errorf("tools %s, want gate, evidence and pr ok (error %q)", got, e.Error)
 		}
 	})
