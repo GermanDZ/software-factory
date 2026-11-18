@@ -93,12 +93,12 @@ func (mergeTool) Run(env Env) error {
 		if strings.TrimSpace(string(head)) != pr.HeadRefOid {
 			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, ref)
 		}
-		names, err := git(env.Root, "diff", "--name-only", e.Adapter.Base+"..."+ref)
+		names, err := git(env.Root, "diff", "--no-renames", "--name-only", "-z", e.Adapter.Base+"..."+ref)
 		if err != nil {
 			return err
 		}
-		for _, f := range strings.Fields(string(names)) {
-			if !strings.HasPrefix(f, dir) {
+		for _, f := range strings.Split(strings.TrimRight(string(names), "\x00"), "\x00") {
+			if f != "" && !strings.HasPrefix(f, dir) {
 				return say("the branch changes %s, outside %s; not merged", f, dir)
 			}
 		}
