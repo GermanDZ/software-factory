@@ -1,5 +1,13 @@
 # BUG-018 ship notes
 
+## Summary
+
+Ship at a `verified` head: the tests judge passed 095d0bf with no findings, and no commit outside `docs/work-items` follows its verdict, so `/code-review` and the acceptance reviewer did not run. The gate (`make check`) and smoke passed at 5f94ce6 after merging the base.
+
+Test plan: `factory gate BUG-018` (`make check`, `make smoke`); `factory evidence BUG-018`.
+
+Gotchas: `make test` has no `-race`, so a runner race shows only when run by hand.
+
 ## Cause
 
 `Runner.runTools` (`internal/runner/runner.go:525` on `main`) gave a tool `Stdout: out` and `Stderr: io.MultiWriter(out, &stderr)`, two different writers over the same `r.Out`. `shell.Run` (`internal/tools/shell.go:26`, and `path.go:29` alike) hands them to `os/exec`, which copies each pipe in its own goroutine when the two differ, so both goroutines wrote `r.Out` at once.
