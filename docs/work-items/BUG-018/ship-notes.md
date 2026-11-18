@@ -13,3 +13,4 @@
 `grep -rn 'MultiWriter\|cmd.Stderr' internal cmd`: no other caller shares one writer through two different values. `tools.runShell` (`internal/tools/gate.go:108`) tees both streams into a `lockedBuffer` already, and its `env.Stdout`/`env.Stderr` are the runner's (now locked) or `factory gate`'s `os.Stdout`/`os.Stderr`; `evidence.go:204` and `onbase.go:91` pass the same value for both, so `os/exec` uses one pipe. Nothing else changed.
 
 ## Not checked
+- Nit: `make test` still runs without `-race`, so a later race in the package is caught only by whoever runs it by hand; adding it is out of this item's scope (the item's owner question, to be filed separately after T-059).
