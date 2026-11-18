@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,6 +93,116 @@ func TestTriedBrief(t *testing.T) {
 		// The build's brief does not carry the line: it is the judges'.
 		if out, _, _ := shipRun(t, w, nil, "--offline", "brief", "T-1", "--step", "build"); strings.Contains(out, "Left to a person's try") {
 			t.Errorf("the build brief lists the marked criterion")
+		}
+	})
+}
+
+// tryRepo is a clone whose base holds T-1 done with AC-2 marked [tried]
+// and T-2 pending, with a forge-less adapter.
+func tryRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
+	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
+	plugGit(t, root, "clone", "-q", up, dir)
+	plugGit(t, dir, "config", "user.name", "t")
+	plugGit(t, dir, "config", "user.email", "t@example.com")
+	plugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n")
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), strings.Replace(triedItem, "status: pending", "status: done", 1))
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-2.md"), "---\nid: T-2\ntitle: T-2\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n")
+	plugWrite(t, filepath.Join(dir, "a/one_test.go"), "# T-1 AC-1: x\n")
+	plugGit(t, dir, "add", "-A")
+	plugGit(t, dir, "commit", "-qm", "init")
+	plugGit(t, dir, "push", "-q", "origin", "main")
+	return dir
+}
+
+// tryRecord commits and pushes a record of T-1's AC-2 on the base.
+func tryRecord(t *testing.T, dir, body string) {
+	t.Helper()
+	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1/tried/AC-2.md"), body)
+	plugGit(t, dir, "add", "-A")
+	plugGit(t, dir, "commit", "-qm", "tried")
+	plugGit(t, dir, "push", "-q", "origin", "main")
+}
+
+func TestTryQueue(t *testing.T) {
+	bin := plugBuild(t)
+	const line = "AC-2 [tried] drive it and say it feels right"
+
+	t.Run("T-037 AC-5: factory status and status --json list a try row for a merged item's open marked criterion, until a record on the base closes it", func(t *testing.T) {
+		repo := tryRepo(t)
+		env := plugEnv(t.TempDir(), t.TempDir())
+		out, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "status")
+		if err != nil {
+			t.Fatalf("status: %v\n%s", err, stderr)
+		}
+		var row string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "T-1 ") {
+				row = l
+			}
+		}
+		if f := strings.Fields(row); len(f) < 3 || f[1] != "try" || f[2] != "person" || !strings.Contains(row, "try: "+line) {
+			t.Fatalf("no try row for T-1:\n%s", out)
+		}
+		js, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "--json", "status")
+		if err != nil {
+			t.Fatalf("status --json: %v\n%s", err, stderr)
+		}
+		var rows []struct {
+			ID, Title, State, Next, Criterion string
+		}
+		if strings.HasPrefix(strings.TrimSpace(js), "{") {
+			js = "[" + js + "]" // one row prints as an object
+		}
+		if err := json.Unmarshal([]byte(js), &rows); err != nil {
+			t.Fatalf("%v:\n%s", err, js)
+		}
+		found := false
+		for _, r := range rows {
+			if r.ID == "T-1" {
+				found = r.State == "try" && r.Next == "person" && r.Criterion == line && r.Title == "Ship it"
+			}
+		}
+		if !found {
+			t.Errorf("status --json lacks T-1's try row:\n%s", js)
+		}
+		if out, _, _ := plugRun(t, bin, env, "--repo", repo, "--offline", "state", "T-1"); !strings.Contains(out, "done") {
+			t.Errorf("factory state T-1 no longer reads done:\n%s", out)
+		}
+		// A record that does not say accepted or rejected closes nothing.
+		tryRecord(t, repo, "---\nverdict: maybe\n---\n")
+		if out, _, _ := plugRun(t, bin, env, "--repo", repo, "--offline", "status"); !strings.Contains(out, "try: "+line) || !strings.Contains(out, "closes nothing") {
+			t.Errorf("a bad record closed the try:\n%s", out)
+		}
+		tryRecord(t, repo, "---\nverdict: accepted\nby: a person\ndate: 2026-11-18\n---\n\nfeels right\n")
+		if out, _, _ := plugRun(t, bin, env, "--repo", repo, "--offline", "status"); strings.Contains(out, "try:") {
+			t.Errorf("an accepted record left the try row:\n%s", out)
+		}
+	})
+
+	t.Run("T-037 AC-5: factory run starts no session for a try row", func(t *testing.T) {
+		repo := tryRepo(t)
+		fake, _ := plugFake(t)
+		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()))
+		if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "run", "--max", "2"); err != nil {
+			t.Fatalf("run: %v\n%s", err, stderr)
+		}
+		gitDir := strings.TrimSpace(sh(t, repo, "git", "rev-parse", "--absolute-git-dir"))
+		log, err := os.ReadFile(filepath.Join(gitDir, "factory", "runs.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+		for _, l := range lines {
+			var x struct{ Item string }
+			if err := json.Unmarshal([]byte(l), &x); err != nil || x.Item != "T-2" {
+				t.Fatalf("a session for another item: %s", log)
+			}
+		}
+		if len(lines) == 0 {
+			t.Fatal("no session ran")
 		}
 	})
 }

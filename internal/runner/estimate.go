@@ -37,7 +37,7 @@ type ItemEstimate struct {
 // path only: no spec fail, refutation or send-back, and a plan with no
 // questioned (D-062). A judge the adapter does not run is left out. ok is
 // false for a state no step moves on (done, parked, needs-person, unready,
-// a judged or decided decision).
+// a judged or decided decision, a person's try).
 func PassPath(s state.State, kind string, a *adapter.Adapter) (path []string, ok bool) {
 	var plan []string
 	if !slices.Contains(a.SkipPlanKinds, kind) {

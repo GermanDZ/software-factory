@@ -101,7 +101,7 @@ classDiagram
 
 ## States and the graph
 
-The twenty-one states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on. Seventeen are an item's; the last four are a decision's (T-031, D-055), in the table under [Decisions](#decisions).
+The twenty-two states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on. Seventeen are an item's; the next four are a decision's (T-031, D-055), in the table under [Decisions](#decisions); the last, `try`, is a person's queue row beside a done item (T-037, D-088), in the table below.
 
 | State | Derived when | Next |
 |---|---|---|
@@ -112,6 +112,7 @@ The twenty-one states are `state.Names()`; `nextStep` in `internal/state/state.g
 | `questioned` | a plan with open owner questions, no work yet, and no current questions verdict (none, stale, unreadable, or a `pass` that left questions open) | `sf-judge-questions` |
 | `needs-owner` | a plan with open owner questions, no work yet, and a current `owner` verdict, or an adapter that runs no questions judge; or it would be `ready` or `claimed` and its current spec verdict is `owner`; or a current spec or tests `fail` is the `judge_rounds`-th failed round in a row (`Engine.roundsRoute`, T-055, D-078), a note naming each round and `State.Rounds` carrying their findings; with the owner judge running, and no current owner verdict `person` (`Engine.owner`) | `sf-judge-owner` (T-031); owner when `judges` leaves out `owner` |
 | `needs-person` | where it would read `needs-owner` with the owner judge running, a current `<items_dir>/<ID>/judgments/owner.md` with `verdict: person`, its `sha` the blob of the plan (a questions `owner`) or the item file (a spec `owner`) as the judge left it; the findings are the notes (D-055 §6, §7). A decision's `person` verdict reads it too | `person`: `runner.pick` skips it |
+| `try` | never `Of`'s: a row of its own that `Engine.All` appends after the items (`Engine.tryRows`), one per criterion marked `[tried]` of an item `done` on the base with no record closing it there (`Engine.Tried`: `<items_dir>/<ID>/tried/<AC-n>.md` at the base, `verdict: accepted` or `rejected`; one that does not parse or names another verdict closes nothing and is a note). Its id is the item's, `criterion` the acceptance line, `tried` the AC-n; `factory state <ID>` still reads `done` (T-037, D-087, D-088) | `person`: `runner.pick` never picks it |
 | `planned` | a plan, no work | `sf-build` |
 | `ready` | no branch claims it, none of the above | `sf-judge-spec` while the adapter runs `spec` and no current spec verdict lets it on; then `sf-plan`, or `sf-build` for kinds that skip the plan |
 | `claimed` | a branch, no plan, no work | `sf-judge-spec` as for `ready`; then `sf-plan` (or `sf-build`) |

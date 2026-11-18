@@ -68,6 +68,8 @@ var nextStep = map[Name]string{
 	Judged:      "merge",
 	NeedsPerson: "person",
 	Decided:     "",
+	// A person's try of a [tried] criterion of a done item (T-037).
+	Try: "person",
 	Unready:     "owner",
 }
 
@@ -78,7 +80,7 @@ var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted, Proposed, Judged, NeedsPerson, Decided}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted, Proposed, Judged, NeedsPerson, Decided, Try}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -106,6 +108,9 @@ type State struct {
 	// Tried are the criteria marked [tried]: a person's, never a test's,
 	// so never Missing (T-037).
 	Tried    []string `json:"tried,omitempty"`
+	// Criterion is a try row's acceptance line: the criterion and how to
+	// try it (T-037); empty on every other row.
+	Criterion string `json:"criterion,omitempty"`
 	Notes    []string `json:"notes,omitempty"`
 	Priority string   `json:"priority,omitempty"`
 	// GateBehind is how many of the base's commits the gate record's sha
@@ -1239,7 +1244,8 @@ func (e *Engine) All(all bool) ([]State, error) {
 			out = append(out, s)
 		}
 	}
-	return out, nil
+	// A person's tries come after the items (T-037, D-088).
+	return append(out, e.tryRows()...), nil
 }
 
 // NextReady is the first item, in the adapter's order, that is ready to

@@ -60,6 +60,9 @@ sequenceDiagram
     opt a decision's id (T-031)
         E->>G: show base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, rev-parse base:<decisions>/D-NNN.md (Engine.decisionOf)
     end
+    opt All: a done item on the base with [tried] criteria (T-037)
+        E->>G: show base:<items_dir>/<ID>/tried/AC-n.md (Engine.Tried, Engine.tryRows)
+    end
     opt a current spec or tests fail (T-055)
         E->>G: log --first-parent --diff-merges=first-parent --name-only ref -- judgments/<judge>.md judgments/owner.md, cat-file --batch (Engine.rounds)
     end
