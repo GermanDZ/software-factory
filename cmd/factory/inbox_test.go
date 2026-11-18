@@ -66,7 +66,7 @@ file|noname)
   printf -- "---\nid: T-2\ntitle: an issue filed\nstatus: pending\nkind: feature\npriority: low\n${issue}acceptance: [\"AC-1 a test reaches it\"]\n---\n" > docs/work-items/T-2.md
   git add -A
   git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm "docs(T-2): file work item"
-  git push -q -u origin docs/T-2-file
+  git push -q -u origin docs/T-2-file 2>/dev/null; echo $? > "$INBOX_OUT/push-exit"
   cd - > /dev/null && git worktree remove "$INBOX_OUT/wt" ;;
 covered) result='T-1 already covers it.\ncovered: T-1' ;;
 esac
@@ -152,6 +152,25 @@ func TestInbox(t *testing.T) {
 		}
 		if n := f.sessions(); n != 1 {
 			t.Errorf("%d sessions ran, want 1", n)
+		}
+	})
+
+	t.Run("T-041 AC-3: an inbox filing's session cannot push its branch; the runner pushes docs/<ID>-file after it, and origin holds the session's commit", func(t *testing.T) {
+		f := inboxSetup(t, inboxOn, "", "["+inboxIssue("5", "tea shops want a loyalty card", "OWNER", "")+"]", "file")
+		stdout, stderr, err := f.inbox(t, bin)
+		if err != nil || strings.TrimSpace(stdout) != "#5 T-2 filed" {
+			t.Fatalf("inbox: %v, printed %q\n%s", err, stdout, stderr)
+		}
+		if b, _ := os.ReadFile(filepath.Join(f.out, "push-exit")); strings.TrimSpace(string(b)) == "0" || len(b) == 0 {
+			t.Errorf("the session's own push exited %q, want non-zero", b)
+		}
+		local, err := exec.Command("git", "-C", f.repo, "log", "-1", "--format=%H %s", "docs/T-2-file").Output()
+		if err != nil {
+			t.Fatalf("the session's local branch: %v", err)
+		}
+		remote, err := exec.Command("git", "-C", f.repo, "ls-remote", "origin", "refs/heads/docs/T-2-file").Output()
+		if err != nil || !strings.HasPrefix(string(remote), strings.Fields(string(local))[0]) || !strings.Contains(string(local), "docs(T-2): file work item") {
+			t.Errorf("origin holds %q (%v), want the session's commit %q", remote, err, local)
 		}
 	})
 

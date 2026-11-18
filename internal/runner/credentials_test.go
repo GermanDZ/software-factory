@@ -19,6 +19,7 @@ import (
 // with a URL (T-041).
 const fakeGHLog = `#!/bin/sh
 printf '%s\n' "$*" >> "$GH_LOG"
+if [ -n "$GH_FAIL" ]; then case "$*" in *"thread=$GH_FAIL"*) exit 1 ;; esac; fi
 case "$1 $2" in
 "pr list") echo '[]' ;;
 "pr create") echo 'https://github.example/o/r/pull/7' ;;
@@ -52,7 +53,13 @@ build)
   git add -A && git commit -qm "fix(x): BUG-1"
   if [ -n "$FAKE_REPLIES" ]; then
     mkdir -p docs/work-items/BUG-1
-    printf '[{"thread":"PRRT_a","body":"factory: fixed in %s"},{"thread":"PRRT_b","body":"factory: no change: the criterion says here."}]' "$(git rev-parse --short HEAD)" > docs/work-items/BUG-1/replies.json
+    other=PRRT_b
+    [ "$FAKE_REPLIES" = foreign ] && other=PRRT_x
+    printf '[{"thread":"PRRT_a","body":"factory: fixed in %s"},{"thread":"%s","body":"factory: no change: the criterion says here."}]' "$(git rev-parse --short HEAD)" "$other" > docs/work-items/BUG-1/replies.json
+    if [ "$FAKE_REPLIES" = link ]; then
+      mv docs/work-items/BUG-1/replies.json ../planted.json
+      ln -s "$PWD/../planted.json" docs/work-items/BUG-1/replies.json
+    fi
   fi ;;
 esac
 echo '{"session_id":"","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"done"}'
@@ -278,7 +285,23 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 		a.Defaults()
 		a.Judges = []string{"questions"}
 		a.Session.Retries = 0
-		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+		// The item's open pull request has two review threads, PRRT_a and
+		// PRRT_b; the engine reads them, never the session's file.
+		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+			e, err := state.New(dir, a, func(b string) (*state.PR, error) {
+				// open once the build committed its fix, as a commented item's is
+				if s, _ := gitOut(dir, "log", "-1", "--format=%s", b, "--"); strings.HasPrefix(b, "fix/BUG-1-") && strings.Contains(string(s), "fix(x)") {
+					return &state.PR{Number: 7, State: "OPEN"}, nil
+				}
+				return nil, nil
+			})
+			if err == nil {
+				e.LookupThreads = func(int) ([]state.Thread, error) {
+					return []state.Thread{{ID: "PRRT_a", Comments: []state.Comment{{Body: "X is off."}}}, {ID: "PRRT_b", Comments: []state.Comment{{Body: "Y too?"}}}}, nil
+				}
+			}
+			return e, err
+		}}
 		if _, err := r.Step("BUG-1", "build"); err != nil {
 			t.Fatal(err)
 		}
@@ -299,6 +322,51 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 		wt := e2.Adapter.WorktreePath(r.Root, "BUG-1")
 		if _, err := os.Stat(filepath.Join(wt, "docs/work-items/BUG-1/replies.json")); !os.IsNotExist(err) {
 			t.Errorf("the posted replies file is still there: %v", err)
+		}
+	})
+
+	repliesLeft := func(t *testing.T, r *Runner) string {
+		t.Helper()
+		e, _ := r.Engine()
+		b, _ := os.ReadFile(filepath.Join(e.Adapter.WorktreePath(r.Root, "BUG-1"), "docs/work-items/BUG-1/replies.json"))
+		return string(b)
+	}
+
+	t.Run("T-041 AC-7: a reply to a thread that is not one of the item's own review threads posts nothing and names the thread", func(t *testing.T) {
+		r, gh, e := run(t, "foreign")
+		if gh != "" {
+			t.Errorf("the fake forge got %q, want nothing", gh)
+		}
+		if !strings.Contains(e.Error, "tool replies") || !strings.Contains(e.Error, "PRRT_x is not one of BUG-1's open review threads") {
+			t.Errorf("entry error %q, want the replies tool naming PRRT_x", e.Error)
+		}
+		if !strings.Contains(repliesLeft(t, r), "PRRT_a") {
+			t.Error("the refused replies file was removed")
+		}
+	})
+
+	t.Run("T-041 AC-7: when the second post fails, the file keeps only the reply not posted", func(t *testing.T) {
+		t.Setenv("GH_FAIL", "PRRT_b")
+		r, gh, e := run(t, "1")
+		if n := strings.Count(gh, "addPullRequestReviewThreadReply"); n != 2 {
+			t.Errorf("the fake forge got %d posts, want 2:\n%s", n, gh)
+		}
+		if !strings.Contains(e.Error, "reply to PRRT_b (1 of 2 posted)") {
+			t.Errorf("entry error %q, want the failed reply named", e.Error)
+		}
+		var left []tools.Reply
+		if err := json.Unmarshal([]byte(repliesLeft(t, r)), &left); err != nil || len(left) != 1 || left[0].Thread != "PRRT_b" {
+			t.Errorf("the replies file holds %+v (%v), want PRRT_b's alone", left, err)
+		}
+	})
+
+	t.Run("T-041 AC-7: a replies file that is a symlink is refused and nothing is posted", func(t *testing.T) {
+		_, gh, e := run(t, "link")
+		if gh != "" {
+			t.Errorf("the fake forge got %q, want nothing", gh)
+		}
+		if !strings.Contains(e.Error, "tool replies") || !strings.Contains(e.Error, "not a regular file") {
+			t.Errorf("entry error %q, want the replies tool refusing the symlink", e.Error)
 		}
 	})
 

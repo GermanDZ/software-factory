@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // replies is the built-in replies <ID> (T-041, D-F): a build session that
@@ -78,6 +80,25 @@ func (replies) Run(env Env) error {
 	default:
 		return fmt.Errorf("forge %q is neither github nor none", f)
 	}
+	// Post only to the item's own review threads: a session misled by
+	// forge text must not reach another pull request's (T-041).
+	own, err := ownThreads(env.Engine, id)
+	if err != nil {
+		return fmt.Errorf("%s: %w; nothing posted", p, err)
+	}
+	var post []Reply
+	for _, r := range rs {
+		last, ok := own[r.Thread]
+		if !ok {
+			return fmt.Errorf("%s: thread %s is not one of %s's open review threads; nothing posted", p, r.Thread, id)
+		}
+		if strings.TrimSpace(last) == strings.TrimSpace(r.Body) {
+			fmt.Fprintf(env.Stdout, "replies: %s already answered so\n", r.Thread)
+			continue
+		}
+		post = append(post, r)
+	}
+	rs = post
 	g := newGitHub(env, wt)
 	_, tracked := git(wt, "ls-files", "--error-unmatch", "--", p)
 	for i, r := range rs {
@@ -96,4 +117,37 @@ func (replies) Run(env Env) error {
 		return os.Remove(p)
 	}
 	return nil
+}
+
+// ownThreads are the item's pull request's unresolved review threads, by
+// id, each with its last comment's body: read through the engine's own
+// lookups, never from the session's file.
+func ownThreads(e *state.Engine, id string) (map[string]string, error) {
+	_, branch := e.Ref(id)
+	if branch == "" {
+		return nil, fmt.Errorf("no branch claims %s", id)
+	}
+	if e.LookupPR == nil || e.LookupThreads == nil {
+		return nil, errors.New("the item's review threads are not read (offline)")
+	}
+	pr, err := e.LookupPR(branch)
+	if err != nil {
+		return nil, fmt.Errorf("the pull request of %s: %w", branch, err)
+	}
+	if pr == nil || pr.State != "OPEN" {
+		return nil, fmt.Errorf("%s has no open pull request", branch)
+	}
+	ts, err := e.LookupThreads(pr.Number)
+	if err != nil {
+		return nil, fmt.Errorf("the review threads of #%d: %w", pr.Number, err)
+	}
+	own := map[string]string{}
+	for _, t := range ts {
+		last := ""
+		if n := len(t.Comments); n > 0 {
+			last = t.Comments[n-1].Body
+		}
+		own[t.ID] = last
+	}
+	return own, nil
 }
