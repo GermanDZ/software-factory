@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -131,6 +132,14 @@ func run(args []string) error {
 			return logCmd(r, lo)
 		}
 	}
+	// Fetch first, so the adapter and a --base ref are read as origin has them.
+	if *fetch {
+		cmd := exec.Command("git", "fetch", "--quiet", "--prune", "origin")
+		cmd.Dir, cmd.Stderr = *repo, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("git fetch: %w", err)
+		}
+	}
 	var a *adapter.Adapter
 	var err error
 	if statusBase != "" {
@@ -140,13 +149,6 @@ func run(args []string) error {
 	}
 	if err != nil {
 		return err
-	}
-	if *fetch {
-		cmd := exec.Command("git", "fetch", "--quiet", "--prune", "origin")
-		cmd.Dir, cmd.Stderr = *repo, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("git fetch: %w", err)
-		}
 	}
 	if rest[0] == "tools" {
 		// Needs only the adapter, not the engine, and writes nothing.
@@ -873,7 +875,13 @@ func adoptCmd(r *runner.Runner, args []string, offline bool) error {
 	if af.NArg() != 1 || strings.TrimSpace(af.Arg(0)) == "" {
 		return errors.New(usages["adopt"])
 	}
-	r.Root = af.Arg(0)
+	// Absolute: the worktree is placed from it, and git and the session
+	// would otherwise resolve a relative one from different directories.
+	root, err := filepath.Abs(af.Arg(0))
+	if err != nil {
+		return err
+	}
+	r.Root = root
 	if *only {
 		_, text, err := runner.AdoptBrief(r.Root)
 		if err != nil {

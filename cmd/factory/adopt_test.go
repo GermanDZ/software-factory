@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,6 +90,30 @@ func TestAdoptCommand(t *testing.T) {
 		}
 		if s := states(t, stdout); s["T-001"].State != "ready" {
 			t.Errorf("status --base reads %+v, want T-001 ready:\n%s", s, stdout)
+		}
+		// --fetch brings in a ref this clone has not seen before --base reads it.
+		plugGit(t, repo, "update-ref", "-d", "refs/remotes/origin/chore/adopt-factory")
+		stdout, stderr, err = plugRun(t, bin, env, "--repo", repo, "--offline", "--fetch", "--json", "status", "--base", "origin/chore/adopt-factory")
+		if err != nil {
+			t.Fatalf("--fetch status --base: %v\n%s", err, stderr)
+		}
+		if s := states(t, stdout); s["T-001"].State != "ready" {
+			t.Errorf("--fetch status --base reads %+v, want T-001 ready:\n%s", s, stdout)
+		}
+	})
+
+	t.Run("T-036 AC-1: factory adopt with a relative path makes its worktree beside the clone, not inside it", func(t *testing.T) {
+		repo, _, env := adoptSetup(t, "ok")
+		cmd := exec.Command(bin, "--offline", "adopt", filepath.Base(repo))
+		cmd.Dir, cmd.Env = filepath.Dir(repo), env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("adopt: %v\n%s", err, out)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(repo), "repo-worktrees", "adopt-factory")); err != nil {
+			t.Errorf("no worktree beside the clone: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(repo, "repo-worktrees")); !os.IsNotExist(err) {
+			t.Error("a worktree was made inside the clone")
 		}
 	})
 

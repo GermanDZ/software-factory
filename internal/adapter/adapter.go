@@ -375,7 +375,10 @@ func AtRef(repo, ref string) (*Adapter, error) {
 	}
 	b, err := show(repo, full)
 	if err != nil {
-		return nil, fmt.Errorf("no %s on %s", DefaultPath, Short(full))
+		if _, e := git(repo, "cat-file", "-e", full+":"+DefaultPath); e != nil {
+			return nil, fmt.Errorf("no %s on %s", DefaultPath, Short(full))
+		}
+		return nil, err // present but unreadable
 	}
 	a, err := Parse(b, Short(full)+":"+DefaultPath)
 	if err != nil {

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -209,15 +208,19 @@ func (r *Runner) adoptChecks(offline bool) (string, error) {
 		return "", fmt.Errorf("items check: no work items under %s on origin/%s", a.ItemsDir, AdoptBranch)
 	}
 	for _, name := range adoptCommands {
-		line := a.Commands[name]
-		if !regexp.MustCompile(`^scripts/` + name + `( .*)?$`).MatchString(line) {
+		line, script := a.Commands[name], "scripts/"+name
+		if line != script && !strings.HasPrefix(line, script+" ") {
 			return "", fmt.Errorf("commands check: commands.%s is %q, want scripts/%s", name, line, name)
 		}
 		if name == "test" && !strings.Contains(line, "{paths}") {
 			return "", fmt.Errorf("commands check: commands.test is %q, without {paths}", line)
 		}
-		if _, err := gitOut(r.Root, "cat-file", "-e", ref+":scripts/"+name); err != nil {
-			return "", fmt.Errorf("commands check: scripts/%s is not on origin/%s", name, AdoptBranch)
+		ls, err := gitOut(r.Root, "ls-tree", ref, "--", script)
+		if err != nil || len(ls) == 0 {
+			return "", fmt.Errorf("commands check: %s is not on origin/%s", script, AdoptBranch)
+		}
+		if !strings.HasPrefix(string(ls), "100755 ") {
+			return "", fmt.Errorf("commands check: %s is not executable on origin/%s", script, AdoptBranch)
 		}
 	}
 	if err := r.adoptGate(ref, a); err != nil {

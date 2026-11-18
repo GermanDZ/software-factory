@@ -27,6 +27,7 @@ printf '#!/bin/sh\nexit 0\n' > scripts/test
 printf '#!/bin/sh\nexit 0\n' > scripts/smoke
 [ "$ADOPT_MODE" = nosmoke ] && rm scripts/smoke
 chmod +x scripts/*
+[ "$ADOPT_MODE" = noexec ] && chmod -x scripts/test
 if [ "$ADOPT_MODE" != noitems ]; then
   printf -- '---\nid: T-001\ntitle: the open work\nstatus: pending\nkind: feature\npriority: high\nacceptance: ["AC-1 it works"]\n---\n' > docs/work-items/T-001.md
 fi
@@ -183,6 +184,7 @@ func TestAdopt(t *testing.T) {
 		{"noitems", "items", "no work items"},
 		{"nopaths", "commands", "{paths}"},
 		{"nosmoke", "commands", "scripts/smoke"},
+		{"noexec", "commands", "scripts/test is not executable"},
 		{"gatefail", "gate", "lint: 3 problems"},
 		{"wtfail", "gate", "no secrets here"},
 	} {
