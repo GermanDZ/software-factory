@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path"
 	"strconv"
@@ -26,22 +27,35 @@ func (evidence) Name() string   { return "evidence" }
 func (evidence) Source() Source { return BuiltIn }
 
 func (evidence) Run(env Env) error {
-	wt, err := itemWorktree(env)
-	if err != nil {
-		return err
-	}
-	if err := dirtyTracked(wt); err != nil {
-		return err
-	}
-	ev, err := collectEvidence(env, wt)
-	if err != nil {
-		return err
+	var ev Evidence
+	if env.Vars.Branch == "" && mergedItem(env) {
+		// A try happens after the merge, so its evidence is read then
+		// too: at the base's tip, in a scratch worktree (T-037, D-089).
+		dir, cleanup, err := baseTip(env)
+		defer cleanup()
+		if err != nil {
+			return err
+		}
+		if ev, err = collectEvidence(env, dir); err != nil {
+			return err
+		}
+	} else {
+		wt, err := itemWorktree(env)
+		if err != nil {
+			return err
+		}
+		if err := dirtyTracked(wt); err != nil {
+			return err
+		}
+		if ev, err = collectEvidence(env, wt); err != nil {
+			return err
+		}
 	}
 	if _, err := fmt.Fprint(env.Stdout, ev.Markdown()); err != nil {
 		return err
 	}
 	if n := ev.NotPassing(); n > 0 {
-		return fmt.Errorf("%d of %d criteria are not pass at %s", n, len(ev.Rows), ev.SHA[:7])
+		return fmt.Errorf("%d of %d criteria are not pass at %s", n, ev.Counted(), ev.SHA[:7])
 	}
 	return nil
 }
@@ -69,11 +83,37 @@ type EvidenceRow struct {
 	Result, Base  string
 }
 
-// NotPassing is the number of rows whose result is not pass.
+// WaitingForATry is the result of a criterion marked [tried] that no
+// person has accepted or rejected yet (T-037).
+const WaitingForATry = "waiting for a try"
+
+// AcceptedByAPerson is the result of a marked criterion whose recorded try
+// accepted it; a rejected one reads "rejected (<bug>)".
+const AcceptedByAPerson = "accepted by a person"
+
+// PersonsWord is whether a result is a person's (a marked criterion's),
+// not a test's: it never counts toward the exit code or the draft rule.
+func PersonsWord(result string) bool {
+	return result == WaitingForATry || result == AcceptedByAPerson || strings.HasPrefix(result, "rejected (")
+}
+
+// Counted is the number of rows a test decides: every row but a person's.
+func (e Evidence) Counted() int {
+	n := 0
+	for _, r := range e.Rows {
+		if !PersonsWord(r.Result) {
+			n++
+		}
+	}
+	return n
+}
+
+// NotPassing is the number of rows whose result is not pass, a person's
+// word apart.
 func (e Evidence) NotPassing() int {
 	n := 0
 	for _, r := range e.Rows {
-		if r.Result != "pass" {
+		if r.Result != "pass" && !PersonsWord(r.Result) {
 			n++
 		}
 	}
@@ -172,6 +212,13 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 			continue
 		}
 		row := EvidenceRow{Criterion: strings.TrimSpace(text), AC: m[1]}
+		if items.TriedRe.MatchString(text) {
+			// A person's to accept: no test is looked for or run (T-037).
+			row.Result = triedResult(env, id, m[1])
+			ev.Rows = append(ev.Rows, row)
+			rowFiles = append(rowFiles, nil)
+			continue
+		}
 		files, locs, err := naming(wt, sha, state.CriterionPattern(id, m[1]), a.TestGlobs)
 		if err != nil {
 			return Evidence{}, err
@@ -199,11 +246,62 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 		ev.Rows = append(ev.Rows, row)
 		rowFiles = append(rowFiles, files)
 	}
+	if env.Vars.Branch == "" {
+		// Merged: the base is the head, so there is no other side.
+		for i := range ev.Rows {
+			if ev.Rows[i].Base == "" && !PersonsWord(ev.Rows[i].Result) {
+				ev.Rows[i].Base = "not run (merged)"
+			} else if ev.Rows[i].Base == "" {
+				ev.Rows[i].Base = ev.Rows[i].Result
+			}
+		}
+		return ev, nil
+	}
 	fillBase(env, wt, sha, &ev, rowFiles)
 	return ev, nil
 }
 
 var acRe = items.ACRe
+
+// triedResult is a marked criterion's word: waiting for a try until a
+// record at the base accepts or rejects it (T-037).
+func triedResult(env Env, id, ac string) string {
+	r, ok, _ := env.Engine.Tried(id, ac)
+	switch {
+	case !ok:
+		return WaitingForATry
+	case r.Verdict == "accepted":
+		return AcceptedByAPerson
+	case r.Bug != "":
+		return "rejected (" + r.Bug + ")"
+	}
+	return "rejected (no bug named)"
+}
+
+// mergedItem is whether the base says the item is done: evidence of an
+// item no branch claims any more reads the base (D-089).
+func mergedItem(env Env) bool {
+	it, ok := env.Engine.BaseItems[env.Vars.ID]
+	return ok && it.Status == "done"
+}
+
+// baseTip is a detached scratch worktree of the base's tip, outside the
+// checkout; cleanup removes it and must be called whatever happened.
+func baseTip(env Env) (dir string, cleanup func(), err error) {
+	cleanup = func() {}
+	dir, err = os.MkdirTemp("", "factory-merged-")
+	if err != nil {
+		return "", cleanup, err
+	}
+	cleanup = func() {
+		git(env.Root, "worktree", "remove", "--force", dir)
+		os.RemoveAll(dir)
+	}
+	if out, err := git(env.Root, "worktree", "add", "-q", "--detach", dir, env.Engine.Adapter.Base); err != nil {
+		return "", cleanup, fmt.Errorf("a worktree of %s: %v: %s", env.Engine.Adapter.Base, err, out)
+	}
+	return dir, cleanup, nil
+}
 
 // naming is every file:line at sha in dir matching pattern over globs, in
 // git's order, and the distinct files among them.

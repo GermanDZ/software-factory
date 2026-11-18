@@ -36,6 +36,9 @@ brief names; nothing else unless a citation calls for it.
 Everything else is yours, a change to scope or a success measure and money
 beyond the adapter's budgets included: D-054 §2 supersedes D-005 §3 for all
 but this list.
+A criterion marked `AC-n [tried]`, which a person accepts by trying the
+merged work, is none of these cases and never makes `person`: the try waits
+in the person's queue after the merge, not before it (D-085).
 
 ## A decision
 

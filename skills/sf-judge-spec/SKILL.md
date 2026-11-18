@@ -32,6 +32,9 @@ the code the criteria are about. Then check the item against these five points:
 1. **Testable from outside.** Each AC-n is one outcome a test can reach from
    outside (a command's output, a file written, a request answered, a record
    persisted), stated from the user's side, never an implementation detail.
+   One exception (D-085): a criterion only a person can accept by trying the
+   work (feel, visuals, hardware) passes when it is written `AC-n [tried]
+   <how to try it>`; a mark on a criterion a test could reach fails.
 2. **One session's worth.** The item fits one session, or a plan can split it
    into stages that each fit one.
 3. **Scope in and out.** The item says what it covers and what it leaves out.
@@ -81,7 +84,7 @@ the item, and change nothing else.
 ## What good looks like
 
 - Every finding names the rubric point it fails and the AC-n or line it is about, with the smallest rewrite that would fix it.
-- No pass for a criterion a test cannot reach from outside, or one stated as an implementation detail rather than from the user's side.
+- No pass for a criterion a test cannot reach from outside, unless only a person can accept it and it is marked `[tried]` with how to try it; nor for one stated as an implementation detail.
 - The verdict is owner only for one of D-005 §3's cases, named; every other doubt is a fail finding or passes.
 - The sha is the item file's blob after the claim commit, so the verdict holds for the item as it is on its branch.
 - Only the claim and the verdict change; the judge never edits the item.

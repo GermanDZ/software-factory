@@ -56,6 +56,36 @@ func (it Item) Criteria() []string {
 	return out
 }
 
+// TriedRe finds a criterion marked as tried by a person: "AC-n [tried] …"
+// (T-037, D-085, D-086). No test names it; a person's recorded try closes it.
+var TriedRe = regexp.MustCompile(`^\s*(AC-\d+)\s+\[tried\]`)
+
+// Tried are the AC-n ids of the criteria marked [tried].
+func (it Item) Tried() []string {
+	var out []string
+	for _, a := range it.Acceptance {
+		if m := TriedRe.FindStringSubmatch(a); m != nil {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// Untried are the criteria a test must name: Criteria less Tried.
+func (it Item) Untried() []string {
+	tried := map[string]bool{}
+	for _, ac := range it.Tried() {
+		tried[ac] = true
+	}
+	var out []string
+	for _, ac := range it.Criteria() {
+		if !tried[ac] {
+			out = append(out, ac)
+		}
+	}
+	return out
+}
+
 var fileRe = regexp.MustCompile(`^[A-Z]+-\d+\.md$`)
 
 // Broken are the item files that do not parse, by the id their file name

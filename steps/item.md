@@ -10,7 +10,7 @@ reads: [input]
 source: kaze-webapp .claude/skills/sf-item (read the vision and roadmap, stop if covered, race-free id, criteria from outside, questions, draft decision, branch and push); docs/process.md §1–§3 and §6
 judgment:
   - No item already covers it; when one does, the session names it and files nothing.
-  - Each criterion is one outcome a test can reach from outside (a command's output, a file written, a request answered, a record persisted), stated from the user's side, never an implementation detail.
+  - Each criterion is one outcome a test can reach from outside, stated from the user's side; one only a person can accept by trying (feel, visuals, hardware) is `AC-n [tried] <how to try it>`.
   - The item has 1–5 criteria and fits one session; a bigger idea is split, or its first slice filed with the rest in Notes.
   - The id is free on the base, on every branch and in every worktree, taken right before writing.
   - The filing branch holds the item's file and nothing else, pushed, from a worktree outside the checkout and the item's own worktree.
@@ -50,7 +50,10 @@ don't write code. The item is the whole job.
    milestone that fit the roadmap, `depends_on` for what must land first, and
    1–5 criteria `AC-n`, each an outcome a test can reach from outside (a
    command's output, a file written, a request answered, a record persisted),
-   stated from the user's side. When the input is a GitHub issue, write
+   stated from the user's side. A criterion only a person can accept by
+   trying the work (feel, visuals, hardware) is written
+   `AC-n [tried] <how to try it>` (D-085): no test names it, and it waits in
+   the person's queue after the merge. When the input is a GitHub issue, write
    `issue: <N>`, its number, in the frontmatter, so the inbox reads it as
    filed and the ship closes it. Why says what is missing today, who notices
    and the evidence; Scope says what changes and what does not.

@@ -51,7 +51,14 @@ round changed the file it names: mark it `left` in the table, and it sends
 nothing back. Any other earlier finding that still stands is also a finding
 line of yours, with its severity. With no earlier round, leave the table out.
 
-For each AC-n of the item, try to refute it:
+A criterion marked `AC-n [tried]` (listed above as left to a person's try)
+is not yours to refute: no test names it, its evidence row reads `waiting
+for a try`, and a missing test for it is no finding (D-085). Judge only the
+mark: when a test could reach the criterion from outside (a command's output,
+a file written, a request answered, a record persisted), the mark is an
+`Important` finding naming the AC-n, its fix a test and the mark removed.
+
+For each AC-n of the item not marked `[tried]`, try to refute it:
 
 1. Read its `On base` result in the evidence table. A test green on the base
    passes without the change: report it as a finding unless the criterion
@@ -132,7 +139,7 @@ ship step pushes after the gate. Change nothing else.
 
 ## What good looks like
 
-- Every AC-n of the item was tried against the five questions, and its test's result line is in the verdict.
+- Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
 - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
 - Each finding names its severity, file:line, what fails and the smallest fix; a matter of taste is a `Nit`, never `Important`.
 - The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says "no findings" or lists only `Nit` and `Pre-existing` lines.

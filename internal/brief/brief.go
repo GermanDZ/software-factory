@@ -135,6 +135,9 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if len(s.Missing) > 0 && wants(st, "missing") {
 		fmt.Fprintf(&b, "- Criteria no test names yet: %s\n", strings.Join(s.Missing, ", "))
 	}
+	if len(s.Tried) > 0 && wants(st, "tried") {
+		fmt.Fprintf(&b, "- Left to a person's try, not to refute: %s\n", strings.Join(s.Tried, ", "))
+	}
 	if len(s.Waiting) > 0 {
 		fmt.Fprintf(&b, "- Waits on: %s\n", strings.Join(s.Waiting, ", "))
 	}

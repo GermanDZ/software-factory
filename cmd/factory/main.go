@@ -342,7 +342,7 @@ func run(args []string) error {
 			kept := list[:0]
 			for _, s := range list {
 				// Decisions are rows too (T-031): owed, judged or a person's.
-				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner}, s.State) {
+				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner, state.Try}, s.State) {
 					kept = append(kept, s)
 				}
 			}
@@ -789,6 +789,9 @@ func print(asJSON bool, base string, list []state.State, est map[string]*runner.
 					detail = append(detail, "estimate from all kinds: "+strings.Join(x.AllKinds, ","))
 				}
 			}
+		}
+		if s.Criterion != "" {
+			detail = append(detail, "try: "+s.Criterion)
 		}
 		if len(s.Missing) > 0 {
 			detail = append(detail, "unnamed: "+strings.Join(s.Missing, ","))

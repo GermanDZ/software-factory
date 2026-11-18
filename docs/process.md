@@ -31,7 +31,7 @@ Each `AC-n` of a `done` item is named in the declaration of the test that proves
 t.Run("T-003 AC-1: the generated skill matches the step", func(t *testing.T) { … })
 ```
 
-A comment does not count, and `AC-1` is not `AC-10`. `tools/process/conformance_test.go` enforces this in `make check`; the engine reads the same names to decide that an item is `built`. The test has to reach the system: a real temp git repository, the real binary, a rendered step. Asserting a value the test itself supplied proves nothing. A scenario in [`docs/architecture/scenarios/`](architecture/scenarios/) quotes the tests that prove it the same way, by file, function and `t.Run` name, and `tools/process/scenarios_test.go` fails when one does not exist.
+A comment does not count, and `AC-1` is not `AC-10`. One exception, bounded (D-085, T-037): a criterion only a person can accept by trying the work (feel, visuals, hardware) is written `AC-n [tried] <how to try it>` (D-086) and needs no test name; it ships open, reads `waiting for a try` in the evidence and the pull request, and stays in the person's queue until a recorded try accepts or rejects it. A mark on a criterion a test could reach from outside is a judge's finding. `tools/process/conformance_test.go` enforces this in `make check`; the engine reads the same names to decide that an item is `built`. The test has to reach the system: a real temp git repository, the real binary, a rendered step. Asserting a value the test itself supplied proves nothing. A scenario in [`docs/architecture/scenarios/`](architecture/scenarios/) quotes the tests that prove it the same way, by file, function and `t.Run` name, and `tools/process/scenarios_test.go` fails when one does not exist.
 
 ## 3. Branches, worktrees and commits
 
@@ -63,7 +63,7 @@ Everything a session learns goes into files before it ends: a trap into [`gotcha
 
 | Rule | Enforced by |
 |---|---|
-| Items parse; id equals file name; done items' criteria are named by tests | `tools/process/conformance_test.go` (`make check`) |
+| Items parse; id equals file name; done items' criteria are named by tests, unless marked `[tried]` | `tools/process/conformance_test.go` (`make check`) |
 | The architecture views name every package, state, step and field, quote real tests, and link to real files; scenarios are named by an item's id or a frozen number, and references to them resolve | `tools/process/architecture_test.go`, `tools/process/scenarios_test.go` (`make check`) |
 | Skills match steps; steps match the graph | `steps/steps_test.go` |
 | Format, vet, tests, build | `make check`, run by `factory gate` in the item's worktree; `factory/gate`, posted by `factory pr` from that record, is the check a pull request carries (`.github/workflows/check.yml` runs only on `workflow_dispatch`, D-022) |
