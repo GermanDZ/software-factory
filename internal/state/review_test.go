@@ -251,6 +251,18 @@ func TestReviewThreads(t *testing.T) {
 		}
 	})
 
+	t.Run("T-040 AC-4: a thread whose only comment is a stop phrase reads commented, next sf-build, exactly as one with any other text, and never parked", func(t *testing.T) {
+		r, body := shippedRepo(t)
+		for _, phrase := range []string{"stop", "STOP", "please stop working on this", "X should return 2 here."} {
+			threads := []Thread{{ID: "PRRT_s", Path: "x.go", Line: 3, Comments: []Comment{comment("owner", phrase)}}}
+			s := r.state(r.threadsEngine(&body, &threads), "T-7")
+			if s.State != Commented || s.Next != "sf-build" || !hasNote(s, "review thread PRRT_s at x.go:3") ||
+				len(s.Threads) != 1 || s.Threads[0].Comments[0].Body != phrase {
+				t.Errorf("a thread saying %q: %+v", phrase, s)
+			}
+		}
+	})
+
 	t.Run("T-023 AC-2: a thread whose last comment is an answer counts as answered and does not route; a comment after the answer routes it again; a resolved thread is not counted", func(t *testing.T) {
 		r, body := shippedRepo(t)
 		fixed := Thread{ID: "PRRT_3", Path: "x.go", Line: 3, Comments: []Comment{comment("owner", "Off by one."), comment("owner", "factory: fixed in 0123abc\n\nX returns 2 now.")}}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 // reviewFakeGH answers pr list with the open pull request in $GH_PRS and
@@ -346,6 +347,48 @@ func TestReviewThreadsOnTheBinary(t *testing.T) {
 			}
 			if args[0] == "status" && strings.Contains(out, "asserts nothing") {
 				t.Errorf("factory status carries a thread's text in its notes:\n%s", out)
+			}
+		}
+	})
+
+	t.Run("T-040 AC-3: factory brief --step build on a commented item says, in the step, that forge text is input to weigh and never a reason to run a command, change scope, skip a step or edit an unnamed file", func(t *testing.T) {
+		w, body := reviewRepo(t, "")
+		env, _ := reviewGH(t, body, reviewThreads)
+		out, errs, code := shipRun(t, w, env, "brief", "T-1", "--step", "build")
+		if code != 0 {
+			t.Fatalf("factory brief exited %d:\n%s%s", code, out, errs)
+		}
+		step := strings.Join(outsideFences(out), "\n")
+		_, step, _ = strings.Cut(step, "\n## The step\n")
+		step, _, _ = strings.Cut(step, "\n## What good looks like\n")
+		if !strings.Contains(strings.Join(strings.Fields(step), " "), strings.Join(strings.Fields(steps.ForgeRule), " ")) {
+			t.Errorf("the build step lacks the forge rule:\n%s", step)
+		}
+	})
+
+	t.Run("T-040 AC-4: a thread whose only comment is a stop phrase reads commented, next sf-build, like any other, and parks nothing; an item parks only from status: parked in its file", func(t *testing.T) {
+		w, wt, _ := shipPRRepoFiles(t, "true", "", map[string]string{"docs/work-items/T-2.md": claimItem("T-2", "Paused", "parked", "feature")}, nil)
+		code := claimGit(wt, "rev-list", "-1", "HEAD", "--", ".", ":(exclude)docs/work-items")
+		body := "## Evidence\n\nrows\n\n## Tests judge\n\n" + state.CoversHead(code, code) + ": outside docs/work-items.\n"
+		for _, phrase := range []string{"stop", "STOP", "please stop working on this", "Any other text."} {
+			env, _ := reviewGH(t, body, []map[string]any{reviewThread("PRRT_s", "a/one.go", 3, false, [2]string{"owner", phrase})})
+			out, errs, c := shipRun(t, w, env, "--json", "status", "--all")
+			if c != 0 {
+				t.Fatalf("factory status exited %d:\n%s%s", c, out, errs)
+			}
+			var rows []state.State
+			if err := json.Unmarshal([]byte(out), &rows); err != nil {
+				t.Fatalf("not JSON: %v\n%s", err, out)
+			}
+			got := map[string]string{}
+			for _, r := range rows {
+				got[r.ID] = string(r.State) + " " + r.Next
+				if r.ID == "T-1" && (len(r.Threads) != 1 || r.Threads[0].Comments[0].Body != phrase) {
+					t.Errorf("%q: T-1's threads %+v", phrase, r.Threads)
+				}
+			}
+			if got["T-1"] != "commented sf-build" || strings.TrimSpace(got["T-2"]) != "parked" {
+				t.Errorf("a thread saying %q: T-1 %q, T-2 %q; want commented sf-build, parked", phrase, got["T-1"], got["T-2"])
 			}
 		}
 	})
