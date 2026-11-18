@@ -1,21 +1,19 @@
 ---
 judge: spec
 verdict: fail
-sha: daff4b8c982ac5135aa60c1ce1462545cfb14b78
+sha: 84460d3a64e8d27b232a5fc9e6d7f28999874aa1
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-1, AC-3 |
+| 1 testable from outside | no | AC-1 |
 | 2 one session's worth | yes | |
-| 3 scope in and out | yes | |
-| 4 no open call | no | AC-3 against Notes; `newPaced`'s `FACTORY_*` |
+| 3 scope in and out | no | Scope, third bullet |
+| 4 no open call | no | Scope, first bullet, against AC-1 |
 | 5 within the vision | yes | |
 
 ## Findings
 
-- 4 no open call, AC-3 and Notes: the first Note lets the adopt tests stay serial when they change `PATH` for a binary the runner starts (the fake `gh`, `adopt.go:154`; `adopt_test.go:64` and `:264`), but AC-3 fails whenever any `internal/runner` test sets `PATH` "to reach a fake", so a plan that keeps them serial cannot pass AC-3; decide it in the item: either AC-3 exempts `PATH` set for a fake `gh` (naming `adoptRepo` and the `T-036 AC-5` gh subtest), or the Note is dropped and AC-2's field (or a second one for `gh`) must carry the fake `gh` too.
-- 4 no open call, Scope and AC-3: `newPaced` (`pace_test.go:55`) and `usageFile` (`pace_test.go:306`) and the `FACTORY_BLOCK_USD` subtest (`:371`) set `FACTORY_USAGE_COMMAND`, `FACTORY_BLOCK_USD` and `FACTORY_WEEKLY_USD`, which the runner itself reads with `os.Getenv` (`pace.go:168-174`), not the fake; changing that is out of scope ("any change to what the engine does"), so the pace tests stay serial, yet Scope lists `newPaced` among the helpers whose tests go parallel; add to "Not part of this item" that the `FACTORY_*` `t.Setenv` calls in `internal/runner`'s pace tests stay and those tests stay serial, and drop `newPaced` from the parallel list or say only its `FAKE_*` settings move.
-- 1 testable from outside, AC-3: "a top-level test that does not change process-wide state" has no definition a source check can apply (a test changes it through helpers such as `newPaced` or `usageFile`); define it in the criterion, e.g. "a top-level test whose body, or a package helper it calls, calls `t.Setenv`, `os.Setenv`, `os.Unsetenv` or `os.Chdir` for a variable other than the fake's settings", and say the check lists the tests it exempts.
-- 1 testable from outside, AC-3: the list of fake settings omits `ARGV` (`mergeself_test.go:29`) and `Q` (`mergeself_test.go:153`), which only the fake claude reads, so AC-3 passes with them still set by `t.Setenv` and those tests serial; add them, or word it "any variable only a fake reads (`FAKE_*`, `FAIL_*`, `ADOPT_*`, `ARGV`, `Q`, or `PATH` to reach a fake claude)".
-- 1 testable from outside, AC-1: the fixtures set no commit dates, so two tests that each rebuild the base within the same second also get first commits with the same sha, and the criterion passes without the base being built once; state it as "two tests whose fixture calls are at least one second apart get origins whose first commit has the same sha", and say whether it holds for each of `cmd/factory`'s two fixtures (`clone`, `main_test.go:42`, and `newRepo`, `new_test.go:21`) or for one.
+- 4 no open call, Scope first bullet and AC-1: the base is "bare origin and the first commit", but in `cmd/factory` the first commit holds the caller's arguments: `clone(t, files)` (`main_test.go:42`) commits the given work items with the adapter in its only commit, and `newRepo(t, decisions, template)` (`new_test.go:21`) commits an adapter naming `decisions` and an optional `_TEMPLATE.md`; `internal/runner`'s `newRepo(t, branch)` builds its origin on the given branch. So two calls with different arguments cannot share a first commit as the fixtures stand, and the plan must reopen what the base holds; decide it in the item (e.g. "the base is the bare origin and a clone with an empty first commit on `main`; the fixture's own files go in a second commit, pushed by the test" or "one base per distinct argument set, built once"), and draft it as an agent's-choice Note.
+- 1 testable from outside, AC-1: "two calls of the package's repository fixture" does not say with which arguments, and with different ones (above) the same-sha outcome either cannot hold or depends on the open call; state it as "two calls with the same arguments" or "two calls with any arguments" to match the decision above, and fix `internal/runner`'s `newRepo` location to `runner_test.go:284` (it reads `:281`, which is the fake's script).
+- 3 scope in and out, Scope third bullet: it lists the helpers whose fake settings move (`aroundRepo`, `refusedRunner`, the `FAIL_*` tests, `mergeself_test.go`'s `ARGV` and `Q`, `newPaced`'s `FAKE_*`), but AC-3 fails on every `FAKE_*` set by `t.Setenv` in the package, which also covers `FAKE_MODE` (`file_test.go:54`, `retro_test.go:51`, `models_test.go:83`), `FAKE_DATE` (`retro_test.go:52`), `FAKE_VERDICT` (`spec_test.go:39`), `FAKE_IS_ERROR` (`runner_test.go:154`, `:208`, `tokens_test.go:72`), `FAKE_PUSH` (`runner_test.go:336`) and `FAKE_REFUSALS`/`FAKE_WORK`/`FAKE_RESULT`/`FAKE_STATUS` in `pace_test.go:192-285`; word the bullet as "every `t.Setenv` in `internal/runner`'s tests of a variable only a fake reads (the list in AC-3), including …" so the scope and AC-3 cover the same tests.
