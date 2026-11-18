@@ -92,6 +92,11 @@ type Queued struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
 	Reasons string `json:"reasons"`
+	// Kind is person (a needs-person row) or try (a [tried] criterion of
+	// a done item, T-037); AC and Criterion are a try's.
+	Kind      string `json:"kind"`
+	AC        string `json:"ac,omitempty"`
+	Criterion string `json:"criterion,omitempty"`
 }
 
 // Paused is the run's paused state on the base (stage 3).
@@ -133,6 +138,9 @@ func (s *Server) view(ctx context.Context) (*View, error) {
 	}
 	v.Items = []Item{}
 	for _, st := range list {
+		if st.State == state.Try {
+			continue // the queue's, beside the done item (T-037)
+		}
 		v.Items = append(v.Items, Item{runner.StatusRow{State: st, Estimate: est[st.ID]}, cost[st.ID]})
 	}
 	running, orphans := runner.Running(entries)
@@ -142,10 +150,14 @@ func (s *Server) view(ctx context.Context) (*View, error) {
 	v.Burn = s.burn(ctx, e, entries, now)
 	v.Queue = []Queued{}
 	for _, st := range list {
+		if st.State == state.Try {
+			v.Queue = append(v.Queue, Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "try", AC: st.Tried[0], Criterion: st.Criterion})
+			continue
+		}
 		if st.State != state.NeedsPerson {
 			continue
 		}
-		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n")}
+		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "person"}
 		for _, vd := range v.Verdicts {
 			if vd.ID == st.ID && vd.Verdict == "person" {
 				q.Reasons = vd.Reasons

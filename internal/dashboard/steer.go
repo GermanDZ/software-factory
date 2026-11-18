@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,12 +23,14 @@ import (
 // git and gh credentials.
 func (s *Server) steer(mux *http.ServeMux) {
 	for path, h := range map[string]func(*state.Engine, *http.Request) (string, error){
-		"/items/{id}/park":         s.park,
-		"/items/{id}/priority":     s.priority,
-		"/decisions/{id}/overrule": s.overrule,
-		"/pause":                   s.pause,
-		"/resume":                  s.resume,
-		"/request":                 s.request,
+		"/items/{id}/park":              s.park,
+		"/items/{id}/priority":          s.priority,
+		"/decisions/{id}/overrule":      s.overrule,
+		"/pause":                        s.pause,
+		"/resume":                       s.resume,
+		"/request":                      s.request,
+		"/items/{id}/tried/{ac}/accept": s.accept,
+		"/items/{id}/tried/{ac}/reject": s.reject,
 	} {
 		mux.HandleFunc("POST "+path, s.write(h))
 	}
@@ -328,4 +331,91 @@ func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
 		return "", fail(http.StatusBadGateway, "factory file: %v", err)
 	}
 	return "filed " + id + "; it reads filing until its pull request merges", nil
+}
+
+var acID = regexp.MustCompile(`^AC-\d+$`)
+
+// tryAtBase is the marked criterion ac of an item done on the base with no
+// record there yet, and its acceptance line; anything else is refused
+// (T-037, D-087).
+func tryAtBase(e *state.Engine, id, ac string) (line string, err error) {
+	it, ok := e.BaseItems[id]
+	if !idRe.MatchString(id) || !acID.MatchString(ac) || !ok {
+		return "", fail(http.StatusNotFound, "no item %q with a criterion %q on %s", id, ac, e.Adapter.Base)
+	}
+	if it.Status != "done" {
+		return "", fail(http.StatusConflict, "%s is %s on %s: a try waits for the merge", id, it.Status, e.Adapter.Base)
+	}
+	for _, a := range it.Acceptance {
+		if m := items.TriedRe.FindStringSubmatch(a); m != nil && m[1] == ac {
+			line = strings.TrimSpace(a)
+		}
+	}
+	if line == "" {
+		return "", fail(http.StatusConflict, "%s %s is not marked [tried]", id, ac)
+	}
+	if _, found := e.Show(e.Adapter.Base, e.TriedPath(id, ac)); found {
+		return "", fail(http.StatusConflict, "%s already holds a record of %s %s", e.Adapter.Base, id, ac)
+	}
+	return line, nil
+}
+
+// tryRecord is the record's file: its frontmatter and the sentence.
+func (s *Server) tryRecord(e *state.Engine, verdict, bug, sentence string) []byte {
+	by := "a person"
+	if out, err := exec.Command("git", "-C", e.Root, "config", "user.name").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		by = strings.TrimSpace(string(out))
+	}
+	b := "---\nverdict: " + verdict + "\nby: " + strconv.Quote(by) + "\ndate: " + s.now().UTC().Format("2006-01-02") + "\n"
+	if bug != "" {
+		b += "bug: " + bug + "\n"
+	}
+	b += "---\n"
+	if sentence != "" {
+		b += "\n" + sentence + "\n"
+	}
+	return []byte(b)
+}
+
+// publishTry opens the pull request that adds the record.
+func (s *Server) publishTry(e *state.Engine, id, ac, verdict, bug, sentence string) (string, error) {
+	title := "chore(" + id + "): " + ac + " " + verdict + " by a person's try"
+	body := id + " " + ac + " " + verdict + " from the dashboard"
+	if bug != "" {
+		body += "; " + bug + " filed for it"
+	}
+	return s.publish(e, "chore/dashboard-try-"+id+"-"+ac+"-"+stamp(s.now()), title, body+".",
+		[]tools.FileEdit{{Path: e.TriedPath(id, ac), Body: s.tryRecord(e, verdict, bug, sentence)}})
+}
+
+// accept records that a person tried the criterion and accepts it.
+func (s *Server) accept(e *state.Engine, r *http.Request) (string, error) {
+	id, ac := r.PathValue("id"), r.PathValue("ac")
+	if _, err := tryAtBase(e, id, ac); err != nil {
+		return "", err
+	}
+	return s.publishTry(e, id, ac, "accepted", "", strings.TrimSpace(r.FormValue("sentence")))
+}
+
+// reject files a bug through factory file (D-035), inbox or not, then
+// records the rejection naming it; a failed filing records nothing.
+func (s *Server) reject(e *state.Engine, r *http.Request) (string, error) {
+	id, ac := r.PathValue("id"), r.PathValue("ac")
+	sentence := strings.TrimSpace(r.FormValue("sentence"))
+	if sentence == "" {
+		return "", fail(http.StatusBadRequest, "a rejection takes a sentence")
+	}
+	line, err := tryAtBase(e, id, ac)
+	if err != nil {
+		return "", err
+	}
+	bug, err := s.Runner.File("A bug: a person tried " + id + "'s criterion " + ac + " and rejected it. The criterion: \"" + line + "\". What the person said: \"" + sentence + "\". File it as a bug whose Why names " + id + ", " + ac + " and the person's sentence.")
+	if err != nil {
+		return "", fail(http.StatusBadGateway, "factory file: %v", err)
+	}
+	where, err := s.publishTry(e, id, ac, "rejected", bug, sentence)
+	if err != nil {
+		return "", err
+	}
+	return where + " (filed " + bug + ")", nil
 }

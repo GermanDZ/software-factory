@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path"
 	"strconv"
@@ -26,16 +27,29 @@ func (evidence) Name() string   { return "evidence" }
 func (evidence) Source() Source { return BuiltIn }
 
 func (evidence) Run(env Env) error {
-	wt, err := itemWorktree(env)
-	if err != nil {
-		return err
-	}
-	if err := dirtyTracked(wt); err != nil {
-		return err
-	}
-	ev, err := collectEvidence(env, wt)
-	if err != nil {
-		return err
+	var ev Evidence
+	if env.Vars.Branch == "" && mergedItem(env) {
+		// A try happens after the merge, so its evidence is read then
+		// too: at the base's tip, in a scratch worktree (T-037, D-089).
+		dir, cleanup, err := baseTip(env)
+		defer cleanup()
+		if err != nil {
+			return err
+		}
+		if ev, err = collectEvidence(env, dir); err != nil {
+			return err
+		}
+	} else {
+		wt, err := itemWorktree(env)
+		if err != nil {
+			return err
+		}
+		if err := dirtyTracked(wt); err != nil {
+			return err
+		}
+		if ev, err = collectEvidence(env, wt); err != nil {
+			return err
+		}
 	}
 	if _, err := fmt.Fprint(env.Stdout, ev.Markdown()); err != nil {
 		return err
@@ -232,6 +246,17 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 		ev.Rows = append(ev.Rows, row)
 		rowFiles = append(rowFiles, files)
 	}
+	if env.Vars.Branch == "" {
+		// Merged: the base is the head, so there is no other side.
+		for i := range ev.Rows {
+			if ev.Rows[i].Base == "" && !PersonsWord(ev.Rows[i].Result) {
+				ev.Rows[i].Base = "not run (merged)"
+			} else if ev.Rows[i].Base == "" {
+				ev.Rows[i].Base = ev.Rows[i].Result
+			}
+		}
+		return ev, nil
+	}
 	fillBase(env, wt, sha, &ev, rowFiles)
 	return ev, nil
 }
@@ -241,7 +266,41 @@ var acRe = items.ACRe
 // triedResult is a marked criterion's word: waiting for a try until a
 // record at the base accepts or rejects it (T-037).
 func triedResult(env Env, id, ac string) string {
-	return WaitingForATry
+	r, ok, _ := env.Engine.Tried(id, ac)
+	switch {
+	case !ok:
+		return WaitingForATry
+	case r.Verdict == "accepted":
+		return AcceptedByAPerson
+	case r.Bug != "":
+		return "rejected (" + r.Bug + ")"
+	}
+	return "rejected (no bug named)"
+}
+
+// mergedItem is whether the base says the item is done: evidence of an
+// item no branch claims any more reads the base (D-089).
+func mergedItem(env Env) bool {
+	it, ok := env.Engine.BaseItems[env.Vars.ID]
+	return ok && it.Status == "done"
+}
+
+// baseTip is a detached scratch worktree of the base's tip, outside the
+// checkout; cleanup removes it and must be called whatever happened.
+func baseTip(env Env) (dir string, cleanup func(), err error) {
+	cleanup = func() {}
+	dir, err = os.MkdirTemp("", "factory-merged-")
+	if err != nil {
+		return "", cleanup, err
+	}
+	cleanup = func() {
+		git(env.Root, "worktree", "remove", "--force", dir)
+		os.RemoveAll(dir)
+	}
+	if out, err := git(env.Root, "worktree", "add", "-q", "--detach", dir, env.Engine.Adapter.Base); err != nil {
+		return "", cleanup, fmt.Errorf("a worktree of %s: %v: %s", env.Engine.Adapter.Base, err, out)
+	}
+	return dir, cleanup, nil
 }
 
 // naming is every file:line at sha in dir matching pattern over globs, in
