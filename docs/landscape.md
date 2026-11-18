@@ -108,6 +108,64 @@ Ona's factory is weaker than this one on evidence (no criteria named by tests, n
 
 D-029 decides what to do about it; T-023 to T-027 are the items.
 
+## Fourth read, 2026-11-16: an operating system around the harness
+
+Read: Pablo Formoso, *Anatomía de una factoría de software oscura: qué es, de verdad, un sistema operativo agéntico* (Future – Data & AI, 2026-11-16, in Spanish). It describes a reference architecture its author is building inside an organisation, "with parts built, parts in shadow and parts in design", made anonymous for the post. It gives no numbers from a deployment; the caps it shows ($50 a task run, 300 runs a card, 1,000 model runs and 100 unattended merges a day) are labelled illustrative. It starts from Dan Shapiro's five levels of autonomy, whose last is the dark factory.
+
+### What it describes
+
+A harness decides how an agent works (context, tools, loop). An agentic operating system decides whether the agent may act, for whom, with which data and at what cost, without doing the work itself. It needs three things: the organisation written as versioned text in git, which grants nothing until a broker loads the manifest made from it; one deterministic authority boundary that every governed action crosses (a broker with a `/syscall` endpoint calling a kernel of pure functions, which refuses to start when misconfigured); and a journal with a single writer and no deletes, which records the refusals in a transaction of their own and the policy version behind each verdict.
+
+Five planes surround a Kubernetes cluster of runners:
+
+| Plane | Rule | Pieces |
+|---|---|---|
+| Interaction | proposes, never mutates; "unknown" is a valid intake answer, and a default nobody chose is a governance call nobody made | intake interview, chat, board, admin panel with a kill switch that fails closed |
+| Platform | inherited, wrapped in rules | SSO by identity domain, workload identity, secrets manager, a model gateway (models built only in declared places, so cost is counted), git and CI, traces (which are not the audit) |
+| Authority | the model proposes; a deterministic layer disposes | broker, kernel, missions and signed grants that only narrow when delegated, the journal, approval gates where a named person decides with the checks in front of them and can reject anything but cannot approve red |
+| Execution | the muscle moves only on a signal | a grant per cycle; a sandbox per task with the network closed; a clone with no remote and no credentials; whatever leaves the sandbox treated as untrusted bytes; the tests run in a second sandbox with no keys; reviewers on a different, stronger model, enforced by a test, with no repository token ("the judge has no pen") and their output checked against a schema by a separate publisher; at most two fix rounds; a merger that merges only when the kernel says yes, run in shadow while a person merges |
+| Knowledge | data arrives labelled or not at all | each source declares the permission to read it and the labelling rules; the organisation labels, not the connector; a closed set of labels; unlabelled records are dropped and the drop is journalled; what a delegation chain has seen accumulates and is re-read at every check, so a clean child cannot carry out what its parent read |
+
+Autonomy is set per critical user journey, step by step (lit, dim, dark), and five classes stay lit whatever the tests say: what goes to a customer, money commitments, writes to systems of record, actions on people, publishing. Autonomy is earned per class of action with evidence, never by configuration. The author leaves one tension open: evidence needs autonomy to accumulate, so someone with authority switches it on early, and that should be named as their decision, not as autonomy earned. Its test: a system that lacks more than two of its ten points is a harness.
+
+### What it shows about this factory
+
+Much of it is already here: "the model proposes, a deterministic layer disposes" is the engine deriving state from git while sessions and judges write files (D-001, D-005); the organisation as text in git is the whole repository; rules in one place is `steps/*.md` with a test on drift; "without tests, done is the agent's word" is `built` and the tests judge; the reviewer on a model no weaker than the builder is declared in each step; the merger in shadow is `merge: owner`; and the five lit classes are close to D-054 §2's list for `needs-person`.
+
+The core of it is what D-001 rejects: a broker every action crosses, signed grants and fences. Here the one hard boundary is the owner's merge into the base; what happens below it is judged after the fact, not permitted before. The other difference is the intake: the article forbids filling a gap with a default, and this factory fills it as the agent's choice, recorded as a `proposed` decision the owner judge accepts or supersedes (D-054 §1). That recorded call is what the article's own open tension asks for.
+
+| His point | Here today | Gap |
+|---|---|---|
+| 1. The organisation as versioned text | items, decisions, steps and the adapter, read from `origin/main` | level |
+| 2. One authority boundary | the owner's merge into the base | a different bet, kept (D-001) |
+| 3. Rules in one place, deterministic, reproducible | state is a pure function of git; steps are the only source | level, for routing |
+| 4. A single-writer journal with refusals and the policy version | `fail` verdicts are files in git, decisions are append-only, the run log is per clone; a verdict holds `judge`, `verdict` and the subject's `sha`, not the step's version or the model that judged | the policy version (T-039) |
+| 5. Every chain ends in a person; authority only narrows | the owner judge acts in the owner's place (D-054) and the owner re-steers afterwards; every session gets the adapter's `session.allowed_tools`, whatever step it runs | partly |
+| 6. Observation accumulates across the chain | none | out of scope: one owner, one repository, no data sources |
+| 7. Only labelled data gets in | none | out of scope, as 6 |
+| 8. Proposing kept apart from writing | sessions write only to their branch, and only the owner merges; but a session holds `Bash(git:*)`, push included, and review threads (D-043) and issues (T-034) reach its brief as plain text | partly (T-040, T-041) |
+| 9. Autonomy per journey and class of action, some classes always lit | judges per step, `needs-person` for D-054 §2's cases, `merge:` per repository | level |
+| 10. Cost counted and capped, scale measured | `budget`, `session.max_budget_usd`, `cost_usd` per item, the success measures in [vision.md](vision.md) | level; concurrency is the platform's (D-019) |
+
+By the article's own test this factory is a harness, and the points it lacks are mostly those of an organisation with many teams and many data sources, which [vision.md](vision.md) leaves out. Points 5 and 8 apply here.
+
+### Taken
+
+- **Each verdict says which rules judged it** (T-039): the step's version and the model beside the subject's sha, so a later disagreement reads as "the rules changed" or "the judge was wrong". It is also the first data for the judge calibration gap of the second read.
+- **Forge text is untrusted input** (T-040): review threads and inbox issues are quoted in the brief as data to weigh, never as instructions.
+- **The session holds no pen** (T-041): a session started by the runner commits in its worktree, and the runner's tools do every push and forge call (D-007, D-047). This is how a session is started, not a check the engine makes.
+
+### Not yet, worth doing
+
+- **A shadow merger before any merge by risk** (D-029 §8): record which pull requests a rule would have merged, and compare with what the owner merged in `log --outcomes`, before the rule merges anything.
+- **A stop that fails closed**: today `factory run` stops on Ctrl-C in its own terminal. A stop the owner can set from anywhere (a file on the base, read before each pick) would need a decision on whether it is a gate.
+
+### Not taken
+
+- **A broker, signed grants, a policy kernel, approval gates**: gates in the engine (D-001), and the rejection below holds.
+- **Data labels, accumulated observation, a sandbox per task on a cluster**: they answer an organisation's threat model with many sources and many people; the factory runs one owner's repositories on that owner's machine or the platform's sessions.
+- **"Unknown" as an intake answer**: the agent's choice, recorded and judged, stays (D-054 §1).
+
 ## Rejected, and why
 
 - **State held by an orchestrator** (Factory Missions, InterCode's planner agent): state here is derived from git on every read, so stopping the engine loses nothing.
