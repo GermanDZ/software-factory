@@ -69,8 +69,8 @@ var nextStep = map[Name]string{
 	NeedsPerson: "person",
 	Decided:     "",
 	// A person's try of a [tried] criterion of a done item (T-037).
-	Try: "person",
-	Unready:     "owner",
+	Try:     "person",
+	Unready: "owner",
 }
 
 // routed are the skills only Engine.next returns, not nextStep: the spec
@@ -107,12 +107,12 @@ type State struct {
 	Waiting []string `json:"waiting,omitempty"` // dependencies not done
 	// Tried are the criteria marked [tried]: a person's, never a test's,
 	// so never Missing (T-037).
-	Tried    []string `json:"tried,omitempty"`
+	Tried []string `json:"tried,omitempty"`
 	// Criterion is a try row's acceptance line: the criterion and how to
 	// try it (T-037); empty on every other row.
-	Criterion string `json:"criterion,omitempty"`
-	Notes    []string `json:"notes,omitempty"`
-	Priority string   `json:"priority,omitempty"`
+	Criterion string   `json:"criterion,omitempty"`
+	Notes     []string `json:"notes,omitempty"`
+	Priority  string   `json:"priority,omitempty"`
 	// GateBehind is how many of the base's commits the gate record's sha
 	// has not seen, for an item with an open pull request and work; 0
 	// when the gate ran at the base's tip or there is no usable record. A
