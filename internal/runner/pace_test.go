@@ -173,15 +173,22 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The session starts at a fixed time on Runner.Now (BUG-017): the
+	// reset is read against it, so the wall clock, and the 15 minutes after
+	// 18:40 and 08:00 Madrid when a reset reads as stale, change nothing.
 	for _, c := range []struct {
 		name, result string
-		h, m         int
+		start        time.Time // the session's start, on Runner.Now
+		want         time.Time // its reset
 	}{
-		{"T-032 AC-2: a 429 whose result reads resets 6:40pm (Europe/Madrid) records 18:40 Madrid as its reset, waits until then and runs the same step again", "You've hit your 5-hour limit · resets 6:40pm (Europe/Madrid)", 18, 40},
-		{"T-032 AC-2: a 429 whose result reads resets 8am (Europe/Madrid), with no minutes, waits until 8:00 Madrid", "You've hit your weekly limit · resets 8am (Europe/Madrid)", 8, 0},
+		{"T-032 AC-2: a 429 whose result reads resets 6:40pm (Europe/Madrid) records 18:40 Madrid as its reset, waits until then and runs the same step again", "You've hit your 5-hour limit · resets 6:40pm (Europe/Madrid)",
+			time.Date(2026, 11, 10, 18, 20, 0, 0, madrid), time.Date(2026, 11, 10, 18, 40, 0, 0, madrid)},
+		{"T-032 AC-2: a 429 whose result reads resets 8am (Europe/Madrid), with no minutes, waits until 8:00 Madrid", "You've hit your weekly limit · resets 8am (Europe/Madrid)",
+			time.Date(2026, 11, 10, 8, 16, 0, 0, madrid), time.Date(2026, 11, 11, 8, 0, 0, 0, madrid)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := newPaced(t, adapter.Budget{})
+			p.t0, p.clock = c.start, c.start
 			t.Setenv("FAKE_REFUSALS", "1")
 			t.Setenv("FAKE_RESULT", c.result)
 			t.Setenv("FAKE_WORK", "1")
@@ -190,14 +197,26 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 				t.Fatalf("Run returned %v, want it to wait and go on\n%s", err, p.out)
 			}
 			e := readEntries(t, p.r)
-			if len(e) != 3 || e[0].APIStatus != 429 || e[0].Reset == nil || e[1].Wait == nil || e[2].Item != "BUG-1" || e[2].Step != e[0].Step || e[2].Attempt != 1 || e[2].Outcome != "advanced" {
-				t.Fatalf("run log %+v, want the refusal with its reset, a wait, then BUG-1's same step advanced", e)
+			t.Run(fmt.Sprintf("BUG-017 AC-1: the reset is the next %s Madrid after a session started on Runner.Now at %s Madrid, whatever the wall clock reads", c.want.Format("15:04"), c.start.Format("15:04")), func(t *testing.T) {
+				if len(e) == 0 || e[0].Reset == nil || !e[0].Reset.Equal(c.want) {
+					t.Fatalf("run log %+v, want the first entry's reset %v", e, c.want)
+				}
+			})
+			t.Run("BUG-017 AC-2: the first entry carries the 429 and a reset strictly after the session's start and less than 24 hours after it, then a wait and BUG-1's same step advanced", func(t *testing.T) {
+				if len(e) != 3 || e[0].APIStatus != 429 || e[0].Reset == nil || e[1].Wait == nil || e[2].Item != "BUG-1" || e[2].Step != e[0].Step || e[2].Attempt != 1 || e[2].Outcome != "advanced" {
+					t.Fatalf("run log %+v, want the refusal with its reset, a wait, then BUG-1's same step advanced", e)
+				}
+				// The entry's Time is the real clock (a real session's line
+				// is dated by it); the reset is read against Runner.Now.
+				if r := *e[0].Reset; !r.After(c.start) || r.Sub(c.start) >= 24*time.Hour {
+					t.Errorf("reset %v, want strictly after the session's start %v and less than 24 hours after it", r, c.start)
+				}
+			})
+			if len(e) != 3 || e[0].Reset == nil {
+				return
 			}
 			reset := *e[0].Reset
 			local := reset.In(madrid)
-			if local.Hour() != c.h || local.Minute() != c.m || !reset.After(e[0].Time) || reset.Sub(e[0].Time) > 24*time.Hour {
-				t.Errorf("reset %v, want the next %02d:%02d Madrid after the session at %v", reset, c.h, c.m, e[0].Time)
-			}
 			if lines, _ := runLog(t, p.r); !strings.Contains(lines[0], fmt.Sprintf(`"reset":"%s`, local.Format("2006-01-02T15:04:05-07:00"))) {
 				t.Errorf("the line does not record the reset in Madrid's zone: %s", lines[0])
 			}
@@ -209,6 +228,31 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 			}
 			if e[1].Wait.Reason != WaitRefused || len(res) != 2 {
 				t.Errorf("wait %+v, results %+v: want a refused wait and two steps", e[1].Wait, res)
+			}
+		})
+	}
+	for _, c := range []struct {
+		result string
+		start  time.Time
+	}{
+		{"You've hit your 5-hour limit · resets 6:40pm (Europe/Madrid)", time.Date(2026, 11, 10, 18, 43, 0, 0, madrid)},
+		{"You've hit your weekly limit · resets 8am (Europe/Madrid)", time.Date(2026, 11, 10, 8, 5, 0, 0, madrid)},
+	} {
+		t.Run(fmt.Sprintf("BUG-017 AC-1: a session started on Runner.Now at %s Madrid reads its reset as stale and waits the back-off, whatever the wall clock reads", c.start.Format("15:04")), func(t *testing.T) {
+			p := newPaced(t, adapter.Budget{})
+			p.t0, p.clock = c.start, c.start
+			t.Setenv("FAKE_REFUSALS", "1")
+			t.Setenv("FAKE_RESULT", c.result)
+			t.Setenv("FAKE_WORK", "1")
+			if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
+				t.Fatalf("Run returned %v\n%s", err, p.out)
+			}
+			e := readEntries(t, p.r)
+			if len(e) != 3 || e[0].APIStatus != 429 || e[0].Reset != nil || e[1].Wait == nil || e[2].Outcome != "advanced" {
+				t.Fatalf("run log %+v, want the refusal with no reset, a wait, then the step advanced", e)
+			}
+			if want := c.start.Add(backoffFirst); len(p.untils) != 1 || !p.untils[0].Equal(want) {
+				t.Errorf("slept until %v, want once until %v, the first back-off", p.untils, want)
 			}
 		})
 	}
