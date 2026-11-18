@@ -87,23 +87,29 @@ func (replies) Run(env Env) error {
 		return fmt.Errorf("%s: %w; nothing posted", p, err)
 	}
 	var post []Reply
+	seen := map[string]bool{}
 	for _, r := range rs {
 		last, ok := own[r.Thread]
 		if !ok {
 			return fmt.Errorf("%s: thread %s is not one of %s's open review threads; nothing posted", p, r.Thread, id)
 		}
-		if strings.TrimSpace(last) == strings.TrimSpace(r.Body) {
-			fmt.Fprintf(env.Stdout, "replies: %s already answered so\n", r.Thread)
+		// A thread whose last comment is already an answer, as the engine
+		// reads one (state.Answer), or one this file answers twice, gets
+		// nothing more: a rerun or a committed file posts nothing twice.
+		if state.Answer(last) || seen[r.Thread] {
+			fmt.Fprintf(env.Stdout, "replies: %s already answered\n", r.Thread)
 			continue
 		}
+		seen[r.Thread] = true
 		post = append(post, r)
 	}
+	skipped := len(post) < len(rs)
 	rs = post
 	g := newGitHub(env, wt)
 	_, tracked := git(wt, "ls-files", "--error-unmatch", "--", p)
 	for i, r := range rs {
 		if _, err := g.gh("api", "graphql", "-f", "query="+replyMutation, "-f", "thread="+r.Thread, "-f", "body="+r.Body); err != nil {
-			if tracked != nil && i > 0 { // keep only what is left, so a rerun posts nothing twice
+			if tracked != nil && (i > 0 || skipped) { // keep only what is left, so a rerun posts nothing twice
 				if left, jerr := json.Marshal(rs[i:]); jerr == nil {
 					_ = os.WriteFile(p, left, 0o644)
 				}

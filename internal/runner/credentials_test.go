@@ -297,7 +297,11 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 			})
 			if err == nil {
 				e.LookupThreads = func(int) ([]state.Thread, error) {
-					return []state.Thread{{ID: "PRRT_a", Comments: []state.Comment{{Body: "X is off."}}}, {ID: "PRRT_b", Comments: []state.Comment{{Body: "Y too?"}}}}, nil
+					b := []state.Comment{{Body: "Y too?"}}
+					if last := os.Getenv("FAKE_B_LAST"); last != "" { // PRRT_b already answered
+						b = append(b, state.Comment{Body: last})
+					}
+					return []state.Thread{{ID: "PRRT_a", Comments: []state.Comment{{Body: "X is off."}}}, {ID: "PRRT_b", Comments: b}}, nil
 				}
 			}
 			return e, err
@@ -327,7 +331,10 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 
 	repliesLeft := func(t *testing.T, r *Runner) string {
 		t.Helper()
-		e, _ := r.Engine()
+		e, err := r.Engine()
+		if err != nil {
+			t.Fatal(err)
+		}
 		b, _ := os.ReadFile(filepath.Join(e.Adapter.WorktreePath(r.Root, "BUG-1"), "docs/work-items/BUG-1/replies.json"))
 		return string(b)
 	}
@@ -357,6 +364,17 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 		var left []tools.Reply
 		if err := json.Unmarshal([]byte(repliesLeft(t, r)), &left); err != nil || len(left) != 1 || left[0].Thread != "PRRT_b" {
 			t.Errorf("the replies file holds %+v (%v), want PRRT_b's alone", left, err)
+		}
+	})
+
+	t.Run("T-041 AC-7: a thread whose last comment is already an answer gets no second reply", func(t *testing.T) {
+		t.Setenv("FAKE_B_LAST", "factory: no change: said before.")
+		_, gh, e := run(t, "1")
+		if n := strings.Count(gh, "addPullRequestReviewThreadReply"); n != 1 || !strings.Contains(gh, "thread=PRRT_a") {
+			t.Errorf("the fake forge got %q, want PRRT_a's reply alone", gh)
+		}
+		if e.Error != "" {
+			t.Errorf("entry error %q, want none", e.Error)
 		}
 	})
 
