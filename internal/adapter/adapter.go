@@ -364,6 +364,27 @@ func FromBase(repo string) (*Adapter, error) {
 	return h, nil
 }
 
+// AtRef reads the adapter at ref, which must be a remote-tracking branch,
+// with Base set to that ref's full name, so an engine built on it reads the
+// items and decisions there. It is the operator's choice of ref (factory
+// status --base, factory adopt's check, T-036), never a branch's.
+func AtRef(repo, ref string) (*Adapter, error) {
+	full, err := remoteRef(repo, ref)
+	if err != nil {
+		return nil, err
+	}
+	b, err := show(repo, full)
+	if err != nil {
+		return nil, fmt.Errorf("no %s on %s", DefaultPath, Short(full))
+	}
+	a, err := Parse(b, Short(full)+":"+DefaultPath)
+	if err != nil {
+		return nil, err
+	}
+	a.Base = full
+	return a, nil
+}
+
 // ResolveBase is the one resolution every engine use of Base goes through:
 // the base's fully qualified remote-tracking ref (see remoteRef).
 func ResolveBase(repo, base string) (string, error) { return remoteRef(repo, base) }
