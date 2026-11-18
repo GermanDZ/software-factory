@@ -117,3 +117,81 @@ func TestAdoptCommand(t *testing.T) {
 		}
 	})
 }
+
+// adoptBriefLines are what the adopt brief must tell the session to write
+// (T-036 AC-3, AC-4), as the step's text says them.
+var adoptBriefLines = []string{
+	"`test_globs` for each stack",
+	"`gate: scripts/gate`",
+	"`test: scripts/test {paths}`",
+	"one dispatcher",
+	"`worktree: scripts/worktree`",
+	"`smoke: scripts/smoke`",
+	"`AC-n` criteria",
+	"where the adapter's `decisions:` reads them",
+	"`docs/factory.md`",
+	"the repository's own adoption decision",
+	"Perform no action outside the repository",
+	"a deploy, a secret to fetch, a sibling repository's contract",
+	"an owner question in the item's `## Notes`",
+	"a `proposed` decision",
+	"Accepted by a person:",
+}
+
+func TestAdoptBrief(t *testing.T) {
+	t.Run("T-036 AC-3: factory adopt --brief prints the adopt step's brief, starts no session, and tells the session to write the adapter, the four scripts, the items, the decisions, the note and the adoption decision, and nothing outside the repository", func(t *testing.T) {
+		repo, out, env := adoptSetup(t, "ok")
+		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "adopt", "--brief", repo)
+		if err != nil {
+			t.Fatalf("adopt --brief: %v\n%s", err, stderr)
+		}
+		if _, e := os.Stat(filepath.Join(out, "ran")); !os.IsNotExist(e) {
+			t.Error("--brief started a session")
+		}
+		if !strings.HasPrefix(stdout, "# sf-adopt") || !strings.Contains(stdout, "base: origin/main") {
+			t.Errorf("not the adopt brief for origin/main:\n%s", stdout)
+		}
+		skill, err := os.ReadFile(filepath.Join("..", "..", "skills", "sf-adopt", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range adoptBriefLines[:11] {
+			if !strings.Contains(stdout, w) {
+				t.Errorf("the brief lacks %q", w)
+			}
+			if !strings.Contains(string(skill), w) {
+				t.Errorf("skills/sf-adopt/SKILL.md lacks %q", w)
+			}
+		}
+		if _, e := os.Stat(filepath.Join(filepath.Dir(repo), "repo-worktrees")); !os.IsNotExist(e) {
+			t.Error("--brief made a worktree")
+		}
+	})
+
+	t.Run("T-036 AC-4: an adopt branch's proposed decision reads next sf-judge-owner and its item with a Notes question reads ready, next sf-judge-spec, and the brief says to write outside actions as such a question or decision", func(t *testing.T) {
+		repo, _, env := adoptSetup(t, "routing")
+		if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "adopt", repo); err != nil {
+			t.Fatalf("adopt: %v\n%s", err, stderr)
+		}
+		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "--json", "status", "--base", "origin/chore/adopt-factory")
+		if err != nil {
+			t.Fatalf("status --base: %v\n%s", err, stderr)
+		}
+		s := states(t, stdout)
+		if d := s["D-001"]; d.State != "proposed" || d.Next != "sf-judge-owner" {
+			t.Errorf("D-001 reads %+v, want proposed, next sf-judge-owner:\n%s", d, stdout)
+		}
+		if i := s["T-001"]; i.State != "ready" || i.Next != "sf-judge-spec" {
+			t.Errorf("T-001 reads %+v, want ready, next sf-judge-spec:\n%s", i, stdout)
+		}
+		brief, stderr, err := plugRun(t, bin, env, "--repo", repo, "adopt", "--brief", repo)
+		if err != nil {
+			t.Fatalf("adopt --brief: %v\n%s", err, stderr)
+		}
+		for _, w := range adoptBriefLines[11:] {
+			if !strings.Contains(brief, w) {
+				t.Errorf("the brief lacks %q", w)
+			}
+		}
+	})
+}
