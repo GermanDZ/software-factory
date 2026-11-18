@@ -11,6 +11,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 func sh(t *testing.T, dir string, args ...string) {
@@ -698,7 +699,9 @@ func TestAReviewRound(t *testing.T) {
 func conflictFake(path string, push bool) string {
 	after := ""
 	if push {
-		after = "; git push -q"
+		// Stands in for the runner's after pr, which pushes the branch: the
+		// session's own push to origin is refused (T-041).
+		after = "; git push -q \"$(git remote get-url origin)\" HEAD && git fetch -q origin"
 	}
 	return `#!/bin/sh
 p=$(cat)
@@ -781,6 +784,10 @@ func TestAShipFromAConflict(t *testing.T) {
 			if s, err := e.Of("BUG-1"); err != nil || s.State != state.Conflicted || s.Next != "sf-ship" {
 				t.Fatalf("%s: the fixture reads %+v (%v), want conflicted, next sf-ship", c.what, s, err)
 			}
+			// The routing from conflicted, not the ship's after tools
+			// (ship_tools_test.go): the fake stands in for their push.
+			stepOverride = func(st *steps.Step) { st.After = nil }
+			t.Cleanup(func() { stepOverride = nil })
 			r := &Runner{Root: dir, Claude: fake, Engine: eng}
 			res, err := r.Step("BUG-1", "")
 			if err != nil {

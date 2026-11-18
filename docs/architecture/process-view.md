@@ -107,7 +107,7 @@ sequenceDiagram
     loop attempt 1 .. retries+1
         R->>R: checkSession(adapter.session, --allow-cmd)
         R->>C: brief on stdin (attempt 1) or retryPrompt (--resume)
-        C->>W: edits, commits, pushes
+        C->>W: edits and commits (no forge credentials, T-041; the after tools push)
         C-->>R: JSON result (session id, cost, turns)
         R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
         opt the step lists after: tools

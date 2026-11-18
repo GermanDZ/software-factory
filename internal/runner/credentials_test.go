@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -309,4 +311,8 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 			t.Errorf("entry tools %s error %q, want replies ok and no error", got, e.Error)
 		}
 	})
+}
+
+func toolsRun(e *state.Engine, name, id string) error {
+	return tools.Run(tools.New(e.Adapter, "", nil), tools.Env{Engine: e, Stdout: io.Discard, Stderr: io.Discard}, name, []string{id})
 }

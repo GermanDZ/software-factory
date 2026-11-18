@@ -198,10 +198,9 @@ func TestASessionTheAPIRefused(t *testing.T) {
 const fakeWorkThenRefused = `#!/bin/sh
 cat > /dev/null
 echo x >> "$FAKE_CALLS"
-git switch -q -c fix/BUG-1-thing
-sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
+: # the runner claimed it (before: [claim], T-041)
 printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
-git add -A && git commit -qm "fix(x): BUG-1" && git push -q -u origin fix/BUG-1-thing
+git add -A && git commit -qm "fix(x): BUG-1"
 echo '{"type":"result","subtype":"success","is_error":true,"session_id":"s7","total_cost_usd":0.3,"num_turns":4,"api_error_status":'"${FAKE_STATUS:-429}"',"result":"You have hit your limit"}'
 exit 1
 `

@@ -1093,9 +1093,23 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if bin == "" {
 		bin = "claude"
 	}
+	// Every session but adopt's holds no forge credentials (T-041,
+	// D-096): the runner's tools push and call the forge.
+	locked := tag != "adopt"
 	tools, dropped, err := checkSession(a.Session, r.AllowCommands)
 	if err != nil {
 		return nil, err
+	}
+	if locked {
+		var kept []string
+		for _, t := range tools {
+			if m := toolRe.FindStringSubmatch(t); m != nil && m[1] == "gh" {
+				dropped = append(dropped, t+" (a runner session holds no forge credentials, T-041)")
+				continue
+			}
+			kept = append(kept, t)
+		}
+		tools = kept
 	}
 	if len(dropped) > 0 {
 		r.logf("not passing allowed_tools %s: only scoped rules for %s, or a command given with --allow-cmd", strings.Join(dropped, ", "), strings.Join(SafeCommands, ", "))
@@ -1113,7 +1127,11 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		}
 		args = append(args, "--allowedTools", t) // one rule per argument
 	}
-	if a.Merge != "self" {
+	if locked {
+		for _, d := range lockedOut {
+			args = append(args, "--disallowedTools", d)
+		}
+	} else if a.Merge != "self" {
 		args = append(args, "--disallowedTools", mergeDenied)
 	}
 	if r.PluginDir != "" {
@@ -1124,6 +1142,13 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
+	if locked {
+		env, err := r.lockedEnv()
+		if err != nil {
+			return nil, err
+		}
+		cmd.Env = env
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -1190,6 +1215,64 @@ var toolRe = regexp.MustCompile(`^Bash\(([A-Za-z0-9._-]+)((?: [A-Za-z0-9._-]+)*)
 // no session merges whatever else allows gh (T-035, D-071 §5); Claude
 // Code's deny wins over any allow.
 const mergeDenied = "Bash(gh pr merge:*)"
+
+// lockedOut are the rules every session but adopt's is denied (T-041,
+// D-096): no push, no gh, and no git -c that could point a push elsewhere.
+// Deny wins over any allow, so they subsume mergeDenied.
+var lockedOut = []string{"Bash(git push:*)", "Bash(gh:*)", "Bash(git -c:*)"}
+
+// credentialVars are left out of a locked session's environment.
+var credentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK"}
+
+// lockedEnv is the operator's environment without the forge and SSH
+// credentials, with gh pointed at an empty config, no terminal prompt, and
+// git told, after the operator's own GIT_CONFIG_COUNT entries, that
+// origin pushes to a path that does not exist and that no credential
+// helper answers. It checks nothing (D-001): it is how a session starts.
+func (r *Runner) lockedEnv() ([]string, error) {
+	base, err := r.logDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	ghDir := filepath.Join(base, "no-gh-config")
+	if err := os.MkdirAll(ghDir, 0o700); err != nil {
+		return nil, err
+	}
+	nowhere := filepath.Join(base, "no-push", "nowhere.git")
+	ours := [][2]string{{"remote.origin.pushurl", nowhere}, {"credential.helper", ""}}
+	var env []string
+	theirs := map[string]string{}
+	n := 0
+	for _, kv := range os.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		switch {
+		case slices.Contains(credentialVars, k), k == "GIT_TERMINAL_PROMPT", k == "GH_CONFIG_DIR":
+			continue
+		case k == "GIT_CONFIG_COUNT":
+			n, _ = strconv.Atoi(v)
+			continue
+		case strings.HasPrefix(k, "GIT_CONFIG_KEY_"), strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
+			theirs[k] = v
+			continue
+		}
+		env = append(env, kv)
+	}
+	// The operator's entries first, renumbered; ours last, so they win.
+	var all [][2]string
+	for i := 0; i < n; i++ {
+		key, ok := theirs["GIT_CONFIG_KEY_"+strconv.Itoa(i)]
+		if !ok {
+			break
+		}
+		all = append(all, [2]string{key, theirs["GIT_CONFIG_VALUE_"+strconv.Itoa(i)]})
+	}
+	all = append(all, ours...)
+	for i, kv := range all {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
+	}
+	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(all)), "GIT_TERMINAL_PROMPT=0", "GH_CONFIG_DIR="+ghDir)
+	return env, nil
+}
 
 // SafeCommands are the commands an adapter may allow by name: build,
 // test and version-control tools. A command outside this list is allowed

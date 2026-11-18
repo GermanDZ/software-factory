@@ -57,43 +57,21 @@ func flagValues(argv []string, flag string) []string {
 }
 
 func TestMergeSelfPermissions(t *testing.T) {
-	t.Run("T-035 AC-2: under merge self an adapter rule Bash(gh pr merge:*) is passed with --allow-cmd gh, and nothing denies it", func(t *testing.T) {
-		argv := mergeArgv(t, "self", []string{"Bash(gh pr merge:*)", "Bash(git:*)"}, []string{"gh"})
-		if got := flagValues(argv, "--allowedTools"); !slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("--allowedTools %v, want Bash(gh pr merge:*)", got)
-		}
-		if got := flagValues(argv, "--disallowedTools"); len(got) != 0 {
-			t.Errorf("--disallowedTools %v under merge self", got)
-		}
-		argv = mergeArgv(t, "self", []string{"Bash(gh pr merge:*)"}, nil)
-		if got := flagValues(argv, "--allowedTools"); slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("without --allow-cmd gh the repository allowed gh pr merge: %v", got)
-		}
-	})
-
 	t.Run("T-035 AC-8: under merge owner gh pr merge is always denied, Bash(gh:*) and --allow-cmd gh included", func(t *testing.T) {
-		argv := mergeArgv(t, "owner", []string{"Bash(gh:*)", "Bash(gh pr merge:*)"}, []string{"gh"})
-		if got := flagValues(argv, "--disallowedTools"); !slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("--disallowedTools %v, want Bash(gh pr merge:*)\n%v", got, argv)
+		// Since T-041 every runner session is denied all of gh, which
+		// subsumes the merge rule (D-096).
+		argv := mergeArgv(t, "owner", []string{"Bash(gh:*)", "Bash(git:*)"}, []string{"gh"})
+		if d := flagValues(argv, "--disallowedTools"); !slices.Contains(d, "Bash(gh:*)") {
+			t.Errorf("--disallowedTools %v, want Bash(gh:*)", d)
 		}
-		if got := flagValues(argv, "--allowedTools"); slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("merge owner passes --allowedTools Bash(gh pr merge:*): %v", got)
-		}
-	})
-
-	t.Run("T-035 AC-2: a rule naming a subcommand is checked by its first word", func(t *testing.T) {
-		kept, dropped, _ := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(gh pr merge:*)", "Bash(sh -c:*)", "Bash(gh  pr:*)", "Bash(go test:*)"}}, []string{"gh"})
-		if !slices.Equal(kept, []string{"Bash(gh pr merge:*)", "Bash(go test:*)"}) || !slices.Equal(dropped, []string{"Bash(sh -c:*)", "Bash(gh  pr:*)"}) {
-			t.Errorf("kept %v, dropped %v", kept, dropped)
+		for _, a := range flagValues(argv, "--allowedTools") {
+			if strings.HasPrefix(a, "Bash(gh") {
+				t.Errorf("--allowedTools passes %s", a)
+			}
 		}
 	})
 }
 
-// mergeQueueClaude is a ship session that logs "start <id>" and "end <id>"
-// to $Q/log, and "behind <id>" when its prompt carries the gate-behind
-// line and the merge-the-base sentence. For BUG-1 it merges: status done,
-// pushed to main, and the forge told the pull request merged. BUG-2's
-// leaves its pull request open.
 const mergeQueueClaude = `#!/bin/sh
 cat > "$Q/prompt"
 id=$(head -1 "$Q/prompt" | sed 's/^# sf-ship \([A-Z0-9-]*\):.*/\1/')
@@ -101,7 +79,7 @@ echo "start $id" >> "$Q/log"
 if grep -q "Gate ran" "$Q/prompt" && grep -q "git merge origin/main" "$Q/prompt"; then echo "behind $id" >> "$Q/log"; fi
 if [ "$id" = BUG-1 ]; then
   sed -i.bak 's/status: in-progress/status: done/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
-  git commit -qam "docs(BUG-1): done" && git push -q origin HEAD:main && touch "$Q/merged-$id"
+  git commit -qam "docs(BUG-1): done" && git push -q "$(git remote get-url origin)" HEAD:main && git fetch -q origin && touch "$Q/merged-$id" # stands in for the forge's merge
 fi
 echo "end $id" >> "$Q/log"
 echo '{"session_id":"s1","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"ok"}'

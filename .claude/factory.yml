@@ -59,8 +59,7 @@ budget: {hourly_usd: 15, daily_usd: 70}
 # owner, members and collaborators as items (T-034, D-054 §3, D-066, D-069).
 inbox: {}
 session:
-  # gh, gh pr merge included, is kept only when the operator passes
-  # --allow-cmd gh (runner safe list, D-010); without it a ship stops at a
-  # green pull request and says so.
-  allowed_tools: ["Bash(make:*)", "Bash(go:*)", "Bash(git:*)", "Bash(gofmt:*)", "Bash(gh pr merge:*)", "Bash(gh pr view:*)", "Bash(gh pr checks:*)"]
+  # A runner session holds no forge credentials and runs no gh: the runner's
+  # tools push, open pull requests and merge (T-041, D-096).
+  allowed_tools: ["Bash(make:*)", "Bash(go:*)", "Bash(git:*)", "Bash(gofmt:*)"]
   max_budget_usd: 10
