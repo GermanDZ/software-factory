@@ -358,6 +358,10 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, from, attempt, wt)
 		start := time.Now().Round(0)
+		// The reset of a 429 is read against the session's start on the
+		// runner's clock, so a test fixes it (BUG-017); the line keeps the
+		// real clock, which windows over the log read.
+		startNow := r.now()
 		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
 		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
@@ -383,7 +387,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			if errors.As(runErr, &apiErr) {
 				entry.APIStatus = apiErr.Status
 				if apiErr.Status == 429 && sess != nil {
-					if t, ok := parseReset(sess.Result, start); ok {
+					if t, ok := parseReset(sess.Result, startNow); ok {
 						apiErr.Reset, entry.Reset = t, &t
 					}
 				}
