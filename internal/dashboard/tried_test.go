@@ -108,7 +108,7 @@ func TestDashboardTries(t *testing.T) {
 		}
 		br := steered(t, dir, "chore/dashboard-try-T-5-AC-2-")
 		rec := sh(t, dir, "git", "show", "origin/"+br+":docs/work-items/T-5/tried/AC-2.md")
-		for _, want := range []string{"verdict: accepted\n", "by: \"Pat Owner\"\n", "date: ", "it feels right"} {
+		for _, want := range []string{"verdict: accepted\n", "by: Pat Owner\n", "date: ", "it feels right"} {
 			if !strings.Contains(rec, want) {
 				t.Errorf("the record lacks %q:\n%s", want, rec)
 			}
@@ -129,6 +129,26 @@ func TestDashboardTries(t *testing.T) {
 		}
 		if code, _ := post(t, s.Handler(), "/items/T-5/tried/AC-2/accept", nil, nil); code != http.StatusConflict {
 			t.Errorf("a second accept after the record merged: %d, want 409", code)
+		}
+	})
+
+	t.Run("T-037 AC-6: a record on the base that closes nothing (bad verdict) leaves the try open, shows why on the page, and a new accept replaces it", func(t *testing.T) {
+		_, dir, _ := tryRepo(t)
+		write(t, dir, "docs/work-items/T-5/tried/AC-2.md", "---\nverdict: acepted\n---\n")
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "a typo")
+		sh(t, dir, "git", "push", "-q", "origin", "main")
+		s := dashServer(t, dir)
+		if _, page := get(t, s.Handler(), "/"); !strings.Contains(page, "closes nothing") {
+			t.Errorf("the page does not say why the record closes nothing")
+		}
+		if code, body := post(t, s.Handler(), "/items/T-5/tried/AC-2/accept", nil, nil); code != 200 {
+			t.Fatalf("accept over a record that closes nothing: %d %s, want 200", code, body)
+		}
+		br := steered(t, dir, "chore/dashboard-try-T-5-AC-2-")
+		merge(t, dir, br)
+		if st, ev := tryState(t, dir); strings.Contains(st, "try:") || !strings.Contains(ev, "accepted by a person") {
+			t.Errorf("after the merge:\n%s\n%s", st, ev)
 		}
 	})
 

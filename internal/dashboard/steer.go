@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
+	"gopkg.in/yaml.v3"
 )
 
 // steer adds the write routes, each POST only and behind the guard
@@ -354,7 +354,9 @@ func tryAtBase(e *state.Engine, id, ac string) (line string, err error) {
 	if line == "" {
 		return "", fail(http.StatusConflict, "%s %s is not marked [tried]", id, ac)
 	}
-	if _, found := e.Show(e.Adapter.Base, e.TriedPath(id, ac)); found {
+	// A record that closes nothing (it does not parse, or names another
+	// verdict) is replaced: the row is still open.
+	if _, closed, _ := e.Tried(id, ac); closed {
 		return "", fail(http.StatusConflict, "%s already holds a record of %s %s", e.Adapter.Base, id, ac)
 	}
 	return line, nil
@@ -366,11 +368,16 @@ func (s *Server) tryRecord(e *state.Engine, verdict, bug, sentence string) []byt
 	if out, err := exec.Command("git", "-C", e.Root, "config", "user.name").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 		by = strings.TrimSpace(string(out))
 	}
-	b := "---\nverdict: " + verdict + "\nby: " + strconv.Quote(by) + "\ndate: " + s.now().UTC().Format("2006-01-02") + "\n"
-	if bug != "" {
-		b += "bug: " + bug + "\n"
+	fm, err := yaml.Marshal(struct {
+		Verdict string `yaml:"verdict"`
+		By      string `yaml:"by"`
+		Date    string `yaml:"date"`
+		Bug     string `yaml:"bug,omitempty"`
+	}{verdict, by, s.now().UTC().Format("2006-01-02"), bug})
+	if err != nil {
+		fm = []byte("verdict: " + verdict + "\n")
 	}
-	b += "---\n"
+	b := "---\n" + string(fm) + "---\n"
 	if sentence != "" {
 		b += "\n" + sentence + "\n"
 	}

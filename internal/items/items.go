@@ -57,7 +57,7 @@ func (it Item) Criteria() []string {
 }
 
 // TriedRe finds a criterion marked as tried by a person: "AC-n [tried] …"
-// (T-037, D-0XXA). No test names it; a person's recorded try closes it.
+// (T-037, D-085, D-086). No test names it; a person's recorded try closes it.
 var TriedRe = regexp.MustCompile(`^\s*(AC-\d+)\s+\[tried\]`)
 
 // Tried are the AC-n ids of the criteria marked [tried].
