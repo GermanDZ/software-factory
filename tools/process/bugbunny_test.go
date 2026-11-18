@@ -102,7 +102,11 @@ func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
 			t.Fatalf("go build: %v\n%s", err, out)
 		}
 		clone := filepath.Join(tmp, "clone")
-		git(t, "clone", "--quiet", "--no-checkout", root, clone)
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		git(t, "clone", "--quiet", "--no-checkout", abs, clone)
 		head := strings.TrimSpace(git(t, "rev-parse", "HEAD"))
 		git(t, "-C", clone, "update-ref", "refs/remotes/origin/t038-status", head)
 		st := exec.Command(bin, "--offline", "--json", "--repo", clone, "status", "--base", "origin/t038-status")
