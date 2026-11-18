@@ -1,0 +1,15 @@
+go vet ./...
+go test -count=1 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	131.305s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.227s
+ok  	github.com/GermanDZ/software-factory/internal/brief	16.349s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	76.866s
+ok  	github.com/GermanDZ/software-factory/internal/items	1.567s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.224s
+ok  	github.com/GermanDZ/software-factory/internal/runner	131.766s
+ok  	github.com/GermanDZ/software-factory/internal/state	65.449s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.089s
+ok  	github.com/GermanDZ/software-factory/steps	0.263s
+ok  	github.com/GermanDZ/software-factory/tools/bench	62.486s
+ok  	github.com/GermanDZ/software-factory/tools/process	60.325s
+go build -o bin/factory ./cmd/factory
