@@ -1,19 +1,19 @@
 ---
 judge: spec
-verdict: fail
-sha: 94e5377ab5d1061987453caad3866dc5fd31786c
+verdict: pass
+sha: b1b09e5f8e1d1d3cb77f17c9c4fcbcf499db471a
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-3 |
+| 1 testable from outside | yes | AC-1 to AC-3 by tests; AC-4 [tried] |
 | 2 one session's worth | yes | |
-| 3 scope in and out | no | AC-3 against Scope's "Not part of this item" |
-| 4 no open call | yes | |
+| 3 scope in and out | yes | Scope, "Not part of this item" |
+| 4 no open call | yes | Notes' four draft decisions |
 | 5 within the vision | yes | |
 
-AC-1 and AC-2 check out against the code: the six packages that isolate today, `internal/state` and `internal/runner` having no isolation, `TestFixturesCopyOneBase` in both, and `gitfixture.go:135` covering only the base are all as the item says. AC-4's `[tried]` mark holds, because it times the whole of `make test` on an 8-core Mac, and a test inside `make test` cannot time that run. AC-1 already reaches the no-maintenance outcome in miniature.
+The previous verdict's finding on AC-3 is answered: the second clause now covers only empty-file or `/dev/null` isolation copies and `GIT_CONFIG_NOSYSTEM`, and names `internal/gitfixture/gitfixture_test.go` (whose `:50` sets a hostile `GIT_CONFIG_GLOBAL` and no `GIT_CONFIG_NOSYSTEM`) and the `T-068 AC-2` test as exceptions, so it agrees with Scope's "Not part of this item".
 
-## Findings
+Checked against the code: the six isolating places the Why names are the only `GIT_CONFIG_*` settings in the module's `.go` files (`factorytest/bin.go:36-37`, `dashboard_test.go:25-26`, `bench_test.go:33-34`, `gitfixture.go:135`, `gitcat_test.go:19`, `nextid_test.go:28`); `internal/state` and `internal/runner` set none; `TestFixturesCopyOneBase` exists in both and commits and pushes in a copy (`internal/state/fixture_test.go:44-45`), so AC-2's hostile config reaches it on the base. No `maintenance.auto` or `gc.auto` is set anywhere, as the item says. AC-4's `[tried]` mark holds: it times the whole `make test` on a stated machine, which no test inside that run can measure, and AC-1 reaches the no-maintenance outcome in miniature.
 
-- 1 testable from outside / 3 scope, AC-3: the second clause, "no `.go` file outside the helper and its own tests sets `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_NOSYSTEM` itself", cannot pass with the item as scoped. `internal/gitfixture/gitfixture_test.go:50` (`t.Setenv("GIT_CONFIG_GLOBAL", cfg)`) is outside the helper, and Scope's "Not part of this item" says it stays. AC-2's own test also has to set `GIT_CONFIG_GLOBAL` to the hostile file for the `go test` it starts. Smallest rewrite: name the exceptions in AC-3, for example "no `.go` file outside the helper and its own tests sets `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_NOSYSTEM` itself, except `internal/gitfixture/gitfixture_test.go` and the test named `T-068 AC-2`, which set a hostile global config on purpose". Another option is to narrow the clause to what the item removes: "no `TestMain` and no per-command environment outside the helper points `GIT_CONFIG_GLOBAL` at an empty file or `/dev/null`".
+For the build (not a finding): AC-3's scan will also find `docs/work-items/T-063/bin`, whose `gotcha_test.go:90` runs git; Scope's "any other the AC-3 test finds" already covers it.
