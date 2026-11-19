@@ -1,5 +1,9 @@
 # T-067 ship notes
 
+## Summary
+
+The tests judge passed 55fe3e8 with no findings; no commit outside `docs/work-items` since, so `/code-review` did not run here. Gate passes at the head, smoke passes. Test plan: `make check` through `factory gate`. Gotchas: the brief goldens are origin/main's output at 2047821 (see Not checked).
+
 ## Measured
 
 `factory --offline status --all` on this repository (159 remote-tracking refs, 2026-11-19), with a logging `git` first on `PATH` and `/usr/bin/time -p`:
