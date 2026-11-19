@@ -90,7 +90,7 @@ echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":2,\"is_err
 `
 
 // benchEnv puts the fake claude first on PATH and keeps the operator's
-// Claude Code configuration and plugin out (plugEnv in cmd/factory).
+// Claude Code configuration and plugin out (PlugEnv in cmd/factory/internal/factorytest).
 func benchEnv(t *testing.T, inceptionCost string) {
 	t.Helper()
 	fakeDir := t.TempDir()
