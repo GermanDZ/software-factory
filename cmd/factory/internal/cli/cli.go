@@ -46,7 +46,7 @@ import (
 
 // Run is the factory command: main's whole logic, given its arguments
 // (without the program's name), the directory relative paths resolve
-// against, its environment, stdin, stdout and stderr, and returning the
+// against ("": the process's own, as main passes), its environment, stdin, stdout and stderr, and returning the
 // exit status main exits with (T-064). It reads no process-wide state:
 // cmd/factory's tests call it in-process, many at once (factorytest). ctx
 // ends the long-running commands (run, dashboard) when it is cancelled.
@@ -75,10 +75,11 @@ type proc struct {
 func (p *proc) getenv(key string) string { return environ.Get(p.env, key) }
 
 // abs is path resolved against the directory Run was given, never the
-// process's working directory.
+// process's working directory. A dir of "" is the process's own (main's):
+// the path stays as given, so the binary prints what it always printed.
 func (p *proc) abs(path string) string {
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path)
+	if p.dir == "" || filepath.IsAbs(path) {
+		return path
 	}
 	return filepath.Join(p.dir, path)
 }

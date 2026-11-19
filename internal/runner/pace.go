@@ -411,9 +411,8 @@ func readUsage(ctx context.Context, env []string, command string) ([]Block, erro
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	if env != nil {
 		// The given environment's PATH finds sh, as environ.Command does.
-		if p, err := environ.LookPath(environ.Get(env, "PATH"), "sh"); err == nil {
-			cmd.Path = p
-		}
+		p, err := environ.LookPath(environ.Get(env, "PATH"), "sh")
+		cmd.Path, cmd.Err = p, err
 		cmd.Env = env
 	}
 	cmd.WaitDelay = 5 * time.Second // a grandchild holding stdout does not outlast the timeout

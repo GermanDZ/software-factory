@@ -20,18 +20,14 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/cli"
 )
 
 func main() {
-	dir, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "factory:", err)
-		os.Exit(1)
-	}
 	cli.Version = version
-	os.Exit(cli.Run(context.Background(), os.Args[1:], dir, os.Environ(), os.Stdin, os.Stdout, os.Stderr))
+	// dir "": the process's own directory, so a relative --repo stays as
+	// given, in what factory prints too, and no getcwd can fail.
+	os.Exit(cli.Run(context.Background(), os.Args[1:], "", os.Environ(), os.Stdin, os.Stdout, os.Stderr))
 }

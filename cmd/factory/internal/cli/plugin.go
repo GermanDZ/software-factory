@@ -61,8 +61,8 @@ func (p *proc) pluginsRoot() (string, bool) {
 	if d := p.getenv("CLAUDE_CONFIG_DIR"); d != "" {
 		return filepath.Join(d, "plugins"), true
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	home := p.getenv("HOME")
+	if home == "" {
 		return "", false
 	}
 	return filepath.Join(home, ".claude", "plugins"), true

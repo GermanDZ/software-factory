@@ -64,6 +64,24 @@ func TestBinary(t *testing.T) {
 		}
 	})
 
+	t.Run("T-064 AC-3: main runs version and a command with an absolute --repo from a directory that no longer exists, as before", func(t *testing.T) {
+		repo := plugRepo(t)
+		for _, args := range [][]string{{"version"}, {"--repo", repo, "--offline", "status", "--all"}} {
+			gone := filepath.Join(t.TempDir(), "gone")
+			if err := os.Mkdir(gone, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("/bin/sh", "-c", "cd \"$1\" && rm -rf \"$1\" && shift && exec \"$@\"", "sh", gone, bin)
+			cmd.Args = append(cmd.Args, args...)
+			cmd.Env = plugEnv(t.TempDir(), fake)
+			var o, e strings.Builder
+			cmd.Stdout, cmd.Stderr = &o, &e
+			if code := binExit(t, cmd.Run()); code != 0 || o.Len() == 0 {
+				t.Errorf("factory %v from a removed directory exited %d with %q and %q", args, code, o.String(), e.String())
+			}
+		}
+	})
+
 	t.Run("T-064 AC-3: a session command finds the plugin and starts the claude first on PATH (PlugRun)", func(t *testing.T) {
 		repo := plugRepo(t)
 		fake, out := t.TempDir(), t.TempDir()
