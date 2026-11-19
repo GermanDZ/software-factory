@@ -14,12 +14,14 @@ import (
 	"maps"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/gitcat"
 	"github.com/GermanDZ/software-factory/internal/items"
 )
 
@@ -186,8 +188,18 @@ type Engine struct {
 	// the adapter's decisions is unset or names one file.
 	Decisions map[string]Decision
 	branches  []string
+	// cat is the engine's one git cat-file --batch: every blob, tree and
+	// commit lookup goes through it (T-062). Close ends it.
+	cat *gitcat.Reader
+	// tips are each branch's commit, as for-each-ref listed it, by the
+	// name in branches; a ref that does not point at a commit is absent.
+	tips map[string]string
+	// mergedSet lists, once asked, the branches whose tip the base holds.
+	mergedSet map[string]bool
 	// mergedCache memoises merged: whether the base holds a branch's head.
 	mergedCache map[string]bool
+	// aheadCache memoises ahead, by local and remote.
+	aheadCache map[string]bool
 	// staleCache memoises stale, by branch and item.
 	staleCache map[string]staleBranch
 }
@@ -205,37 +217,117 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 		return nil, err
 	}
 	a.Base = full
-	its, broken, err := items.LoadRef(root, a.Base, a.ItemsDir)
+	cat := gitcat.New(root)
+	e, err := load(root, a, lookup, cat)
+	if err != nil {
+		cat.Close()
+		return nil, err
+	}
+	// An engine nobody closes ends its git cat-file when it is collected,
+	// and at the latest when the process exits and its stdin closes.
+	runtime.AddCleanup(e, func(c *gitcat.Reader) { c.Close() }, cat)
+	return e, nil
+}
+
+func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) (*Engine, error) {
+	its, broken, err := items.LoadCat(cat, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err
 	}
 	// Full names, so a local branch called origin/x can't pass for a remote.
-	out, err := git(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	// Tags are listed only to tell a branch name git would read as a tag.
+	out, err := git(root, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", "refs/heads", "refs/remotes/origin", "refs/tags")
 	if err != nil {
 		return nil, err
 	}
 	var brs []string
+	tips, seen := map[string]string{}, map[string]int{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	for sc.Scan() {
-		ref := strings.TrimSpace(sc.Text())
-		switch {
-		case ref == "" || ref == "refs/remotes/origin/HEAD":
+		f := strings.SplitN(strings.TrimSpace(sc.Text()), " ", 3)
+		if len(f) != 3 {
+			continue
+		}
+		var name string
+		switch ref := f[2]; {
+		case ref == "refs/remotes/origin/HEAD":
+			continue
+		case strings.HasPrefix(ref, "refs/tags/"):
+			seen[strings.TrimPrefix(ref, "refs/tags/")]++
+			continue
 		case strings.HasPrefix(ref, "refs/heads/"):
-			brs = append(brs, strings.TrimPrefix(ref, "refs/heads/"))
+			name = strings.TrimPrefix(ref, "refs/heads/")
 		case strings.HasPrefix(ref, "refs/remotes/"):
-			brs = append(brs, strings.TrimPrefix(ref, "refs/remotes/"))
+			name = strings.TrimPrefix(ref, "refs/remotes/")
+		default:
+			continue
+		}
+		brs = append(brs, name)
+		seen[name]++
+		if f[1] == "commit" {
+			tips[name] = f[0]
+		}
+	}
+	// A name two refs share (a local branch called origin/x, a tag called
+	// as a branch) is left to git, which resolves it as git rev-parse does.
+	for name, n := range seen {
+		if n > 1 {
+			delete(tips, name)
 		}
 	}
 	base := make(map[string]items.Item, len(its))
 	for k, v := range its {
 		base[k] = v
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs, cat: cat, tips: tips}
 	e.overlayBranches()
 	if err := e.loadDecisions(); err != nil {
 		return nil, err
 	}
 	return e, nil
+}
+
+// Close ends the engine's git cat-file. An engine is a snapshot of the
+// repository: one built before a command's own commits reads them only
+// after a new one is built.
+func (e *Engine) Close() error { return e.cat.Close() }
+
+// object is name as the engine's batch reads it, with its content; false
+// when git has no such object or fails, as a git show that fails. A stream
+// that broke is tried once more on a new process.
+func (e *Engine) object(name string) (gitcat.Object, bool) {
+	obj, ok, err := e.cat.Read(name)
+	if err != nil {
+		obj, ok, err = e.cat.Read(name)
+	}
+	return obj, ok && err == nil
+}
+
+// info is object without the content: the sha, type and size.
+func (e *Engine) info(name string) (gitcat.Object, bool) {
+	obj, ok, err := e.cat.Info(name)
+	if err != nil {
+		obj, ok, err = e.cat.Info(name)
+	}
+	return obj, ok && err == nil
+}
+
+// commit is the full sha of the commit rev names, as git rev-parse
+// --verify rev^{commit} prints it.
+func (e *Engine) commit(rev string) (string, bool) {
+	obj, ok := e.info(rev + "^{commit}")
+	if !ok || obj.Type != "commit" {
+		return "", false
+	}
+	return obj.SHA, true
+}
+
+// tip is branch's commit: the one for-each-ref listed, else git's.
+func (e *Engine) tip(branch string) (string, bool) {
+	if sha, ok := e.tips[branch]; ok {
+		return sha, true
+	}
+	return e.commit(branch)
 }
 
 var itemFileRe = regexp.MustCompile(`([A-Z]+-\d+)\.md$`)
@@ -245,8 +337,12 @@ var itemFileRe = regexp.MustCompile(`([A-Z]+-\d+)\.md$`)
 // not parse makes the item broken; one that does mends a broken base file.
 func (e *Engine) overlayBranches() {
 	seen := map[string]bool{}
+	baseTip, _ := e.commit(e.Adapter.Base)
 	for _, b := range e.branches {
 		short := strings.TrimPrefix(b, "origin/")
+		if t, ok := e.tips[b]; ok && t == baseTip {
+			continue // at the base's tip: it changes nothing
+		}
 		out, err := git(e.Root, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
 		if err != nil {
 			continue // unrelated history, or a branch git can't compare
@@ -260,8 +356,8 @@ func (e *Engine) overlayBranches() {
 			if ref != b || seen[m[1]] {
 				continue
 			}
-			body, err := git(e.Root, "show", b+":"+f)
-			if err != nil {
+			body, ok := e.Show(b, f)
+			if !ok {
 				continue // deleted on the branch
 			}
 			seen[m[1]] = true
@@ -354,9 +450,13 @@ func (e *Engine) merged(branch string) bool {
 		return m
 	}
 	m := false
-	if out, err := git(e.Root, "rev-parse", branch+"^{commit}", e.Adapter.Base+"^{commit}"); err == nil {
-		if shas := strings.Fields(string(out)); len(shas) == 2 && shas[0] != shas[1] {
-			_, err := git(e.Root, "merge-base", "--is-ancestor", shas[0], shas[1])
+	tip, ok := e.tip(branch)
+	base, okBase := e.commit(e.Adapter.Base)
+	if ok && okBase && tip != base {
+		if set, listed := e.mergedBranches(); listed && e.tips[branch] == tip {
+			m = set[branch]
+		} else {
+			_, err := git(e.Root, "merge-base", "--is-ancestor", tip, base)
 			m = err == nil
 		}
 	}
@@ -365,6 +465,28 @@ func (e *Engine) merged(branch string) bool {
 	}
 	e.mergedCache[branch] = m
 	return m
+}
+
+// mergedBranches lists, with one git for-each-ref --merged, every branch
+// whose tip the base holds; false when git fails, and merged asks for each.
+func (e *Engine) mergedBranches() (map[string]bool, bool) {
+	if e.mergedSet != nil {
+		return e.mergedSet, true
+	}
+	out, err := git(e.Root, "for-each-ref", "--merged="+e.Adapter.Base, "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	if err != nil {
+		return nil, false
+	}
+	set := map[string]bool{}
+	for _, ref := range strings.Fields(string(out)) {
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			set[name] = true
+		} else if name, ok := strings.CutPrefix(ref, "refs/remotes/"); ok {
+			set[name] = true
+		}
+	}
+	e.mergedSet = set
+	return set, true
 }
 
 // staleBranch is what stale found for one branch and item.
@@ -413,7 +535,7 @@ func (e *Engine) staleOf(branch, id string) staleBranch {
 	if _, err := git(e.Root, "merge-base", "--is-ancestor", last, branch); err == nil {
 		return staleBranch{}
 	}
-	if body, err := git(e.Root, "show", branch+":"+path); err == nil {
+	if body, ok := e.Show(branch, path); ok {
 		if it, err := items.Parse(body); err == nil && it.Status == closed {
 			return staleBranch{}
 		}
@@ -463,13 +585,25 @@ func (e *Engine) staleNotes(id string) []string {
 	return notes
 }
 
-// ahead: local holds every commit of remote and at least one more.
+// ahead: local holds every commit of remote and at least one more, from
+// one git rev-list --left-right --count. Memoised per engine.
 func (e *Engine) ahead(local, remote string) bool {
-	if _, err := git(e.Root, "merge-base", "--is-ancestor", remote, local); err != nil {
-		return false
+	key := local + "\x00" + remote
+	if a, ok := e.aheadCache[key]; ok {
+		return a
 	}
-	out, err := git(e.Root, "rev-list", "--count", remote+".."+local)
-	return err == nil && strings.TrimSpace(string(out)) != "0"
+	a := false
+	if out, err := git(e.Root, "rev-list", "--left-right", "--count", remote+"..."+local); err == nil {
+		// The commits only remote has, then the ones only local has.
+		if f := strings.Fields(string(out)); len(f) == 2 && f[0] == "0" && f[1] != "0" {
+			a = true
+		}
+	}
+	if e.aheadCache == nil {
+		e.aheadCache = map[string]bool{}
+	}
+	e.aheadCache[key] = a
+	return a
 }
 
 // Ref is the git ref the item's state is read from: its branch, or the
@@ -488,8 +622,16 @@ func (e *Engine) Ref(id string) (ref, name string) {
 	return ref, name
 }
 
-// Show reads path as ref holds it.
+// Show reads path as ref holds it: a file's content from the engine's
+// batch; a directory as git show lists it.
 func (e *Engine) Show(ref, path string) ([]byte, bool) {
+	obj, ok := e.object(ref + ":" + path)
+	if !ok {
+		return nil, false
+	}
+	if obj.Type == "blob" {
+		return obj.Body, true
+	}
 	b, err := git(e.Root, "show", ref+":"+path)
 	return b, err == nil
 }
@@ -498,16 +640,11 @@ func (e *Engine) Show(ref, path string) ([]byte, bool) {
 // false for a directory or a missing path. Show cannot tell them apart:
 // git show ref:dir prints a listing.
 func (e *Engine) FileSize(ref, path string) (int64, bool) {
-	obj := ref + ":" + path
-	if t, err := git(e.Root, "cat-file", "-t", obj); err != nil || strings.TrimSpace(string(t)) != "blob" {
+	obj, ok := e.info(ref + ":" + path)
+	if !ok || obj.Type != "blob" {
 		return 0, false
 	}
-	b, err := git(e.Root, "cat-file", "-s", obj)
-	if err != nil {
-		return 0, false
-	}
-	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	return n, err == nil
+	return obj.Size, true
 }
 
 // Of derives one item's state.
@@ -860,7 +997,7 @@ func (e *Engine) openPR(s *State, pr *PR, ref, name, id string, named bool) Name
 		return e.reviewed(s, pr)
 	}
 	remote := "refs/remotes/origin/" + name
-	if _, err := git(e.Root, "rev-parse", "--verify", "--quiet", remote+"^{commit}"); err == nil && !strings.HasPrefix(ref, "origin/") {
+	if _, ok := e.commit(remote); ok && !strings.HasPrefix(ref, "origin/") {
 		out, err := git(e.Root, "diff", "--name-only", remote, ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
 		if err == nil && strings.TrimSpace(string(out)) != "" {
 			s.Notes = append(s.Notes, "commits outside "+e.Adapter.ItemsDir+" on "+name+" are not pushed to its pull request")
@@ -1057,11 +1194,11 @@ func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	if !shaRe.MatchString(sha) {
 		return false // nothing but hex reaches git, never an option
 	}
-	full, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
-	if err != nil {
+	full, ok := e.commit(sha)
+	if !ok {
 		return false // no such commit, or an ambiguous prefix
 	}
-	out, err := git(e.Root, "diff", "--name-only", strings.TrimSpace(string(full)), ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	out, err := git(e.Root, "diff", "--name-only", full, ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
 	return err == nil && strings.TrimSpace(string(out)) == ""
 }
 
@@ -1085,15 +1222,15 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 	if !shaRe.MatchString(sha) {
 		return false
 	}
-	full, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
-	if err != nil {
+	full, ok := e.commit(sha)
+	if !ok {
 		return false
 	}
 	mb, err := git(e.Root, "merge-base", e.Adapter.Base, ref)
 	if err != nil {
 		return false
 	}
-	tree, ok := e.CleanMerge(strings.TrimSpace(string(full)), strings.TrimSpace(string(mb)))
+	tree, ok := e.CleanMerge(full, strings.TrimSpace(string(mb)))
 	if !ok {
 		return false
 	}
@@ -1207,8 +1344,8 @@ func (e *Engine) IsCommit(sha string) bool {
 	if !shaRe.MatchString(sha) {
 		return false
 	}
-	_, err := git(e.Root, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
-	return err == nil
+	_, ok := e.commit(sha)
+	return ok
 }
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
@@ -1219,8 +1356,8 @@ func (e *Engine) current(sha, ref, path string) bool {
 	if !shaRe.MatchString(sha) {
 		return false
 	}
-	out, err := git(e.Root, "rev-parse", ref+":"+path)
-	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), sha)
+	obj, ok := e.info(ref + ":" + path)
+	return ok && strings.HasPrefix(obj.SHA, sha)
 }
 
 func (e *Engine) next(it items.Item, n Name) string {
@@ -1316,8 +1453,8 @@ func (e *Engine) NextReady() (*State, error) {
 }
 
 func (e *Engine) exists(ref, path string) bool {
-	_, err := git(e.Root, "cat-file", "-e", ref+":"+path)
-	return err == nil
+	_, ok := e.info(ref + ":" + path)
+	return ok
 }
 
 // hasWork: the branch's tree differs from its merge-base with the base
@@ -1372,10 +1509,9 @@ var questionsRe = regexp.MustCompile(`(?ims)^##+\s*owner questions\s*$(.*?)(^##\
 // than none. Answered questions move to "Answers taken" (kaze's sf-plan).
 func (e *Engine) openQuestions(ref, id string) bool {
 	path := e.Adapter.ItemsDir + "/" + id + "/plan.md"
-	b, err := git(e.Root, "show", ref+":"+path)
-	if err != nil {
-		b, err = git(e.Root, "show", e.Adapter.Base+":"+path)
-		if err != nil {
+	b, ok := e.Show(ref, path)
+	if !ok {
+		if b, ok = e.Show(e.Adapter.Base, path); !ok {
 			return false
 		}
 	}

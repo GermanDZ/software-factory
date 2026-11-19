@@ -134,7 +134,11 @@ func testDeclarations(t *testing.T, dir string) []string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "bin" || d.Name() == "dist" || (d.Name() == "testdata" && path != dir)) {
+		// bin/ and dist/ are skipped at the root only, as .gitignore's /bin/
+		// and /dist/ are: an item's test under docs/work-items/<ID>/bin/
+		// names its criteria (T-063's does).
+		top := filepath.Dir(path) == filepath.Clean(dir)
+		if d.IsDir() && (d.Name() == ".git" || top && (d.Name() == "bin" || d.Name() == "dist") || (d.Name() == "testdata" && path != dir)) {
 			return filepath.SkipDir
 		}
 		if d.IsDir() || !strings.HasSuffix(d.Name(), "_test.go") {

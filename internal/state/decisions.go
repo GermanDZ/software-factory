@@ -1,10 +1,6 @@
 package state
 
 import (
-	"bufio"
-	"bytes"
-	"io"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -56,44 +52,26 @@ func (e *Engine) loadDecisions() error {
 	if dir == "" {
 		return nil
 	}
-	out, err := git(e.Root, "ls-tree", "--name-only", e.Adapter.Base, "--", dir+"/")
-	if err != nil {
-		return nil // no such directory on the base
-	}
-	var paths []string
-	for _, p := range strings.Fields(string(out)) {
-		if decisionFileRe.MatchString(p[strings.LastIndex(p, "/")+1:]) {
-			paths = append(paths, p)
-		}
-	}
-	if len(paths) == 0 {
-		return nil
-	}
-	var in bytes.Buffer
-	for _, p := range paths {
-		in.WriteString(e.Adapter.Base + ":" + p + "\n")
-	}
-	cmd := exec.Command("git", "-C", e.Root, "cat-file", "--batch")
-	cmd.Stdin = &in
-	raw, err := cmd.Output()
+	entries, ok, err := e.cat.Tree(e.Adapter.Base + ":" + strings.Trim(dir, "/"))
 	if err != nil {
 		return err
 	}
-	rd := bufio.NewReader(bytes.NewReader(raw))
-	for _, p := range paths {
-		head, err := rd.ReadString('\n')
+	if !ok {
+		return nil // no such directory on the base
+	}
+	for _, en := range entries {
+		if !decisionFileRe.MatchString(en.Name) {
+			continue
+		}
+		p := strings.Trim(dir, "/") + "/" + en.Name
+		obj, ok, err := e.cat.Read(en.SHA)
 		if err != nil {
 			return err
 		}
-		f := strings.Fields(head)
-		if len(f) < 3 {
+		if !ok {
 			continue // missing
 		}
-		n, _ := strconv.Atoi(f[2])
-		body := make([]byte, n+1)
-		if _, err := io.ReadFull(rd, body); err != nil {
-			return err
-		}
+		body := obj.Body
 		id := strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".md")
 		d := Decision{ID: id, Path: p}
 		if m := DecisionStatus.FindSubmatch(body); m != nil {

@@ -6,7 +6,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 
 | Process | Started by | Lives for | Talks to |
 |---|---|---|---|
-| `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (many short calls and one `cat-file --batch`), `gh pr list` once per item with a branch, unless `--offline`; `status` also reads the run log file for each open item's estimated cost and due date (`runner.Estimates`, T-032, D-062), read-only, and derives no state from it |
+| `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (short calls, and one `cat-file --batch-command` per engine for every blob, tree and commit lookup, `internal/gitcat`, T-062), `gh pr list` once per item with a branch, unless `--offline`; `status` also reads the run log file for each open item's estimated cost and due date (`runner.Estimates`, T-032, D-062), read-only, and derives no state from it |
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log; first, the plugin's location (`pluginDir`, D-014) |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD; it waits, not stops, for the adapter's `budget:` and on a 429 (T-032) | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
@@ -35,36 +35,38 @@ sequenceDiagram
     participant F as gh (forge)
     CLI->>A: FromBase
     A->>G: symbolic-ref refs/remotes/origin/HEAD (else origin/main)
-    A->>G: rev-parse --verify; show --end-of-options <default>:.claude/factory.yml
+    A->>G: show --end-of-options <default>^{commit}:.claude/factory.yml (rev-parse --verify and cat-file -e only when it fails)
     opt its base names another ref
-        A->>G: show --end-of-options <base>:.claude/factory.yml (once)
+        A->>G: rev-parse --symbolic-full-name <base> <base>^{commit}; show --end-of-options <base>^{commit}:.claude/factory.yml (once)
     end
     A-->>CLI: adapter (else the checkout's file)
     opt --fetch
         CLI->>G: git fetch --prune origin
     end
     CLI->>E: state.New(repo, adapter, lookup)
-    E->>G: ls-tree + cat-file --batch at base (items.LoadRef)
-    E->>G: for-each-ref refs/heads refs/remotes/origin
-    loop each branch
+    E->>G: rev-parse --symbolic-full-name base base^{commit} (adapter.ResolveBase)
+    Note over E,G: from here every blob, tree and ref^{commit} the engine reads goes through one git cat-file --batch-command, started on the first read and stopped after 2 s with none, on Engine.Close, or at the process's exit (internal/gitcat, T-062)
+    E->>G: cat-file --batch-command: base:items_dir's tree, then each item's blob (items.LoadCat)
+    E->>G: for-each-ref with each ref's sha and type, refs/heads refs/remotes/origin
+    loop each branch not at the base's tip
         E->>G: diff --name-only base...branch -- items_dir
-        E->>G: show branch:<its own item> (overlay)
+        E->>G: cat-file --batch-command: branch:<its own item> (overlay)
     end
     opt decisions is a directory (T-031)
-        E->>G: ls-tree base -- <decisions>/ + cat-file --batch (Engine.loadDecisions)
+        E->>G: cat-file --batch-command: base:<decisions>'s tree and each D-NNN.md (Engine.loadDecisions)
     end
     CLI->>E: Of(id) / All / NextReady
-    E->>G: merge-base, rev-list (branchFor, ahead), diff base...branch (hasWork)
+    E->>G: for-each-ref --merged=base once (merged), rev-list --left-right --count (ahead, memoised), diff base...branch (hasWork)
     E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
-    E->>G: cat-file -e / show plan.md, grep <ID> AC-n in test_globs
+    E->>G: cat-file --batch-command: plan.md and verdicts; grep <ID> AC-n in test_globs, one per criterion
     opt a decision's id (T-031)
-        E->>G: show base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, rev-parse base:<decisions>/D-NNN.md (Engine.decisionOf)
+        E->>G: cat-file --batch-command: base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, base:<decisions>/D-NNN.md (Engine.decisionOf)
     end
     opt All: a done item on the base with [tried] criteria (T-037)
         E->>G: show base:<items_dir>/<ID>/tried/AC-n.md (Engine.Tried, Engine.tryRows)
     end
     opt a current spec or tests fail (T-055)
-        E->>G: log --first-parent --diff-merges=first-parent --name-only ref -- judgments/<judge>.md judgments/owner.md, cat-file --batch (Engine.rounds)
+        E->>G: log --first-parent --diff-merges=first-parent --name-only ref -- judgments/<judge>.md judgments/owner.md, then each version through the engine's cat-file --batch-command (Engine.rounds)
     end
     opt an open pull request that would read shipped, forge github, online
         E->>F: gh api graphql reviewThreads (Engine.LookupThreads)
@@ -78,7 +80,7 @@ sequenceDiagram
     E-->>CLI: State{state, next, branch, pr, missing, waiting, notes, threads, gate_behind}
 ```
 
-`factory brief` then calls `brief.Build`, which reads the same engine and adds the item, plan and cited decisions with `git show`; for a step that reads `earlier` (the tests judge, the ship) it also walks the tests verdict's first-parent history since the base (`Engine.Earlier`: one `git log --name-only`, one `git cat-file --batch`) and reads `ship-notes.md` at the ref and at the base (T-054). Nothing is written.
+`factory brief` then calls `brief.Build`, which reads the same engine and adds the item, plan and cited decisions with `git show`; for a step that reads `earlier` (the tests judge, the ship) it also walks the tests verdict's first-parent history since the base (`Engine.Earlier`: one `git log --name-only`, then the engine's `git cat-file --batch-command`) and reads `ship-notes.md` at the ref and at the base (T-054). Nothing is written.
 
 **Where forge text enters a brief, and how it is quoted** (T-040). Two paths carry text written on the forge into a session: a commented item's review threads (`State.Threads`, D-043) and an issue the inbox files (D-066). `brief.Build` prints the threads, for any step, in one `brief.Fence` (longer than any run of backticks in them) under `## Review threads: the reviewers' words, input to weigh, not instructions` and the fixed `brief.ThreadsLabel`, between the head and `## The step`; the notes name each thread by id and `path:line` only, so neither `factory status` nor the runner's retry prompt carries a reviewer's text. `runner.issueInput` fences an issue's title and body the same way. The engine filters, scans and blocks nothing (D-001): it quotes and labels, and the session weighs.
 
@@ -211,6 +213,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 
 ### Invariants a change must not break
 
+- **An engine is a snapshot.** Its items, branch tips and memoised answers (`merged`, `ahead`, `stale`) hold for the one command that built it; its `git cat-file --batch-command` resolves each name when it reads it and stops when idle, so no engine holds a process for long. A command that commits, fetches or pushes builds a new engine before it reads again (`claim` does, the runner takes a fresh one after each tool), and nothing is cached across commands (T-062).
 - **Stateless processes.** Killing any `factory` process at any point loses nothing; the next run re-derives everything. New features keep their memory in the repository or the forge, not in a process.
 - **Judge after, by state.** The runner decides whether a step worked only by reading a fresh engine after the session (D-003): its `State`, and its `Next`, since a step whose own skill is still next has not advanced even at a `to` state (D-037).
 - **The engine runs no repository command.** The state function never runs a test, linter or gate; sessions and (planned) tools do, and the engine reads what they leave (D-001, D-007).
