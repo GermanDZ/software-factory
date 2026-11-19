@@ -1,5 +1,9 @@
 # T-062 ship notes
 
+## Summary
+
+Ship at a `verified` head: the tests judge passed e08e10a with no findings, and no commit outside `docs/work-items` has landed since, so `/code-review` and the acceptance reviewer did not run. The gate (`make check`) and smoke passed at the head after the base's merge. Test plan: `factory gate T-062`, `factory evidence T-062`. Gotchas: the AC-2 `--- PASS` count is by hand, not in a test.
+
 ## Measured
 
 On the AC-1 fixture (`cmd/factory/statustest/gitcalls_test.go`), `factory status --offline` went from 46 `git` processes at `origin/main` 6937635 to 17. `factory next --offline` went from 28 to 10. Both print what 6937635's binary printed, byte for byte (`testdata/gitcalls/*.golden`).
