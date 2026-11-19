@@ -14,6 +14,7 @@ import (
 	"io"
 	"maps"
 	"os/exec"
+	"path"
 	"regexp"
 	"runtime"
 	"slices"
@@ -331,25 +332,41 @@ func (e *Engine) tip(branch string) (string, bool) {
 	return e.commit(branch)
 }
 
-var itemFileRe = regexp.MustCompile(`([A-Z]+-\d+)\.md$`)
+var itemFileRe = regexp.MustCompile(`^([A-Z]+-\d+)\.md$`)
+
+// branchIDRe finds each id a branch's name carries as a whole segment, the
+// rule claim applies: feat/T-1-x carries T-1; feat/T-12-x does not.
+var branchIDRe = regexp.MustCompile(`(?:^|/)([A-Z]+-\d+)(?:-|$)`)
 
 // overlayBranches takes, for each branch, the version of its own item that
 // the branch holds, when that differs from the base's. A version that does
 // not parse makes the item broken; one that does mends a broken base file.
+// Only <items_dir>/<ID>.md is an item, as on the base (items.LoadCat); a
+// deeper <ID>.md never is (D-106). A branch whose copy of every item its
+// name carries is the base's blob changes nothing, so it costs no git diff
+// (T-067): the blob ids come through the engine's cat-file.
 func (e *Engine) overlayBranches() {
 	seen := map[string]bool{}
 	baseTip, _ := e.commit(e.Adapter.Base)
+	dir := path.Clean(strings.Trim(e.Adapter.ItemsDir, "/")) // as git diff names it: ./x is x
+	baseBlobs := map[string]string{}
 	for _, b := range e.branches {
 		short := strings.TrimPrefix(b, "origin/")
 		if t, ok := e.tips[b]; ok && t == baseTip {
 			continue // at the base's tip: it changes nothing
+		}
+		if e.sameItems(b, short, dir, baseBlobs) {
+			continue // its items are the base's: it changes nothing
 		}
 		out, err := git(e.Root, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
 		if err != nil {
 			continue // unrelated history, or a branch git can't compare
 		}
 		for _, f := range strings.Fields(string(out)) {
-			m := itemFileRe.FindStringSubmatch(f)
+			if path.Dir(f) != dir {
+				continue // under an item's directory: not an item (D-106)
+			}
+			m := itemFileRe.FindStringSubmatch(path.Base(f))
 			if m == nil || !regexp.MustCompile(`(^|/)`+regexp.QuoteMeta(m[1])+`(-|$)`).MatchString(short) {
 				continue // only the item the branch is named after
 			}
@@ -375,6 +392,41 @@ func (e *Engine) overlayBranches() {
 			e.Items[it.ID] = it
 		}
 	}
+}
+
+// sameItems: for every id branch b's name carries, b's <dir>/<ID>.md is
+// the base's blob, or both lack it. A name that carries none changes
+// nothing either. baseBlobs memoises the base's side; a read git fails is
+// not the same, so the diff decides.
+func (e *Engine) sameItems(b, short, dir string, baseBlobs map[string]string) bool {
+	for _, m := range branchIDRe.FindAllStringSubmatch(short, -1) {
+		p := dir + "/" + m[1] + ".md"
+		base, ok := baseBlobs[p]
+		if !ok {
+			var err error
+			if base, err = e.blob(e.Adapter.Base + ":" + p); err != nil {
+				return false
+			}
+			baseBlobs[p] = base
+		}
+		if mine, err := e.blob(b + ":" + p); err != nil || mine != base {
+			return false
+		}
+	}
+	return true
+}
+
+// blob is the object id name gives through the engine's cat-file, "" when
+// there is none; an error when git fails, tried once more as info does.
+func (e *Engine) blob(name string) (string, error) {
+	obj, ok, err := e.cat.Info(name)
+	if err != nil {
+		obj, ok, err = e.cat.Info(name)
+	}
+	if err != nil || !ok {
+		return "", err
+	}
+	return obj.SHA, nil
 }
 
 // branchFor finds the item's branch; see claim.

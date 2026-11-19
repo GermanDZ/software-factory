@@ -96,6 +96,27 @@ func gcRepo(t *testing.T) string {
 // call, and returns stdout and the number of git processes it started.
 func gcRun(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
+	r := gcExec(t, dir, args...)
+	if r.err != nil {
+		t.Fatalf("factory %v: %v\n%s", args, r.err, r.stderr)
+	}
+	calls := len(r.calls)
+	t.Logf("factory %v: %d git processes:\n%s", args, calls, strings.Join(r.calls, "\n"))
+	return r.stdout, calls
+}
+
+// gcResult is one run of the binary under gcExec: what it printed, how it
+// ended, and the arguments of each git process it started, one per entry.
+type gcResult struct {
+	stdout, stderr string
+	err            error
+	calls          []string
+}
+
+// gcExec runs the binary on dir, offline, with a git first on PATH that
+// logs each call's arguments.
+func gcExec(t *testing.T, dir string, args ...string) gcResult {
+	t.Helper()
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -111,16 +132,14 @@ func gcRun(t *testing.T, dir string, args ...string) (string, int) {
 	cmd.Env = append(os.Environ(), "PATH="+wrap+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("factory %v: %v\n%s", args, err, errb.String())
-	}
+	r := gcResult{err: cmd.Run()}
+	r.stdout, r.stderr = out.String(), errb.String()
 	b, err := os.ReadFile(log)
 	if err != nil {
-		t.Fatalf("no git call logged: %v", err)
+		t.Fatalf("no git call logged: %v; factory %v: %v\n%s", err, args, r.err, r.stderr)
 	}
-	calls := strings.Count(string(b), "\n")
-	t.Logf("factory %v: %d git processes:\n%s", args, calls, b)
-	return out.String(), calls
+	r.calls = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	return r
 }
 
 func TestGitCalls(t *testing.T) {
