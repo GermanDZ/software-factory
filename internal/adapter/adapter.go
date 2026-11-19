@@ -324,11 +324,13 @@ func FromBase(repo string) (*Adapter, error) {
 	// Read at the fully qualified remote-tracking ref: a tag or a local branch
 	// named origin/<branch> would shadow the short name.
 	defFull := "refs/remotes/" + def
-	if CheckRef(repo, defFull) != nil {
-		return nil, ErrNone
-	}
 	b, err := show(repo, defFull)
 	if err != nil {
+		// Only after a failed read, which reads ref^{commit}: is there a
+		// commit, and does it hold the file (T-062)?
+		if CheckRef(repo, defFull) != nil {
+			return nil, ErrNone
+		}
 		if _, e := git(repo, "cat-file", "-e", defFull+":"+DefaultPath); e != nil {
 			return nil, ErrNone // the branch holds no adapter
 		}
@@ -400,11 +402,18 @@ func Short(ref string) string { return strings.TrimPrefix(ref, "refs/remotes/") 
 // like origin/main as refs/<name>, refs/tags/<name>, refs/heads/<name>, then
 // refs/remotes/<name>, so a tag or local branch of that name would otherwise
 // choose which adapter is trusted.
+//
+// One git rev-parse both checks that ref names a commit, as CheckRef does,
+// and prints its full name (T-062): ref^{commit} fails unless it peels to
+// one, and --symbolic-full-name prints nothing for it.
 func remoteRef(repo, ref string) (string, error) {
-	if err := CheckRef(repo, ref); err != nil {
-		return "", err
+	if ref == "" || strings.HasPrefix(ref, "-") {
+		return "", fmt.Errorf("base %q is not a ref", ref)
 	}
-	out, err := git(repo, "rev-parse", "--symbolic-full-name", "--end-of-options", ref)
+	out, err := git(repo, "rev-parse", "--symbolic-full-name", "--end-of-options", ref, ref+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("base %q names no commit", ref)
+	}
 	lines := strings.Fields(string(out))
 	full := ""
 	if n := len(lines); n > 0 {
@@ -416,9 +425,10 @@ func remoteRef(repo, ref string) (string, error) {
 	return full, nil
 }
 
-// show is the adapter at ref, which CheckRef has passed.
+// show is the adapter at the commit ref names; it fails when ref names
+// none, as CheckRef would.
 func show(repo, ref string) ([]byte, error) {
-	return git(repo, "show", "--end-of-options", ref+":"+DefaultPath)
+	return git(repo, "show", "--end-of-options", ref+"^{commit}:"+DefaultPath)
 }
 
 func git(dir string, args ...string) ([]byte, error) {

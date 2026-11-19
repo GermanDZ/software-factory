@@ -52,8 +52,8 @@ func (e *Engine) BranchDecisions(ref string) []BranchDecision {
 			continue // judgments/ and deeper
 		}
 		d := BranchDecision{ID: strings.TrimSuffix(name, ".md"), Path: p}
-		if b, err := git(e.Root, "rev-parse", ref+":"+p); err == nil {
-			d.Blob = strings.TrimSpace(string(b))
+		if obj, ok := e.object(ref + ":" + p); ok {
+			d.Blob = obj.SHA
 		}
 		if text, ok := e.Show(ref, p); ok {
 			if m := DecisionStatus.FindSubmatch(text); m != nil {
