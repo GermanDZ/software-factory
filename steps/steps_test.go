@@ -513,3 +513,124 @@ func TestTheShipSkillMergesOnlyADoneItem(t *testing.T) {
 		}
 	})
 }
+
+// itemTexts is the item step as a session reads it: the brief `factory
+// brief` renders, the skill rendered for a run by hand, and the generated
+// skills/sf-item/SKILL.md on disk, each with its whitespace flattened so a
+// phrase wrapped across lines still matches.
+func itemTexts(t *testing.T) map[string]string {
+	t.Helper()
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	s, err := Get("sf-item")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := Ctx{ID: "", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions", Forge: "github",
+		BaseBranch: "main", Input: "an idea", Cmd: func(n string) string { return "`make " + n + "`" },
+		Tool: func(n string, args ...string) string { return factoryTool(n, "", args) }}
+	out := map[string]string{}
+	for name, c := range map[string]Ctx{"brief": brief, "skill": SkillCtx} {
+		body, err := s.Render(c)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out[name] = flat(body)
+	}
+	file, err := os.ReadFile(filepath.Join("..", "skills", s.Skill, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out["skills/sf-item/SKILL.md"] = flat(string(file))
+	return out
+}
+
+func requireIn(t *testing.T, texts map[string]string, wants ...string) {
+	t.Helper()
+	for name, text := range texts {
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("the item step's %s lacks %q", name, want)
+			}
+		}
+	}
+}
+
+func TestTheItemStepWritesWhatTheSpecJudgePasses(t *testing.T) {
+	t.Parallel()
+	texts := itemTexts(t)
+	t.Run("T-065 AC-1: the item step says a criterion is met on the item's own branch, and an effect the engine reads from the base is checked on the adapter file by a test with the effect written AC-n [tried] after the merge", func(t *testing.T) {
+		requireIn(t, texts,
+			"Each criterion is met on the item's own branch",
+			"the adapter, a gate command, a brief's read-first list",
+			"is checked on the adapter file by a test",
+			"`AC-n [tried] after the merge")
+	})
+	t.Run("T-065 AC-2: the item step says each criterion fails on the base without the change, and an intermittent, flaky or order-dependent bug's criterion is a test that reproduces the cause, never a green run or a passing seed", func(t *testing.T) {
+		requireIn(t, texts,
+			"Each criterion fails on the base without the change",
+			"intermittent, flaky or order-dependent bug",
+			"a test that reproduces the cause, never a green run or a passing seed")
+	})
+	t.Run("T-065 AC-3: the item step's Owner question rule lists D-005 §3's cases in judge-questions' words, says every other question is a draft decision marked (agent's choice), and no longer says scope, safety or privacy", func(t *testing.T) {
+		jq, err := Get("sf-judge-questions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Join(strings.Fields(jq.Body), " ")
+		start := strings.Index(body, "**The cases that reach the owner**")
+		end := strings.Index(body, "Everything else is the agent's call")
+		if start < 0 || end < start {
+			t.Fatalf("steps/judge-questions.md has no list of the cases that reach the owner")
+		}
+		var cases []string
+		for _, n := range []string{"1. ", "2. ", "3. ", "4. ", "5. "} {
+			i := strings.Index(body[start:end], n)
+			if i < 0 {
+				t.Fatalf("judge-questions' list lacks case %q", n)
+			}
+			rest := body[start+i+len(n) : end]
+			if j := strings.IndexAny(rest, ";."); j >= 0 {
+				rest = rest[:j]
+			}
+			cases = append(cases, strings.TrimSpace(rest))
+		}
+		if len(cases) != 5 || !strings.Contains(cases[0], "vision's scope") || !strings.Contains(cases[4], "already said to ask") {
+			t.Fatalf("read the wrong cases from judge-questions: %q", cases)
+		}
+		requireIn(t, texts, cases...)
+		requireIn(t, texts, "`Owner question:` only for", "Every other question is yours", "draft decision", "\"(agent's choice)\"")
+		for name, text := range texts {
+			if strings.Contains(text, "scope, safety or privacy") {
+				t.Errorf("the item step's %s still holds \"scope, safety or privacy\"", name)
+			}
+		}
+		s, err := Get("sf-item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, j := range s.Judgment {
+			if strings.Contains(j, "scope, safety or privacy") {
+				t.Errorf("the item step's judgment list still holds \"scope, safety or privacy\": %q", j)
+			}
+		}
+		if !slices.ContainsFunc(s.Judgment, func(j string) bool { return strings.Contains(j, "D-005 §3") }) {
+			t.Errorf("the item step's judgment list does not name D-005 §3's cases: %v", s.Judgment)
+		}
+	})
+	t.Run("T-065 AC-4: the item step says that when skip_plan_kinds lists the item's kind, questions and calls are written for the build in the item's own Notes, never as the plan says how or the plan carries it", func(t *testing.T) {
+		requireIn(t, texts,
+			"`skip_plan_kinds`",
+			"lists the item's kind",
+			"for the build in the item's own Notes",
+			"never as \"the plan says how\" or \"the plan carries it\"")
+		for name, text := range texts {
+			if strings.Contains(text, "the item's plan carries it to the questions judge") {
+				t.Errorf("the item step's %s still sends every question through the plan", name)
+			}
+		}
+	})
+	t.Run("T-065 AC-5: the item step says a claim the item makes about how the code, the engine or the adapter behaves cites file:line", func(t *testing.T) {
+		requireIn(t, texts,
+			"A claim the item makes about how the code, the engine or the adapter behaves cites `file:line`")
+	})
+}
