@@ -171,6 +171,7 @@ Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fet
 |---|---|
 | `make build` | `go build -o bin/factory ./cmd/factory` |
 | `make test` | `go test -count=1 ./...` |
+| `make test-fast` | `go test -count=1` over every package `go list ./...` returns but `cmd/factory`'s six command-test packages (`claimtest`, `gatetest`, `mergetest`, `prtest`, `sessiontest`, `statustest`), filtered by name at run time; the loop while working (T-069, D-105) |
 | `make lint` | `gofmt -l` must be empty; `go vet ./...` |
 | `make check` | lint, test, build; `factory gate` runs it as the gate of record, posted by `factory pr` as `factory/gate` (`.github/workflows/check.yml` runs it on `workflow_dispatch` only, D-022) |
 | `make smoke` | `tools/smoke/smoke.sh`: builds `bin/factory` into a temporary directory, makes a bare origin and a clone holding an adapter and one item, and checks that `status --all`, `next` and `brief T-1` name it with its state and step; removes everything on exit and writes nothing into the checkout. It is `commands.smoke`, which `factory gate` runs after `make check` (T-018, D-033 §7) |

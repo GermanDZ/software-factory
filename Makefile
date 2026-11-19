@@ -10,13 +10,23 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test lint fmt check smoke skills roadmap status next-id dist bench clean
+.PHONY: build test test-fast lint fmt check smoke skills roadmap status next-id dist bench clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
 
 test:
 	$(GO) test -count=1 ./...
+
+# The loop while working (T-069, D-105): every package go list ./... returns
+# but cmd/factory's six command-test packages, which run whole factory
+# commands on fixture repositories and take a minute each. A new package is in
+# it without editing this file. make check, and so factory gate, still runs
+# make test, every package; run it before pushing.
+FAST_PKGS = $(shell $(GO) list ./... | grep -v -E '/cmd/factory/(claim|gate|merge|pr|session|status)test$$')
+
+test-fast:
+	$(GO) test -count=1 $(or $(FAST_PKGS),$(error go list ./... returned no packages))
 
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
