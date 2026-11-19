@@ -93,7 +93,7 @@ flowchart LR
 | A command on the safe list | `runner.SafeCommands`, with a reason: it must not be a shell, an interpreter or a wrapper |
 | CI for an adopting repository | That repository's own workflow; the factory adds no CI of its own to it |
 | A benchmark | `benchmarks/<name>/` with `brief.md` and `holdout/`; run by `make bench B=<name>` (D-030) |
-| A release platform | `PLATFORMS` in the `Makefile` and `distPlatforms` in `cmd/factory/dist_test.go`; the README's install line (D-015) |
+| A release platform | `PLATFORMS` in the `Makefile` and `distPlatforms` in `cmd/factory/claimtest/dist_test.go`; the README's install line (D-015) |
 
 ### Known limits
 

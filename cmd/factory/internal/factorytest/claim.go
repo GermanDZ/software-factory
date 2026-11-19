@@ -1,0 +1,56 @@
+package factorytest
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+)
+
+// ClaimItem is a work item file.
+func ClaimItem(id, title, status, kind string) string {
+	return "---\nid: " + id + "\ntitle: \"" + title + "\"\nstatus: " + status + "\nkind: " + kind + "\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n\n# " + id + "\n"
+}
+
+// ClaimRepo is a bare origin and two clones of it, w and v. origin/main
+// holds the adapter (with the tools: map given) and the items given.
+func ClaimRepo(t *testing.T, toolsYAML string, its map[string]string) (w, v string) {
+	t.Helper()
+	root := t.TempDir()
+	origin := filepath.Join(root, "o.git")
+	w, v = filepath.Join(root, "w"), filepath.Join(root, "v")
+	ToolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	ToolsGit(t, root, "clone", "-q", origin, w)
+	for _, d := range []string{w} {
+		ToolsGit(t, d, "config", "user.email", "t@example.com")
+		ToolsGit(t, d, "config", "user.name", "t")
+	}
+	ToolsWrite(t, w, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+toolsYAML, 0o644)
+	for id, body := range its {
+		ToolsWrite(t, w, "docs/work-items/"+id+".md", body, 0o644)
+	}
+	ToolsGit(t, w, "add", "-A")
+	ToolsGit(t, w, "commit", "-qm", "init")
+	ToolsGit(t, w, "push", "-q", "origin", "main")
+	ToolsGit(t, root, "clone", "-q", origin, v)
+	ToolsGit(t, v, "config", "user.email", "v@example.com")
+	ToolsGit(t, v, "config", "user.name", "v")
+	return w, v
+}
+
+// ClaimGit is git's trimmed stdout in dir, or "" when git fails.
+func ClaimGit(dir string, args ...string) string {
+	out, _, err := ToolsRun("git", dir, args...)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// ClaimSame reports whether two paths are the same directory.
+func ClaimSame(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
+}
