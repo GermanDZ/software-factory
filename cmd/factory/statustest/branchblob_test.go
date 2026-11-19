@@ -170,11 +170,40 @@ func bbOut(dir string, r gcResult) string {
 	return strings.ReplaceAll(s, root, "$ROOT")
 }
 
+// bbDone says whether this repository's history holds T-067 done. Until
+// then a brief is compared whole; after, only up to its "## The step", the
+// part the engine derives, so a later change to a step's text or the
+// brief's layout is not this test's to hold (T-061's checks read the done
+// commit for the same reason).
+func bbDone(t *testing.T) bool {
+	t.Helper()
+	cmd := exec.Command("git", "log", "-1", "--format=%H", "-G", "^status: done", "--", "docs/work-items/T-067.md")
+	cmd.Dir = filepath.Join("..", "..", "..")
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
+// bbDerived is a brief's text before its "## The step".
+func bbDerived(s string) string {
+	before, _, _ := strings.Cut(s, "\n## The step\n")
+	return before
+}
+
 // bbGolden compares got with testdata/branchblob/name.golden, or writes
 // it under -update-branchblob; edit, when set, turns the golden into what
 // this code prints.
 func bbGolden(t *testing.T, name, got string, edit func(string) string) {
 	t.Helper()
+	if strings.Contains(name, "brief") && !*updateBranchBlob && bbDone(t) {
+		inner := edit
+		edit = func(want string) string {
+			if inner != nil {
+				want = inner(want)
+			}
+			return bbDerived(want)
+		}
+		got = bbDerived(got)
+	}
 	golden := filepath.Join("testdata", "branchblob", name+".golden")
 	if *updateBranchBlob {
 		if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {

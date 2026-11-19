@@ -136,7 +136,7 @@ func gcExec(t *testing.T, dir string, args ...string) gcResult {
 	r.stdout, r.stderr = out.String(), errb.String()
 	b, err := os.ReadFile(log)
 	if err != nil {
-		t.Fatalf("no git call logged: %v", err)
+		t.Fatalf("no git call logged: %v; factory %v: %v\n%s", err, args, r.err, r.stderr)
 	}
 	r.calls = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	return r

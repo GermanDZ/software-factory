@@ -348,7 +348,7 @@ var branchIDRe = regexp.MustCompile(`(?:^|/)([A-Z]+-\d+)(?:-|$)`)
 func (e *Engine) overlayBranches() {
 	seen := map[string]bool{}
 	baseTip, _ := e.commit(e.Adapter.Base)
-	dir := strings.Trim(e.Adapter.ItemsDir, "/")
+	dir := path.Clean(strings.Trim(e.Adapter.ItemsDir, "/")) // as git diff names it: ./x is x
 	baseBlobs := map[string]string{}
 	for _, b := range e.branches {
 		short := strings.TrimPrefix(b, "origin/")
