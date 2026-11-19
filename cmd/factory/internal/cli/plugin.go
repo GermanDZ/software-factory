@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"encoding/json"
@@ -17,10 +17,9 @@ const pluginName = "software-factory"
 // FACTORY_PLUGIN_DIR, else the factory checkout the binary was built in
 // (<checkout>/bin/factory), else the copy Claude Code installed. Only the
 // commands that start sessions call it, before any worktree or session.
-func pluginDir() (string, error) {
-	if d := os.Getenv("FACTORY_PLUGIN_DIR"); d != "" {
-		abs, err := filepath.Abs(d)
-		if err == nil && isPlugin(abs) {
+func (p *proc) pluginDir() (string, error) {
+	if d := p.getenv("FACTORY_PLUGIN_DIR"); d != "" {
+		if abs, err := p.absolute(d); err == nil && isPlugin(abs) {
 			return abs, nil
 		}
 		return "", fmt.Errorf("FACTORY_PLUGIN_DIR=%s holds no .claude-plugin/plugin.json", d)
@@ -35,7 +34,7 @@ func pluginDir() (string, error) {
 			looked = append(looked, root)
 		}
 	}
-	if root, ok := pluginsRoot(); ok {
+	if root, ok := p.pluginsRoot(); ok {
 		record := filepath.Join(root, "installed_plugins.json")
 		if d := installedPlugin(record); d != "" {
 			return d, nil
@@ -55,15 +54,15 @@ func isPlugin(dir string) bool {
 // pluginsRoot is where Claude Code keeps installed plugins:
 // CLAUDE_CODE_PLUGIN_CACHE_DIR, else $CLAUDE_CONFIG_DIR/plugins, else
 // ~/.claude/plugins (env-vars and plugin loading reference, 2026-11-08).
-func pluginsRoot() (string, bool) {
-	if d := os.Getenv("CLAUDE_CODE_PLUGIN_CACHE_DIR"); d != "" {
+func (p *proc) pluginsRoot() (string, bool) {
+	if d := p.getenv("CLAUDE_CODE_PLUGIN_CACHE_DIR"); d != "" {
 		return d, true
 	}
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+	if d := p.getenv("CLAUDE_CONFIG_DIR"); d != "" {
 		return filepath.Join(d, "plugins"), true
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	home := p.getenv("HOME")
+	if home == "" {
 		return "", false
 	}
 	return filepath.Join(home, ".claude", "plugins"), true

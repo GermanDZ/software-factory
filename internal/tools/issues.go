@@ -33,7 +33,9 @@ type Issues struct{ g github }
 
 // NewIssues reads and comments the issues of the repository checked out
 // at dir.
-func NewIssues(dir string) Issues { return Issues{newGitHub(Env{}, dir)} }
+func NewIssues(dir string, env []string) Issues {
+	return Issues{newGitHub(Env{Environ: env}, dir)}
+}
 
 type ghIssue struct {
 	Number      int                     `json:"number"`

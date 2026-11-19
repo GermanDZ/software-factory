@@ -2,6 +2,7 @@ package factorytest
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,8 +29,18 @@ func ToolsWrite(t *testing.T, dir, path, body string, mode os.FileMode) {
 	}
 }
 
-// ToolsRun runs the binary in dir and returns stdout, stderr and the error.
+// ToolsRun runs bin in dir and returns stdout, stderr and the error. When
+// bin is Bin, the factory binary, it runs factory in-process instead (Run,
+// T-064), with the process's environment, and a non-zero exit is an
+// ExitStatus; any other bin (git) starts as a process.
 func ToolsRun(bin, dir string, args ...string) (string, string, error) {
+	if bin == Bin && Bin != "" {
+		out, errs, code := Run(context.Background(), dir, nil, args...)
+		if code != 0 {
+			return out, errs, ExitStatus(code)
+		}
+		return out, errs, nil
+	}
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
 	var out, errb bytes.Buffer

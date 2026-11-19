@@ -3,7 +3,6 @@ package factorytest
 import (
 	"encoding/json"
 	"os/exec"
-	"strings"
 	"testing"
 )
 
@@ -22,17 +21,15 @@ func Item(id, status string) string {
 	return "---\nid: " + id + "\ntitle: " + id + " title\nstatus: " + status + "\nkind: feature\npriority: medium\nmilestone: M1\nacceptance:\n  - \"AC-1 something\"\n---\n\n# " + id + "\n"
 }
 
-// Factory runs the built binary on dir and returns its stdout.
+// Factory runs factory in-process (Run, T-064) on dir, offline, from the
+// test's directory, and returns its stdout; a non-zero exit fails the test.
 func Factory(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(Bin, append([]string{"--repo", dir, "--offline"}, args...)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("factory %v: %v\n%s", args, err, stderr.String())
+	out, stderr, code := Run(ctxOf(t), cwd(), nil, append([]string{"--repo", dir, "--offline"}, args...)...)
+	if code != 0 {
+		t.Fatalf("factory %v: %v\n%s", args, ExitStatus(code), stderr)
 	}
-	return string(out)
+	return out
 }
 
 type St struct {
