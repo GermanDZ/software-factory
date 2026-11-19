@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
 const (
@@ -130,9 +132,10 @@ func build(dir, branch string) error {
 	for _, s := range steps {
 		cmd := exec.Command("git", s[1:]...)
 		cmd.Dir = s[0]
-		// No global or system config reaches the base, whatever the test
-		// process's: no signing, hooks or templates (D-022).
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		// Only the tests' config reaches the base, whatever the test
+		// process's: no signing, hooks or templates (D-022), no automatic
+		// maintenance (T-068).
+		cmd.Env = append(os.Environ(), testgit.Env()...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %v: %v\n%s", s[1:], err, out)
 		}

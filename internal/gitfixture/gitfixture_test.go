@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := testgit.Main(m)
 	Cleanup()
 	os.Exit(code)
 }
