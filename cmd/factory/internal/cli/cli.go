@@ -203,6 +203,9 @@ func (p *proc) run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Its git cat-file ends with the command, not 2 s later: in-process,
+	// no exit ends it (T-064).
+	defer e.Close()
 
 	r.Engine = func() (*state.Engine, error) {
 		a, err := p.loadAdapter(*repo, *config)
