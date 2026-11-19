@@ -477,3 +477,39 @@ func TestStepToolsAreKnown(t *testing.T) {
 		}
 	})
 }
+
+func TestTheShipSkillMergesOnlyADoneItem(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-019 AC-5: skills/sf-ship/SKILL.md matches the regenerated steps/ship.md and holds the status done merge rule, the tried wording and what an unfinished item does", func(t *testing.T) {
+		s, err := Get("sf-ship")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkSkill(s, filepath.Join("..", "skills")); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join("..", "skills", "sf-ship", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		skill := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range []string{
+			"Run `factory done $0` before `factory pr $0` and before any merge",
+			"Never merge, or fast-forward the base, while `<items_dir>/$0.md` on the branch does not read `status: done`",
+			"done needs every criterion not marked `[tried]` to be met",
+			"an open `[tried]` criterion ships open (D-085)",
+			"A criterion other than `[tried]` that is not met is fixed in this session",
+			"If it cannot be, don't run `factory done $0`, don't merge or fast-forward the base, and write the reason under `## Not checked` in `<items_dir>/$0/ship-notes.md`",
+			"still run `factory pr $0`, so the pull request stays open, unmerged, with that reason in its body",
+		} {
+			if !strings.Contains(skill, want) {
+				t.Errorf("skills/sf-ship/SKILL.md lacks %q", want)
+			}
+		}
+		for _, gone := range []string{"done only when every criterion is met", "If the item is finished"} {
+			if strings.Contains(skill, gone) {
+				t.Errorf("skills/sf-ship/SKILL.md still says %q", gone)
+			}
+		}
+	})
+}

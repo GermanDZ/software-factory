@@ -17,7 +17,7 @@ judgment:
   - "`/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked."
   - "The reviewers were handed the earlier rounds' findings and fix commits; every finding, theirs and the earlier rounds', is fixed or listed with its reason, and the verdict's `Nit` and `Pre-existing` lines are under Not checked; none is dropped."
   - The pull request says what it did not check.
-  - "The item's status tells the truth: done only when every criterion is met."
+  - "The item's status tells the truth: done needs every criterion not marked `[tried]` to be met, and an open `[tried]` criterion ships open (D-085), so it never keeps the item from done. Under `merge: self` the branch read `status: done` before any merge, and an item not finished stayed unmerged with the reason under Not checked."
 ---
 
 Ship {{.ID}}'s branch, from its worktree. The tools do the mechanics; you
@@ -88,7 +88,23 @@ pull request's body is a finding to weigh here like any other.
    something here would trip the next session. Commit it.
 4. Run {{tool "evidence"}} and read the table. A `fail` or `none` row is fixed,
    or goes under Not checked.
-5. If the item is finished, run {{tool "done"}}.
+5. The item's status tells the truth: done needs every criterion not marked
+   `[tried]` to be met, and an open `[tried]` criterion ships open (D-085): it
+   waits in the person's queue after the merge and never keeps the item from
+   `done`. A criterion other than `[tried]` that is not met is fixed in this
+   session. {{if eq .MergeBy "owner"}}If it cannot be, don't run {{tool "done"}}, and write the reason
+   under `## Not checked` in `{{.Items}}/{{.ID}}/ship-notes.md`. Otherwise run
+   {{tool "done"}}.{{else}}If it cannot be, don't run {{tool "done"}}, don't merge or fast-forward
+   the base, and write the reason under `## Not checked` in
+   `{{.Items}}/{{.ID}}/ship-notes.md`; {{if eq .Forge "none"}}run {{tool "pr"}} as usual, which pushes
+   the branch, and leave the branch unmerged{{else}}still run {{tool "pr"}}, so the pull request
+   stays open, unmerged, with that reason in its body{{end}}. Say so in your report.
+   Otherwise the item is done. Run {{tool "done"}} before {{tool "pr"}} and before
+   any merge (`merge: self`). Never merge, or fast-forward the base, while
+   `{{.Items}}/{{.ID}}.md` on the branch does not read `status: done`: a
+   merged branch no longer claims its item, so an item merged `in-progress`
+   reads `ready` on {{.Base}} and sends a judge or a second ship onto shipped
+   work (BUG-019).{{end}}
 6. Run {{tool "pr"}}.{{if eq .Forge "none"}} With no forge it commits the body to
    `{{.Items}}/{{.ID}}/shipped.md` and pushes the branch.
 7. {{merge}}{{else}} It pushes the branch and opens or updates the pull request

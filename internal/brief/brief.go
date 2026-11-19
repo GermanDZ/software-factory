@@ -585,11 +585,11 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 func mergeRule(merge, forge, baseBranch, id string) string {
 	switch {
 	case forge == "none" && merge == "self":
-		return "Then merge it yourself, since the repository lets Claude merge green work: with no forge that is a fast-forward of the base, `git push origin HEAD:" + baseBranch + "`. If the push is refused because the base moved, merge the base again, run the gate again, and push again."
+		return "Then, once the item's file on the branch reads `status: done` (step 5), merge it yourself, since the repository lets Claude merge green work: with no forge that is a fast-forward of the base, `git push origin HEAD:" + baseBranch + "`. If the push is refused because the base moved, merge the base again, run the gate again, and push again."
 	case forge == "none":
 		return "Don't merge: the owner does. Say the branch is ready and name it."
 	case merge == "self":
-		return "The repository lets Claude merge its own green pull request (`merge: self`, D-071 §2): merge it with `gh pr merge <the pull request's number> --merge` (a merge commit; keep the branch), and only when all of these hold: after `git fetch`, `factory state " + id + "` reads `shipped`, next `sf-ship`, and `factory status` shows no `gate ran … behind` detail for it, so the gate ran on the branch merged with the base's current tip and the base has not moved since; `gh pr view --json isDraft` reads false; and the head's `factory/gate` is `success` (`gh pr checks`). If the base moved, or the forge refuses the merge because the branch is behind, merge the base, run the gate again from step 1, run `factory pr " + id + "`, and try once more. If the gate is red, leave the draft as it is and say why. Merge only this pull request."
+		return "The repository lets Claude merge its own green pull request (`merge: self`, D-071 §2): merge it with `gh pr merge <the pull request's number> --merge` (a merge commit; keep the branch), and only when all of these hold: the item's file on the branch reads `status: done` (step 5); after `git fetch`, `factory state " + id + "` reads `shipped`, next `sf-ship`, and `factory status` shows no `gate ran … behind` detail for it, so the gate ran on the branch merged with the base's current tip and the base has not moved since; `gh pr view --json isDraft` reads false; and the head's `factory/gate` is `success` (`gh pr checks`). If the base moved, or the forge refuses the merge because the branch is behind, merge the base, run the gate again from step 1, run `factory pr " + id + "`, and try once more. If the gate is red, leave the draft as it is and say why. Merge only this pull request."
 	}
 	return "Don't merge: the owner does. Give the owner the pull request's URL."
 }
