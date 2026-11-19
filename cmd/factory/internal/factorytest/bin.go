@@ -15,10 +15,11 @@ import (
 // Bin is the factory binary the helpers run, built by Main.
 var Bin string
 
-// Main is a test package's TestMain: it builds cmd/factory into a temp
-// directory, sets *bin and Bin to it, keeps the operator's git config out,
-// runs the tests and returns their exit code. Each package builds its own
-// binary, so go test runs it alone or beside the others.
+// Main is a test package's TestMain: it keeps the operator's git config
+// out, builds cmd/factory into a temp directory and sets *bin and Bin to it
+// (unless bin is nil, for a package whose tests build their own), runs the
+// tests and returns their exit code. Each package builds its own binary, so
+// go test runs it alone or beside the others.
 func Main(m *testing.M, bin *string) int {
 	dir, err := os.MkdirTemp("", "factory-bin")
 	if err != nil {
@@ -34,11 +35,14 @@ func Main(m *testing.M, bin *string) int {
 	}
 	os.Setenv("GIT_CONFIG_GLOBAL", empty)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	defer gitfixture.Cleanup()
+	if bin == nil {
+		return m.Run()
+	}
 	Bin = filepath.Join(dir, "factory")
 	if out, err := exec.Command("go", "build", "-o", Bin, "github.com/GermanDZ/software-factory/cmd/factory").CombinedOutput(); err != nil {
 		panic("go build: " + err.Error() + "\n" + string(out))
 	}
 	*bin = Bin
-	defer gitfixture.Cleanup()
 	return m.Run()
 }
