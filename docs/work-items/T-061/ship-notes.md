@@ -1,5 +1,9 @@
 # T-061 ship notes
 
+## Summary
+
+Ship round: the tests judge passed 488c132 with no findings; the branch has no commits outside `docs/work-items` since that verdict, so `/code-review` and the acceptance reviewer did not run. The gate passed at the merged head (`make check`, smoke pass). Test plan: `factory gate T-061`, `factory evidence T-061`. Gotcha: AC-5 is timed on the owner's machine; see Not checked.
+
 ## Timings on the builder's machine (2026-11-19, `go test -count=1 -json ./...`, warm cache)
 
 | | origin/main (`1ccb753`) | the branch |
