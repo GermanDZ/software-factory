@@ -53,7 +53,10 @@ func (e *Engine) loadDecisions() error {
 		return nil
 	}
 	entries, ok, err := e.cat.Tree(e.Adapter.Base + ":" + strings.Trim(dir, "/"))
-	if err != nil || !ok {
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return nil // no such directory on the base
 	}
 	for _, en := range entries {

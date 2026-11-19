@@ -149,8 +149,12 @@ func LoadCat(cat *gitcat.Reader, ref, dir string) (map[string]Item, Broken, erro
 	if !ok {
 		// A ref that names nothing is an error; a base with no items
 		// directory has no items, as git ls-tree says.
-		if _, found, err := cat.Read(ref + "^{commit}"); err != nil || !found {
-			return nil, nil, fmt.Errorf("git ls-tree %s %s: no such ref", ref, dir)
+		_, found, err := cat.Info(ref + "^{commit}")
+		if err != nil {
+			return nil, nil, err
+		}
+		if !found {
+			return nil, nil, fmt.Errorf("%s names no commit, so no items under %s", ref, dir)
 		}
 		return map[string]Item{}, Broken{}, nil
 	}

@@ -52,7 +52,7 @@ func (e *Engine) BranchDecisions(ref string) []BranchDecision {
 			continue // judgments/ and deeper
 		}
 		d := BranchDecision{ID: strings.TrimSuffix(name, ".md"), Path: p}
-		if obj, ok := e.object(ref + ":" + p); ok {
+		if obj, ok := e.info(ref + ":" + p); ok {
 			d.Blob = obj.SHA
 		}
 		if text, ok := e.Show(ref, p); ok {

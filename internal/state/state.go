@@ -235,12 +235,13 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) 
 		return nil, err
 	}
 	// Full names, so a local branch called origin/x can't pass for a remote.
-	out, err := git(root, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", "refs/heads", "refs/remotes/origin")
+	// Tags are listed only to tell a branch name git would read as a tag.
+	out, err := git(root, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", "refs/heads", "refs/remotes/origin", "refs/tags")
 	if err != nil {
 		return nil, err
 	}
 	var brs []string
-	tips := map[string]string{}
+	tips, seen := map[string]string{}, map[string]int{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	for sc.Scan() {
 		f := strings.SplitN(strings.TrimSpace(sc.Text()), " ", 3)
@@ -251,6 +252,9 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) 
 		switch ref := f[2]; {
 		case ref == "refs/remotes/origin/HEAD":
 			continue
+		case strings.HasPrefix(ref, "refs/tags/"):
+			seen[strings.TrimPrefix(ref, "refs/tags/")]++
+			continue
 		case strings.HasPrefix(ref, "refs/heads/"):
 			name = strings.TrimPrefix(ref, "refs/heads/")
 		case strings.HasPrefix(ref, "refs/remotes/"):
@@ -259,8 +263,16 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) 
 			continue
 		}
 		brs = append(brs, name)
+		seen[name]++
 		if f[1] == "commit" {
 			tips[name] = f[0]
+		}
+	}
+	// A name two refs share (a local branch called origin/x, a tag called
+	// as a branch) is left to git, which resolves it as git rev-parse does.
+	for name, n := range seen {
+		if n > 1 {
+			delete(tips, name)
 		}
 	}
 	base := make(map[string]items.Item, len(its))
@@ -280,17 +292,30 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) 
 // after a new one is built.
 func (e *Engine) Close() error { return e.cat.Close() }
 
-// object is name as the engine's batch reads it; false when git has no
-// such object or the batch fails.
+// object is name as the engine's batch reads it, with its content; false
+// when git has no such object or fails, as a git show that fails. A stream
+// that broke is tried once more on a new process.
 func (e *Engine) object(name string) (gitcat.Object, bool) {
 	obj, ok, err := e.cat.Read(name)
+	if err != nil {
+		obj, ok, err = e.cat.Read(name)
+	}
+	return obj, ok && err == nil
+}
+
+// info is object without the content: the sha, type and size.
+func (e *Engine) info(name string) (gitcat.Object, bool) {
+	obj, ok, err := e.cat.Info(name)
+	if err != nil {
+		obj, ok, err = e.cat.Info(name)
+	}
 	return obj, ok && err == nil
 }
 
 // commit is the full sha of the commit rev names, as git rev-parse
 // --verify rev^{commit} prints it.
 func (e *Engine) commit(rev string) (string, bool) {
-	obj, ok := e.object(rev + "^{commit}")
+	obj, ok := e.info(rev + "^{commit}")
 	if !ok || obj.Type != "commit" {
 		return "", false
 	}
@@ -615,11 +640,11 @@ func (e *Engine) Show(ref, path string) ([]byte, bool) {
 // false for a directory or a missing path. Show cannot tell them apart:
 // git show ref:dir prints a listing.
 func (e *Engine) FileSize(ref, path string) (int64, bool) {
-	obj, ok := e.object(ref + ":" + path)
+	obj, ok := e.info(ref + ":" + path)
 	if !ok || obj.Type != "blob" {
 		return 0, false
 	}
-	return int64(len(obj.Body)), true
+	return obj.Size, true
 }
 
 // Of derives one item's state.
@@ -1331,7 +1356,7 @@ func (e *Engine) current(sha, ref, path string) bool {
 	if !shaRe.MatchString(sha) {
 		return false
 	}
-	obj, ok := e.object(ref + ":" + path)
+	obj, ok := e.info(ref + ":" + path)
 	return ok && strings.HasPrefix(obj.SHA, sha)
 }
 
@@ -1428,7 +1453,7 @@ func (e *Engine) NextReady() (*State, error) {
 }
 
 func (e *Engine) exists(ref, path string) bool {
-	_, ok := e.object(ref + ":" + path)
+	_, ok := e.info(ref + ":" + path)
 	return ok
 }
 
