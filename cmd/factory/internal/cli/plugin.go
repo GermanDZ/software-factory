@@ -19,7 +19,7 @@ const pluginName = "software-factory"
 // commands that start sessions call it, before any worktree or session.
 func (p *proc) pluginDir() (string, error) {
 	if d := p.getenv("FACTORY_PLUGIN_DIR"); d != "" {
-		if abs := p.abs(d); isPlugin(abs) {
+		if abs, err := p.absolute(d); err == nil && isPlugin(abs) {
 			return abs, nil
 		}
 		return "", fmt.Errorf("FACTORY_PLUGIN_DIR=%s holds no .claude-plugin/plugin.json", d)

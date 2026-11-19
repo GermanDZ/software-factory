@@ -84,6 +84,13 @@ func (p *proc) abs(path string) string {
 	return filepath.Join(p.dir, path)
 }
 
+// absolute is abs made absolute even for main's "" (against the process's
+// own directory, as filepath.Abs did here before T-064), for a path handed
+// to a child that runs elsewhere: a worktree's root, the plugin's.
+func (p *proc) absolute(path string) (string, error) {
+	return filepath.Abs(p.abs(path))
+}
+
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
 var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox"}
@@ -923,7 +930,10 @@ func (p *proc) adoptCmd(r *runner.Runner, args []string, offline bool) error {
 	}
 	// Absolute: the worktree is placed from it, and git and the session
 	// would otherwise resolve a relative one from different directories.
-	root := p.abs(af.Arg(0))
+	root, err := p.absolute(af.Arg(0))
+	if err != nil {
+		return err
+	}
 	r.Root = root
 	if *only {
 		_, text, err := runner.AdoptBrief(r.Root)
