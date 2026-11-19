@@ -49,8 +49,11 @@ sequenceDiagram
     E->>G: cat-file --batch-command: base:items_dir's tree, then each item's blob (items.LoadCat)
     E->>G: for-each-ref with each ref's sha and type, refs/heads refs/remotes/origin
     loop each branch not at the base's tip
-        E->>G: diff --name-only base...branch -- items_dir
-        E->>G: cat-file --batch-command: branch:<its own item> (overlay)
+        E->>G: cat-file --batch-command info: branch: and base:<items_dir>/<ID>.md for each id its name carries (T-067, D-106)
+        opt one of those blobs differs from the base's
+            E->>G: diff --name-only base...branch -- items_dir
+            E->>G: cat-file --batch-command: branch:<its own item> (overlay)
+        end
     end
     opt decisions is a directory (T-031)
         E->>G: cat-file --batch-command: base:<decisions>'s tree and each D-NNN.md (Engine.loadDecisions)
