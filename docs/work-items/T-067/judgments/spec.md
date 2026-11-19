@@ -1,17 +1,17 @@
 ---
 judge: spec
-verdict: fail
-sha: eebb48d3964752c010ae7bc7090a1a3a4d85856b
+verdict: pass
+sha: 5ef922e2935d1ee60fe17421e319a9dc56327ff7
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | yes | AC-1, AC-2, AC-3: process counts from a logging `git` wrapper, golden outputs, `go test -list` and `git grep` |
-| 2 one session's worth | yes | one function in `internal/state/state.go`, one fixture, one view line |
-| 3 scope in and out | yes | Scope and "Not part of this item" |
-| 4 no open call | no | Scope's second bullet; Notes |
-| 5 within the vision | yes | engine speed; no judging, no new check |
+| 1 testable from outside | yes | AC-1 (process counts from a logging `git` wrapper against a baseline constant), AC-2 and AC-3 (golden outputs of `status`, `next`, `brief`), AC-4 (`go test -list`, `git grep`, `make check`) |
+| 2 one session's worth | yes | one function, `Engine.overlayBranches` (`internal/state/state.go:340`), one fixture, one view line |
+| 3 scope in and out | yes | Scope and "Not part of this item" (cache, pruning merged branches, `gh`, other per-branch calls) |
+| 4 no open call | yes | Notes draft the broken-note path on equal blobs (held by AC-3, left out of AC-2's goldens with the reason), the `info` comparison, the whole-segment id rule and the deeper `<ID>.md` path, and AC-1's lower-than-baseline measure |
+| 5 within the vision | yes | engine speed only; no judging, no new check or gate (vision "In scope": the engine) |
 
 ## Findings
 
-- 4 no open call, Scope's second bullet ("states, nexts, notes, broken items ... stay exactly the same for every branch"): the skip cannot keep this for a branch whose item blob equals the base's but whose merge-base holds a different blob, when that blob does not parse. Today `git diff <base>...<branch>` lists the file (it compares the merge-base with the branch), the overlay parses the branch's copy and records the broken item as `<branch>:docs/work-items/<ID>.md: <err>` (`internal/state/state.go:369`); after the skip the base's record stands, `docs/work-items/<ID>.md: <err>` (`internal/items/items.go:100`), so the item's note changes, and no AC's fixture holds this case, so the build would meet the call unrecorded. Smallest rewrite: add a Notes draft decision (agent's choice) that on equal blobs the base's broken record stands and names the base's path, since the bytes are the same; narrow Scope's bullet to "except the path a broken item's note names when the branch's broken copy is the base's blob"; and either add that branch (base and branch both holding the same unparseable item file, edited on both sides after they split) to AC-2's fixture with its expected note, or say in Notes why AC-2 leaves it out.
+None: the earlier finding (the broken item's note on equal blobs with a different merge-base blob) is now a Notes draft decision, the Scope bullet names the exception, and AC-3 holds the case with its expected note.
