@@ -88,7 +88,7 @@ flowchart LR
 
 | To add | Plug in at |
 |---|---|
-| Another place the plugin can live | `pluginDir` in `cmd/factory/plugin.go`, in its order: the variable, the checkout, Claude Code's install record (D-014) |
+| Another place the plugin can live | `pluginDir` in `cmd/factory/internal/cli/plugin.go`, in its order: the variable, the checkout, Claude Code's install record (D-014) |
 | Another forge | A `state.PRLookup`, chosen from `forge` (see the [development view](development-view.md#extension-points)) |
 | A command on the safe list | `runner.SafeCommands`, with a reason: it must not be a shell, an interpreter or a wrapper |
 | CI for an adopting repository | That repository's own workflow; the factory adds no CI of its own to it |

@@ -20,7 +20,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
-Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim (`factory claim` names it from the item, so a second clone pushing the same claim is refused), an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. `factory run` stays sequential (D-053).
+`factory`'s `main` reads the process once (arguments, directory, environment, stdio) and runs `cli.Run` with them; below it nothing reads them again, so cmd/factory's tests run many commands in one test process (T-064). Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim (`factory claim` names it from the item, so a second clone pushing the same claim is refused), an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. `factory run` stays sequential (D-053).
 
 ## Reading the state
 

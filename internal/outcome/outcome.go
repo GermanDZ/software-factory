@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -60,10 +61,11 @@ const prQuery = `query($owner: String!, $name: String!, $endCursor: String) {
 const prJQ = `.data.repository.pullRequests.nodes[] | {number, url, createdAt, mergedAt, mergeCommit, headRefOid, commits: [.commits.nodes[].commit]}`
 
 // GitHub lists the repository's merged pull requests with one paginated
-// gh api graphql call.
-func GitHub(root string) Forge {
+// gh api graphql call, run with env as its environment (nil: the
+// process's; T-064).
+func GitHub(root string, env []string) Forge {
 	return func() ([]PR, error) {
-		cmd := exec.Command("gh", "api", "graphql", "--paginate",
+		cmd := environ.Command(env, "gh", "api", "graphql", "--paginate",
 			"-F", "owner={owner}", "-F", "name={repo}", "-f", "query="+prQuery, "--jq", prJQ)
 		cmd.Dir = root
 		var stderr bytes.Buffer

@@ -1,7 +1,6 @@
 package factorytest
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,25 +8,11 @@ import (
 	"testing"
 )
 
-// ShipRun runs the binary in dir with the extra environment and returns
-// stdout, stderr and the exit code.
+// ShipRun runs factory in-process (Run, T-064) in dir with the extra
+// environment and returns stdout, stderr and the exit code.
 func ShipRun(t *testing.T, dir string, env []string, args ...string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command(Bin, args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
-	var out, errb strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
-	var ee *exec.ExitError
-	switch {
-	case err == nil:
-		return out.String(), errb.String(), 0
-	case errors.As(err, &ee):
-		return out.String(), errb.String(), ee.ExitCode()
-	}
-	t.Fatalf("running factory %v: %v", args, err)
-	return "", "", -1
+	return Run(ctxOf(t), dir, env, args...)
 }
 
 // ShipAncestor reports whether a is an ancestor of b in dir.

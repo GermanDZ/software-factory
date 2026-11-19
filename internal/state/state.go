@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
 	"maps"
 	"os/exec"
@@ -1591,12 +1592,13 @@ type page struct {
 }
 
 // GitHubThreads lists a pull request's unresolved review threads with gh
-// api graphql, run from root so gh resolves {owner} and {repo} (T-023).
+// api graphql, run from root so gh resolves {owner} and {repo} (T-023),
+// with env as its environment (nil: the process's; T-064).
 // Comments by authors outside trustedAuthors are dropped, and a thread left
 // with none is not listed.
-func GitHubThreads(root string) ThreadLookup {
+func GitHubThreads(root string, env []string) ThreadLookup {
 	return func(number int) ([]Thread, error) {
-		cmd := exec.Command("gh", "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+strconv.Itoa(number), "-f", "query="+threadsQuery)
+		cmd := environ.Command(env, "gh", "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number="+strconv.Itoa(number), "-f", "query="+threadsQuery)
 		cmd.Dir = root
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -1658,10 +1660,11 @@ func unresolved(resp page) []Thread {
 	return threads
 }
 
-// GitHubPR looks a branch's pull request up with the gh CLI.
-func GitHubPR(root string) PRLookup {
+// GitHubPR looks a branch's pull request up with the gh CLI, run with env
+// as its environment (nil: the process's; T-064).
+func GitHubPR(root string, env []string) PRLookup {
 	return func(branch string) (*PR, error) {
-		cmd := exec.Command("gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,body", "--limit", "1")
+		cmd := environ.Command(env, "gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,body", "--limit", "1")
 		cmd.Dir = root
 		out, err := cmd.Output()
 		if err != nil {

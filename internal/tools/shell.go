@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,12 +43,13 @@ func Environ(env Env) []string {
 	}
 }
 
-// childEnv is the environment a tool runs with: the operator's, plus
+// childEnv is the environment a tool runs with: the operator's (the one
+// factory was given, Env.Environ), plus
 // FACTORY_*, with PATH cut to its absolute entries so an empty or relative
 // entry cannot resolve a command to a file in the item's worktree.
 func childEnv(env Env) []string {
 	var out []string
-	for _, kv := range os.Environ() {
+	for _, kv := range environ.Of(env.Environ) {
 		if strings.HasPrefix(kv, "PATH=") {
 			var keep []string
 			for _, d := range filepath.SplitList(kv[len("PATH="):]) {

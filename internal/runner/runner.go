@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
 	"os"
 	"os/exec"
@@ -62,6 +63,11 @@ type Runner struct {
 	// before. factory step and factory run leave it empty; tests pass their
 	// fakes' settings through it (T-060).
 	Env []string
+	// Environ is the environment the runner was given: every child's but
+	// git's, and the one its lookups (claude, gh, a tool on PATH) and its
+	// FACTORY_* limits read. factory's entry point passes its own (T-064);
+	// nil is the process's.
+	Environ []string
 
 	// stepOverride, set only by tests, changes the step once it is
 	// resolved, so a test lists tools on a real step without editing its
@@ -529,11 +535,11 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 			if err != nil {
 				return fmt.Errorf("tool %s: %w", name, err)
 			}
-			reg := tools.New(e.Adapter, os.Getenv("PATH"), nil)
+			reg := tools.New(e.Adapter, environ.Get(r.Environ, "PATH"), nil)
 			if r.Tools != nil {
 				reg = r.Tools(e.Adapter)
 			}
-			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr)}
+			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ}
 			return tools.Run(reg, env, name, []string{id})
 		}()
 		var exit *exec.ExitError
@@ -691,7 +697,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			r.logf("no item needs a session")
 			break
 		}
-		b := budgetFor(e.Adapter)
+		b := budgetFor(e.Adapter, r.Environ)
 		if b.HourlyUSD > 0 || b.DailyUSD > 0 {
 			entries, err := r.readLog()
 			if err != nil {
@@ -709,7 +715,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 		}
 		if b.BlockUSD > 0 || b.WeeklyUSD > 0 {
-			blocks, err := readUsage(ctx, b.UsageCommand)
+			blocks, err := readUsage(ctx, r.Environ, b.UsageCommand)
 			switch {
 			case err != nil && ctx.Err() != nil:
 				return out, fmt.Errorf("interrupted while reading the account's usage: %w", ctx.Err())
@@ -1096,10 +1102,10 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
-	cmd := exec.Command(bin, args...)
+	cmd := environ.Command(r.Environ, bin, args...)
 	cmd.Dir = dir
 	if len(r.Env) > 0 {
-		cmd.Env = append(os.Environ(), r.Env...)
+		cmd.Env = append(environ.Of(r.Environ), r.Env...)
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
@@ -1319,7 +1325,7 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 	if is == nil {
 		return false, nil, nil
 	}
-	if b := budgetFor(e.Adapter); b.HourlyUSD > 0 || b.DailyUSD > 0 {
+	if b := budgetFor(e.Adapter, r.Environ); b.HourlyUSD > 0 || b.DailyUSD > 0 {
 		entries, err := r.readLog()
 		if err != nil {
 			return false, nil, err
