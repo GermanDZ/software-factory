@@ -2,6 +2,10 @@
 
 factory's logic is `cli.Run(ctx, args, dir, env, stdin, stdout, stderr) int` (`cmd/factory/internal/cli`); `main` is a thin wrapper. The runner, the tools and the forge lookups take the environment they were given (`internal/environ`), so `factorytest.Factory`, `ShipRun` and `ToolsRun(Bin, …)` run commands in-process, many at once. D-102 (proposed) records the calls.
 
+Ship: the tests judge's pass (fa17c21, at e8928b4) holds for this head: no commit outside `docs/work-items` since its sha, so `/code-review` and the acceptance reviewer did not run. The gate passed at fa17c21, smoke passed. Under load `make check` ran 42–90s per cmd/factory package, so AC-5 (a `[tried]` criterion) stays open for a person.
+
+Gotchas: AC-5's 60s/30s targets are not met under load; the remaining time is git processes (T-062's ground).
+
 ## Timings
 
 On the builder's 8-core Mac, with other sessions' work loading it (load average 57–67), so the numbers compare poorly with T-062's 1m36s:
