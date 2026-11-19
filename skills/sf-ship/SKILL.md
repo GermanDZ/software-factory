@@ -84,7 +84,20 @@ pull request's body is a finding to weigh here like any other.
    something here would trip the next session. Commit it.
 4. Run `factory evidence $0` and read the table. A `fail` or `none` row is fixed,
    or goes under Not checked.
-5. If the item is finished, run `factory done $0`.
+5. The item's status tells the truth: done needs every criterion not marked
+   `[tried]` to be met, and an open `[tried]` criterion ships open (D-085): it
+   waits in the person's queue after the merge and never keeps the item from
+   `done`. A criterion other than `[tried]` that is not met is fixed in this
+   session. If it cannot be, don't run `factory done $0`, don't merge or fast-forward
+   the base, and write the reason under `## Not checked` in
+   `<items_dir>/$0/ship-notes.md`; still run `factory pr $0`, so the pull request
+   stays open, unmerged, with that reason in its body. Say so in your report.
+   Otherwise the item is done. Run `factory done $0` before `factory pr $0` and before
+   any merge (`merge: self`). Never merge, or fast-forward the base, while
+   `<items_dir>/$0.md` on the branch does not read `status: done`: a
+   merged branch no longer claims its item, so an item merged `in-progress`
+   reads `ready` on <base> and sends a judge or a second ship onto shipped
+   work (BUG-019).
 6. Run `factory pr $0`. It pushes the branch and opens or updates the pull request
    with the decisions the branch adds or changes (the proposed ones apart, for
    the owner; they never make it a draft), the evidence table, the gate
@@ -96,7 +109,7 @@ pull request's body is a finding to weigh here like any other.
    Don't end the session between `factory done $0` and a `factory pr $0` that
    succeeded: a branch that says `done` with no pull request reads as not
    shipped, and the step does not count.
-7. If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
+7. If the adapter says `merge: self`, the gate is green and the item's file on the branch reads `status: done`, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.) If Claude Code's permission check refuses the merge, don't retry
    it another way: say the pull request is ready and give its URL.
 
 ## What good looks like
@@ -107,4 +120,4 @@ pull request's body is a finding to weigh here like any other.
 - `/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked.
 - The reviewers were handed the earlier rounds' findings and fix commits; every finding, theirs and the earlier rounds', is fixed or listed with its reason, and the verdict's `Nit` and `Pre-existing` lines are under Not checked; none is dropped.
 - The pull request says what it did not check.
-- The item's status tells the truth: done only when every criterion is met.
+- The item's status tells the truth: done needs every criterion not marked `[tried]` to be met, and an open `[tried]` criterion ships open (D-085), so it never keeps the item from done; an item not finished says why under Not checked.
