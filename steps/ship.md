@@ -17,7 +17,7 @@ judgment:
   - "`/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked."
   - "The reviewers were handed the earlier rounds' findings and fix commits; every finding, theirs and the earlier rounds', is fixed or listed with its reason, and the verdict's `Nit` and `Pre-existing` lines are under Not checked; none is dropped."
   - The pull request says what it did not check.
-  - "The item's status tells the truth: done needs every criterion not marked `[tried]` to be met, and an open `[tried]` criterion ships open (D-085), so it never keeps the item from done. Under `merge: self` the branch read `status: done` before any merge, and an item not finished stayed unmerged with the reason under Not checked."
+  - "The item's status tells the truth: done needs every criterion not marked `[tried]` to be met, and an open `[tried]` criterion ships open (D-085), so it never keeps the item from done; an item not finished says why under Not checked."
 ---
 
 Ship {{.ID}}'s branch, from its worktree. The tools do the mechanics; you
@@ -96,8 +96,7 @@ pull request's body is a finding to weigh here like any other.
    under `## Not checked` in `{{.Items}}/{{.ID}}/ship-notes.md`. Otherwise run
    {{tool "done"}}.{{else}}If it cannot be, don't run {{tool "done"}}, don't merge or fast-forward
    the base, and write the reason under `## Not checked` in
-   `{{.Items}}/{{.ID}}/ship-notes.md`; {{if eq .Forge "none"}}run {{tool "pr"}} as usual, which pushes
-   the branch, and leave the branch unmerged{{else}}still run {{tool "pr"}}, so the pull request
+   `{{.Items}}/{{.ID}}/ship-notes.md`; {{if eq .Forge "none"}}don't run {{tool "pr"}} (it would record the item as shipped): commit ship-notes.md and push the branch with `git push origin HEAD`, unmerged; the item still reads `verified`, so `factory run` resumes the session and then logs it stuck, which is how the owner sees it{{else}}still run {{tool "pr"}}, so the pull request
    stays open, unmerged, with that reason in its body{{end}}. Say so in your report.
    Otherwise the item is done. Run {{tool "done"}} before {{tool "pr"}} and before
    any merge (`merge: self`). Never merge, or fast-forward the base, while

@@ -50,13 +50,14 @@ const (
 	shipDoneTriedOpen = "an open `[tried]` criterion ships open (D-085)"
 	shipDoneFixed     = "A criterion other than `[tried]` that is not met is fixed in this session"
 	shipDoneCannot    = "If it cannot be, don't run `factory done T-1`, don't merge or fast-forward the base, and write the reason under `## Not checked` in `docs/work-items/T-1/ship-notes.md`"
+	shipDoneNoForge   = "don't run `factory pr T-1` (it would record the item as shipped): commit ship-notes.md and push the branch with `git push origin HEAD`, unmerged; the item still reads `verified`, so `factory run` resumes the session and then logs it stuck"
 	shipDoneStillPR   = "still run `factory pr T-1`, so the pull request stays open, unmerged, with that reason in its body"
 )
 
 func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"self, github", "self, none"} {
-		t.Run("BUG-019 AC-1: under merge self ("+name+") the ship brief for a verified item runs factory done before factory pr and any merge, and never merges an item whose file does not read status done", func(t *testing.T) {
+	t.Run("BUG-019 AC-1: under merge self, with a forge or none, the ship brief for a verified item runs factory done before factory pr and any merge, and never merges an item whose file does not read status done", func(t *testing.T) {
+		for _, name := range []string{"self, github", "self, none"} {
 			step, _ := shipDoneBrief(t, shipDoneAdapters[name])
 			for _, want := range []string{shipDoneBeforePR, shipDoneMergeRule} {
 				if !strings.Contains(step, want) {
@@ -74,11 +75,11 @@ func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 			if merge < 0 || merge < done {
 				t.Errorf("the step merges (at %d) before it runs factory done (at %d):\n%s", merge, done, step)
 			}
-		})
-	}
+		}
+	})
 
-	for _, name := range []string{"self, github", "self, none", "owner, github", "owner, none"} {
-		t.Run("BUG-019 AC-2: the ship brief for a verified item ("+name+") says done needs every criterion not marked tried to be met and an open tried criterion ships open, in its step and in What good looks like", func(t *testing.T) {
+	t.Run("BUG-019 AC-2: under every adapter the ship brief for a verified item says done needs every criterion not marked tried to be met and an open tried criterion ships open, in its step and in What good looks like", func(t *testing.T) {
+		for _, name := range []string{"self, github", "self, none", "owner, github", "owner, none"} {
 			step, good := shipDoneBrief(t, shipDoneAdapters[name])
 			for _, gone := range []string{"done only when every criterion is met", "If the item is finished"} {
 				if strings.Contains(step+good, gone) {
@@ -92,13 +93,13 @@ func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 					}
 				}
 			}
-		})
-	}
+		}
+	})
 
-	for _, name := range []string{"owner, github", "owner, none"} {
-		t.Run("BUG-019 AC-3: under merge owner ("+name+") the ship brief holds none of the merge self status done rule and still holds the tried wording", func(t *testing.T) {
+	t.Run("BUG-019 AC-3: under merge owner, with a forge or none, the ship brief holds none of the merge self status done rule and still holds the tried wording", func(t *testing.T) {
+		for _, name := range []string{"owner, github", "owner, none"} {
 			step, good := shipDoneBrief(t, shipDoneAdapters[name])
-			for _, gone := range []string{shipDoneMergeRule, "does not read `status: done`", shipDoneBeforePR, shipDoneCannot, shipDoneStillPR} {
+			for _, gone := range []string{shipDoneMergeRule, "`status: done`", shipDoneBeforePR, shipDoneCannot, shipDoneStillPR, "merge: self"} {
 				if strings.Contains(step+good, gone) {
 					t.Errorf("under merge owner the brief holds %q:\n%s", gone, step)
 				}
@@ -106,11 +107,11 @@ func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 			if !strings.Contains(step, shipDoneNeeds) || !strings.Contains(step, shipDoneTriedOpen) {
 				t.Errorf("under merge owner the step lacks the tried wording:\n%s", step)
 			}
-		})
-	}
+		}
+	})
 
-	for _, name := range []string{"self, github", "self, none"} {
-		t.Run("BUG-019 AC-4: under merge self ("+name+") the ship brief fixes an unmet criterion in the session, or leaves the item unmerged and not done with the reason under Not checked", func(t *testing.T) {
+	t.Run("BUG-019 AC-4: under merge self, with a forge or none, the ship brief fixes an unmet criterion in the session, or leaves the item unmerged and not done with the reason under Not checked", func(t *testing.T) {
+		for _, name := range []string{"self, github", "self, none"} {
 			step, _ := shipDoneBrief(t, shipDoneAdapters[name])
 			for _, want := range []string{shipDoneFixed, shipDoneCannot} {
 				if !strings.Contains(step, want) {
@@ -120,6 +121,9 @@ func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 			if got := strings.Contains(step, shipDoneStillPR); got != (name == "self, github") {
 				t.Errorf("with %s, the step says the pull request stays open: %v, want %v:\n%s", name, got, name == "self, github", step)
 			}
-		})
-	}
+			if name == "self, none" && !strings.Contains(step, shipDoneNoForge) {
+				t.Errorf("with no forge, the step lacks %q:\n%s", shipDoneNoForge, step)
+			}
+		}
+	})
 }
