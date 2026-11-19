@@ -49,11 +49,38 @@ don't write code. The item is the whole job.
    `issue: <N>`, its number, in the frontmatter, so the inbox reads it as
    filed and the ship closes it. Why says what is missing today, who notices
    and the evidence; Scope says what changes and what does not.
+
+   Each criterion is met on the item's own branch: the tests judge and the
+   gate check it there, before the merge. The engine reads some things from
+   the base (`<base>`), not from the branch (the adapter, a gate command, a
+   brief's read-first list), so a change to one of them is checked on the
+   adapter file by a test, and its effect is written as a criterion of its own,
+   `AC-n [tried] after the merge <how to see it>`.
+   Each criterion fails on the base without the change: one the current code
+   already passes proves nothing. For an intermittent, flaky or
+   order-dependent bug, the criterion is a test that reproduces the cause,
+   never a green run or a passing seed: the next run on the same commit may
+   pass too.
+   A claim the item makes about how the code, the engine or the adapter
+   behaves cites `file:line` (an adapter's value cites its file's line): read
+   it there, don't assume it.
 5. **Questions and calls go in the item's `## Notes`.** Nobody answers while
-   you file. Write each question about scope, safety or privacy as
-   `Owner question:` with your recommendation; the item's plan carries it to
-   the questions judge. Write each call a later session would reopen as draft
-   decision text, marked "(agent's choice)"; the build records it. Write
+   you file. Write a question as `Owner question:` only for one of D-005 §3's
+   cases, with your recommendation:
+   - a change to the vision's scope or to a success measure;
+   - money beyond the budgets the adapter sets;
+   - an action that cannot be undone or that reaches outside the repository
+     (deploying, deleting data, sending anything, paying);
+   - safety, privacy or legal exposure;
+   - a question the brief or the owner has already said to ask.
+
+   Every other question is yours: how to build it, what the item covers, which
+   tool or test to use. Write it, and each call a later session would reopen,
+   as a draft decision marked "(agent's choice)" with its reasons; the build
+   records it. When the adapter's `skip_plan_kinds` (default `[bug, chore]`)
+   lists the item's kind, no plan is written: the build reads the item as its
+   spec, so write those questions and calls for the build in the item's own
+   Notes, never as "the plan says how" or "the plan carries it". Write
    nothing outside `<items_dir>/<ID>.md`: any other file makes the branch read
    as work.
 6. **Push the claim.** Commit `docs(<ID>): file work item`, push with
@@ -64,10 +91,10 @@ don't write code. The item is the whole job.
 ## What good looks like
 
 - No item already covers it; when one does, the session names it and files nothing.
-- Each criterion is one outcome a test can reach from outside, stated from the user's side; one only a person can accept by trying (feel, visuals, hardware) is `AC-n [tried] <how to try it>`.
+- Each criterion is one outcome a test can reach from outside, stated from the user's side, met on the item's own branch and failing on the base without the change (a flaky bug's is a test that reproduces the cause); an effect the engine reads from the base is checked on the adapter file, with the effect itself `AC-n [tried] after the merge ...`; one only a person can accept by trying (feel, visuals, hardware) is `AC-n [tried] <how to try it>`.
 - The item has 1–5 criteria and fits one session; a bigger idea is split, or its first slice filed with the rest in Notes.
 - The id is free on the base, on every branch and in every worktree, taken right before writing.
 - The filing branch holds the item's file and nothing else, pushed, from a worktree outside the checkout and the item's own worktree.
-- Each scope, safety or privacy question is written in Notes with a recommendation, never guessed and never asked of someone who is not there.
-- A call a later session would reopen is drafted in Notes with its reasons, for the item's plan to record.
+- An `Owner question:` is one of D-005 §3's cases and carries a recommendation; every other question or call a later session would reopen is a draft decision "(agent's choice)" in Notes with its reasons, written for the build when `skip_plan_kinds` lists the kind.
+- A claim about how the code, the engine or the adapter behaves cites `file:line`.
 - An item filed from a GitHub issue names it (`issue: <N>`); an issue an item already covers files nothing and the report ends with `covered: <ID>`.
