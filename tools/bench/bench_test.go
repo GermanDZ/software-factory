@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/testgit"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -25,13 +26,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	// The operator's git config (commit signing above all, D-022) must not
-	// reach the test repositories.
-	empty := filepath.Join(dir, "gitconfig")
-	if err := os.WriteFile(empty, nil, 0o644); err != nil {
-		panic(err)
-	}
-	os.Setenv("GIT_CONFIG_GLOBAL", empty)
-	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// reach the test repositories (T-068).
+	testgit.Setup()
 	// The tests move HOME; the result's go test keeps the operator's cache.
 	if c, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
 		os.Setenv("GOCACHE", strings.TrimSpace(string(c)))
@@ -48,6 +44,7 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	os.RemoveAll(dir)
+	testgit.Cleanup() // os.Exit runs no deferred call
 	os.Exit(code)
 }
 

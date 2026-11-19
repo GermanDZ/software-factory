@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
 func TestFixturesCopyOneBase(t *testing.T) {
@@ -51,7 +52,7 @@ func TestFixturesCopyOneBase(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := testgit.Main(m)
 	gitfixture.Cleanup()
 	os.Exit(code)
 }

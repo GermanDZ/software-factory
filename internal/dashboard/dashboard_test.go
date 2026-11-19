@@ -16,16 +16,13 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
 func TestMain(m *testing.M) {
-	// No global git config reaches the fixtures (author, signing, hooks).
-	empty, _ := os.CreateTemp("", "gitconfig")
-	empty.Close()
-	os.Setenv("GIT_CONFIG_GLOBAL", empty.Name())
-	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	code := m.Run()
-	os.Remove(empty.Name())
+	// No global git config reaches the fixtures (author, signing, hooks),
+	// and no automatic maintenance runs (T-068).
+	code := testgit.Main(m)
 	if factoryErr == nil && factoryBin != "" {
 		os.RemoveAll(filepath.Dir(factoryBin)) // tried_test.go's binary
 	}

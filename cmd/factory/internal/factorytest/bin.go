@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
 // Bin is the factory binary the helpers run, built by Main.
@@ -28,13 +29,10 @@ func Main(m *testing.M, bin *string) int {
 	defer os.RemoveAll(dir)
 	// The operator's global and system git config (commit.gpgsign above
 	// all, D-022) must not reach the test repositories: every commit would
-	// sign with their key, and an unsigned case would read signed.
-	empty := filepath.Join(dir, "gitconfig")
-	if err := os.WriteFile(empty, nil, 0o644); err != nil {
-		panic(err)
-	}
-	os.Setenv("GIT_CONFIG_GLOBAL", empty)
-	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// sign with their key, and an unsigned case would read signed. The
+	// tests' own config also turns off automatic maintenance (T-068).
+	testgit.Setup()
+	defer testgit.Cleanup()
 	defer gitfixture.Cleanup()
 	if bin == nil {
 		return m.Run()
