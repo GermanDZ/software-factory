@@ -1,0 +1,151 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// binBuild builds the real binary, stamped with version, into <tmp>/bin.
+func binBuild(t *testing.T, version string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "bin", "factory")
+	cmd := exec.Command("go", "build", "-ldflags", "-X main.version="+version, "-o", bin, "github.com/GermanDZ/software-factory/cmd/factory")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// binExit is err's exit status: 0 for nil, the process's for an exit.
+func binExit(t *testing.T, err error) int {
+	t.Helper()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &ee):
+		return ee.ExitCode()
+	}
+	t.Fatalf("running factory: %v", err)
+	return -1
+}
+
+// The behaviours only the built binary has (T-064 AC-3): every other test
+// may run factory in-process, so these run the binary main builds.
+func TestBinary(t *testing.T) {
+	t.Parallel()
+	bin := binBuild(t, "v9.9.9-t064")
+	fake, _ := plugFake(t)
+
+	t.Run("T-064 AC-3: factory version prints the build stamp main was built with", func(t *testing.T) {
+		stdout, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake), "version")
+		if code := binExit(t, err); code != 0 || stdout != "v9.9.9-t064\n" || stderr != "" {
+			t.Errorf("version exited %d, printed %q and %q; want 0, %q", code, stdout, stderr, "v9.9.9-t064\n")
+		}
+	})
+
+	t.Run("T-064 AC-3: the shell sees exit 1 and factory: <error> from main on an error, and exit 0 with the usage on --help", func(t *testing.T) {
+		repo := plugRepo(t)
+		env := plugEnv(t.TempDir(), fake)
+		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "nosuch")
+		if code := binExit(t, err); code != 1 || stdout != "" || stderr != "factory: unknown command \"nosuch\"\n" {
+			t.Errorf("an unknown command exited %d with %q and %q", code, stdout, stderr)
+		}
+		stdout, stderr, err = plugRun(t, bin, env, "--repo", repo, "--offline", "status", "--help")
+		if code := binExit(t, err); code != 0 || stdout != usages["status"]+"\n" || stderr != "" {
+			t.Errorf("status --help exited %d with %q and %q", code, stdout, stderr)
+		}
+	})
+
+	t.Run("T-064 AC-3: a session command finds the plugin and starts the claude first on PATH (PlugRun)", func(t *testing.T) {
+		repo := plugRepo(t)
+		fake, out := t.TempDir(), t.TempDir()
+		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		plugin := plugPlugin(t, t.TempDir())
+		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugin, "FILE_OUT="+out, "FILE_MODE=branch")
+		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "file", "tea shops want a loyalty card")
+		if code := binExit(t, err); code != 0 || strings.TrimSpace(stdout) != "T-2" {
+			t.Fatalf("file exited %d and printed %q:\n%s", code, stdout, stderr)
+		}
+		if !strings.Contains(stderr, "factory: plugin "+plugin+"\n") {
+			t.Errorf("stderr does not name the plugin %s:\n%s", plugin, stderr)
+		}
+		if p, _ := os.ReadFile(filepath.Join(out, "prompt.md")); !strings.Contains(string(p), "tea shops want a loyalty card") {
+			t.Errorf("the fake claude on PATH got no prompt with the idea:\n%s", p)
+		}
+	})
+
+	t.Run("T-064 AC-3: a tool the binary starts sees the binary's environment and the FACTORY_* variables", func(t *testing.T) {
+		repo := plugRepo(t)
+		tools := t.TempDir()
+		if err := os.WriteFile(filepath.Join(tools, "factory-tool-envsee"), []byte("#!/bin/sh\necho \"$T064_SEEN $FACTORY_ID\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		env := plugEnv(t.TempDir(), tools, "T064_SEEN=from-the-shell")
+		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "envsee", "T-1")
+		if code := binExit(t, err); code != 0 || stdout != "from-the-shell T-1\n" {
+			t.Errorf("the tool exited %d and printed %q, want %q:\n%s", code, stdout, "from-the-shell T-1\n", stderr)
+		}
+	})
+
+	t.Run("T-064 AC-3: SIGTERM ends factory dashboard and the binary exits 0", func(t *testing.T) {
+		repo := plugRepo(t)
+		cmd := exec.Command(bin, "--repo", repo, "--offline", "dashboard", "--port", "0")
+		cmd.Env = plugEnv(t.TempDir(), fake)
+		var stderr lockedOut
+		cmd.Stderr = &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		deadline := time.Now().Add(20 * time.Second)
+		for !strings.Contains(stderr.String(), "factory: dashboard on http://") {
+			if time.Now().After(deadline) {
+				cmd.Process.Kill()
+				t.Fatalf("the dashboard never said it listens:\n%s", stderr.String())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			if code := binExit(t, err); code != 0 {
+				t.Errorf("after SIGTERM the dashboard exited %d:\n%s", code, stderr.String())
+			}
+		case <-time.After(20 * time.Second):
+			cmd.Process.Kill()
+			t.Fatalf("the dashboard outlived SIGTERM:\n%s", stderr.String())
+		}
+	})
+}
+
+// lockedOut is a strings.Builder the copy goroutine writes while the test
+// reads it.
+type lockedOut struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedOut) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedOut) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
