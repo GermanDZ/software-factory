@@ -7,6 +7,23 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
+func TestNamesCheck(t *testing.T) {
+	t.Parallel()
+	c := state.CheckChange{Path: "tools/process/x_test.go", Entry: "tools/process"}
+	for text, want := range map[string]bool{
+		"edits `tools/process/x_test.go` to read d": true,
+		"loosens tools/process/ for this":           true,
+		"loosens tools/process.":                    true,
+		"only `tools/processor/` changes":           false,
+		"mytools/process/ is another tree":          false,
+		"nothing about it":                          false,
+	} {
+		if got := namesCheck(text, c); got != want {
+			t.Errorf("namesCheck(%q) is %v, want %v", text, got, want)
+		}
+	}
+}
+
 func TestChecksLines(t *testing.T) {
 	t.Parallel()
 	got := ChecksLines([]state.CheckChange{

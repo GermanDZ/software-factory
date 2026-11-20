@@ -18,6 +18,11 @@ func TestChecks(t *testing.T) {
 			{`checks: [../x]`, `"../x"`, "holds .."},
 			{`checks: [docs/../../x]`, `"docs/../../x"`, "holds .."},
 			{`checks: [":(top)x"]`, `":(top)x"`, "pathspec magic"},
+			{`checks: ["./:(exclude)foo"]`, `"./:(exclude)foo"`, "pathspec magic"},
+			{`checks: ["*"]`, `"*"`, "matches the whole repository"},
+			{`checks: ["*/x.go"]`, `"*/x.go"`, "matches the whole repository"},
+			{`checks: ["**/judge-*.md"]`, `"**/judge-*.md"`, "holds **"},
+			{`checks: ["steps/[a.md"]`, `"steps/[a.md"`, "is not a glob"},
 		} {
 			_, err := Parse([]byte(c.yaml+"\n"), "factory.yml")
 			if err == nil {

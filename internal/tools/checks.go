@@ -92,11 +92,36 @@ func checkPath(p string) string {
 	return strings.ReplaceAll(strconv.Quote(p), "`", `\x60`)
 }
 
+// namesCheck says whether text names the changed path or its checks
+// entry as a whole path: tools/process does not name tools/processor/.
 func namesCheck(text string, c state.CheckChange) bool {
-	if strings.Contains(text, c.Path) {
-		return true
+	return mentions(text, c.Path) || (c.Entry != "" && mentions(text, c.Entry))
+}
+
+// mentions finds p in text with a path boundary on each side: before it
+// nothing that continues a path, after it the end, a "/", or anything but
+// a path character (a "." only when it ends the sentence).
+func mentions(text, p string) bool {
+	pathChar := func(b byte) bool {
+		return b == '_' || b == '-' || b == '.' || b == '/' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 	}
-	return c.Entry != "" && (strings.Contains(text, c.Entry) || strings.Contains(text, c.Entry+"/"))
+	for i := 0; ; {
+		j := strings.Index(text[i:], p)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(p)
+		i = start + 1
+		if start > 0 && pathChar(text[start-1]) {
+			continue
+		}
+		if end == len(text) || text[end] == '/' || !pathChar(text[end]) {
+			return true
+		}
+		if text[end] == '.' && (end+1 == len(text) || !pathChar(text[end+1])) {
+			return true
+		}
+	}
 }
 
 // printChecks writes evidence's section after its table, with a blank line.

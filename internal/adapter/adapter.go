@@ -139,8 +139,15 @@ func (a *Adapter) checkChecks(name string) error {
 			return fmt.Errorf("%s: checks entry %q is absolute: an entry must be relative to the repository", name, b)
 		case slices.Contains(strings.Split(b, "/"), ".."):
 			return fmt.Errorf("%s: checks entry %q holds ..: an entry must stay inside the repository", name, b)
-		case strings.HasPrefix(b, ":"):
+		case strings.HasPrefix(b, ":") || strings.HasPrefix(c, ":"):
 			return fmt.Errorf("%s: checks entry %q starts with \":\": git would read it as pathspec magic", name, b)
+		case strings.Contains(c, "**"):
+			return fmt.Errorf("%s: checks entry %q holds **: name the directory instead, which covers what is under it", name, b)
+		case strings.Trim(strings.Split(c, "/")[0], "*?") == "":
+			return fmt.Errorf("%s: checks entry %q matches the whole repository: its first segment must name something", name, b)
+		}
+		if _, err := path.Match(c, ""); err != nil {
+			return fmt.Errorf("%s: checks entry %q is not a glob git and the engine read alike: %v", name, b, err)
 		}
 		a.Checks[i] = c
 	}
