@@ -113,6 +113,9 @@ func outGH(t *testing.T, prs string, extra ...string) (env []string, logFile str
 // totals lines as written.
 func outRows(t *testing.T, out string) map[string][]string {
 	t.Helper()
+	// The item block ends at the first blank line; the merge table is
+	// below it (T-049).
+	out, _, _ = strings.Cut(out, "\n\n")
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	if len(lines) < 4 || strings.Join(strings.Fields(lines[0]), " ") != "ITEM PR HOURS AFTER TESTS REWORKED" {
 		t.Fatalf("no header:\n%s", out)

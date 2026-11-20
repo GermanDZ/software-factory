@@ -206,7 +206,7 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 		short = short[:7]
 	}
 	text := fmt.Sprintf("`%s` at %s: %s (exit %d).", rec.Command, rec.SHA, rec.Result, rec.Exit)
-	current := env.Engine.OnlyItemsChangedSince(rec.SHA, head)
+	ours, current := gateChecks(env.Engine, rec, head)
 	if !current {
 		text += " The record is stale: the branch changed since " + short + "."
 	}
@@ -216,7 +216,6 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 	// A record the gate tool did not write for the adapter's own gate
 	// command is shown, never counted as a pass.
 	command := strings.TrimSpace(env.Engine.Adapter.Commands["gate"])
-	ours := rec.Tool == "gate" && rec.Command == command
 	if !ours {
 		text += " It is not a gate record for the adapter's gate command."
 	}
@@ -234,6 +233,31 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 		st.Description = "result " + rec.Result + " is neither pass nor fail"
 	}
 	return text + "\n", current && ours && rec.Result == "pass", st
+}
+
+// gateChecks says whether rec is the gate tool's record of the adapter's
+// own gate command, and whether only items_dir changed since its sha up
+// to head (D-021 §4).
+func gateChecks(e *state.Engine, rec GateRecord, head string) (ours, current bool) {
+	ours = rec.Tool == "gate" && rec.Command == strings.TrimSpace(e.Adapter.Commands["gate"])
+	return ours, e.OnlyItemsChangedSince(rec.SHA, head)
+}
+
+// GatePass parses a gate record and says whether it is the current pass
+// factory pr counts for factory/gate at head (D-021 §4, D-022 §8): the
+// gate tool's record of the adapter's gate command, result pass, and only
+// items_dir changed since its sha. A record that does not parse is no
+// pass. log --outcomes reads it for each merge (T-049).
+func GatePass(e *state.Engine, record []byte, head string) (GateRecord, bool) {
+	var rec GateRecord
+	if _, err := items.Frontmatter(record, &rec); err != nil {
+		return GateRecord{}, false
+	}
+	if rec.Result != "pass" {
+		return rec, false
+	}
+	ours, current := gateChecks(e, rec, head)
+	return rec, ours && current
 }
 
 // splitGateBody splits gate.md's body into the gate's fenced tail and
@@ -526,8 +550,7 @@ func verifySection(declared, section string, found bool) (text string, ok bool, 
 	if !found || section == "" {
 		return "verify: not run\n", false, fmt.Sprintf("- The verify skill `%s`: not run", declared)
 	}
-	first, _, _ := strings.Cut(section, "\n")
-	switch m := verifyResultRe.FindStringSubmatch(first); {
+	switch m := verifyResult(section); {
 	case m == nil:
 		return "verify: no result line\n\n" + section + "\n", false, fmt.Sprintf("- The verify skill `%s`: no result line (see Verify)", declared)
 	case strings.EqualFold(m[1], "pass"):
@@ -535,6 +558,23 @@ func verifySection(declared, section string, found bool) (text string, ok bool, 
 	default:
 		return section + "\n", false, fmt.Sprintf("- The verify skill `%s`: fail (see Verify)", declared)
 	}
+}
+
+// verifyResult matches a Verify section's first line against
+// "result: pass|fail"; nil when it is neither.
+func verifyResult(section string) []string {
+	first, _, _ := strings.Cut(section, "\n")
+	return verifyResultRe.FindStringSubmatch(first)
+}
+
+// VerifyPassed says whether notes' last ## Verify section's first line
+// reads result: pass, the rule pr's Verify section applies (D-123 §4, §5)
+// without its "none declared" case: no section, or any other first line,
+// is no pass. log --outcomes reads it for each merge (T-049).
+func VerifyPassed(notes string) bool {
+	_, section, found := splitSection(notes, verifyRe)
+	m := verifyResult(section)
+	return found && m != nil && strings.EqualFold(m[1], "pass")
 }
 
 // NotChecked returns the list items of notes' "## Not checked" section, each
