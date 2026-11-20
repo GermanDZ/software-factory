@@ -80,10 +80,13 @@ pull request's body is a finding to weigh here like any other.
    the reviews, carries one severity, `Important`, `Nit` or `Pre-existing`,
    first (D-079); a line with no severity is read as `Important`. The build may have written that file:
    add to it, keeping the build's `## Not checked` lines. List there too each
-   earlier round's finding you leave unfixed, with its reason, and copy there
-   every `Nit` and `Pre-existing` line of the tests verdict, whether it passed
-   or failed, once: a line already there is not copied again. The verdict
-   keeps them, and only the pull request shows them. Above that section,
+   earlier round's finding you leave unfixed, with its reason. Don't copy the
+   tests verdict's finding lines there: `factory pr $0` carries a current passing
+   verdict's finding lines under Not checked itself, each with its severity.
+   File each `Pre-existing` line of the tests verdict as an item of its own with `factory file "<the line>"`, which files it on its own
+   `docs/<NEW>-file` branch. Name the filed id beside the line under
+   `## Not checked` in that file, as `- Pre-existing: <the line>; filed as <NEW>`;
+   a line whose bullet there already names a filed id is not filed again. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.
 4. Run `factory evidence $0` and read the table. A `fail` or `none` row is fixed,
@@ -122,6 +125,6 @@ pull request's body is a finding to weigh here like any other.
 - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
 - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
 - `/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked.
-- The reviewers were handed the earlier rounds' findings and fix commits; every finding, theirs and the earlier rounds', is fixed or listed with its reason, and the verdict's `Nit` and `Pre-existing` lines are under Not checked; none is dropped.
+- The reviewers were handed the earlier rounds' findings and fix commits; every finding, theirs and the earlier rounds', is fixed or listed with its reason, and the verdict's `Pre-existing` lines are filed and named with their id under Not checked; none is dropped.
 - The pull request says what it did not check.
 - The item's status tells the truth: done needs every criterion not marked `[tried]` to be met, and an open `[tried]` criterion ships open (D-085), so it never keeps the item from done; an item not finished says why under Not checked.
