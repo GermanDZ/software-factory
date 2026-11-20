@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/tools/internal/scratch"
 )
 
 func main() {
@@ -61,7 +62,7 @@ func bench(args []string, stdout, stderr io.Writer) error {
 	if _, err := os.Stat(bin); err != nil {
 		return fmt.Errorf("no factory binary: %w", err)
 	}
-	out, err := outDir(*outFlag, checkouts(dir))
+	out, err := scratch.OutDir(*outFlag, scratch.Checkouts(dir))
 	if err != nil {
 		return err
 	}
@@ -154,59 +155,6 @@ func bench(args []string, stdout, stderr io.Writer) error {
 	logf("own tests in %s", result)
 	rep.OwnTests = ownTests(result)
 	return finish(nil)
-}
-
-// checkouts are the directories a session must not run under: the work
-// tree that holds the benchmarks, and the main checkout of its clone (the
-// parent of the common git directory), since a worktree may sit elsewhere.
-func checkouts(dir string) []string {
-	var roots []string
-	if b, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output(); err == nil {
-		roots = append(roots, strings.TrimSpace(string(b)))
-	}
-	if b, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output(); err == nil {
-		if c := strings.TrimSpace(string(b)); filepath.Base(c) == ".git" {
-			roots = append(roots, filepath.Dir(c))
-		}
-	}
-	for i, r := range roots {
-		roots[i] = resolve(r)
-	}
-	return roots
-}
-
-// outDir checks and makes the output directory: refused inside a checkout,
-// where Claude Code would load the factory's CLAUDE.md and a relative path
-// reaches the holdout, and refused when it holds anything.
-func outDir(p string, roots []string) (string, error) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	real := resolve(abs)
-	for _, r := range roots {
-		if rel, err := filepath.Rel(r, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", fmt.Errorf("the output directory %s is inside the factory checkout %s: sessions there would read its CLAUDE.md and could reach the holdout", abs, r)
-		}
-	}
-	if entries, err := os.ReadDir(abs); err == nil && len(entries) > 0 {
-		return "", fmt.Errorf("the output directory %s is not empty", abs)
-	}
-	return abs, os.MkdirAll(abs, 0o755)
-}
-
-// resolve follows symlinks in the longest part of p that exists, so
-// /var/... and /private/var/... compare equal on macOS.
-func resolve(p string) string {
-	p = filepath.Clean(p)
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	parent := filepath.Dir(p)
-	if parent == p {
-		return p
-	}
-	return filepath.Join(resolve(parent), filepath.Base(p))
 }
 
 // newRepo makes the bare origin with one commit on main, so the clone

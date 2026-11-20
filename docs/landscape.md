@@ -184,7 +184,7 @@ Addy Osmani's "How the Claude Code team thinks about verification" (2026-11-17).
 | Verification means running the change: a `verify` skill drives the app | `smoke`, a script that makes one request (D-033) | T-048 |
 | Each commit stamped with how it was verified, "none" included | the evidence files pin their shas; nothing lists the merges with none | T-049 |
 | A new gate starts in observe mode | judges route from their first verdict; D-038 measured one on a benchmark | T-050 |
-| An evaluation from past incidents with answer keys, stable changes as control, tune and test sets apart, recall at each stage | `log --outcomes` counts rework apart for judge-passed items; "Judge calibration" reads `behind` (second read) | T-051 |
+| An evaluation from past incidents with answer keys, stable changes as control, tune and test sets apart, recall at each stage | `log --outcomes` counts rework apart for judge-passed items; "Judge calibration" reads `behind` (second read); `make judge-eval` and the seed under `evals/judges/` (T-056) | T-056 (built), T-051 (the M3 report) |
 | Flaky tests are never skipped, slept on or retried; property tests for invariants | neither is written down | T-052 |
 | Misses become rules; rules are pruned on a routine | the retrospective files items and gotchas, and names what no row justifies (D-050) | review rules join it (T-045) |
 
