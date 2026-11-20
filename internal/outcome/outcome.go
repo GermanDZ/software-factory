@@ -225,8 +225,7 @@ func Rows(e *state.Engine, merged []PR) ([]Row, error) {
 		}
 		// At the merge, whose tree is the merged branch's, so it is read
 		// offline too; a broken file counts as none, as Verdict says.
-		v, ok := e.Verdict(m, id, "tests")
-		r.TestsPassed = ok && strings.ToLower(strings.TrimSpace(v.Verdict)) == "pass"
+		r.TestsPassed = testsPassed(e, m, id)
 		rows = append(rows, r)
 	}
 	sort.Slice(rows, func(i, j int) bool {
@@ -236,6 +235,13 @@ func Rows(e *state.Engine, merged []PR) ([]Row, error) {
 		return rows[i].ID < rows[j].ID
 	})
 	return rows, nil
+}
+
+// testsPassed says whether id's tests verdict at ref reads pass, current
+// at the merged head or not (D-025 §5).
+func testsPassed(e *state.Engine, ref, id string) bool {
+	v, ok := e.Verdict(ref, id, "tests")
+	return ok && strings.ToLower(strings.TrimSpace(v.Verdict)) == "pass"
 }
 
 // doneAt is the first first-parent commit of base whose path reads

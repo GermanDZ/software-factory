@@ -9,7 +9,7 @@
 //	factory ... run [--max N] [--budget USD]
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
-//	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025)
+//	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025), then every first-parent commit of the base and how it was verified (T-049)
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
@@ -687,10 +687,15 @@ func tokenCols(r runner.Row) string {
 }
 
 // outcomesCmd prints each done item's pull request and the fixes after its
-// merge (D-025). A forge that fails is a note and dashes, never an error:
+// merge (D-025), then every first-parent commit of the base, how it was
+// verified and the rework of each way (T-049, D-125). A forge that fails is a note and dashes, never an error:
 // the half read from git is still worth printing.
 func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
 	rows, err := p.outcomeRows(e, forge, p.stderr)
+	if err != nil {
+		return err
+	}
+	merges, err := outcome.Merges(e)
 	if err != nil {
 		return err
 	}
@@ -698,12 +703,14 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 		enc := json.NewEncoder(p.stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(struct {
-			Rows   []outcome.Row  `json:"rows"`
-			Totals outcome.Totals `json:"totals"`
-			Note   string         `json:"note"`
-		}{rows, outcome.Sum(rows), outcome.Note})
+			Rows           []outcome.Row           `json:"rows"`
+			Totals         outcome.Totals          `json:"totals"`
+			Note           string                  `json:"note"`
+			Merges         []outcome.Merge         `json:"merges"`
+			VerifiedTotals []outcome.VerifiedTotal `json:"verified_totals"`
+		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges)})
 	}
-	return p.outcomesReport(p.stdout, rows)
+	return p.outcomesReport(p.stdout, rows, merges)
 }
 
 // outcomeRows reads every done item's outcome, with the forge's merged pull
@@ -722,7 +729,7 @@ func (p *proc) outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer)
 
 // outcomesReport prints the outcomes table and its totals to out, as
 // factory log --outcomes does.
-func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row) error {
+func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge) error {
 	totals := outcome.Sum(rows)
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
@@ -759,6 +766,29 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row) error {
 	fmt.Fprintln(out, "merged as opened  "+mao)
 	fmt.Fprintln(out, "reworked  "+splitLine(totals.Reworked))
 	fmt.Fprintln(out, outcome.Note)
+	// Under D-025's block, unchanged, every first-parent commit of the
+	// base and how it was verified (T-049).
+	fmt.Fprintln(out)
+	w = tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "MERGE\tITEM\tVERIFIED")
+	for _, m := range merges {
+		item := "-"
+		if m.Item != nil {
+			item = *m.Item
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", m.SHA[:7], item, outcome.Value(m))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(out)
+	for _, v := range outcome.SumVerified(merges) {
+		line := fmt.Sprintf("%s: %d merges, %d reworked", v.Value, v.Merges, v.Reworked)
+		if v.Value == "none" {
+			line += " " + outcome.NoItemNote
+		}
+		fmt.Fprintln(out, line)
+	}
 	return nil
 }
 
@@ -919,7 +949,11 @@ func (p *proc) retroReports(r *runner.Runner, e *state.Engine, forge outcome.For
 	if err != nil {
 		return rep, err
 	}
-	if err := p.outcomesReport(&ob, outs); err != nil {
+	merges, err := outcome.Merges(e)
+	if err != nil {
+		return rep, err
+	}
+	if err := p.outcomesReport(&ob, outs, merges); err != nil {
 		return rep, err
 	}
 	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil
