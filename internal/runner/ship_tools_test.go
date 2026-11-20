@@ -27,19 +27,23 @@ esac
 exit 0
 `
 
-// A ship session that commits its notes and nothing else, and records
-// whether it ran gh.
+// A ship session that commits its notes and, with SHIP_DONE=1, the item's
+// status: done (as factory done does), and nothing else.
 const fakeShipSession = `#!/bin/sh
 cat > /dev/null
 mkdir -p docs/work-items/BUG-1
 printf '# ship notes\n\n## Not checked\n\n- Nit: none\n' > docs/work-items/BUG-1/ship-notes.md
 git add -A && git commit -qm "docs(BUG-1): ship notes"
+if [ "$SHIP_DONE" = 1 ]; then
+  sed -i.bak 's/status: in-progress/status: done/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
+  git commit -qam "docs(BUG-1): done"
+fi
 echo '{"session_id":"","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"shipped"}'
 `
 
 func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 	t.Parallel()
-	run := func(t *testing.T, gate string) (log, body string, e Entry, root string, dir string) {
+	run := func(t *testing.T, gate string, done bool) (log, body string, e Entry, root string, dir string) {
 		t.Helper()
 		genv, logFile := ghEnv(t, fakeShipForge, "GH_GATE="+gate)
 		root, dir = mergeQueueRepo(t)
@@ -60,7 +64,11 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 			}
 			return nil, nil
 		}
-		r := &Runner{Environ: genv, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, lookup) }}
+		var env []string
+		if done {
+			env = []string{"SHIP_DONE=1"}
+		}
+		r := &Runner{Environ: genv, Env: env, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, lookup) }}
 		if _, err := r.Step("BUG-1", "ship"); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +78,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 	}
 
 	t.Run("T-041 AC-5: after a ship session that holds no credentials, the runner's gate, evidence and pr open the pull request with the evidence table and post factory/gate at the branch's head", func(t *testing.T) {
-		gh, body, e, root, _ := run(t, "success")
+		gh, body, e, root, _ := run(t, "success", true)
 		if !strings.Contains(gh, "pr create --head fix/BUG-1-thing") || !strings.Contains(body, "## Evidence") || !strings.Contains(body, "AC-1") {
 			t.Errorf("no pull request with the evidence table:\n%s\n%s", gh, body)
 		}
@@ -87,13 +95,26 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-6: under merge self the runner's merge tool merges a green shipped pull request and the run log lists it; a red factory/gate is not merged", func(t *testing.T) {
-		gh, _, e, _, _ := run(t, "success")
+		gh, _, e, _, _ := run(t, "success", true)
 		if !strings.Contains(gh, "pr merge 7 --merge") || !strings.Contains(strings.Join(toolNames(e), ","), "merge ok") {
 			t.Errorf("not merged by the runner: tools %v\n%s", toolNames(e), gh)
 		}
-		gh, _, _, _, _ = run(t, "failure")
+		gh, _, _, _, _ = run(t, "failure", true)
 		if strings.Contains(gh, "pr merge") {
 			t.Errorf("a red factory/gate was merged:\n%s", gh)
+		}
+	})
+
+	t.Run("T-041 AC-6: under merge self the runner's merge tool does not merge a green pull request whose item still reads in-progress on the pushed branch (BUG-019)", func(t *testing.T) {
+		gh, _, e, _, _ := run(t, "success", false)
+		if !strings.Contains(gh, "pr create --head fix/BUG-1-thing") {
+			t.Fatalf("no pull request opened:\n%s", gh)
+		}
+		if strings.Contains(gh, "pr merge") {
+			t.Errorf("an in-progress item was merged:\n%s", gh)
+		}
+		if !strings.Contains(strings.Join(toolNames(e), ","), "merge ok") {
+			t.Errorf("tools %v, want merge ok (declining is no failure; error %q)", toolNames(e), e.Error)
 		}
 	})
 }

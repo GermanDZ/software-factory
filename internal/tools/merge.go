@@ -63,6 +63,12 @@ func (mergeTool) Run(env Env) error {
 	if e.Adapter.Forge == "none" {
 		return mergeNoForge(env, id, branch, say)
 	}
+	// An item merged while its file reads in-progress no longer claims
+	// itself and reads ready on the base (BUG-019): merge only once the
+	// pushed branch says done, as mergeNoForge does (D-107).
+	if !decision && !pushedDone(e, id, branch) {
+		return say("%s is not done on %s; not merged", id, branch)
+	}
 	g := newGitHub(env, env.Root)
 	out, err := g.gh("pr", "view", branch, "--json", "number,state,isDraft,mergeable,headRefOid,files,statusCheckRollup")
 	if err != nil {
@@ -142,8 +148,7 @@ func mergeNoForge(env Env, id, branch string, say func(string, ...any) error) er
 		return fmt.Errorf("base %s names no remote", e.Adapter.Base)
 	}
 	ref := "refs/remotes/" + remote + "/" + branch
-	item, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md")
-	if !strings.Contains(string(item), "\nstatus: done\n") {
+	if !pushedDone(e, id, branch) {
 		return say("%s is not done on %s; not merged", id, branch)
 	}
 	if g, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+"/gate.md"); !strings.Contains(string(g), "\nresult: pass\n") {
@@ -157,4 +162,12 @@ func mergeNoForge(env Env, id, branch string, say func(string, ...any) error) er
 		return err
 	}
 	return say("fast-forwarded %s to %s", base, branch)
+}
+
+// pushedDone says whether the item's file on its pushed branch reads
+// status: done.
+func pushedDone(e *state.Engine, id, branch string) bool {
+	ref := "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
+	item, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md")
+	return strings.Contains(string(item), "\nstatus: done\n")
 }
