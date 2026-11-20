@@ -263,4 +263,3 @@ func (r *Runner) adoptGate(ref string, a *adapter.Adapter) error {
 	}
 	return nil
 }
-
