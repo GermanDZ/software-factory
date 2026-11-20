@@ -1,0 +1,4 @@
+## Not checked
+
+- Nit: `adapter.Parse` accepts a `bookkeeping` entry above `items_dir` or the decisions directory (`bookkeeping: [docs]`), which takes every doc edit there, decision edits included, out of the branch's work. Left as is: it is a broad but valid narrowing the repository's own adapter chooses, read from the base (D-010), and the gate still sees every such change; refusing it would be a rule the item did not ask for (code review, T-042 build).
+- Nit: AC-4's "this repository's own items read the same states and nexts as at the base" is proved by `TestThisRepositoryNamesNoBookkeeping` (no `bookkeeping`, so every rule reads the pathspec it read before, literally) and checked by hand in the build (base binary vs head binary, `status --all --json`, state and next per item); `origin` could not be fetched from the build's sandbox, so the hand check read the local `origin/main`.

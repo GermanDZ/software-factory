@@ -93,15 +93,17 @@ type Adapter struct {
 func (a *Adapter) WorkPathspec() []string {
 	spec := []string{"--", ".", ":(exclude)" + a.ItemsDir}
 	for _, b := range a.Bookkeeping {
-		spec = append(spec, ":(exclude,literal)"+b)
+		spec = append(spec, ":(exclude,literal)"+path.Clean(b))
 	}
 	return spec
 }
 
 // Bookkept says whether the repository-relative path p is a bookkeeping
-// entry or lies under one.
+// entry or lies under one. Entries are read cleaned, as Parse keeps them,
+// so an adapter built in code reads the same.
 func (a *Adapter) Bookkept(p string) bool {
 	for _, b := range a.Bookkeeping {
+		b = path.Clean(b)
 		if p == b || strings.HasPrefix(p, b+"/") {
 			return true
 		}
@@ -119,6 +121,8 @@ func (a *Adapter) checkBookkeeping(name string) error {
 		switch {
 		case strings.TrimSpace(b) == "" || c == ".":
 			return fmt.Errorf("%s: bookkeeping entry %q names the whole repository: an entry must name a path inside it", name, b)
+		case strings.TrimSpace(b) != b:
+			return fmt.Errorf("%s: bookkeeping entry %q has spaces around it: git would read them as part of the path", name, b)
 		case path.IsAbs(b) || filepath.IsAbs(b):
 			return fmt.Errorf("%s: bookkeeping entry %q is absolute: an entry must be relative to the repository", name, b)
 		case slices.Contains(strings.Split(b, "/"), ".."):

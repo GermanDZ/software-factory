@@ -15,6 +15,8 @@ func TestBookkeeping(t *testing.T) {
 			{`bookkeeping: [.]`, `"."`, "names the whole repository"},
 			{`bookkeeping: [./]`, `"./"`, "names the whole repository"},
 			{`bookkeeping: [/etc/x]`, `"/etc/x"`, "is absolute"},
+			{`bookkeeping: [" docs/progress.md"]`, `" docs/progress.md"`, "has spaces around it"},
+			{`bookkeeping: ["docs/progress.md "]`, `"docs/progress.md "`, "has spaces around it"},
 			{`bookkeeping: [../x]`, `"../x"`, "holds .."},
 			{`bookkeeping: [docs/../../x]`, `"docs/../../x"`, "holds .."},
 			{`bookkeeping: [a/../b]`, `"a/../b"`, "holds .."},
@@ -59,6 +61,17 @@ func TestBookkeeping(t *testing.T) {
 		}
 		if got, want := a.WorkPathspec(), []string{"--", ".", ":(exclude)docs/work-items", ":(exclude,literal)docs/progress.md", ":(exclude,literal)gen/*"}; !slices.Equal(got, want) {
 			t.Fatalf("WorkPathspec is %q, want %q", got, want)
+		}
+	})
+
+	t.Run("an adapter built in code with raw entries reads them cleaned", func(t *testing.T) {
+		a := &Adapter{Bookkeeping: []string{"gen/", "./docs/progress.md"}}
+		a.Defaults()
+		if !a.Bookkept("gen/x") || !a.Bookkept("docs/progress.md") {
+			t.Errorf("raw entries %q do not cover their paths", a.Bookkeeping)
+		}
+		if got, want := a.WorkPathspec(), []string{"--", ".", ":(exclude)docs/work-items", ":(exclude,literal)gen", ":(exclude,literal)docs/progress.md"}; !slices.Equal(got, want) {
+			t.Errorf("WorkPathspec is %q, want %q", got, want)
 		}
 	})
 

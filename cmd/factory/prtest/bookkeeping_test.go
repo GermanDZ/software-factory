@@ -85,8 +85,8 @@ func TestBookkeepingVerdict(t *testing.T) {
 		body := shipRead(t, bodyFile)
 		_, sec, _ := strings.Cut(body, "## Tests judge\n")
 		sec, _, _ = strings.Cut(sec, "\n## ")
-		if !strings.Contains(sec, "It covers the pushed head") {
-			t.Errorf("the Tests judge section does not say the verdict covers the pushed head:\n%s", sec)
+		if !strings.Contains(sec, "It covers the pushed head") || !strings.Contains(sec, "outside docs/work-items and the bookkeeping paths, the branch's own change is the one judged") {
+			t.Errorf("the Tests judge section does not say the verdict covers the pushed head outside items_dir and the bookkeeping paths:\n%s", sec)
 		}
 		if l := shipNotCheckedJudge(body); l != "" {
 			t.Errorf("Not checked names the tests verdict after a bookkeeping commit: %s", l)

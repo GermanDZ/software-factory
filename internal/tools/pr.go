@@ -414,9 +414,9 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
 	}
 	// For a pass the engine reads CoversHead back to tell that pr has named this head (T-023).
-	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
+	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 	if verdict == "pass" {
-		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
+		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 		return text, true, ""
 	}
 	if verdict == "fail" {
