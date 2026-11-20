@@ -194,6 +194,37 @@ Addy Osmani's "How the Claude Code team thinks about verification" (2026-11-17).
 - **A hook that runs the tests when the session ends.** The runner already judges a session by the state it reached (D-003), and the build runs `fast` before it ends.
 - **A second, costlier reviewer on top of the first.** The article argues against it too; D-019 §5 holds.
 
+## Sixth read, 2026-11-20: a factory that merged 1,940 pull requests
+
+Calvin Grunewald, *A Look Inside the Factory* (thebuildingmachine.com, 2026-11). His own harness, archdev, built in two days by one goal session working from a CSV of 188 tasks, each with acceptance criteria and dependencies, one commit per task, with PTY tests driving the TUI. Factory mode came on 2026-08-11. An overseer in the terminal plans a goal into a task graph, which is approved in a browser page and stored in the cloud. Workers in their own worktrees push to a private bare repository on the same machine, and a headless daemon owns each push from then on. It runs the repository's lint, tests, policy checks and an adversarial review on the exact commit in a throwaway worktree, then pushes to GitHub and keeps the pull request ready to merge (review comments, CI failures, conflicts). Since 2026-08-21 it has merged 1,940 pull requests into one monorepo, peaking at 251 in a week. The limit now is compute: four workers and four daemon jobs on one machine.
+
+### What it confirms
+
+- **A closed list of owner cases.** Workers sent the overseer 151 decision requests in about 21 hours. He wrote down the six kinds of decisions that are his (credentials, spending, live infrastructure with merging counted, irreversible actions, product decisions, and what the task says needs his sign-off). A question that names none of them is rejected, and the overseer decides and writes down why. That is D-005 §3 and D-054 §2, reached by the same failure. The one difference is merging, which under `merge: self` is not a person's case here (D-071).
+- **A question carries a recommended answer**, so the owner reacts to a proposal: `judge-questions.md` and `item.md` require it.
+- **An approval covers one exact version** of the plan, and any note sends it back for a new version: verdicts pinned to their subject's blob or commit (D-011, D-017, D-036).
+- **Mechanism in the engine, policy in the repository.** The daemon claims jobs against exact shas, runs workflows and observes; the steps, prompts and models are each repository's `archdev.json`. That is D-001 with the adapter and `steps/*.md`.
+- **Tension gets better results**: overseer against worker, worker against the daemon's review. Here, judges as separate sessions on a model no weaker than the work (D-005).
+- **The task is the unit**, one pull request each, not a long plan or stacked pull requests: an item and its branch.
+
+### Filed
+
+- **A typed stop when the item does not match the code.** His paused task records its kind (needs a decision, needs access, the spec doesn't match the code), why the worker stopped and a recommended answer, and the next worker's prompt carries the answer. Here a build may stop only for an owner question (`steps/build.md`). An item found wrong mid-build has no route back to `sf-revise-item` (T-070).
+- **Arms over a step's text and model.** His evaluation freezes real review findings with the pull request's head and a reference fix, runs the fix step in a sandbox, and has an independent grader check each finding and look for regressions. Each arm is a small overlay of the step's prompt or model. Six arms over 19 cases: none beat the current configuration, and the arm 3.5 times cheaper deleted the public wrapper a reviewer had complained about, on a case it should have declined. T-051 builds the cases for the tests judge. Comparing arms, the build's fix of a finding, and cases whose right answer is to decline extend it (T-071).
+
+### Not yet, worth doing
+
+- **Work that waits with no reason.** One of his tasks had been paused for 22 days with no recorded reason, so nothing would ever resume it. A "Catch up" view walks through every waiting task and offers resume, close as done or cancel, with one keystroke for each. The dashboard's person queue (T-033) could sort `needs-person` and `needs-owner` by how long each has waited and name an entry with no question attached. It would still steer only by writing to git or the forge (D-054 §4).
+- **"Enough bugs in one area means an architecture problem."** His rule for agentic coding: he patched each bug as it came until one area held enough of them, then rebuilt it (a supervisor per group of processes). The retrospective (D-050) could group the bugs filed since the last retro by package and file an architecture item for an area that keeps getting them, instead of one fix per bug.
+- **How much work is ready at once.** He finds that a factory is full only when the task graph holds enough parallel work, and that it pushes people to work on many things at the same time. Running sessions in parallel stays the platform's (D-019), but `make roadmap` could print how many items are ready together, which shows when `depends_on` or the order D-019 sets is starving the line.
+- **The model's state apart from the session's health**, so a quiet model does not read as a dead session. This is the runner's and the dashboard's concern, worth having if `factory run` ever watches sessions live.
+
+### Not taken
+
+- **Tasks and leases in the cloud, factory nodes on several machines**: state is derived from git on every read (D-001), and parallel runs are the platform's (D-019).
+- **A daemon that owns the change after the push**, keeping the pull request mergeable: here the route does that from git. An open review thread reads `commented` (D-043), a branch that no longer merges reads `conflicted` (D-044), and the ship merges once the gate is green on the base's tip (D-071).
+- **Lint and tests that fail open into the review step**: a red gate already routes back to the build. It is the same idea in a different place.
+
 ## Rejected, and why
 
 - **State held by an orchestrator** (Factory Missions, InterCode's planner agent): state here is derived from git on every read, so stopping the engine loses nothing.
