@@ -84,6 +84,67 @@ type Adapter struct {
 	// entry that is empty or ".", absolute, holds "..", or lies under
 	// items_dir, and keeps each one cleaned.
 	Bookkeeping []string `yaml:"bookkeeping"`
+	// Checks are repository-relative paths, a file, a directory covering
+	// what is under it, or a git glob, that judge a change: the gate's own
+	// machinery (T-044, D-117). A branch that changes one is reported by
+	// factory evidence, factory pr and the tests judge's brief; nothing is
+	// gated on it. Parse refuses an entry that is empty or ".", has spaces
+	// around it, is absolute, holds "..", or starts with ":".
+	Checks []string `yaml:"checks"`
+}
+
+// ChecksPathspec is the pathspec, "--" first, of the adapter's checks, each
+// entry read with glob magic so steps/judge-*.md matches the judge steps
+// and a directory matches what is under it. nil when no checks are named.
+func (a *Adapter) ChecksPathspec() []string {
+	if len(a.Checks) == 0 {
+		return nil
+	}
+	spec := []string{"--"}
+	for _, c := range a.Checks {
+		spec = append(spec, ":(glob)"+c)
+	}
+	return spec
+}
+
+// ChecksEntry is the first checks entry the repository-relative path p
+// matches, as git's glob pathspec reads it: the path itself, a directory
+// above it, or a glob over it or a directory above it ("*" not crossing
+// "/"); "" when none does.
+func (a *Adapter) ChecksEntry(p string) string {
+	for _, c := range a.Checks {
+		for q := p; q != "." && q != "/" && q != ""; q = path.Dir(q) {
+			if q == c {
+				return c
+			}
+			if ok, _ := path.Match(c, q); ok {
+				return c
+			}
+		}
+	}
+	return ""
+}
+
+// checkChecks refuses an entry that would reach past the repository or be
+// read as pathspec magic of its own, and cleans the rest.
+func (a *Adapter) checkChecks(name string) error {
+	for i, b := range a.Checks {
+		c := path.Clean(b)
+		switch {
+		case strings.TrimSpace(b) == "" || c == ".":
+			return fmt.Errorf("%s: checks entry %q names the whole repository: an entry must name a path inside it", name, b)
+		case strings.TrimSpace(b) != b:
+			return fmt.Errorf("%s: checks entry %q has spaces around it: git would read them as part of the path", name, b)
+		case path.IsAbs(b) || filepath.IsAbs(b):
+			return fmt.Errorf("%s: checks entry %q is absolute: an entry must be relative to the repository", name, b)
+		case slices.Contains(strings.Split(b, "/"), ".."):
+			return fmt.Errorf("%s: checks entry %q holds ..: an entry must stay inside the repository", name, b)
+		case strings.HasPrefix(b, ":"):
+			return fmt.Errorf("%s: checks entry %q starts with \":\": git would read it as pathspec magic", name, b)
+		}
+		a.Checks[i] = c
+	}
+	return nil
 }
 
 // WorkPathspec is the pathspec, "--" first, of what counts as a branch's
@@ -269,6 +330,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	}
 	a.defaults()
 	if err := a.checkBookkeeping(name); err != nil {
+		return nil, err
+	}
+	if err := a.checkChecks(name); err != nil {
 		return nil, err
 	}
 	return &a, nil
