@@ -1066,11 +1066,30 @@ func (r *Runner) pushFiled(entry *Entry, known map[string]bool, local bool) {
 		news = append(news, id)
 	}
 	slices.Sort(news)
+	if local {
+		// factory file's filed reports a broken filing; an item step's
+		// attempt names it in its error, once (D-121 §2).
+		var broken []string
+		for id := range e.Broken {
+			if !known[id] {
+				broken = append(broken, id)
+			}
+		}
+		slices.Sort(broken)
+		for _, id := range broken {
+			known[id] = true
+			entry.Error = strings.TrimPrefix(fmt.Sprintf("%s; the new item %s does not parse: %v", entry.Error, id, e.Broken[id]), "; ")
+		}
+	}
 	for _, id := range news {
 		runs, err := r.runTools(id, []string{"push", "open-pr"})
 		entry.Tools = append(entry.Tools, runs...)
 		if err != nil {
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+		} else if local {
+			// Pushed: a later attempt does not push it again; a failed
+			// one is tried again after the next attempt.
+			known[id] = true
 		}
 	}
 }

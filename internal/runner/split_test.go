@@ -98,6 +98,7 @@ acceptance: ["AC-1 one outcome"]
 ITEM
 git rm -q docs/work-items/T-7/judgments/tests.md
 git add -A && git commit -qm "docs(T-7): split, AC-2 to T-8"
+mkdir -p docs/work-items/T-7/judgments
 printf -- '---\njudge: owner\nverdict: answered\nsha: %s\n---\n\n## Reasons\n\n- the rounds failed AC-1 and AC-2 in turn: split\n' "$FAKE_SHA" > docs/work-items/T-7/judgments/owner.md
 git add -A && git commit -qm "docs(T-7): owner judged"
 git worktree add -q --no-track -b docs/T-8-file ../T-8-filing origin/main
@@ -196,8 +197,16 @@ func TestOwnerJudgeSplit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(log), `"name":"push"`) || !strings.Contains(string(log), `"name":"open-pr"`) || strings.Count(string(log), `"name":"push"`) < 2 {
-			t.Errorf("the attempt's line does not list the pushes of T-7 and T-8:\n%s", log)
+		entries, _, err := readEnded(strings.NewReader(string(log)))
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("run log: %v\n%s", err, log)
+		}
+		var names []string
+		for _, run := range entries[0].Tools {
+			names = append(names, run.Name)
+		}
+		if strings.Join(names, " ") != "push open-pr push open-pr" || entries[0].Error != "" {
+			t.Errorf("the attempt's tools are %v (error %q), want the after list's push and open-pr, then T-8's", names, entries[0].Error)
 		}
 	})
 
@@ -234,6 +243,36 @@ func TestOwnerJudgeSplit(t *testing.T) {
 		}
 		if n := len(entries[0].Tools); n != 2 {
 			t.Errorf("the first attempt ran %d tools, want the after list's push and open-pr of T-7 alone: %+v", n, entries[0].Tools)
+		}
+	})
+
+	t.Run("a new item the session filed broken is named in the attempt's error", func(t *testing.T) {
+		root, dir, last := splitRepo(t)
+		fake := filepath.Join(root, "claude")
+		broken := strings.Replace(fakeSplit, "---\nid: T-8\n", "---\nid: T-8\n\n# never closed\n", 1)
+		broken = strings.Replace(broken, "acceptance: [\"AC-1 another outcome\"]\n---\nITEM", "acceptance: [\"AC-1 another outcome\"]\nITEM", 1)
+		if err := os.WriteFile(fake, []byte(broken), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r := &Runner{Env: []string{"FAKE_SHA=" + last}, Root: dir, Claude: fake, Engine: splitEngine(dir)}
+		if _, err := r.Step("T-7", ""); err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.LogPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		entries, _, err := readEnded(f)
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("run log: %v", err)
+		}
+		if !strings.Contains(entries[0].Error, "the new item T-8 does not parse") {
+			t.Errorf("the attempt's error %q does not name the broken filing", entries[0].Error)
 		}
 	})
 

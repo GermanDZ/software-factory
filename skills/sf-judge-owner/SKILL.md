@@ -148,7 +148,9 @@ round's findings under its round and the sha its verdict judged. Read what was t
      old findings may be about criteria the split moved out). File each later
      slice as a new item, as `factory file` does: `factory file "<the slice>"`, which files it on
      its own `docs/<NEW>-file` branch. Name the new ids, and what moved
-     to each, in the original's Notes. The item reads `built`, next
+     to each, in the original's Notes, with the tests that still name a moved
+     criterion by the original's id: they stay until the new item's build
+     renames them. The item reads `built`, next
      `sf-judge-tests`, which judges the narrowed criteria afresh.
   4. **Park**, when the item's Why no longer holds or another item now
      covers it: set `status: parked` in the item file on its branch; the
