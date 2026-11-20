@@ -18,7 +18,7 @@ import (
 	"github.com/GermanDZ/software-factory/tools/judgeeval/evalcase"
 )
 
-// graderPrompt is the grading session's prompt (D-NNN-a §3): not a step, so
+// graderPrompt is the grading session's prompt (D-113 §3): not a step, so
 // it has no skill and no node in the graph.
 //
 //go:embed grade.md

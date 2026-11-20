@@ -2,7 +2,9 @@ package process
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -85,6 +87,89 @@ func TestJudgeEvalsAreWellFormed(t *testing.T) {
 			if strings.Contains(p, "good-") {
 				t.Errorf("a good case is a problem: %s", p)
 			}
+		}
+	})
+}
+
+func TestJudgeEvalSeed(t *testing.T) {
+	t.Parallel()
+	t.Run("T-056 AC-5: the tests judge's seed holds two incidents a BUG- item or fix commit names as caused by a merged item and two clean controls, one of each in tune and in test, each at a commit of this history", func(t *testing.T) {
+		if strings.TrimSpace(strings.Join(gitLines(t, "rev-parse", "--is-shallow-repository"), "")) == "true" {
+			t.Skip("a shallow clone lacks the seed's commits; fetch the whole history")
+		}
+		evals := filepath.Join(root, "evals", "judges")
+		bugs, err := filepath.Glob(filepath.Join(root, "docs", "work-items", "BUG-*.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var bugText strings.Builder
+		for _, b := range bugs {
+			s, err := os.ReadFile(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bugText.Write(s)
+			bugText.WriteString("\n")
+		}
+		var fixes strings.Builder
+		logCmd := exec.Command("git", "log", "HEAD", "--format=%s")
+		logCmd.Dir = root
+		subjects, err := logCmd.Output()
+		if err != nil {
+			t.Fatalf("git log: %v", err)
+		}
+		for _, s := range strings.Split(string(subjects), "\n") {
+			if strings.HasPrefix(s, "fix") {
+				fixes.WriteString(s + "\n")
+			}
+		}
+		named := func(id string) bool {
+			re := regexp.MustCompile(`\b` + regexp.QuoteMeta(id) + `\b`)
+			return re.MatchString(bugText.String()) || re.MatchString(fixes.String())
+		}
+		total := map[string]int{}
+		for _, set := range evalcase.Sets {
+			cases, problems := evalcase.LoadSet(evals, "tests", set)
+			if len(problems) > 0 {
+				t.Errorf("%s: %v", set, problems)
+			}
+			count := map[string]int{}
+			for _, c := range cases {
+				count[c.Kind]++
+				total[c.Kind]++
+				if c.Repository != "self" {
+					t.Errorf("%s: the seed is this repository's, not %s", c.Dir, c.Repository)
+				}
+				if len(gitLines(t, "rev-parse", "--verify", "-q", c.Commit+"^{commit}")) != 1 {
+					t.Errorf("%s: commit %s is not in this history", c.Dir, c.Commit)
+					continue
+				}
+				cmd := exec.Command("git", "merge-base", "--is-ancestor", c.Commit, "HEAD")
+				cmd.Dir = root
+				if err := cmd.Run(); err != nil {
+					t.Errorf("%s: commit %s is not an ancestor of HEAD", c.Dir, c.Commit)
+				}
+				switch c.Kind {
+				case "incident":
+					if !named(c.Item) {
+						t.Errorf("%s: no BUG- item or fix commit names %s", c.Dir, c.Item)
+					}
+				case "control":
+					it, err := os.ReadFile(filepath.Join(root, "docs", "work-items", c.Item+".md"))
+					if err != nil || !strings.Contains(string(it), "\nstatus: done\n") {
+						t.Errorf("%s: %s does not read status: done (%v)", c.Dir, c.Item, err)
+					}
+					if named(c.Item) {
+						t.Errorf("%s: %s is named by a BUG- item or a fix commit; it is an incident now (D-114)", c.Dir, c.Item)
+					}
+				}
+			}
+			if count["incident"] < 1 || count["control"] < 1 {
+				t.Errorf("set %s holds %d incidents and %d controls, want at least one of each", set, count["incident"], count["control"])
+			}
+		}
+		if total["incident"] < 2 || total["control"] < 2 {
+			t.Errorf("the seed holds %d incidents and %d controls, want at least two of each", total["incident"], total["control"])
 		}
 	})
 }

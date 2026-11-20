@@ -1,5 +1,5 @@
 // Command judgeeval measures one judge against past incidents and clean
-// merges (T-056, D-NNN-a): for each case of one set under
+// merges (T-056, D-113): for each case of one set under
 // evals/judges/<judge>/<set>/, it makes a bare origin outside the factory
 // checkout whose main is the case's base and whose item branch is the case's
 // commit, clones it, and runs the judge's step there with the factory binary
@@ -139,7 +139,7 @@ func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) 
 		return
 	}
 	// A commit whose tree holds the eval cases would let its judge read the
-	// answer keys (D-NNN-b §3).
+	// answer keys (D-114 §3).
 	if b, err := gitOut(src, "ls-tree", c.Commit, "evals/judges"); err != nil {
 		skip(fmt.Sprintf("commit %s: %v", c.Commit, err))
 		return

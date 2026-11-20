@@ -65,7 +65,7 @@ type CaseResult struct {
 }
 
 // flags says whether a verdict is the judge's way of flagging the work
-// (D-NNN-a §4).
+// (D-113 §4).
 func flags(judge, verdict string) bool {
 	switch judge {
 	case "questions":

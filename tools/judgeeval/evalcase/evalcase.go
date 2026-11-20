@@ -1,5 +1,5 @@
 // Package evalcase reads the eval cases a judge is measured against
-// (T-056, D-NNN-b): one directory per case,
+// (T-056, D-114): one directory per case,
 // <evals>/<judge>/<tune|test>/<case>/case.md. It is part of this
 // repository's tools, not of the engine; nothing in the engine reads it.
 package evalcase

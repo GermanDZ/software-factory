@@ -90,7 +90,7 @@ bench:
 	cd '$(HERE)' && $(GO) run ./tools/bench -name '$(B)' -benchmarks '$(BENCH_DIR)' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -factory '$(HERE)$(BIN)'
 
 # make judge-eval J=<judge> SET=<tune|test>: one judge measured over one set
-# of evals/judges/<J>/<SET>/ (T-056, D-NNN-a): each case judged by this
+# of evals/judges/<J>/<SET>/ (T-056, D-113): each case judged by this
 # checkout's binary and steps in a clone outside the checkout, its findings
 # graded against the answer key; report.json in O, by default
 # ../software-factory-judge-eval/<J>-<SET>-<stamp>. BUDGET defaults to 20 USD
