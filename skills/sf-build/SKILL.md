@@ -86,7 +86,9 @@ says, and where the plan's stages disagree with it, the item wins.
 Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the
 branch's diff against the base (`<base>...HEAD`), so the tests judge sees
-reviewed code. On a refuted item, review only the commits since the refuted
+reviewed code. Give `/code-review` the review rules that `factory brief $0 --step build`
+prints under `## Review rules for this diff`, and have it check each: a rule
+that does not hold is a finding like any other. On a refuted item, review only the commits since the refuted
 verdict's `sha` you noted (`<sha>..HEAD`); on a `commented` item, only the
 commits the pull request does not have yet (`origin/<branch>..HEAD`). Fix what it finds test-first like
 any other change (a failing test first where the finding is behaviour),

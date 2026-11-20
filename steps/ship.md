@@ -9,7 +9,7 @@ from: [built, verified, conflicted, shipped]
 to: [shipped, done, commented, planned]
 back: [built]
 after: [gate, pr, merge]
-reads: [item, plan, read_first, missing, earlier]
+reads: [item, plan, read_first, missing, earlier, review]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)
 judgment:
   - The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
@@ -67,7 +67,12 @@ pull request's body is a finding to weigh here like any other.
    Otherwise (no judge runs here),
    start the sf-ac-reviewer agent with the item id, and run `/code-review` on
    the branch.
-   Whenever you start the sf-ac-reviewer agent or run `/code-review`, hand it
+{{if .ReviewRules}}   Whenever you run `/code-review`, give it the review rules {{if .Runner}}under
+   `## Review rules for this diff` above{{else}}that `factory brief {{.ID}} --step ship`
+   prints under `## Review rules for this diff`{{end}} (matched against the commits
+   it reviews), and have it check each: a rule that does not hold is a finding
+   like any other.
+{{end}}   Whenever you start the sf-ac-reviewer agent or run `/code-review`, hand it
    the findings of the rounds before it on this item (the tests verdict,
    `{{.Items}}/{{.ID}}/judgments/tests.md`, and the build's `## Not checked`
    lines in `{{.Items}}/{{.ID}}/ship-notes.md`, both under `## Earlier rounds`

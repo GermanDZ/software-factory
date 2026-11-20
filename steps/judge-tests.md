@@ -92,6 +92,12 @@ Then check the diff for:
   path listed there that no decision on the branch names is an `Important`
   finding naming the path; a change a decision names is judged on that
   decision's reasons;
+{{end}}{{if .ReviewRules}}- a review rule that does not hold. Check each rule under `## Review rules for
+  this diff`{{if not .Runner}} (run `factory brief {{.ID}} --step judge-tests` for
+  them){{end}} against the diff, and in the verdict's body write one row per
+  rule in a table, `| Rule | Holds |`, the rule's `R-n` and `held` or the
+  finding; never as `- ` lines, since every such line is a finding. A rule that
+  does not hold is also a finding line, with its severity;
 {{end}}- the item's `status` saying more than the tests show.
 
 Where they apply, hold each document the branch adds to the rubric for its kind

@@ -228,7 +228,7 @@ func TestReviewRulesNone(t *testing.T) {
 			if textNone != textOther {
 				t.Errorf("--step %s differs:\n--- no review\n%s\n--- review matching nothing\n%s", step, textNone, textOther)
 			}
-			if strings.Contains(textNone, "Review rules") || strings.Contains(textNone, "/code-review` the rules") {
+			if strings.Contains(textNone, "Review rules") || strings.Contains(textNone, "the review rules") {
 				t.Errorf("--step %s with no review: speaks of review rules:\n%s", step, textNone)
 			}
 			if errsNone != "" || errsOther != "" {
@@ -237,6 +237,80 @@ func TestReviewRulesNone(t *testing.T) {
 			if slices.Contains(partsNone, "review") {
 				t.Errorf("--step %s with no review has a review part: %v", step, partsNone)
 			}
+		}
+	})
+}
+
+// rulesStep is the brief's step text, The step to What good looks like.
+func rulesStep(text string) string {
+	_, step, _ := strings.Cut(text, "\n## The step\n")
+	step, _, _ = strings.Cut(step, "\n## What good looks like\n")
+	return rulesFold(step)
+}
+
+func rulesFold(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func TestReviewRulesCodeReview(t *testing.T) {
+	t.Parallel()
+	t.Run("T-045 AC-3: the build's and the ship's briefs print the judge's review rules section and tell the session to give them to /code-review; the ship's is matched against the commits it reviews", func(t *testing.T) {
+		dir, cfg := rulesRepo(t)
+		judge, _, _ := rulesBrief(t, dir, cfg, "judge-tests")
+		want := rulesSection(t, judge)
+		for step, say := range map[string]string{
+			"build": "Give `/code-review` the review rules under `## Review rules for this diff` above, and have it check each",
+			"ship":  "Whenever you run `/code-review`, give it the review rules under `## Review rules for this diff` above",
+		} {
+			text, parts, _ := rulesBrief(t, dir, cfg, step)
+			if got := rulesSection(t, text); got != want {
+				t.Errorf("--step %s's section differs from the judge's:\n--- %s\n%s\n--- judge-tests\n%s", step, step, got, want)
+			}
+			if !strings.Contains(rulesStep(text), say) {
+				t.Errorf("--step %s's step lacks %q:\n%s", step, say, rulesStep(text))
+			}
+			if !slices.Contains(parts, "review") {
+				t.Errorf("--step %s's parts lack review: %v", step, parts)
+			}
+		}
+
+		// A passing tests verdict at the branch's head, then a commit under
+		// the items directory alone: the ship reviews nothing new, so it
+		// gets no rules, while the judge's whole-branch section stays.
+		sh(t, dir, "git", "switch", "-q", cliClaim)
+		write(t, dir, "pkg/x_test.go", "package pkg\n\n// t.Run(\"T-1 AC-1: something\")\n")
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "test T-1")
+		head := strings.TrimSpace(sh(t, dir, "git", "rev-parse", "HEAD"))
+		write(t, dir, "docs/work-items/T-1/judgments/tests.md", "---\njudge: tests\nverdict: pass\nsha: "+head+"\n---\n\nHeld.\n")
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "tests judged T-1")
+		sh(t, dir, "git", "push", "-q", "origin", cliClaim)
+		sh(t, dir, "git", "switch", "-q", "main")
+		if out, _, _ := cliRun(t, dir, cfg, "state", "T-1"); !strings.Contains(out, "verified") {
+			t.Fatalf("T-1 does not read verified:\n%s", out)
+		}
+		ship, parts, _ := rulesBrief(t, dir, cfg, "ship")
+		if strings.Contains(ship, "Review rules for this diff") || slices.Contains(parts, "review") {
+			t.Errorf("the ship's brief has rules though its commits since the verdict change only the items directory:\n%s", ship)
+		}
+		judge, _, _ = rulesBrief(t, dir, cfg, "judge-tests")
+		if rulesSection(t, judge) != want {
+			t.Errorf("the judge's section changed after the verdict:\n%s", judge)
+		}
+	})
+}
+
+func TestReviewRulesJudgeRows(t *testing.T) {
+	t.Parallel()
+	t.Run("T-045 AC-7: factory brief --step judge-tests tells the judge to write one row per matched rule, R-n and held or the finding, and says nothing of it with no rule matched", func(t *testing.T) {
+		dir, cfg := rulesRepo(t)
+		const say = "in the verdict's body write one row per rule in a table, `| Rule | Holds |`, the rule's `R-n` and `held` or the finding; never as `- ` lines"
+		text, _, _ := rulesBrief(t, dir, cfg, "judge-tests")
+		if !strings.Contains(rulesStep(text), say) {
+			t.Errorf("the judge's step lacks %q:\n%s", say, rulesStep(text))
+		}
+		text, _, _ = rulesBrief(t, dir, rulesConfig(t, "review: docs/other.md\n"), "judge-tests")
+		if strings.Contains(rulesStep(text), "| Rule | Holds |") {
+			t.Errorf("with no rule matched the judge's step still asks for rows:\n%s", rulesStep(text))
 		}
 	})
 }
