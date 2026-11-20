@@ -67,7 +67,7 @@ Decide, then:
 
 Write `{{.Decisions}}/judgments/{{.ID}}.md`.
 
-Copy `step_hash`, `release`, `model` and `effort` as written here: they record the rules, the release and the model this verdict was judged by (T-039), and the engine routes on none of them.
+The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
 ```
 ---
@@ -111,7 +111,7 @@ which). Work on the item's branch, in its worktree.
 
 Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
 `step_hash: {{.StepHash}}`, `release: {{.Release}}`, `model: {{.Model}}` and
-`effort: {{.Effort}}` copied as written (T-039), `verdict: answered` (or `person` when you kept one), the reasons and the files
+`effort: {{.Effort}}` with the values given (T-039), `verdict: answered` (or `person` when you kept one), the reasons and the files
 you read, and `sha` the blob, **after your last edit**, of the file whose
 questions you answered: `git hash-object {{.Items}}/{{.ID}}/plan.md` for the
 questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
@@ -141,7 +141,7 @@ round's findings under its round and the sha its verdict judged. Read what was t
 
 Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
 `step_hash: {{.StepHash}}`, `release: {{.Release}}`, `model: {{.Model}}` and
-`effort: {{.Effort}}` copied as written (T-039), `verdict: answered` (or `person`), the reasons and the files you read, and
+`effort: {{.Effort}}` with the values given (T-039), `verdict: answered` (or `person`), the reasons and the files you read, and
 `sha` `git hash-object {{.Items}}/{{.ID}}.md` after your last edit (the spec
 loop) or the commit the last failed tests verdict names (the tests loop).
 The engine counts the rounds again from your verdict's commit, so the item

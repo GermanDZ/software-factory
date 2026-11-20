@@ -54,17 +54,17 @@ name the case in the finding. With the owner judge running, an `owner` verdict g
 
 Then write the verdict, `<items_dir>/$0/judgments/spec.md`.
 
-Copy `step_hash`, `release`, `model` and `effort` as written here: they record the rules, the release and the model this verdict was judged by (T-039), and the engine routes on none of them.
+The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
 ```markdown
 ---
 judge: spec
 verdict: fail
 sha: <the output of git hash-object, below>
-step_hash: <the step_hash that factory brief $0 --json prints for this step>
-release: <the release that factory brief $0 --json prints>
-model: <the model that factory brief $0 --json prints for this step>
-effort: <the effort that factory brief $0 --json prints for this step>
+step_hash: <the step_hash that factory brief $0 --step judge-spec --json prints>
+release: <the release that factory brief $0 --step judge-spec --json prints>
+model: <the model that factory brief $0 --step judge-spec --json prints>
+effort: <the effort that factory brief $0 --step judge-spec --json prints>
 ---
 
 | Point | Holds | Where |

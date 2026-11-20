@@ -143,6 +143,21 @@ func TestVerdictFieldsReported(t *testing.T) {
 			}
 		}
 	})
+	t.Run("T-039 AC-4: an item past its judges still reports their current verdicts: a planned item its spec and questions verdicts", func(t *testing.T) {
+		r := decRepo(t)
+		r.claimT7()
+		r.onBranch("docs/work-items/T-7/judgments/spec.md", verdictFile("spec", "pass", r.out("hash-object", specItem), judgedBy))
+		r.onBranch(t7Plan, "# plan\n\n## Owner questions\n\nNone.\n")
+		r.onBranch("docs/work-items/T-7/judgments/questions.md", verdictFile("questions", "Pass", r.out("hash-object", t7Plan), ""))
+		s := r.state(r.parsed("judges: [spec, questions]\n"), "T-7")
+		if s.State != Planned || len(s.Verdicts) != 2 {
+			t.Fatalf("state %s, verdicts %+v; want planned with two", s.State, s.Verdicts)
+		}
+		sp, q := s.Verdicts[0], s.Verdicts[1]
+		if sp.Judge != "spec" || sp.StepHash != "0123456789ab" || sp.Effort != "high" || q.Judge != "questions" || q.Verdict != "pass" || q.StepHash != "" {
+			t.Errorf("verdicts %+v", s.Verdicts)
+		}
+	})
 	t.Run("T-039 AC-4: a stale verdict is not reported, a broken one neither", func(t *testing.T) {
 		r := decRepo(t)
 		r.claimT7()

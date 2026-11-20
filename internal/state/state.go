@@ -724,11 +724,15 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// routedNext, when set, is the next step a verdict chose (the spec
 	// judge's route); otherwise the state's usual next.
 	var routedNext string
+	// vref is the ref the item's verdicts are read at: its branch, or the
+	// base ("") when none claims it.
+	var vref string
 	defer func() {
 		s.Next = e.next(it, s.State)
 		if routedNext != "" {
 			s.Next = routedNext
 		}
+		e.reportCurrent(&s, vref, id)
 	}()
 
 	ref, name, others := e.claim(id)
@@ -757,6 +761,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	}
 	noForge := e.Adapter.Forge == "none"
 	s.Branch = name
+	vref = ref
 	if open {
 		s.PR = pr.URL
 	}
@@ -899,10 +904,61 @@ type Verdict struct {
 	Note     string `yaml:"-" json:"-"` // why a file that exists was not read
 }
 
-// judged records v as a verdict the derivation found current and routed
-// on: State.Verdicts reports it, and nothing reads it back (T-039).
+// judged records v as a verdict found current: State.Verdicts reports it,
+// its verdict as the engine reads it, and nothing reads it back (T-039).
 func (s *State) judged(v Verdict) {
+	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
 	s.Verdicts = append(s.Verdicts, v)
+}
+
+// blobJudges are the judges whose verdict pins a blob, and the values each
+// writes: a current one is reported on every path, not only where it routes.
+var blobJudges = []struct {
+	judge  string
+	values []string
+}{
+	{"spec", []string{"pass", "fail", "owner"}},
+	{"questions", []string{"pass", "owner"}},
+	{"owner", []string{"answered", "person"}},
+}
+
+// reportCurrent adds to s.Verdicts the spec, questions and owner verdicts
+// at ref (the base when "") that are current and that the derivation did
+// not already report: an item past its spec judge, a plan with no question
+// left, still carries what it was judged by (T-039, D-112 §6). The spec
+// verdict pins the item file, the questions verdict the plan, the owner's
+// either. The tests verdict is reported only where the derivation checks
+// it (tested), since its currency costs a diff. Routes nothing.
+func (e *Engine) reportCurrent(s *State, ref, id string) {
+	if ref == "" {
+		ref = e.Adapter.Base
+	}
+	itemPath := e.Adapter.ItemsDir + "/" + id + ".md"
+	planPath := e.Adapter.ItemsDir + "/" + id + "/plan.md"
+	planRef := ref
+	if !e.exists(ref, planPath) {
+		planRef = e.Adapter.Base
+	}
+	for _, j := range blobJudges {
+		if slices.ContainsFunc(s.Verdicts, func(v Verdict) bool { return v.Judge == j.judge }) {
+			continue
+		}
+		v, ok := e.Verdict(ref, id, j.judge)
+		if !ok || !slices.Contains(j.values, strings.ToLower(strings.TrimSpace(v.Verdict))) {
+			continue
+		}
+		switch j.judge {
+		case "spec":
+			ok = e.current(v.SHA, ref, itemPath)
+		case "questions":
+			ok = e.current(v.SHA, planRef, planPath)
+		default:
+			ok = e.current(v.SHA, planRef, planPath) || e.current(v.SHA, ref, itemPath)
+		}
+		if ok {
+			s.judged(v)
+		}
+	}
 }
 
 // Verdict reads the named judge's verdict on id at ref. A missing file is

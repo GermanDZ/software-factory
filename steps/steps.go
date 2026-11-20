@@ -217,13 +217,19 @@ var SkillCtx = Ctx{
 	// A skill run by hand has no adapter: it names the factory's own tool,
 	// which runs the repository's override if it has one.
 	Tool: func(name string, args ...string) string { return factoryTool(name, "$0", args) },
-	// A skill is one text for every step and has no adapter or binary in
-	// hand: it names the field of `factory brief $0 --step <this step>
-	// --json` to copy.
-	StepHash: "<the step_hash that factory brief $0 --json prints for this step>",
-	Release:  "<the release that factory brief $0 --json prints>",
-	Model:    "<the model that factory brief $0 --json prints for this step>",
-	Effort:   "<the effort that factory brief $0 --json prints for this step>",
+	// StepHash, Release, Model and Effort are filled per step by SkillFile.
+}
+
+// skillCtx is SkillCtx for s: a skill has no adapter or binary in hand, so
+// what a verdict records it was judged by names the field of `factory
+// brief $0 --step <s> --json` that holds it (T-039).
+func (s Step) skillCtx() Ctx {
+	c := SkillCtx
+	from := func(field string) string {
+		return "<the " + field + " that factory brief $0 --step " + s.Step + " --json prints>"
+	}
+	c.StepHash, c.Release, c.Model, c.Effort = from("step_hash"), from("release"), from("model"), from("effort")
+	return c
 }
 
 // factoryTool is `factory <name> <args>`, or `factory <name> <id>` with no
@@ -237,7 +243,7 @@ func factoryTool(name, id string, args []string) string {
 
 // SkillFile is the SKILL.md generated from the step.
 func (s Step) SkillFile() (string, error) {
-	body, err := s.Render(SkillCtx)
+	body, err := s.Render(s.skillCtx())
 	if err != nil {
 		return "", err
 	}

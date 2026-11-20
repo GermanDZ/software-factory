@@ -61,7 +61,7 @@ question, and don't add new ones.
 
 Then write the verdict, `{{.Items}}/{{.ID}}/judgments/questions.md`.
 
-Copy `step_hash`, `release`, `model` and `effort` as written here: they record the rules, the release and the model this verdict was judged by (T-039), and the engine routes on none of them.
+The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
 ```markdown
 ---

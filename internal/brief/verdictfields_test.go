@@ -90,8 +90,18 @@ func TestVerdictFieldsInTheBrief(t *testing.T) {
 					t.Errorf("%s %s: %q appears %d times, want %d:\n%s", c.id, c.step, want, n, c.lines, b.Text)
 				}
 			}
-			if strings.Contains(b.Text, "{{") || strings.Contains(b.Text, "factory brief $0 --json prints") {
+			if strings.Contains(b.Text, "{{") || strings.Contains(b.Text, "factory brief $0") {
 				t.Errorf("%s: a template or a skill's placeholder is left in the brief", c.step)
+			}
+			// The skill run by hand names, for this very step, where each is.
+			skill, err := st.SkillFile()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{"step_hash", "release", "model", "effort"} {
+				if want := f + ": <the " + f + " that factory brief $0 --step " + c.step + " --json prints>"; !strings.Contains(skill, want) {
+					t.Errorf("%s's skill has no %q", c.step, want)
+				}
 			}
 		}
 	})
