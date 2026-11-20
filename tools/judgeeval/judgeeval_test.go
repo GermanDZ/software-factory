@@ -393,3 +393,28 @@ func TestJudgeEvalBudget(t *testing.T) {
 		t.Errorf("cases %+v, want a clean, b skipped: budget", r.Cases)
 	}
 }
+
+func TestJudgeEvalMergedCase(t *testing.T) {
+	t.Run("a commit already merged into the source's default branch is judged against the base it forked from, not against itself", func(t *testing.T) {
+		fakeDir, _ := evalEnv(t)
+		src, base, built := sourceRepo(t)
+		write(t, filepath.Join(src, "later.txt"), "later\n")
+		git(t, src, "add", "-A")
+		git(t, src, "commit", "-qm", "docs: a later change on main")
+		git(t, src, "merge", "-q", "--no-ff", "-m", "Merge T-1", "feat/T-1-x")
+		evals := t.TempDir()
+		evalCase(t, evals, "tune", "merged", src, built, "control", "")
+		write(t, filepath.Join(fakeDir, "merged.verdict"), "pass\n\nfine\n")
+		out := filepath.Join(t.TempDir(), "out")
+		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		r := readReport(t, out)
+		if len(r.Cases) != 1 || r.Cases[0].Result != "clean" {
+			t.Errorf("cases %+v, want merged judged clean", r.Cases)
+		}
+		if got := git(t, filepath.Join(out, "cases", "merged", "origin.git"), "rev-parse", "main"); got != base {
+			t.Errorf("origin main %s, want the fork point %s", got, base)
+		}
+	})
+}

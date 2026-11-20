@@ -281,16 +281,43 @@ func (ev *eval) source(c evalcase.Case, dir string) (string, error) {
 	return src, nil
 }
 
-// mergeBase is the commit's merge-base with the source's default branch:
-// origin's HEAD when it records one, else the source's HEAD.
+// mergeBase is the base the commit's item branch forked from, against the
+// source's default branch (origin's HEAD when it records one, else the
+// source's HEAD). Once the commit has merged, its plain merge-base with the
+// default branch is the commit itself, and the item would read no work: so
+// the base is its merge-base with the first parent of the first-parent
+// commit that brought it in. A commit not merged takes its merge-base.
 func mergeBase(src, commit string) (string, error) {
 	def := "HEAD"
 	if b, err := gitOut(src, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); err == nil && strings.TrimSpace(b) != "" {
 		def = strings.TrimSpace(b)
 	}
-	b, err := gitOut(src, "merge-base", commit, def)
+	against := def
+	if _, err := gitOut(src, "merge-base", "--is-ancestor", commit, def); err == nil {
+		// The merge is the oldest first-parent commit of the default branch
+		// that descends from the commit.
+		fp, err := gitOut(src, "rev-list", "--first-parent", commit+".."+def)
+		if err != nil {
+			return "", err
+		}
+		desc, err := gitOut(src, "rev-list", "--ancestry-path", commit+".."+def)
+		if err != nil {
+			return "", err
+		}
+		descends := map[string]bool{}
+		for _, c := range strings.Fields(desc) {
+			descends[c] = true
+		}
+		against = commit
+		for _, c := range strings.Fields(fp) {
+			if descends[c] {
+				against = c + "^1"
+			}
+		}
+	}
+	b, err := gitOut(src, "merge-base", commit, against)
 	if err != nil {
-		return "", fmt.Errorf("no merge-base of %s and %s: %v", commit, def, err)
+		return "", fmt.Errorf("no merge-base of %s and %s: %v", commit, against, err)
 	}
 	return strings.TrimSpace(b), nil
 }
