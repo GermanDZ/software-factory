@@ -103,10 +103,10 @@ application as a user would. Before your last commit, once every stage is
 green, read it as the base holds it (`git show {{.Base}}:{{.Verify}}/SKILL.md`,
 not the worktree's copy, which the branch can change) and do what it says
 against the change. Write under
-`## Verify` in {{.Items}}/{{.ID}}/ship-notes.md, as the section's first line,
-`result: pass` or `result: fail`, then what it drove and what it saw. A
-verify run again after a later fix replaces the section; commit it with the
-ship notes. A fail you leave goes under `## Not checked` too, with the reason.
+`## Verify` in {{.Items}}/{{.ID}}/ship-notes.md, as the section's first line
+and exactly, `result: pass` or `result: fail`, then what it drove and what it
+saw. A verify run again after a later fix replaces the section; commit it
+with the ship notes. A fail needs no `## Not checked` line of yours: `factory pr` adds one.
 
 {{end}}Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the

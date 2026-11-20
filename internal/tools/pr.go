@@ -83,6 +83,14 @@ func (pr) Run(env Env) error {
 	// notes copied above Decisions leave it out.
 	shipNotes, verifyNotes, hasVerify := splitSection(shipNotes, verifyRe)
 	verifyText, verifyOK, verifyLine := verifySection(a.Verify, verifyNotes, hasVerify)
+	if a.Verify != "" {
+		// The briefs name no skill the base lacks (brief.verifySkill), so
+		// the build was never told to run it: said, not a draft.
+		if _, ok := env.Engine.Show(a.Base, a.Verify+"/SKILL.md"); !ok {
+			missing := fmt.Sprintf("`%s/SKILL.md` is not at %s, so no verify skill was named", a.Verify, adapter.Short(a.Base))
+			verifyText, verifyOK, verifyLine = "verify: "+missing+"\n", true, "- The verify skill: "+missing
+		}
+	}
 	if shipNotes != "" {
 		notes, bullets := splitNotChecked(shipNotes)
 		if strings.TrimSpace(notes) != "" {
@@ -479,24 +487,29 @@ func carryFindings(bullets, findings []string) []string {
 	return bullets
 }
 
-var verifyRe = regexp.MustCompile(`(?im)^##\s*verify\s*$`)
+var (
+	verifyRe       = regexp.MustCompile(`(?im)^##[ \t]+verify[ \t]*$`)
+	verifyResultRe = regexp.MustCompile(`(?i)^[ \t]*result:[ \t]*(pass|fail)[ \t]*$`)
+	sectionEndRe   = regexp.MustCompile(`(?m)^## `)
+)
 
-var verifyResultRe = regexp.MustCompile(`(?i)^\s*result:\s*(pass|fail)\s*$`)
-
-// splitSection takes the "## " section whose heading re matches out of
-// notes and returns the rest, the section's text without its heading,
-// trimmed, and whether there was one.
+// splitSection takes every "## " section whose heading re matches out of
+// notes and returns the rest, the last such section's text without its
+// heading, trimmed (a verify run again appended rather than replaced: the
+// last is the current one), and whether there was one.
 func splitSection(notes string, re *regexp.Regexp) (rest, section string, found bool) {
-	loc := re.FindStringIndex(notes)
-	if loc == nil {
-		return notes, "", false
+	for {
+		loc := re.FindStringIndex(notes)
+		if loc == nil {
+			return notes, section, found
+		}
+		after := notes[loc[1]:]
+		end := len(after)
+		if m := sectionEndRe.FindStringIndex(after); m != nil {
+			end = m[0]
+		}
+		notes, section, found = notes[:loc[0]]+after[end:], strings.TrimSpace(after[:end]), true
 	}
-	after := notes[loc[1]:]
-	end := len(after)
-	if m := regexp.MustCompile(`(?m)^## `).FindStringIndex(after); m != nil {
-		end = m[0]
-	}
-	return notes[:loc[0]] + after[end:], strings.TrimSpace(after[:end]), true
 }
 
 // verifySection is the body's Verify section (T-048, D-123 §4, §5): the
@@ -542,7 +555,7 @@ func splitNotChecked(notes string) (string, []string) {
 	}
 	after := notes[loc[1]:]
 	end := len(after)
-	if m := regexp.MustCompile(`(?m)^## `).FindStringIndex(after); m != nil {
+	if m := sectionEndRe.FindStringIndex(after); m != nil {
 		end = m[0]
 	}
 	var bullets []string

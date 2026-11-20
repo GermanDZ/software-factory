@@ -31,7 +31,11 @@ func TestPRVerify(t *testing.T) {
 			{"none declared", "", "", "verify: none declared", "", false},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				w, _, branch := shipPRRepoFiles(t, "true", c.adapter, nil, map[string]string{"docs/work-items/T-1/ship-notes.md": notes(c.verify)})
+				var onMain map[string]string
+				if c.adapter != "" {
+					onMain = map[string]string{verifyDir + "/SKILL.md": "drive it\n"}
+				}
+				w, _, branch := shipPRRepoFiles(t, "true", c.adapter, onMain, map[string]string{"docs/work-items/T-1/ship-notes.md": notes(c.verify)})
 				env, logFile, bodyFile := shipGH(t)
 				out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1")
 				if code != 0 {
@@ -70,6 +74,38 @@ func TestPRVerify(t *testing.T) {
 					t.Errorf("Not checked names the verify:\n%s", notChecked)
 				}
 			})
+		}
+	})
+	t.Run("a repeated ## Verify section is printed once, and the last one is the result", func(t *testing.T) {
+		n := "## Summary\n\nNOTES-MARKER\n\n## Verify\n\nresult: fail\nOLD-RUN\n\n## Verify\n\nresult: pass\nNEW-RUN\n"
+		w, _, _ := shipPRRepoFiles(t, "true", "verify: "+verifyDir+"\n", map[string]string{verifyDir + "/SKILL.md": "drive it\n"}, map[string]string{"docs/work-items/T-1/ship-notes.md": n})
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		body := shipRead(t, bodyFile)
+		if strings.Count(body, "## Verify") != 1 || strings.Contains(body, "OLD-RUN") || !strings.Contains(body, "NEW-RUN") {
+			t.Errorf("want one Verify section holding the last run:\n%s", body)
+		}
+		if strings.Contains(shipRead(t, logFile), "--draft") {
+			t.Errorf("the last run passed, yet the pull request is a draft")
+		}
+	})
+
+	t.Run("a verify: whose SKILL.md is not on the base is said under Verify and Not checked, and is not a draft", func(t *testing.T) {
+		w, _, _ := shipPRRepoFiles(t, "true", "verify: "+verifyDir+"\n", nil, map[string]string{verifyDir + "/SKILL.md": "only on the branch\n"})
+		env, logFile, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		body := shipRead(t, bodyFile)
+		want := "`" + verifyDir + "/SKILL.md` is not at origin/main"
+		sec := body[strings.Index(body, "\n## Verify\n"):strings.Index(body, "\n## Tests judge\n")]
+		if !strings.Contains(sec, want) || !strings.Contains(body[strings.Index(body, "\n## Not checked\n"):], want) {
+			t.Errorf("Verify and Not checked do not say %q:\n%s", want, body)
+		}
+		if strings.Contains(shipRead(t, logFile), "--draft") {
+			t.Errorf("a verify the build was never given made the pull request a draft")
 		}
 	})
 }
