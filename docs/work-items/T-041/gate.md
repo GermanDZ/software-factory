@@ -1,16 +1,16 @@
 ---
 tool: gate
 command: make check
-sha: aca967bc71ca6f94e9f1f62f35d0a1f72f388e1c
+sha: 1cdda33e72fedb34c4ff748f7f8d7904308dfee3
 result: pass
 exit: 0
-tree: 714608c8318b8ef35c8286d2df0d97c1b4ff0b00
+tree: a1e95703d233656b875bf3ad3098a4528eae5b2e
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 49bfe1275b790d32030e53dab17dfb0db9253aabaa9e5d9552fd90cb18caecb0
+log_sha256: be3634a6df2e7da8813813861094c300bf648082b57b7bb00ab32d638bb7f801
 signed: "no"
 smoke_command: make smoke
-smoke_sha: aca967bc71ca6f94e9f1f62f35d0a1f72f388e1c
+smoke_sha: 1cdda33e72fedb34c4ff748f7f8d7904308dfee3
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
@@ -19,29 +19,42 @@ smoke_log_sha256: 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7
 
 # Gate: pass
 
-`make check` at aca967bc71ca6f94e9f1f62f35d0a1f72f388e1c, exit 0. The full output is gate.log, sha256 49bfe1275b790d32030e53dab17dfb0db9253aabaa9e5d9552fd90cb18caecb0. The last 15 lines of it:
+`make check` at 1cdda33e72fedb34c4ff748f7f8d7904308dfee3, exit 0. The full output is gate.log, sha256 be3634a6df2e7da8813813861094c300bf648082b57b7bb00ab32d638bb7f801. The last 28 lines of it:
 
 ```
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	328.186s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.371s
-ok  	github.com/GermanDZ/software-factory/internal/brief	20.600s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	38.486s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.969s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.315s
-ok  	github.com/GermanDZ/software-factory/internal/runner	207.233s
-ok  	github.com/GermanDZ/software-factory/internal/state	101.499s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.465s
-ok  	github.com/GermanDZ/software-factory/steps	0.311s
-ok  	github.com/GermanDZ/software-factory/tools/bench	39.708s
-ok  	github.com/GermanDZ/software-factory/tools/process	27.386s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	22.630s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	86.253s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	113.262s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	100.341s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	93.959s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	101.415s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	78.715s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.289s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.236s
+ok  	github.com/GermanDZ/software-factory/internal/brief	8.372s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	109.706s
+?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	3.900s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	5.099s
+ok  	github.com/GermanDZ/software-factory/internal/items	3.025s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.270s
+ok  	github.com/GermanDZ/software-factory/internal/runner	163.641s
+ok  	github.com/GermanDZ/software-factory/internal/state	53.114s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	2.340s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.966s
+ok  	github.com/GermanDZ/software-factory/steps	0.856s
+ok  	github.com/GermanDZ/software-factory/tools/bench	68.704s
+ok  	github.com/GermanDZ/software-factory/tools/process	69.089s
 go build -o bin/factory ./cmd/factory
 ```
 
 ## Smoke
 
-`make smoke` at aca967bc71ca6f94e9f1f62f35d0a1f72f388e1c: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
+`make smoke` at 1cdda33e72fedb34c4ff748f7f8d7904308dfee3: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.

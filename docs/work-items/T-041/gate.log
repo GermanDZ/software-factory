@@ -1,15 +1,28 @@
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	328.186s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.371s
-ok  	github.com/GermanDZ/software-factory/internal/brief	20.600s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	38.486s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.969s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.315s
-ok  	github.com/GermanDZ/software-factory/internal/runner	207.233s
-ok  	github.com/GermanDZ/software-factory/internal/state	101.499s
-ok  	github.com/GermanDZ/software-factory/internal/tools	0.465s
-ok  	github.com/GermanDZ/software-factory/steps	0.311s
-ok  	github.com/GermanDZ/software-factory/tools/bench	39.708s
-ok  	github.com/GermanDZ/software-factory/tools/process	27.386s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	22.630s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	86.253s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	113.262s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	100.341s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	93.959s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	101.415s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	78.715s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.289s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.236s
+ok  	github.com/GermanDZ/software-factory/internal/brief	8.372s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	109.706s
+?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	3.900s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	5.099s
+ok  	github.com/GermanDZ/software-factory/internal/items	3.025s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.270s
+ok  	github.com/GermanDZ/software-factory/internal/runner	163.641s
+ok  	github.com/GermanDZ/software-factory/internal/state	53.114s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	2.340s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.966s
+ok  	github.com/GermanDZ/software-factory/steps	0.856s
+ok  	github.com/GermanDZ/software-factory/tools/bench	68.704s
+ok  	github.com/GermanDZ/software-factory/tools/process	69.089s
 go build -o bin/factory ./cmd/factory
