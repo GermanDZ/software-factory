@@ -373,6 +373,11 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		r.logf("%s: no session started: %v", id, err)
 		return res, &ToolError{Err: err}
 	}
+	// The ids the engine reads before the first session, once: a new item a
+	// session leaves on a local branch (a split's later slice, T-046) is
+	// pushed after each attempt, and one whose push failed is tried again
+	// after the next (D-121).
+	known := knownIDs(e)
 	prompt := b.Text
 	briefBytes := len(b.Text)
 	sessionID := ""
@@ -429,6 +434,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		if toolErr != nil {
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+toolErr.Error(), "; ")
 		}
+		// A session holds no credentials, so an item it filed is pushed
+		// here, as after factory file's session (D-121).
+		r.pushFiled(&entry, known, true)
 
 		now, err := r.reread(id)
 		if err != nil {
@@ -996,13 +1004,7 @@ func (r *Runner) file(text string) (filing, error) {
 	if err != nil {
 		return filing{}, err
 	}
-	known := map[string]bool{}
-	for id := range e.Items {
-		known[id] = true
-	}
-	for id := range e.Broken {
-		known[id] = true
-	}
+	known := knownIDs(e)
 	start := time.Now()
 	r.logf("filing in %s", r.Root)
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "file")
@@ -1016,15 +1018,32 @@ func (r *Runner) file(text string) (filing, error) {
 		entry.Error, entry.APIStatus = runErr.Error(), apiStatus(runErr)
 		r.logf("filing: the session ended: %v", runErr)
 	}
-	r.pushFiled(&entry, known)
+	r.pushFiled(&entry, known, false)
 	id, reached, err := r.filed(known)
 	return filing{id: id, reached: reached, sess: sess, entry: entry, err: err}, nil
 }
 
-// pushFiled runs push and open-pr for each new item a filing session left
-// on a local branch, since the session holds no credentials (T-041, D-C):
-// their runs join the entry's tools, a failure its error.
-func (r *Runner) pushFiled(entry *Entry, known map[string]bool) {
+// knownIDs is every id the engine reads, broken items included, so a
+// session's filing is told apart from what was there before it.
+func knownIDs(e *state.Engine) map[string]bool {
+	known := map[string]bool{}
+	for id := range e.Items {
+		known[id] = true
+	}
+	for id := range e.Broken {
+		known[id] = true
+	}
+	return known
+}
+
+// pushFiled runs push and open-pr for each new item a session left on a
+// local branch, since the session holds no credentials (T-041, D-096):
+// after factory file's session and after each attempt of an item step's
+// (T-046, D-121). Their runs join the entry's tools, a failure its error.
+// With local, only an item a local branch holds counts: an item step's
+// session runs long, and an id another clone pushed meanwhile, which an
+// after tool's fetch brought in, is not this session's filing.
+func (r *Runner) pushFiled(entry *Entry, known map[string]bool, local bool) {
 	e, err := r.Engine()
 	if err != nil {
 		entry.Error = strings.TrimPrefix(entry.Error+"; push: "+err.Error(), "; ")
@@ -1032,16 +1051,45 @@ func (r *Runner) pushFiled(entry *Entry, known map[string]bool) {
 	}
 	var news []string
 	for id := range e.Items {
-		if !known[id] {
-			news = append(news, id)
+		if known[id] {
+			continue
 		}
+		if local {
+			_, name := e.Ref(id)
+			if name == "" {
+				continue
+			}
+			if _, err := gitOut(r.Root, "rev-parse", "-q", "--verify", "refs/heads/"+name+"^{commit}"); err != nil {
+				continue
+			}
+		}
+		news = append(news, id)
 	}
 	slices.Sort(news)
+	if local {
+		// factory file's filed reports a broken filing; an item step's
+		// attempt names it in its error, once (D-121 §2).
+		var broken []string
+		for id := range e.Broken {
+			if !known[id] {
+				broken = append(broken, id)
+			}
+		}
+		slices.Sort(broken)
+		for _, id := range broken {
+			known[id] = true
+			entry.Error = strings.TrimPrefix(fmt.Sprintf("%s; the new item %s does not parse: %v", entry.Error, id, e.Broken[id]), "; ")
+		}
+	}
 	for _, id := range news {
 		runs, err := r.runTools(id, []string{"push", "open-pr"})
 		entry.Tools = append(entry.Tools, runs...)
 		if err != nil {
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+		} else if local {
+			// Pushed: a later attempt does not push it again; a failed
+			// one is tried again after the next attempt.
+			known[id] = true
 		}
 	}
 }

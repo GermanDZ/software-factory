@@ -8,14 +8,14 @@ effort: high
 judges: plan
 from: [proposed, needs-owner, built, verified, shipped]
 after: [push, open-pr]
-to: [judged, needs-person, planned, claimed, ready, built, verified, shipped, unready, refuted]
+to: [judged, needs-person, planned, claimed, ready, built, verified, shipped, unready, refuted, parked]
 reads: [item, plan, decisions, items, read_first, rounds]
 source: D-054 §1, §2 (the owner judge and what still reaches a person); D-055 (its verdicts and the decision rows); D-005 §4 (accept or supersede)
 judgment:
   - Every verdict gives its reasons, citing the decision's lines and the files read, and lists every file it read.
   - The verdict is person exactly when the call is one of D-054 §2's cases, named; never for scope, success measures or money, which are the judge's.
   - A supersede names what the new decision changes and why the old call does not stand; the new one reads accepted with the owner-judge line, the old one superseded.
-  - An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdict.
+  - An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdicts, but a split's new items, each on its own filing branch.
   - The sha is the decision's blob before any edit (on the base; after the last edit on an item's branch), or for an item the subject's blob after the last edit.
   - The judge reads only what this brief names, opening another file only when a citation calls for it, and says so in the verdict.
 ---
@@ -131,12 +131,43 @@ round's findings under its round and the sha its verdict judged. Read what was t
 - For the spec judge's loop, rewrite the item's criteria or scope so the
   findings no longer stand, keeping its owner questions and draft decisions
   in its Notes.
-- For the tests judge's loop, draft the call the build should follow (what
-  the criterion means, or how a test can reach it) under the plan's
-  `## For the build session`, as a draft decision the build writes. Change
-  nothing outside {{.Items}}: a file there, a decision included, makes the
-  tests verdict stale and sends the item back to the tests judge instead of
-  the build.
+- For the tests judge's loop, choose one of four, and say in the verdict's
+  reasons which and why. Change nothing outside {{.Items}} on the item's
+  branch: a file there, a decision included, makes the tests verdict stale
+  and sends the item back to the tests judge instead of the build.
+  1. **Build again with notes**, when the findings are about the code and
+     the plan's reading of the criteria stands: draft the call the build
+     should follow (what the criterion means, or how a test can reach it)
+     under the plan's `## For the build session`, as a draft decision the
+     build writes. The item reads `refuted`, next `sf-build`.
+  2. **Re-plan**, when the same criterion failed in every round, so the
+     plan's reading of it is wrong: rewrite the plan's stages and facts for
+     that criterion. Keep `judgments/tests.md`: the code did not change, so
+     the build answers its findings against the new plan and deletes it in
+     its fix. The item reads `refuted`, next `sf-build`.
+  3. **Split**, when the rounds failed different criteria each time, or the
+     findings name criteria of different outcomes that no one plan stage
+     holds: narrow the item's `acceptance` to a first slice its built code
+     already meets and its tests already name, keep `status: in-progress`,
+     and delete {{.Items}}/{{.ID}}/judgments/tests.md in the same commit (the
+     old findings may be about criteria the split moved out). File each later
+     slice as a new item, as `factory file` does: {{if .Runner}}under the
+     runner, by `sf-item`'s steps in this session (a nested `factory file`
+     cannot push here): take its id with {{tool "next-id" "T"}}, make a
+     worktree of its own outside the item's, write the item with
+     {{tool "new" "item" "<NEW>"}}, commit it on `docs/<NEW>-file`, and remove
+     the worktree; the runner pushes the branch and opens its pull request
+     after the session{{else}}`factory file "<the slice>"`, which files it on
+     its own `docs/<NEW>-file` branch{{end}}. Name the new ids, and what moved
+     to each, in the original's Notes, with the tests that still name a moved
+     criterion by the original's id: they stay until the new item's build
+     renames them. The item reads `built`, next
+     `sf-judge-tests`, which judges the narrowed criteria afresh.
+  4. **Park**, when the item's Why no longer holds or another item now
+     covers it: set `status: parked` in the item file on its branch; the
+     branch and its verdicts stay as the record. The item reads `parked`,
+     which `factory next` and `factory run` never offer. D-054 §2's cases
+     are not a park: they are `person`, below.
 - Keep it for a person only for one of the five cases, naming the case.
 
 Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
@@ -148,8 +179,9 @@ The engine counts the rounds again from your verdict's commit, so the item
 gets the full number of rounds before it comes back. Commit as
 `docs({{.ID}}): owner judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Then `factory state {{.ID}}` reads
 `unready` (next `sf-revise-item`), `ready` or `claimed` (next
-`sf-judge-spec`, when you rewrote the item), `refuted` (next `sf-build`), or
-`needs-person`.
+`sf-judge-spec`, when you rewrote the item), `refuted` (next `sf-build`, a
+build again or a re-plan), `built` (next `sf-judge-tests`, a split),
+`parked` (a park), or `needs-person`.
 
 ## A decision on an item's branch
 
