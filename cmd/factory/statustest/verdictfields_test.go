@@ -14,7 +14,9 @@ func TestStatusReportsVerdictFields(t *testing.T) {
 			"docs/work-items/T-2.md": item("T-2", "pending"),
 			"docs/work-items/T-3.md": item("T-3", "pending"),
 		})
-		blob := func(id string) string { return strings.TrimSpace(sh(t, dir, "git", "hash-object", "docs/work-items/"+id+".md")) }
+		blob := func(id string) string {
+			return strings.TrimSpace(sh(t, dir, "git", "hash-object", "docs/work-items/"+id+".md"))
+		}
 		spec := func(sha, extra string) string {
 			return "---\njudge: spec\nverdict: pass\nsha: " + sha + "\n" + extra + "---\n\n| Point | Holds |\n|---|---|\n"
 		}
