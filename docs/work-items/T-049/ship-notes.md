@@ -4,6 +4,10 @@
 
 By hand on this repository (`bin/factory --offline log --outcomes`, 191 rows, about 7.5 s, the same as the base's binary): `bbde514` (T-047) reads `gate+tests+smoke`, `a25a5ab` and `5a51e48` read `- none`; the JSON's `verified_totals` equal the text lines (none 120/38, gate+tests+smoke 58/2, gate+tests 11/0, tests 2/0).
 
+Ship: the tests judge passed at 8c0c6b3 (no findings); no commit of the branch's own outside `docs/work-items` since it, so `/code-review` and the acceptance reviewer did not run here. The base merge was already up to date. D-125 checked against the refs this clone holds (the fetch needs credentials): no other branch holds it.
+
+Gotchas: `log --outcomes`' VERIFIED carries `tests`, `smoke` and `verify` over from earlier records (see gotchas.md).
+
 ## Not checked
 
 - Important: the follow-up item the plan names, "a merge's VERIFIED counts only evidence the merge brought", is not filed: `factory file` starts a session and pushes a filing branch, and this build session holds no credentials. The ship or the owner files it.
