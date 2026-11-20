@@ -32,7 +32,7 @@ func TestWorktreePlacesFromTheMainWorktree(t *testing.T) {
 	worktreeGit(t, w, "worktree", "add", "-q", "--detach", linked, "origin/main")
 
 	a := &adapter.Adapter{Base: "refs/remotes/origin/main"}
-	got, err := Worktree(linked, a, "T-2", "")
+	got, err := Worktree(linked, a, nil, "T-2", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,5 +45,33 @@ func TestWorktreePlacesFromTheMainWorktree(t *testing.T) {
 	}
 	if ok, err := registered(w, got); err != nil || !ok {
 		t.Errorf("%s is not registered: %v", got, err)
+	}
+}
+
+// A commands.worktree that fails after locking its worktree still leaves
+// no worktree to reuse: a locked one takes a double --force (T-058).
+func TestWorktreeCommandFailureRemovesALockedWorktree(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	origin, w := filepath.Join(root, "o.git"), filepath.Join(root, "w")
+	worktreeGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	worktreeGit(t, root, "clone", "-q", origin, w)
+	worktreeGit(t, w, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+	worktreeGit(t, w, "push", "-q", "origin", "main")
+	worktreeGit(t, w, "fetch", "-q", "origin")
+
+	a := &adapter.Adapter{Base: "refs/remotes/origin/main", Commands: map[string]string{"worktree": "git worktree lock . && exit 3"}}
+	if _, err := Worktree(w, a, nil, "T-2", "feat/T-2-x"); err == nil {
+		t.Fatal("Worktree succeeded with a failing commands.worktree")
+	}
+	wt := filepath.Join(root, "w-worktrees", "T-2")
+	if _, err := os.Lstat(wt); err == nil {
+		t.Errorf("%s is left behind", wt)
+	}
+	if ok, _ := registered(w, wt); ok {
+		t.Errorf("%s is still registered", wt)
+	}
+	if hasRef(w, "refs/heads/feat/T-2-x") {
+		t.Error("the branch Worktree made is left behind")
 	}
 }

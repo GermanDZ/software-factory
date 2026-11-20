@@ -1,11 +1,9 @@
 package tools
 
 import (
-	"github.com/GermanDZ/software-factory/internal/environ"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/environ"
 )
 
 // shell is an adapter override: one line run with sh -c in the tool's
@@ -48,18 +46,5 @@ func Environ(env Env) []string {
 // FACTORY_*, with PATH cut to its absolute entries so an empty or relative
 // entry cannot resolve a command to a file in the item's worktree.
 func childEnv(env Env) []string {
-	var out []string
-	for _, kv := range environ.Of(env.Environ) {
-		if strings.HasPrefix(kv, "PATH=") {
-			var keep []string
-			for _, d := range filepath.SplitList(kv[len("PATH="):]) {
-				if filepath.IsAbs(d) {
-					keep = append(keep, d)
-				}
-			}
-			kv = "PATH=" + strings.Join(keep, string(os.PathListSeparator))
-		}
-		out = append(out, kv)
-	}
-	return append(out, Environ(env)...)
+	return append(absPath(environ.Of(env.Environ)), Environ(env)...)
 }
