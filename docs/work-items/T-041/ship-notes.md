@@ -4,6 +4,8 @@ Built in four stages (push and open-pr tools; replies; ship and merge after tool
 
 Ship, second round: origin/main had moved with conflicts in six files, so `factory gate` stopped. I merged it by hand and made `make check` green again (runner tests through `Runner.Env`/`Environ` and parallel, a fake gh on the runner's PATH, `tools.OpenPRIfNone` taking the runner's environment, BUG-019's rule kept in the runner's ship brief with its test adapted, `testdata/branchblob` plan goldens, views' paths). That is code outside `docs/work-items` the tests judge has not seen, so the item reads `built`: the session ends before `/code-review`, `factory evidence` and `factory pr`, and the ship runs again after the judge's pass. The earlier round: the tests judge passed 5744777 (verified), make check and smoke passed at aca967b. Gotchas: the ship's gate, evidence, pr and merge are runner after tools (D-095).
 
+Ship, final round: the tests judge passed 3108a91 (verified); no commit outside `docs/work-items` since its verdict, so no `/code-review` and no reviewer ran. `factory gate` passed (make check, smoke) at 1cdda33. Left unfixed, as Nits under Not checked: D-095's missing supersede line. Gotchas: none new.
+
 ## Not checked
 
 - Nit: three tests keep a name from before T-041 whose claim it reversed, because the name-preservation checks of T-060 to T-064 need them: `internal/runner/mergeself_test.go` "T-035 AC-2: under merge self an adapter rule Bash(gh pr merge:*) is passed with --allow-cmd gh…" now asserts a gh rule is never passed, and `runner_test.go` "a session that pushes to another branch leaves inception stuck" now asserts the runner's push of the base carries it while the session's own push fails. Each has a comment saying so.
@@ -20,3 +22,4 @@ Ship, second round: origin/main had moved with conflicts in six files, so `facto
 - Nit: `merge` step's session now does nothing but end (D-095); making it session-free is a later item.
 - Nit: internal/tools/replies.go:99: the skip of a thread the file names a second time (`seen`, D-097 §3) has no test; left, a test change would send the branch back to the judge for a Nit.
 - Nit: docs/decisions/D-097.md:18: §3's last sentence and §4's "after a failed post an untracked file keeps only the replies not posted" say the same thing twice; left.
+- Nit: docs/decisions/D-095.md:24: D-107 supersedes D-095 §3 in part, but D-095 has no "Superseded in part by: D-107" line; left, a docs change outside docs/work-items would send the branch back to the judge for a Nit.
