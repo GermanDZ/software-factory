@@ -296,7 +296,8 @@ func smokeSection(env Env, wt, head string) (text string, ok bool, line string) 
 const maxUnjudged = 10
 
 // unjudged names, newest first, the branch's own changes outside items_dir
-// since the verdict's sha (D-041 §3): its commits not reachable from the
+// and the bookkeeping paths (Adapter.WorkPathspec, T-042) since the
+// verdict's sha (D-041 §3): its commits not reachable from the
 // base that change something there (merges aside, since a clean one
 // differs from both parents), and its merges whose tree there differs from
 // the one git merge-tree writes for their parents, named "(how it resolved
@@ -308,8 +309,7 @@ func unjudged(env Env, wt, sha, head string) []string {
 		return nil
 	}
 	rng := []string{strings.TrimSpace(string(full)) + ".." + head, "^" + e.Adapter.Base}
-	spec := []string{"--", ".", ":(exclude)" + e.Adapter.ItemsDir}
-	out, err := git(wt, append(append([]string{"log", "--no-merges", "--format=%H"}, rng...), spec...)...)
+	out, err := git(wt, append(append([]string{"log", "--no-merges", "--format=%H"}, rng...), e.Adapter.WorkPathspec()...)...)
 	if err != nil {
 		return nil
 	}
@@ -338,9 +338,9 @@ func unjudged(env Env, wt, sha, head string) []string {
 	return named
 }
 
-// cleanMergeOf: merge commit c's tree outside items_dir is the one git
-// merge-tree writes for its two parents, conflicts only in items_dir
-// allowed. A merge of more than two parents is never counted clean.
+// cleanMergeOf: merge commit c's tree outside items_dir and the
+// bookkeeping paths is the one git merge-tree writes for its two parents,
+// conflicts only in items_dir or the bookkeeping paths allowed. A merge of more than two parents is never counted clean.
 func cleanMergeOf(env Env, wt, c string, parents []string) bool {
 	e := env.Engine
 	if len(parents) != 2 {
@@ -350,8 +350,18 @@ func cleanMergeOf(env Env, wt, c string, parents []string) bool {
 	if !ok {
 		return false
 	}
-	_, err := git(wt, "diff", "--quiet", tree, c, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	_, err := git(wt, append([]string{"diff", "--quiet", tree, c}, e.Adapter.WorkPathspec()...)...)
 	return err == nil
+}
+
+// outsideWork names where the branch's work lies, for a stale verdict's
+// text: outside items_dir, and the bookkeeping paths when the adapter names
+// any, so a body with none reads as before T-042 (D-024 §2).
+func outsideWork(a *adapter.Adapter) string {
+	if len(a.Bookkeeping) == 0 {
+		return a.ItemsDir
+	}
+	return a.ItemsDir + " and the bookkeeping paths"
 }
 
 // testsSection is the Tests judge section, whether a passing tests verdict
@@ -393,20 +403,20 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		return "No tests verdict covers " + h + ": " + why + ".\n", false, why
 	case !e.OwnWorkUnchangedSince(sha, head):
 		commits := unjudged(env, wt, sha, head)
-		named := "the branch changed outside " + e.Adapter.ItemsDir
+		named := "the branch changed outside " + outsideWork(e.Adapter)
 		if n := len(commits); n > 0 {
 			if n > maxUnjudged {
 				commits = append(commits[:maxUnjudged], fmt.Sprintf("and %d more", n-maxUnjudged))
 			}
-			named = "the branch's own commits outside " + e.Adapter.ItemsDir + " the judge never saw: " + strings.Join(commits, "; ")
+			named = "the branch's own commits outside " + outsideWork(e.Adapter) + " the judge never saw: " + strings.Join(commits, "; ")
 		}
 		text = fmt.Sprintf("%s at %s (%s). It does not cover %s: %s.\n", rel, cell(short(sha)), cell(verdict), h, named)
 		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
 	}
 	// For a pass the engine reads CoversHead back to tell that pr has named this head (T-023).
-	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
+	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 	if verdict == "pass" {
-		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), e.Adapter.ItemsDir, adapter.Short(e.Adapter.Base))
+		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 		return text, true, ""
 	}
 	if verdict == "fail" {
