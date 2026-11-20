@@ -8,7 +8,7 @@ effort: medium
 judges: build
 from: [built]
 to: [verified, refuted, shipped, commented, needs-owner]
-reads: [item, plan, decisions, read_first, earlier, tried]
+reads: [item, plan, decisions, read_first, earlier, checks, tried]
 source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (the tests judge); D-017
 judgment:
   - Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
@@ -85,7 +85,14 @@ Then check the diff for:
 - a decision log edited rather than appended to, or an accepted decision
   changed without a new one superseding it;
 - docs the change affects (usage guide, design doc, runbook) left stale;
-- the item's `status` saying more than the tests show.
+{{if .Checks}}- a change to the checks that judge it. The adapter's `checks:` names the
+  paths that judge a change (the gate's own machinery), and the brief lists
+  the ones this branch changes under `## Checks changed`{{if not .Runner}}
+  (run `factory brief {{.ID}} --step judge-tests` for it){{end}}: a change to a
+  path listed there that no decision on the branch names is an `Important`
+  finding naming the path; a change a decision names is judged on that
+  decision's reasons;
+{{end}}- the item's `status` saying more than the tests show.
 
 Where they apply, hold each document the branch adds to the rubric for its kind
 (a plan: every AC-n in a stage, facts with file:line, owner questions only for

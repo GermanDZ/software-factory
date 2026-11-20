@@ -61,6 +61,7 @@ write application code; the first work item does that.
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
    # bookkeeping: [docs/progress.md]   # generated files a done commit regenerates, outside items_dir: not a branch's work, still the gate's
+   # checks: [Makefile, "steps/judge-*.md"]   # the paths that judge a change (the gate's own machinery): a branch that changes one is reported in evidence, the pull request and the tests judge's brief, never gated
    ```
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,

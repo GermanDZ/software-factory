@@ -19,6 +19,7 @@ merge: self   # Claude merges its own green PR (studiolo D-186)
 decisions: docs/decisions        # one file per decision (studiolo D-181)
 read_first: [CLAUDE.md, docs/process.md, docs/gotchas.md]
 bookkeeping: [docs/progress.md]   # the status block studiolo's done tool regenerates: not a branch's work, so a done commit keeps the tests verdict current (T-042, D-109); the gate still sees it
+# checks: [Makefile, tools/process/]   # the gate's own machinery: a branch that changes one is reported in evidence, the pull request and the tests judge's brief, and needs a decision naming it (T-044, D-117)
 # judges: [questions, tests]   # the judges this repository runs; unset means all, [] means none (D-011)
 # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before needs-owner; 0 for no limit (D-078)
 # models: {plan: {model: sonnet, effort: low}}   # a step's model and effort, by step name; unset keeps the step's (D-006, D-040)

@@ -177,7 +177,7 @@ Addy Osmani's "How the Claude Code team thinks about verification" (2026-11-17).
 | Cheap checks first: tests, build and lint before the pull request | the build's `fast`, `factory gate` before `factory pr` | none |
 | Review rounds build on each other | ship reviews only the commits the tests judge has not seen (D-039) | a re-judge does not read the last fail verdict, which the build deletes (T-046) |
 | Differential tests: the old system is the oracle | `factory evidence`'s `On base` column (D-023) | none for this repository; a migration would add its own |
-| Changes can't modify their own checks | the adapter is read from the base (D-010) | the gate runs the branch's own `Makefile`, conformance tests and judge steps (T-044) |
+| Changes can't modify their own checks | the adapter is read from the base (D-010) | the gate still runs the branch's own `Makefile`, conformance tests and judge steps; T-044 names them in the adapter's `checks:` and reports a branch that changes one in evidence, the pull request and the tests judge's brief, where an unexplained change is a finding (D-117); running the base's checks over the branch is not taken |
 | `REVIEW.md` from the base, and a 39-entry reliability checklist with triggers read from the diff | one rubric for every diff; `gotchas.md`, which no judge reads by default | T-045 |
 | Still failing after three rounds: bring in a person | refuted, built, judged again, with no bound | T-046 (the owner judge, D-054) |
 | Findings tagged Important, Nit, Pre-existing | `pass` or `fail`; every finding of a fail is the build's | T-047 |

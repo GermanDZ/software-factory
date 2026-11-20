@@ -28,6 +28,7 @@ func (evidence) Source() Source { return BuiltIn }
 
 func (evidence) Run(env Env) error {
 	var ev Evidence
+	section := "" // the changed checks, the branch path only (D-117 §5)
 	if env.Vars.Branch == "" && mergedItem(env) {
 		// A try happens after the merge, so its evidence is read then
 		// too: at the base's tip, in a scratch worktree (T-037, D-089).
@@ -50,8 +51,12 @@ func (evidence) Run(env Env) error {
 		if ev, err = collectEvidence(env, wt); err != nil {
 			return err
 		}
+		section = checksSection(env, ev.SHA, false)
 	}
 	if _, err := fmt.Fprint(env.Stdout, ev.Markdown()); err != nil {
+		return err
+	}
+	if err := printChecks(env.Stdout, section); err != nil {
 		return err
 	}
 	if n := ev.NotPassing(); n > 0 {
