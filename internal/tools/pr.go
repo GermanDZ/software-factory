@@ -62,6 +62,12 @@ func (pr) Run(env Env) error {
 	smokeText, smokeOK, smokeLine := smokeSection(env, wt, head)
 	testsText, testsOK, testsLine := testsSection(env, wt, head, ev.SHA)
 	decisionsText := decisionsSection(env, wt, head)
+	// The changed checks, with the added decisions naming each (T-044,
+	// D-117 §3, §4): reported, never part of the draft rule.
+	checksText := checksSection(env, head, true)
+	if checksText != "" {
+		checksText += "\n"
+	}
 	body, notChecked := "", []string{}
 	for _, p := range templatePaths {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
@@ -98,7 +104,7 @@ func (pr) Run(env Env) error {
 		// closes the issue when the pull request merges (D-068).
 		body += fmt.Sprintf("Closes #%d\n\n", ev.Issue)
 	}
-	body += "## Decisions\n\n" + decisionsText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
 
 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
 	s := Shipment{
