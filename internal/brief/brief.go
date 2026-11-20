@@ -97,7 +97,8 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		checks, checksErr = e.ChecksChanged(ref)
 	}
 	ctx := judgedBy(Ctx(e, id), st)
-	ctx.Checks = len(checks) > 0
+	// An unreadable diff is not "no change": the rule is said with it.
+	ctx.Checks = len(checks) > 0 || checksErr != nil
 	body, err := st.Render(ctx)
 	if err != nil {
 		return nil, err
@@ -185,7 +186,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	mark("earlier")
 	switch {
 	case checksErr != nil:
-		fmt.Fprintf(&b, "\n%s\n\nThe changed checks could not be read: %v\n", tools.ChecksHeading, checksErr)
+		fmt.Fprintf(&b, "\n%s\n\nThe changed checks could not be read, so treat every path the adapter's `checks:` names as changed: %v\n", tools.ChecksHeading, checksErr)
 	case len(checks) > 0:
 		fmt.Fprintf(&b, "\n%s\n\nThe branch changes these paths, which the adapter's `checks:` names as what judges a change, against its merge-base with the base:\n\n%s", tools.ChecksHeading, tools.ChecksLines(checks, nil))
 	}

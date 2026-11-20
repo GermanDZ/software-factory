@@ -3,7 +3,9 @@ package tools
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/GermanDZ/software-factory/internal/state"
 )
@@ -26,7 +28,7 @@ const checksUnread = "The changed checks could not be read: git could not diff t
 func ChecksLines(changes []state.CheckChange, named map[string][]string) string {
 	var b strings.Builder
 	for _, c := range changes {
-		fmt.Fprintf(&b, "- `%s`: %s", c.Path, c.Counts())
+		fmt.Fprintf(&b, "- `%s`: %s", checkPath(c.Path), c.Counts())
 		if named != nil {
 			if ds := named[c.Path]; len(ds) > 0 {
 				b.WriteString(": " + strings.Join(ds, ", "))
@@ -77,6 +79,17 @@ func checksNamed(env Env, head string, changes []state.CheckChange) map[string][
 		}
 	}
 	return named
+}
+
+// checkPath is a path as a code span holds it: as git names it, or, when
+// it holds a backtick or a control character (a newline would end the line
+// and could start a heading of its own in a brief), Go-quoted with the
+// backtick escaped too.
+func checkPath(p string) string {
+	if !strings.ContainsFunc(p, func(r rune) bool { return r == '`' || unicode.IsControl(r) }) {
+		return p
+	}
+	return strings.ReplaceAll(strconv.Quote(p), "`", `\x60`)
 }
 
 func namesCheck(text string, c state.CheckChange) bool {
