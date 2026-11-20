@@ -98,6 +98,13 @@ type Adapter struct {
 	// judge carry the entries the diff triggers. Unset is none. Parse
 	// refuses a path that is absolute or holds "..".
 	Review string `yaml:"review"`
+	// Verify is a repository-relative directory holding a SKILL.md that
+	// drives the running application as a user would (T-048). Its SKILL.md
+	// is read at Base, never on the branch or the checkout (D-010), and the
+	// briefs of the build and the tests judge name it; factory pr carries
+	// the result the build wrote under ship-notes' ## Verify. Unset is
+	// none. Parse refuses a path that is absolute or holds "..".
+	Verify string `yaml:"verify"`
 }
 
 // ChecksPathspec is the pathspec, "--" first, of the adapter's checks, each
@@ -177,6 +184,25 @@ func (a *Adapter) checkReview(name string) error {
 		return fmt.Errorf("%s: review %q holds ..: it must stay inside the repository", name, r)
 	}
 	a.Review = path.Clean(r)
+	return nil
+}
+
+// checkVerify refuses a verify path that would reach past the repository,
+// and cleans the rest.
+func (a *Adapter) checkVerify(name string) error {
+	v := a.Verify
+	if v == "" {
+		return nil
+	}
+	switch {
+	case strings.TrimSpace(v) != v || path.Clean(v) == ".":
+		return fmt.Errorf("%s: verify %q must name a directory inside the repository", name, v)
+	case path.IsAbs(v) || filepath.IsAbs(v):
+		return fmt.Errorf("%s: verify %q is absolute: it must be relative to the repository", name, v)
+	case slices.Contains(strings.Split(v, "/"), ".."):
+		return fmt.Errorf("%s: verify %q holds ..: it must stay inside the repository", name, v)
+	}
+	a.Verify = path.Clean(v)
 	return nil
 }
 
@@ -369,6 +395,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, err
 	}
 	if err := a.checkReview(name); err != nil {
+		return nil, err
+	}
+	if err := a.checkVerify(name); err != nil {
 		return nil, err
 	}
 	return &a, nil

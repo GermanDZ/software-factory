@@ -412,9 +412,10 @@ func (p *proc) run(args []string) error {
 			return err
 		}
 		// What the brief left out, for the operator; the brief still
-		// prints and the command exits 0 (T-045).
+		// prints and the command exits 0 (T-045). Each note names its
+		// source (T-048).
 		for _, n := range b.Notes {
-			fmt.Fprintf(p.stderr, "factory: review rules: %s\n", n)
+			fmt.Fprintf(p.stderr, "factory: %s\n", n)
 		}
 		if *asJSON {
 			enc := json.NewEncoder(p.stdout)

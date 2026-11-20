@@ -72,6 +72,7 @@ write application code; the first work item does that.
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
    # bookkeeping: [docs/progress.md]   # generated files a done commit regenerates, outside items_dir: not a branch's work, still the gate's
    # review: docs/review.md   # review rules, each a `### R-n <check>` with `paths:` and `from:` lines; read from the base, and the tests judge and the code review get those the diff triggers
+   # verify: .claude/skills/verify   # a directory holding a SKILL.md that drives the running application as a user would; read from the base, the build and the tests judge run it and the pull request carries what it saw, never gated
    # checks: [Makefile, "steps/judge-*.md"]   # the paths that judge a change (the gate's own machinery): a branch that changes one is reported in evidence, the pull request and the tests judge's brief, never gated
    ```
    The commands it names are the ones the first item will create.

@@ -75,8 +75,24 @@ func (pr) Run(env Env) error {
 			break
 		}
 	}
+	shipNotes := ""
 	if b, err := git(wt, "show", head+":"+path.Join(a.ItemsDir, id, "ship-notes.md")); err == nil {
-		notes, bullets := splitNotChecked(string(b))
+		shipNotes = string(b)
+	}
+	// The build's ## Verify is the body's own section (T-048), so the
+	// notes copied above Decisions leave it out.
+	shipNotes, verifyNotes, hasVerify := splitSection(shipNotes, verifyRe)
+	verifyText, verifyOK, verifyLine := verifySection(a.Verify, verifyNotes, hasVerify)
+	if a.Verify != "" {
+		// The briefs name no skill the base lacks (brief.verifySkill), so
+		// the build was never told to run it: said, not a draft.
+		if _, ok := env.Engine.Show(a.Base, a.Verify+"/SKILL.md"); !ok {
+			missing := fmt.Sprintf("`%s/SKILL.md` is not at %s, so no verify skill was named", a.Verify, adapter.Short(a.Base))
+			verifyText, verifyOK, verifyLine = "verify: "+missing+"\n", true, "- The verify skill: "+missing
+		}
+	}
+	if shipNotes != "" {
+		notes, bullets := splitNotChecked(shipNotes)
 		if strings.TrimSpace(notes) != "" {
 			body += strings.TrimSpace(notes) + "\n\n"
 		}
@@ -95,6 +111,9 @@ func (pr) Run(env Env) error {
 	if smokeLine != "" {
 		mine = append(mine, smokeLine)
 	}
+	if verifyLine != "" {
+		mine = append(mine, verifyLine)
+	}
 	if !testsOK {
 		mine = append(mine, "- The tests judge: "+testsLine)
 	}
@@ -105,7 +124,7 @@ func (pr) Run(env Env) error {
 		// closes the issue when the pull request merges (D-068).
 		body += fmt.Sprintf("Closes #%d\n\n", ev.Issue)
 	}
-	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Verify\n\n" + verifyText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
 
 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
 	s := Shipment{
@@ -113,7 +132,7 @@ func (pr) Run(env Env) error {
 		Base:   strings.TrimPrefix(adapter.Short(a.Base), remote+"/"),
 		Title:  fmt.Sprintf("%s: %s (%s)", typ, ev.Title, id),
 		Body:   body,
-		Draft:  !gateOK || !smokeOK || !testsOK || ev.NotPassing() > 0,
+		Draft:  !gateOK || !smokeOK || !verifyOK || !testsOK || ev.NotPassing() > 0,
 		SHA:    head,
 		Gate:   status,
 		ID:     id,
@@ -131,7 +150,7 @@ func (pr) Run(env Env) error {
 	}
 	state := "ready"
 	if s.Draft {
-		state = "draft: the gate, the smoke, the tests judge or a criterion is not green; see Not checked"
+		state = "draft: the gate, the smoke, the verify, the tests judge or a criterion is not green; see Not checked"
 	}
 	_, err = fmt.Fprintf(env.Stdout, "pr: pushed %s; %s (%s)\n", s.Branch, where, state)
 	return err
@@ -468,6 +487,56 @@ func carryFindings(bullets, findings []string) []string {
 	return bullets
 }
 
+var (
+	verifyRe       = regexp.MustCompile(`(?im)^##[ \t]+verify[ \t]*$`)
+	verifyResultRe = regexp.MustCompile(`(?i)^[ \t]*result:[ \t]*(pass|fail)[ \t]*$`)
+	sectionEndRe   = regexp.MustCompile(`(?m)^## `)
+)
+
+// splitSection takes every "## " section whose heading re matches out of
+// notes and returns the rest, the last such section's text without its
+// heading, trimmed (a verify run again appended rather than replaced: the
+// last is the current one), and whether there was one.
+func splitSection(notes string, re *regexp.Regexp) (rest, section string, found bool) {
+	for {
+		loc := re.FindStringIndex(notes)
+		if loc == nil {
+			return notes, section, found
+		}
+		after := notes[loc[1]:]
+		end := len(after)
+		if m := sectionEndRe.FindStringIndex(after); m != nil {
+			end = m[0]
+		}
+		notes, section, found = notes[:loc[0]]+after[end:], strings.TrimSpace(after[:end]), true
+	}
+}
+
+// verifySection is the body's Verify section (T-048, D-123 §4, §5): the
+// build's ## Verify from ship-notes at head, whether it lets the pull
+// request be ready, and the Not checked line, if any. With no verify:
+// declared it reads none declared and is ok; declared, a section whose
+// first line reads "result: pass" is ok, "result: fail" or no such line
+// is not, and no section reads not run. Like the smoke, it only makes the
+// pull request a draft; pr never refuses for it, and it grades no prose.
+func verifySection(declared, section string, found bool) (text string, ok bool, line string) {
+	if declared == "" {
+		return "verify: none declared\n", true, ""
+	}
+	if !found || section == "" {
+		return "verify: not run\n", false, fmt.Sprintf("- The verify skill `%s`: not run", declared)
+	}
+	first, _, _ := strings.Cut(section, "\n")
+	switch m := verifyResultRe.FindStringSubmatch(first); {
+	case m == nil:
+		return "verify: no result line\n\n" + section + "\n", false, fmt.Sprintf("- The verify skill `%s`: no result line (see Verify)", declared)
+	case strings.EqualFold(m[1], "pass"):
+		return section + "\n", true, ""
+	default:
+		return section + "\n", false, fmt.Sprintf("- The verify skill `%s`: fail (see Verify)", declared)
+	}
+}
+
 // NotChecked returns the list items of notes' "## Not checked" section, each
 // as "- <text>", the lines factory pr carries (T-054 reads them for the brief).
 func NotChecked(notes string) []string {
@@ -486,7 +555,7 @@ func splitNotChecked(notes string) (string, []string) {
 	}
 	after := notes[loc[1]:]
 	end := len(after)
-	if m := regexp.MustCompile(`(?m)^## `).FindStringIndex(after); m != nil {
+	if m := sectionEndRe.FindStringIndex(after); m != nil {
 		end = m[0]
 	}
 	var bullets []string
