@@ -6,6 +6,8 @@ Ship, second round: origin/main had moved with conflicts in six files, so `facto
 
 Ship, final round: the tests judge passed 3108a91 (verified); no commit outside `docs/work-items` since its verdict, so no `/code-review` and no reviewer ran. `factory gate` passed (make check, smoke) at 1cdda33. Left unfixed, as Nits under Not checked: D-095's missing supersede line. Gotchas: none new.
 
+Ship, last round: the base had moved; `factory gate` merged it cleanly and passed (make check, smoke) at 0b481cd. No commit outside `docs/work-items` since the verdict's sha, so no `/code-review` and no reviewer ran. The runner's after tools (evidence, pr, merge) finish the ship.
+
 ## Not checked
 
 - Nit: three tests keep a name from before T-041 whose claim it reversed, because the name-preservation checks of T-060 to T-064 need them: `internal/runner/mergeself_test.go` "T-035 AC-2: under merge self an adapter rule Bash(gh pr merge:*) is passed with --allow-cmd gh…" now asserts a gh rule is never passed, and `runner_test.go` "a session that pushes to another branch leaves inception stuck" now asserts the runner's push of the base carries it while the session's own push fails. Each has a comment saying so.
