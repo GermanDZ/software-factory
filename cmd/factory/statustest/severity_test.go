@@ -111,4 +111,57 @@ func TestFindingsCarryASeverity(t *testing.T) {
 			t.Errorf("the judge's brief does not read a line with no severity as Important:\n%s", judge)
 		}
 	})
+
+	t.Run("T-047 AC-3: a refuted item's notes, in factory status and the build brief, list the Important lines and those with no severity first as the build's job, then the Nit and Pre-existing lines under their own heading, and the build brief says to fix each of those or leave it under Not checked in ship-notes.md with its reason", func(t *testing.T) {
+		dir, head := builtClone(t)
+		const (
+			nit  = "Nit: x.go:1: name it X1"
+			imp  = "Important: x_test.go:6: the test asserts nothing; assert on X()"
+			bare = "x_test.go:3: no severity here; read as Important"
+			pre  = "Pre-existing: y.go:9: nil map on the base; init it"
+		)
+		verdictAt(t, dir, "fail", head, "- "+nit+"\n- "+imp+"\n- "+bare+"\n- "+pre+"\n")
+		jobHead := "the tests judge refuted the branch at " + head[:7] + "; the build's job, its Important findings:"
+		restHead := "its Nit and Pre-existing findings: fix each, or leave it under ## Not checked in docs/work-items/T-7/ship-notes.md with its reason:"
+		order := []string{jobHead, imp, bare, restHead, nit, pre}
+
+		s := states(t, factory(t, dir, "--json", "state", "T-7"))["T-7"]
+		if s.State != "refuted" || s.Next != "sf-build" {
+			t.Fatalf("a fail with an Important line: %+v", s)
+		}
+		var got []string
+		for _, n := range s.Notes {
+			for _, w := range order {
+				if n == w {
+					got = append(got, n)
+				}
+			}
+		}
+		if strings.Join(got, "\n") != strings.Join(order, "\n") {
+			t.Errorf("the notes, in order:\n%s\nwant:\n%s\nall notes: %q", strings.Join(got, "\n"), strings.Join(order, "\n"), s.Notes)
+		}
+
+		inOrder := func(name, text string, want []string) {
+			t.Helper()
+			at := 0
+			for _, w := range want {
+				i := strings.Index(text[at:], w)
+				if i < 0 {
+					t.Errorf("%s lacks %q after byte %d, or has it out of order:\n%s", name, w, at, text)
+					return
+				}
+				at += i + len(w)
+			}
+		}
+		inOrder("factory status", factory(t, dir, "status"), order)
+		var notes []string
+		for _, w := range order {
+			notes = append(notes, "- Note: "+w)
+		}
+		brief := factory(t, dir, "brief", "T-7", "--step", "build")
+		inOrder("the build brief", brief, notes)
+		if flat := reviewFlat(brief); !strings.Contains(flat, "the `Important` lines, and those with no severity, are the whole job") || !strings.Contains(flat, "under `## Not checked` in docs/work-items/T-7/ship-notes.md with its reason") {
+			t.Errorf("the build brief does not tell the Important lines from the rest:\n%s", flat)
+		}
+	})
 }
