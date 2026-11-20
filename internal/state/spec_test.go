@@ -57,6 +57,7 @@ func (r *repo) onBranch(path, body string) {
 }
 
 func TestSpecJudge(t *testing.T) {
+	t.Parallel()
 	t.Run("T-008 AC-1: a ready item with no spec verdict at its file's sha goes to the spec judge before sf-plan or sf-build", func(t *testing.T) {
 		r := specRepo(t)
 		for _, id := range []string{"T-7", "BUG-7"} {

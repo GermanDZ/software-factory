@@ -8,6 +8,7 @@ import (
 )
 
 func TestExpand(t *testing.T) {
+	t.Parallel()
 	v := Vars{ID: "T-7", Branch: "feat/T-7-x", Base: "origin/main", ItemsDir: "docs/work-items"}
 	for _, c := range []struct {
 		name, line string
@@ -48,6 +49,7 @@ func TestExpand(t *testing.T) {
 }
 
 func TestRender(t *testing.T) {
+	t.Parallel()
 	v := Vars{ID: "T-7", Base: "origin/main", ItemsDir: "docs/work-items"}
 	a := &adapter.Adapter{Tools: map[string]string{"claim": "bin/claim {id}"}}
 	if got := Render(a, "claim", v); got != "`bin/claim T-7`" {
@@ -77,6 +79,7 @@ func TestRender(t *testing.T) {
 }
 
 func TestRemoteOf(t *testing.T) {
+	t.Parallel()
 	for base, want := range map[string]string{
 		"refs/remotes/origin/main":    "origin",
 		"refs/remotes/upstream/trunk": "upstream",
@@ -92,6 +95,7 @@ func TestRemoteOf(t *testing.T) {
 }
 
 func TestArgsOf(t *testing.T) {
+	t.Parallel()
 	if a := ArgsOf("noop"); !a.Item || a.Check != nil || a.Usage != "<ID>" {
 		t.Errorf("noop takes %+v, want one item", a)
 	}

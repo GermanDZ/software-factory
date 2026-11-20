@@ -24,6 +24,10 @@ const (
 type Env struct {
 	Engine         *state.Engine
 	Stdout, Stderr io.Writer
+	// Environ is the environment factory was given; a tool's children run
+	// with it (childEnv), so two commands run in one process each keep
+	// their own (T-064). Nil is the process's.
+	Environ []string
 	// State is the item's state when the tool starts; zero when the
 	// arguments name no item the engine knows.
 	State state.State

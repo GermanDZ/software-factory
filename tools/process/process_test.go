@@ -26,6 +26,7 @@ func section(t *testing.T, n string) string {
 }
 
 func TestProcessDoc(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-005 AC-2: process.md §8 says that before the build what a session learns goes into the item's plan, and the build moves it to gotchas.md", func(t *testing.T) {
 		s := section(t, "8")
 		for _, want := range []string{

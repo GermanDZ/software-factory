@@ -1,0 +1,170 @@
+package testgit
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMain(m *testing.M) { os.Exit(Main(m)) }
+
+// hostile is a global git config the operator could have: a commit that
+// reads it fails (a signing program that fails, a pre-commit hook that
+// exits 1), and it names a setting git config --global --list would show.
+func hostile(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	hooks := filepath.Join(dir, "hooks")
+	if err := os.Mkdir(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, "gitconfig")
+	body := "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = " + hooks + "\n[operator]\n\tmark = mine\n"
+	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// starts reads a GIT_TRACE2_EVENT target (a directory: one file per
+// process) and returns every child's argv, from the "start" events.
+func starts(t *testing.T, dir string) [][]string {
+	t.Helper()
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var argvs [][]string
+	for _, f := range files {
+		fh, err := os.Open(filepath.Join(dir, f.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc := bufio.NewScanner(fh)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		for sc.Scan() {
+			var e struct {
+				Event string   `json:"event"`
+				Argv  []string `json:"argv"`
+			}
+			if json.Unmarshal(sc.Bytes(), &e) == nil && e.Event == "start" {
+				argvs = append(argvs, e.Argv)
+			}
+		}
+		fh.Close()
+	}
+	return argvs
+}
+
+func TestEnv(t *testing.T) {
+	t.Parallel()
+	t.Run("T-068 AC-1: a repository and a bare origin made with the helper's environment commit, push and fetch with no git maintenance or git gc started, read maintenance.auto false and gc.auto 0, and list none of the operator's global settings", func(t *testing.T) {
+		dir := t.TempDir()
+		trace := filepath.Join(dir, "trace")
+		if err := os.Mkdir(trace, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// The operator's config is in the process's environment; the
+		// helper's entries come after it and win.
+		env := append(os.Environ(), "GIT_CONFIG_GLOBAL="+hostile(t), "GIT_CONFIG_NOSYSTEM=")
+		env = append(env, Env()...)
+		env = append(env, "GIT_TRACE2_EVENT="+trace)
+		git := func(in string, args ...string) string {
+			t.Helper()
+			cmd := exec.Command("git", args...)
+			cmd.Dir = in
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		origin := filepath.Join(dir, "o.git")
+		work := filepath.Join(dir, "w")
+		git(dir, "init", "-q", "--bare", "-b", "main", origin)
+		git(dir, "init", "-q", "-b", "main", work)
+		git(work, "config", "user.name", "t")
+		git(work, "config", "user.email", "t@example.com")
+		git(work, "remote", "add", "origin", origin)
+		for i := 0; i < 3; i++ {
+			if err := os.WriteFile(filepath.Join(work, "f.txt"), []byte(strings.Repeat("x", i+1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git(work, "add", "f.txt")
+			git(work, "commit", "-q", "-m", "c")
+			git(work, "push", "-q", "origin", "main")
+			git(work, "fetch", "-q", "origin")
+		}
+		argvs := starts(t, trace)
+		var commits int
+		for _, a := range argvs {
+			if len(a) < 2 {
+				continue
+			}
+			switch a[1] {
+			case "maintenance", "gc":
+				t.Errorf("a git %s started: %v", a[1], a)
+			case "commit":
+				commits++
+			}
+		}
+		if commits != 3 {
+			t.Fatalf("the trace holds %d git commit starts of %d processes, want 3: it was not read", commits, len(argvs))
+		}
+		if got := git(work, "config", "--get", "maintenance.auto"); got != "false" {
+			t.Errorf("maintenance.auto = %q, want false", got)
+		}
+		if got := git(work, "config", "--get", "gc.auto"); got != "0" {
+			t.Errorf("gc.auto = %q, want 0", got)
+		}
+		global := git(work, "config", "--global", "--list")
+		if strings.Contains(global, "operator.") || strings.Contains(global, "gpgsign") || strings.Contains(global, "hookspath") {
+			t.Errorf("git config --global --list shows the operator's settings:\n%s", global)
+		}
+		want := map[string]bool{}
+		for _, l := range strings.Split(global, "\n") {
+			want[l] = true
+		}
+		if !want["maintenance.auto=false"] || !want["gc.auto=0"] {
+			t.Errorf("git config --global --list = %q, want the helper's two settings", global)
+		}
+	})
+	t.Run("the process environment Main sets is the helper's, so a git started with it reads the same config", func(t *testing.T) {
+		got, err := exec.Command("git", "config", "--global", "--get", "maintenance.auto").Output()
+		if err != nil || strings.TrimSpace(string(got)) != "false" {
+			t.Errorf("git under Main's environment reads maintenance.auto %q (%v), want false", got, err)
+		}
+		if os.Getenv("GIT_CONFIG_NOSYSTEM") != "1" {
+			t.Errorf("GIT_CONFIG_NOSYSTEM = %q under Main", os.Getenv("GIT_CONFIG_NOSYSTEM"))
+		}
+	})
+}
+
+func TestSetup(t *testing.T) {
+	t.Run("Setup drops config the environment carries above the global file, and Cleanup lets a later Setup write the file again", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_PARAMETERS", "'operator.mark'='mine'")
+		t.Setenv("GIT_CONFIG_COUNT", "1")
+		t.Setenv("GIT_CONFIG_KEY_0", "operator.other")
+		t.Setenv("GIT_CONFIG_VALUE_0", "mine")
+		Cleanup()
+		Setup()
+		out, err := exec.Command("git", "config", "--list", "--show-scope").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git config --list: %v\n%s", err, out)
+		}
+		if strings.Contains(string(out), "operator.") {
+			t.Errorf("git reads the environment's config under Setup:\n%s", out)
+		}
+		if !strings.Contains(string(out), "global\tmaintenance.auto=false") {
+			t.Errorf("git reads no helper config after Cleanup and Setup:\n%s", out)
+		}
+	})
+}

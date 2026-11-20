@@ -44,6 +44,7 @@ echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"r
 `
 
 func TestFileReadsANewItem(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, mode string) (r *Runner, root string) {
 		t.Helper()
 		root, dir := bugRepo(t)
@@ -51,10 +52,9 @@ func TestFileReadsANewItem(t *testing.T) {
 		if err := os.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_MODE", mode)
 		a := &adapter.Adapter{Forge: "none", Merge: "self"}
 		a.Defaults()
-		return &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+		return &Runner{Env: []string{"FAKE_MODE=" + mode}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
 			c := *a
 			return state.New(dir, &c, nil)
 		}}, root

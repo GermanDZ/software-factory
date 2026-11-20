@@ -1,0 +1,27 @@
+go vet ./...
+go test -count=1 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	10.838s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	70.612s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	83.055s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	76.140s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	71.133s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	70.053s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	35.938s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.306s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.225s
+ok  	github.com/GermanDZ/software-factory/internal/brief	8.377s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	75.368s
+?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	3.423s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	5.795s
+ok  	github.com/GermanDZ/software-factory/internal/items	2.811s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.271s
+ok  	github.com/GermanDZ/software-factory/internal/runner	81.020s
+ok  	github.com/GermanDZ/software-factory/internal/state	43.047s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.837s
+ok  	github.com/GermanDZ/software-factory/steps	0.407s
+ok  	github.com/GermanDZ/software-factory/tools/bench	26.666s
+ok  	github.com/GermanDZ/software-factory/tools/process	32.595s
+go build -o bin/factory ./cmd/factory

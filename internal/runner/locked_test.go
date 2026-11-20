@@ -29,20 +29,21 @@ func lockedRunner(t *testing.T) (r *Runner, root, out string) {
 	t.Helper()
 	root, dir := bugRepo(t)
 	out = t.TempDir()
-	t.Setenv("OUT", out)
 	fake := filepath.Join(root, "claude")
 	if err := os.WriteFile(fake, []byte(fakeLocked), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// the operator's credentials, in the environment the runner was given
+	genv := os.Environ()
 	for _, k := range credentialVars {
-		t.Setenv(k, "secret-"+k)
+		genv = append(genv, k+"=secret-"+k)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 	a.Defaults()
 	a.Judges = []string{"questions"}
 	a.Session.Retries = 0
 	a.Session.AllowedTools = []string{"Bash(git:*)", "Bash(gh:*)", "Bash(gh pr merge:*)"}
-	return &Runner{Root: dir, Claude: fake, AllowCommands: []string{"gh"}, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}, root, out
+	return &Runner{Environ: genv, Env: []string{"OUT=" + out}, Root: dir, Claude: fake, AllowCommands: []string{"gh"}, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}, root, out
 }
 
 func readOut(t *testing.T, p string) string {
@@ -77,6 +78,7 @@ func checkLocked(t *testing.T, out string) {
 }
 
 func TestASessionHoldsNoCredentials(t *testing.T) {
+	t.Parallel()
 	t.Run("T-041 AC-1: factory step and factory run start a session with git push and gh denied and no forge or SSH credential in its environment, though the adapter allows Bash(git:*) and the operator passes --allow-cmd gh", func(t *testing.T) {
 		r, _, out := lockedRunner(t)
 		if _, err := r.Step("BUG-1", "build"); err != nil {
@@ -101,10 +103,9 @@ func TestASessionHoldsNoCredentials(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-2: under factory step and factory run the session's pushes exit non-zero and leave every ref on origin as it was; its commit succeeds", func(t *testing.T) {
-		stepOverride = func(st *steps.Step) { st.After = nil }
-		t.Cleanup(func() { stepOverride = nil })
 		for _, how := range []string{"step", "run"} {
 			r, root, out := lockedRunner(t)
+			r.stepOverride = func(st *steps.Step) { st.After = nil }
 			// Claim first, so the refs read before are the ones the session faces.
 			e, _ := r.Engine()
 			if err := runClaim(e); err != nil {

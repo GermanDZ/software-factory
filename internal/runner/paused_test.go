@@ -15,6 +15,7 @@ import (
 )
 
 func TestFactoryRunReadsThePause(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (r *Runner, out *bytes.Buffer, other string) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")

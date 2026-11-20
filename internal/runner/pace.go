@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -115,11 +115,13 @@ func Spent(entries []Entry, now time.Time, span time.Duration) float64 {
 }
 
 // BudgetFor is the adapter's budget with the environment over it, as
-// factory run paces by it.
-func BudgetFor(a *adapter.Adapter) adapter.Budget { return budgetFor(a) }
+// factory run paces by it, with the process's environment (the dashboard's).
+func BudgetFor(a *adapter.Adapter) adapter.Budget { return budgetFor(a, nil) }
 
 // ReadUsage runs the usage command and reads its blocks (D-058, D-061).
-func ReadUsage(ctx context.Context, command string) ([]Block, error) { return readUsage(ctx, command) }
+func ReadUsage(ctx context.Context, command string) ([]Block, error) {
+	return readUsage(ctx, nil, command)
+}
 
 // wait prints until when and why, sleeps until then and records the wait
 // line. Interrupted, it records the line too and returns the context's
@@ -163,15 +165,15 @@ func wallSleep(ctx context.Context, d time.Duration) error {
 
 // budgetFor is the adapter's budget with the environment's account limits
 // and usage command over it: they are the account's, not the repository's.
-func budgetFor(a *adapter.Adapter) adapter.Budget {
+func budgetFor(a *adapter.Adapter, env []string) adapter.Budget {
 	b := a.Budget
-	if v, err := strconv.ParseFloat(os.Getenv("FACTORY_BLOCK_USD"), 64); err == nil {
+	if v, err := strconv.ParseFloat(environ.Get(env, "FACTORY_BLOCK_USD"), 64); err == nil {
 		b.BlockUSD = v
 	}
-	if v, err := strconv.ParseFloat(os.Getenv("FACTORY_WEEKLY_USD"), 64); err == nil {
+	if v, err := strconv.ParseFloat(environ.Get(env, "FACTORY_WEEKLY_USD"), 64); err == nil {
 		b.WeeklyUSD = v
 	}
-	if c := os.Getenv("FACTORY_USAGE_COMMAND"); c != "" {
+	if c := environ.Get(env, "FACTORY_USAGE_COMMAND"); c != "" {
 		b.UsageCommand = c
 	}
 	if b.UsageCommand == "" {
@@ -403,10 +405,16 @@ type Block struct {
 
 // readUsage runs the usage command and reads its blocks. Its output must
 // be an object with a blocks array; other fields are ignored.
-func readUsage(ctx context.Context, command string) ([]Block, error) {
+func readUsage(ctx context.Context, env []string, command string) ([]Block, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	if env != nil {
+		// The given environment's PATH finds sh, as environ.Command does.
+		p, err := environ.LookPath(environ.Get(env, "PATH"), "sh")
+		cmd.Path, cmd.Err = p, err
+		cmd.Env = env
+	}
 	cmd.WaitDelay = 5 * time.Second // a grandchild holding stdout does not outlast the timeout
 	out, err := cmd.Output()
 	if err != nil {

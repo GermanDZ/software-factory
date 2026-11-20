@@ -1,0 +1,18 @@
+exit: 0
+--- stdout
+ID    STATE    NEXT     BRANCH            COST  DUE  DETAIL
+T-1   done                                -     -    
+T-2   done                                -     -    
+T-3   done                                -     -    
+T-4   done                                -     -    
+T-5   done                                -     -    
+T-6   done              chore/T-6-code    -     -    
+T-7   done              chore/T-7-code    -     -    
+T-8   done              chore/T-8-code    -     -    
+T-9   done              docs/T-9-revert   -     -    
+T-10  done              docs/T-10-revert  -     -    
+T-20  claimed  sf-plan  feat/T-20-edit    -     -    unnamed: AC-1
+T-21  claimed  sf-plan  feat/T-21-new     -     -    unnamed: AC-1
+T-23  claimed  sf-plan  feat/T-23-mend    -     -    unnamed: AC-1
+T-22  unready  owner    feat/T-22-break   -     -    work item does not parse: origin/feat/T-22-break:docs/work-items/T-22.md: yaml: line 2: did not find expected node content
+--- stderr

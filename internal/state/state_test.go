@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // repo builds a git repository with an "origin" remote, so the engine reads
@@ -23,10 +24,7 @@ func newRepo(t *testing.T) *repo {
 	t.Helper()
 	root := t.TempDir()
 	r := &repo{t: t, dir: filepath.Join(root, "work"), upstr: filepath.Join(root, "origin.git")}
-	r.run(root, "git", "init", "-q", "--bare", "-b", "main", r.upstr)
-	r.run(root, "git", "clone", "-q", r.upstr, r.dir)
-	r.git("config", "user.email", "t@example.com")
-	r.git("config", "user.name", "t")
+	gitfixture.Copy(t, root, "main", "origin.git", "work")
 	r.write("README.md", "x\n")
 	r.commit("init")
 	r.git("push", "-q", "origin", "main")
@@ -88,6 +86,7 @@ func (r *repo) state(e *Engine, id string) State {
 }
 
 func TestStates(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.write("docs/work-items/T-1.md", item("T-1", "done", "feature", "", "AC-1"))
 	r.write("docs/work-items/T-2.md", item("T-2", "pending", "feature", "T-1", "AC-1"))
@@ -227,6 +226,7 @@ func (r *repo) mergeToMain(branch string) {
 }
 
 func TestBranchChoice(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.write("docs/work-items/T-1.md", item("T-1", "done", "feature", "", "AC-1"))
 	r.commit("items")
@@ -372,6 +372,7 @@ const (
 )
 
 func TestQuestionsJudge(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *repo {
 		r := newRepo(t)
 		r.write("docs/work-items/T-7.md", item("T-7", "pending", "feature", "", "AC-1"))
@@ -508,6 +509,7 @@ func builtRepo(t *testing.T) *repo {
 }
 
 func TestTestsJudge(t *testing.T) {
+	t.Parallel()
 	// judge commits only the verdict file, as the judge step does.
 	judge := func(r *repo, body string) {
 		r.write(testsPath, body)
@@ -747,6 +749,7 @@ func TestTestsJudge(t *testing.T) {
 // branch's tree against its merge-base with the base, outside items_dir,
 // less the files it adds under the adapter's decisions directory.
 func TestWork(t *testing.T) {
+	t.Parallel()
 	// setup files T-7 on main and pushes a claim with a plan on
 	// feat/T-7-x; withQuestions picks the plan.
 	setup := func(t *testing.T, plan string) *repo {

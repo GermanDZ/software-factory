@@ -87,7 +87,7 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 		return tools.PushBranch(r.Root, base, branch, out)
 	}) == nil {
 		r.toolFunc(&entry, "open-pr", func(out io.Writer) error {
-			where, err := tools.OpenPRIfNone(r.Root, e.Adapter.Forge, base, branch)
+			where, err := tools.OpenPRIfNone(r.Root, r.Environ, e.Adapter.Forge, base, branch)
 			if err == nil {
 				fmt.Fprintf(out, "open-pr: %s\n", where)
 			}

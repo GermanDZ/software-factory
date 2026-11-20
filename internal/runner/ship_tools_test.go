@@ -38,16 +38,10 @@ echo '{"session_id":"","total_cost_usd":0.1,"num_turns":1,"is_error":false,"resu
 `
 
 func TestTheShipFinishesThroughAfterTools(t *testing.T) {
+	t.Parallel()
 	run := func(t *testing.T, gate string) (log, body string, e Entry, root string, dir string) {
 		t.Helper()
-		bin := t.TempDir()
-		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeShipForge), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		logFile := filepath.Join(bin, "gh.log")
-		t.Setenv("GH_LOG", logFile)
-		t.Setenv("GH_GATE", gate)
-		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		genv, logFile := ghEnv(t, fakeShipForge, "GH_GATE="+gate)
 		root, dir = mergeQueueRepo(t)
 		fake := filepath.Join(root, "claude")
 		if err := os.WriteFile(fake, []byte(fakeShipSession), 0o755); err != nil {
@@ -66,7 +60,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 			}
 			return nil, nil
 		}
-		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, lookup) }}
+		r := &Runner{Environ: genv, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, lookup) }}
 		if _, err := r.Step("BUG-1", "ship"); err != nil {
 			t.Fatal(err)
 		}

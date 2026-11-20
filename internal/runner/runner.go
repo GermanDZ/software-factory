@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -54,11 +56,24 @@ type Runner struct {
 	// Sleep waits d or until ctx ends, for factory run's waits (T-032);
 	// nil means wallSleep, which follows the wall clock.
 	Sleep func(ctx context.Context, d time.Duration) error
-}
+	// Env holds extra environment entries ("KEY=value") for the claude
+	// child alone, appended after the environment the runner inherited, so
+	// an entry overrides an inherited one of the same name. No other child
+	// sees them: the tools, the adopt flow's scripts, gh and git start as
+	// before. factory step and factory run leave it empty; tests pass their
+	// fakes' settings through it (T-060).
+	Env []string
+	// Environ is the environment the runner was given: every child's but
+	// git's, and the one its lookups (claude, gh, a tool on PATH) and its
+	// FACTORY_* limits read. factory's entry point passes its own (T-064);
+	// nil is the process's.
+	Environ []string
 
-// stepOverride, set only by tests, changes the step once it is resolved,
-// so a test lists tools on a real step without editing its file.
-var stepOverride func(*steps.Step)
+	// stepOverride, set only by tests, changes the step once it is
+	// resolved, so a test lists tools on a real step without editing its
+	// file. A field, not a package variable, so such tests run in parallel.
+	stepOverride func(*steps.Step)
+}
 
 // Session is what one claude -p call reported.
 //
@@ -275,8 +290,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		return nil, err
 	}
 	st := b.Step
-	if stepOverride != nil {
-		stepOverride(&st)
+	if r.stepOverride != nil {
+		r.stepOverride(&st)
 	}
 	from := b.State.State // the state before any tool ran (D-047 §4)
 	res := &Result{Item: id, Step: st.Step, From: from}
@@ -323,8 +338,8 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			return res, err
 		}
 		st = b.Step
-		if stepOverride != nil {
-			stepOverride(&st)
+		if r.stepOverride != nil {
+			r.stepOverride(&st)
 		}
 		// A tool that moved the item off the step's from states (a claim
 		// that found another clone's work) leaves no session owed: done at
@@ -358,6 +373,10 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	for attempt := 1; attempt <= e.Adapter.Session.Retries+1; attempt++ {
 		r.logf("%s: %s from %s, attempt %d, in %s", id, st.Skill, from, attempt, wt)
 		start := time.Now().Round(0)
+		// The reset of a 429 is read against the session's start on the
+		// runner's clock, so a test fixes it (BUG-017); the line keeps the
+		// real clock, which windows over the log read.
+		startNow := r.now()
 		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
 		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
@@ -383,7 +402,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			if errors.As(runErr, &apiErr) {
 				entry.APIStatus = apiErr.Status
 				if apiErr.Status == 429 && sess != nil {
-					if t, ok := parseReset(sess.Result, start); ok {
+					if t, ok := parseReset(sess.Result, startNow); ok {
 						apiErr.Reset, entry.Reset = t, &t
 					}
 				}
@@ -501,9 +520,11 @@ func notes(s state.State) string {
 // returned either way. A tool's output goes to the progress output, never
 // to factory step's stdout (D-047 §1).
 func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
-	out := r.Out
-	if out == nil {
-		out = io.Discard
+	var out io.Writer = io.Discard
+	if r.Out != nil {
+		// A tool's stdout and stderr are two writers over this one, and
+		// os/exec copies each in its own goroutine (BUG-018).
+		out = &lockedWriter{w: r.Out}
 	}
 	var runs []ToolRun
 	for _, name := range names {
@@ -514,11 +535,11 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 			if err != nil {
 				return fmt.Errorf("tool %s: %w", name, err)
 			}
-			reg := tools.New(e.Adapter, os.Getenv("PATH"), nil)
+			reg := tools.New(e.Adapter, environ.Get(r.Environ, "PATH"), nil)
 			if r.Tools != nil {
 				reg = r.Tools(e.Adapter)
 			}
-			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr)}
+			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ}
 			return tools.Run(reg, env, name, []string{id})
 		}()
 		var exit *exec.ExitError
@@ -539,6 +560,20 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 		r.logf("%s: tool %s ok", id, name)
 	}
 	return runs, nil
+}
+
+// lockedWriter lets a tool's stdout and stderr copy goroutines share the
+// progress output: one Write at a time, so neither interleaves inside the
+// other's chunk and an output not safe for concurrent use stays intact.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // tail keeps the last line a tool wrote to stderr, up to a bound.
@@ -662,7 +697,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			r.logf("no item needs a session")
 			break
 		}
-		b := budgetFor(e.Adapter)
+		b := budgetFor(e.Adapter, r.Environ)
 		if b.HourlyUSD > 0 || b.DailyUSD > 0 {
 			entries, err := r.readLog()
 			if err != nil {
@@ -680,7 +715,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 		}
 		if b.BlockUSD > 0 || b.WeeklyUSD > 0 {
-			blocks, err := readUsage(ctx, b.UsageCommand)
+			blocks, err := readUsage(ctx, r.Environ, b.UsageCommand)
 			switch {
 			case err != nil && ctx.Err() != nil:
 				return out, fmt.Errorf("interrupted while reading the account's usage: %w", ctx.Err())
@@ -1140,7 +1175,7 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
-	cmd := exec.Command(bin, args...)
+	cmd := environ.Command(r.Environ, bin, args...)
 	cmd.Dir = dir
 	if locked {
 		env, err := r.lockedEnv()
@@ -1148,6 +1183,9 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 			return nil, err
 		}
 		cmd.Env = env
+	}
+	if len(r.Env) > 0 {
+		cmd.Env = append(environ.Of(cmd.Env), r.Env...)
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
@@ -1243,7 +1281,7 @@ func (r *Runner) lockedEnv() ([]string, error) {
 	var env []string
 	theirs := map[string]string{}
 	n := 0
-	for _, kv := range os.Environ() {
+	for _, kv := range environ.Of(r.Environ) {
 		k, v, _ := strings.Cut(kv, "=")
 		switch {
 		case slices.Contains(credentialVars, k), k == "GIT_TERMINAL_PROMPT", k == "GH_CONFIG_DIR":
@@ -1425,7 +1463,7 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 	if is == nil {
 		return false, nil, nil
 	}
-	if b := budgetFor(e.Adapter); b.HourlyUSD > 0 || b.DailyUSD > 0 {
+	if b := budgetFor(e.Adapter, r.Environ); b.HourlyUSD > 0 || b.DailyUSD > 0 {
 		entries, err := r.readLog()
 		if err != nil {
 			return false, nil, err

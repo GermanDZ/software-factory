@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,7 +152,7 @@ func (r *Runner) adoptRefusal(def string, offline bool) error {
 
 // openAdoptPR is the URL of the open pull request from AdoptBranch, or "".
 func (r *Runner) openAdoptPR() (string, error) {
-	cmd := exec.Command("gh", "pr", "list", "--head", AdoptBranch, "--state", "open", "--json", "url")
+	cmd := environ.Command(r.Environ, "gh", "pr", "list", "--head", AdoptBranch, "--state", "open", "--json", "url")
 	cmd.Dir = r.Root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -264,7 +265,7 @@ func (r *Runner) adoptGate(ref string, a *adapter.Adapter) error {
 	for _, name := range []string{"worktree", "gate"} {
 		line := strings.ReplaceAll(a.Commands[name], "{source}", `"$FACTORY_SOURCE"`)
 		r.logf("adopt: %s: %s", name, line)
-		if out, err := shellIn(dir, line, "FACTORY_SOURCE="+src); err != nil {
+		if out, err := shellIn(r.Environ, dir, line, "FACTORY_SOURCE="+src); err != nil {
 			return fmt.Errorf("commands.%s (%s): %v\n%s", name, line, err, lastLines(out, adoptTail))
 		}
 	}
@@ -274,13 +275,13 @@ func (r *Runner) adoptGate(ref string, a *adapter.Adapter) error {
 // shellIn runs line with /bin/sh -c in dir, with the operator's environment
 // cut to PATH's absolute entries (as a tool's, tools.childEnv) plus extra,
 // and returns its combined output.
-func shellIn(dir, line string, extra ...string) (string, error) {
+func shellIn(given []string, dir, line string, extra ...string) (string, error) {
 	var buf bytes.Buffer
 	cmd := exec.Command("/bin/sh", "-c", line)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &buf, &buf
 	cmd.WaitDelay = adoptGateDelay
 	var env []string
-	for _, kv := range os.Environ() {
+	for _, kv := range environ.Of(given) {
 		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
 			var keep []string
 			for _, d := range filepath.SplitList(p) {

@@ -325,6 +325,7 @@ func copyTree(t *testing.T, dst, rel string) {
 }
 
 func TestScenarios(t *testing.T) {
+	t.Parallel()
 	t.Run("T-030 AC-1: two branches that each add their item's scenario merge into the base one after the other with no conflict", func(t *testing.T) {
 		readme := readDoc(t, "docs/architecture/README.md")
 		if !strings.Contains(readme, "`docs/architecture/scenarios/<ID>.md`") {

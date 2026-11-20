@@ -1,0 +1,958 @@
+// Command factory is the software factory's engine: it derives where work
+// items stand, briefs sessions, and runs them one step at a time (D-001, D-003).
+//
+//	factory [--repo DIR] [--config FILE] [--offline] [--fetch] [--json] status [--all]
+//	factory ... state <ID>
+//	factory ... next
+//	factory ... brief <ID> [--step plan|build|ship]
+//	factory ... step <ID> [--step S]     run one step as a claude -p session
+//	factory ... run [--max N] [--budget USD]
+//	factory ... inception <stakeholder-brief.md>
+//	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
+//	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025)
+//	factory ... tools [--json]           list the tools, where each comes from, what it hides
+//	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
+//	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
+//	factory ... new item|plan|decision <ID> [<title>]   write one from its template into this checkout
+//	factory version
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/dashboard"
+	"github.com/GermanDZ/software-factory/internal/environ"
+	"github.com/GermanDZ/software-factory/internal/outcome"
+	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
+)
+
+// Run is the factory command: main's whole logic, given its arguments
+// (without the program's name), the directory relative paths resolve
+// against ("": the process's own, as main passes), its environment, stdin, stdout and stderr, and returning the
+// exit status main exits with (T-064). It reads no process-wide state:
+// cmd/factory's tests call it in-process, many at once (factorytest). ctx
+// ends the long-running commands (run, dashboard) when it is cancelled.
+func Run(ctx context.Context, args []string, dir string, env []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if stdin == nil {
+		stdin = strings.NewReader("")
+	}
+	p := &proc{ctx: ctx, dir: dir, env: env, stdin: stdin, stdout: stdout, stderr: stderr}
+	if err := p.run(args); err != nil && !errors.Is(err, errHelp) {
+		fmt.Fprintln(stderr, "factory:", err)
+		return 1
+	}
+	return 0
+}
+
+// proc is what one Run was given; every function that prints, reads the
+// environment or starts a process is its method.
+type proc struct {
+	ctx            context.Context
+	dir            string
+	env            []string
+	stdin          io.Reader
+	stdout, stderr io.Writer
+}
+
+func (p *proc) getenv(key string) string { return environ.Get(p.env, key) }
+
+// abs is path resolved against the directory Run was given, never the
+// process's working directory. A dir of "" is the process's own (main's):
+// the path stays as given, so the binary prints what it always printed.
+func (p *proc) abs(path string) string {
+	if p.dir == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(p.dir, path)
+}
+
+// absolute is abs made absolute even for main's "" (against the process's
+// own directory, as filepath.Abs did here before T-064), for a path handed
+// to a child that runs elsewhere: a worktree's root, the plugin's.
+func (p *proc) absolute(path string) (string, error) {
+	return filepath.Abs(p.abs(path))
+}
+
+// Commands are factory's own; they win over any tool of the same name
+// (D-012), which factory tools lists as shadowed.
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox"}
+
+func (p *proc) run(args []string) error {
+	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
+	repo := fs.String("repo", ".", "the repository to read")
+	config := fs.String("config", "", "the adapter (default <repo>/"+adapter.DefaultPath+")")
+	offline := fs.Bool("offline", false, "don't ask GitHub for pull requests")
+	fetch := fs.Bool("fetch", false, "git fetch before reading")
+	asJSON := fs.Bool("json", false, "print JSON")
+	var allowCmds multi
+	fs.Var(&allowCmds, "allow-cmd", "a command adapters may allow beyond the safe list (repeatable; operator only)")
+	if err := p.parseFlags(fs, args); err != nil {
+		return err
+	}
+	rest := fs.Args()
+	// Relative paths are the caller's directory's, never the process's.
+	*repo = p.abs(*repo)
+	if *config != "" {
+		*config = p.abs(*config)
+	}
+	if len(rest) == 0 {
+		return errors.New(Usages["factory"])
+	}
+	if len(rest) == 2 && isHelp(rest[1]) {
+		// A command's only argument asking for help prints its usage and
+		// does nothing else: no adapter, no engine, no plugin, no session
+		// (BUG-014). Any other text, dashes or not, is the command's.
+		if u, ok := Usages[rest[0]]; ok && slices.Contains(Commands, rest[0]) {
+			fmt.Fprintln(p.stdout, u)
+			return nil
+		}
+	}
+	if rest[0] == "version" {
+		fmt.Fprintln(p.stdout, versionString())
+		return nil
+	}
+	// The plugin is looked up only by the commands that start sessions
+	// (withPlugin), so the read-only ones work without one.
+	r := &runner.Runner{Root: *repo, Out: p.stderr, AllowCommands: allowCmds, Environ: p.env}
+	// A step's before: and after: tools resolve as factory <tool> <ID>
+	// does, factory's own commands shadowing them (D-047 §1).
+	r.Tools = func(a *adapter.Adapter) *tools.Registry { return tools.New(a, p.getenv("PATH"), Commands) }
+	if rest[0] == "inception" {
+		if len(rest) != 2 {
+			return errors.New(Usages["inception"])
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		return r.Inception(p.abs(rest[1]))
+	}
+	if rest[0] == "adopt" {
+		return p.adoptCmd(r, rest[1:], *offline)
+	}
+	// status --base reads the adapter and the items at a ref the operator
+	// names, so its flags are read before the adapter is (T-036, D-080 §6).
+	var statusAll bool
+	var statusBase string
+	if rest[0] == "status" {
+		stf := flag.NewFlagSet("status", flag.ContinueOnError)
+		stf.BoolVar(&statusAll, "all", false, "every item, not only those in flight")
+		stf.StringVar(&statusBase, "base", "", "read the adapter and the items at this remote-tracking ref; lists every item")
+		if err := p.parseFlags(stf, rest[1:]); err != nil {
+			return err
+		}
+		if stf.NArg() != 0 {
+			return errors.New(Usages["status"])
+		}
+		if statusBase != "" && *config != "" {
+			return errors.New("status --base reads the adapter at the ref; --config cannot go with it\n" + Usages["status"])
+		}
+	}
+	var lo logOpts
+	if rest[0] == "log" {
+		var err error
+		if lo, err = p.parseLog(*asJSON, rest[1:]); err != nil {
+			return err
+		}
+		// Plain log reads no adapter and no engine (D-013 §3); --outcomes
+		// reads both, and the forge, below (D-025).
+		if !lo.outcomes {
+			return p.logCmd(r, lo)
+		}
+	}
+	// Fetch first, so the adapter and a --base ref are read as origin has them.
+	if *fetch {
+		cmd := environ.Command(p.env, "git", "fetch", "--quiet", "--prune", "origin")
+		cmd.Dir, cmd.Stderr = *repo, p.stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("git fetch: %w", err)
+		}
+	}
+	var a *adapter.Adapter
+	var err error
+	if statusBase != "" {
+		a, err = adapter.AtRef(*repo, statusBase)
+	} else {
+		a, err = p.loadAdapter(*repo, *config)
+	}
+	if err != nil {
+		return err
+	}
+	if rest[0] == "tools" {
+		// Needs only the adapter, not the engine, and writes nothing.
+		tf := flag.NewFlagSet("tools", flag.ContinueOnError)
+		j := tf.Bool("json", false, "print JSON")
+		if err := p.parseFlags(tf, rest[1:]); err != nil {
+			return err
+		}
+		if tf.NArg() != 0 {
+			return errors.New(Usages["tools"])
+		}
+		return p.printTools(*asJSON || *j, tools.New(a, p.getenv("PATH"), Commands).List())
+	}
+	e, err := p.newEngine(*repo, a, *offline)
+	if err != nil {
+		return err
+	}
+	// Its git cat-file ends with the command, not 2 s later: in-process,
+	// no exit ends it (T-064).
+	defer e.Close()
+
+	r.Engine = func() (*state.Engine, error) {
+		a, err := p.loadAdapter(*repo, *config)
+		if err != nil {
+			return nil, err
+		}
+		return p.newEngine(*repo, a, *offline)
+	}
+
+	switch rest[0] {
+	case "log":
+		return p.outcomesCmd(e, p.outcomeForge(a, *repo, *offline), lo.json)
+	case "retro":
+		if len(rest) != 1 {
+			return errors.New(Usages["retro"])
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		rep, err := p.retroReports(r, e, p.outcomeForge(a, *repo, *offline))
+		if err != nil {
+			return err
+		}
+		path, err := r.Retro(rep)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(p.stdout, path)
+		return nil
+	case "step":
+		sf := flag.NewFlagSet("step", flag.ContinueOnError)
+		step := sf.String("step", "", "the step to run (default: the item's next)")
+		if len(rest) < 2 {
+			return errors.New(Usages["step"])
+		}
+		if err := p.parseFlags(sf, rest[2:]); err != nil {
+			return err
+		}
+		if sf.NArg() != 0 {
+			return errors.New(Usages["step"])
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		res, err := r.Step(rest[1], *step)
+		if res != nil {
+			// A step that failed once it started (a before tool, D-047
+			// §2, or the read after a paid session) still shows its row,
+			// then the error.
+			if rerr := p.report([]runner.Result{*res}); err == nil {
+				err = rerr
+			}
+		}
+		return err
+	case "file":
+		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" {
+			return errors.New(Usages["file"])
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		id, err := r.File(rest[1])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(p.stdout, id)
+		return nil
+	case "inbox":
+		inf := flag.NewFlagSet("inbox", flag.ContinueOnError)
+		max := inf.Int("max", 10, "the most issues to file")
+		if err := p.parseFlags(inf, rest[1:]); err != nil {
+			return err
+		}
+		if inf.NArg() != 0 {
+			return errors.New(Usages["inbox"])
+		}
+		if off := e.Adapter.InboxOff(); off != "" {
+			fmt.Fprintf(p.stdout, "inbox: off (%s)\n", off)
+			return nil
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		lines, err := r.Inbox(*max)
+		if err != nil {
+			return err
+		}
+		stuck := 0
+		for _, l := range lines {
+			fmt.Fprintln(p.stdout, l)
+			if l.Stuck() {
+				stuck++
+			}
+		}
+		if stuck > 0 {
+			return fmt.Errorf("inbox: %d issue(s) stuck", stuck)
+		}
+		return nil
+	case "dashboard":
+		df := flag.NewFlagSet("dashboard", flag.ContinueOnError)
+		port := df.Int("port", 7733, "the port on 127.0.0.1 (0 picks a free one)")
+		if err := p.parseFlags(df, rest[1:]); err != nil {
+			return err
+		}
+		if df.NArg() != 0 {
+			return errors.New(Usages["dashboard"])
+		}
+		if err := p.withPlugin(r); err != nil { // only a new request starts a session
+			fmt.Fprintf(p.stderr, "factory: %v; a new request from the page will fail\n", err)
+		}
+		ctx, stop := signal.NotifyContext(p.ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		d := &dashboard.Server{Engine: r.Engine, Runner: r, Fetch: func() error {
+			cmd := environ.Command(p.env, "git", "fetch", "--quiet", "--prune", "origin")
+			cmd.Dir = *repo
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}}
+		return d.Serve(ctx, *port, p.stderr)
+	case "run":
+		rf := flag.NewFlagSet("run", flag.ContinueOnError)
+		max := rf.Int("max", 20, "the most steps to run")
+		budget := rf.Float64("budget", 0, "stop once this many USD are spent (0: no limit)")
+		if err := p.parseFlags(rf, rest[1:]); err != nil {
+			return err
+		}
+		if rf.NArg() != 0 {
+			return errors.New(Usages["run"])
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		// Ctrl-C or a kill ends the run before any further session: during
+		// a wait at once, during a session once it ends (T-032).
+		ctx, stop := signal.NotifyContext(p.ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		res, err := r.Run(ctx, *max, *budget)
+		if rerr := p.report(res); err == nil {
+			err = rerr
+		}
+		return err
+	case "state":
+		if len(rest) != 2 {
+			return errors.New(Usages["state"])
+		}
+		s, err := e.Of(rest[1])
+		if err != nil {
+			return err
+		}
+		return p.print(*asJSON, e.Adapter.Base, []state.State{s}, nil)
+	case "status":
+		// Ready and blocked items are the roadmap's business; status shows
+		// what is in flight, and what waits on the owner (an item that does
+		// not parse among them), unless --all.
+		// --base lists every item: nothing on an unmerged adopt branch has
+		// a branch of its own yet (D-080 §6).
+		all := statusAll || statusBase != ""
+		list, err := e.All(all)
+		if err != nil {
+			return err
+		}
+		open := list // the queue is every open item, whatever the filter shows
+		if !all {
+			open = nil
+		}
+		est, err := p.estimates(r, e, open)
+		if err != nil {
+			return err
+		}
+		if !all {
+			kept := list[:0]
+			for _, s := range list {
+				// Decisions are rows too (T-031): owed, judged or a person's.
+				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner, state.Try}, s.State) {
+					kept = append(kept, s)
+				}
+			}
+			list = kept
+		}
+		return p.print(*asJSON, e.Adapter.Base, list, est)
+	case "brief":
+		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
+		step := bf.String("step", "", "the step to brief (default: the item's next)")
+		if len(rest) < 2 {
+			return errors.New(Usages["brief"])
+		}
+		if err := p.parseFlags(bf, rest[2:]); err != nil {
+			return err
+		}
+		b, err := brief.Build(e, rest[1], *step)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			enc := json.NewEncoder(p.stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(map[string]any{
+				"id": rest[1], "step": b.Step.Step, "skill": b.Step.Skill,
+				"model": b.Step.Model, "effort": b.Step.Effort,
+				"from": b.Step.From, "to": b.Step.To,
+				"state": b.State, "brief": b.Text,
+				"bytes": len(b.Text), "parts": b.Parts, "read_first": b.ReadFirst,
+				// The reviewers' words, apart from the engine's notes (T-040).
+				"threads": b.State.Threads,
+			})
+		}
+		fmt.Fprint(p.stdout, b.Text)
+		return nil
+	case "next":
+		if len(rest) != 1 {
+			return errors.New(Usages["next"])
+		}
+		s, err := e.NextReady()
+		if err != nil {
+			return err
+		}
+		if s == nil {
+			return fmt.Errorf("no item or decision is ready")
+		}
+		if *asJSON {
+			return p.print(true, e.Adapter.Base, []state.State{*s}, nil)
+		}
+		fmt.Fprintln(p.stdout, s.ID) // bare, for $(factory next)
+		return nil
+	}
+	// Any other name is a tool's (D-012); factory's own commands win above.
+	reg := tools.New(a, p.getenv("PATH"), Commands)
+	// tools.Run checks the arguments against what the tool takes
+	// (tools.ArgsOf) and prints its usage on a wrong count.
+	if _, ok := reg.Get(rest[0]); ok {
+		return tools.Run(reg, tools.Env{Engine: e, Stdout: p.stdout, Stderr: p.stderr, Environ: p.env}, rest[0], rest[1:])
+	}
+	return fmt.Errorf("unknown command %q", rest[0])
+}
+
+// Usages are factory's own commands' usage lines, printed on stdout when a
+// command's only argument is a help flag (exit 0) and as the error of a
+// wrong call (stderr, exit 1). version takes no arguments and has none.
+var Usages = map[string]string{
+	"factory":   "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
+	"status":    "usage: factory status [--all] [--base <origin/branch>]",
+	"state":     "usage: factory state <ID>",
+	"next":      "usage: factory next",
+	"brief":     "usage: factory brief <ID> [--step S]",
+	"step":      "usage: factory step <ID> [--step S]",
+	"run":       "usage: factory run [--max N] [--budget USD]",
+	"inception": "usage: factory inception <stakeholder-brief.md>",
+	"adopt":     "usage: factory adopt [--brief] <path to a local clone> (with --offline for a repository not on GitHub)",
+	"file":      `usage: factory file "<the idea, bug or chore in a sentence or two>"`,
+	"retro":     "usage: factory retro",
+	"log":       "usage: factory log [--raw] [--json] | log --outcomes [--json]",
+	"tools":     "usage: factory tools [--json]",
+	"dashboard": "usage: factory dashboard [--port N]",
+	"inbox":     "usage: factory inbox [--max N]",
+}
+
+// errHelp is returned once a usage asked for has been printed: main exits 0.
+var errHelp = errors.New("help printed")
+
+// parseFlags parses a command's flags quietly. A help flag anywhere among
+// them prints the command's usage on stdout and returns errHelp (exit 0); a
+// wrong flag is an error carrying the usage, for stderr (BUG-014).
+func (p *proc) parseFlags(fs *flag.FlagSet, args []string) error {
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		fmt.Fprintln(p.stdout, Usages[fs.Name()])
+		return errHelp
+	case err != nil:
+		return fmt.Errorf("%w\n%s", err, Usages[fs.Name()])
+	}
+	return nil
+}
+
+// isHelp: only an argument that is exactly -h, -help or --help asks for
+// help; "--help me find tea" is a sentence (BUG-014).
+func isHelp(arg string) bool { return arg == "-h" || arg == "-help" || arg == "--help" }
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+// loadAdapter: the --config file, else the adapter as the remote holds it
+// (adapter.FromBase: origin's default branch, then the base it names), so
+// an item that changes it takes effect when it merges, else the file in the
+// checkout. The checkout never chooses where the adapter is read from.
+func (p *proc) loadAdapter(repo, config string) (*adapter.Adapter, error) {
+	if config != "" {
+		return adapter.Load(config)
+	}
+	a, err := adapter.FromBase(repo)
+	if errors.Is(err, adapter.ErrNone) {
+		return adapter.Resolve(repo, "")
+	}
+	return a, err
+}
+
+// withPlugin gives the runner the plugin every session loads, or fails
+// before any worktree is made or session started (pluginDir, D-014).
+func (p *proc) withPlugin(r *runner.Runner) error {
+	d, err := p.pluginDir()
+	if err != nil {
+		return err
+	}
+	r.PluginDir = d
+	fmt.Fprintf(p.stderr, "factory: plugin %s\n", d)
+	return nil
+}
+
+func (p *proc) report(list []runner.Result) error {
+	w := tabwriter.NewWriter(p.stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tSTEP\tFROM\tTO\tRESULT\tATTEMPTS\tCOST")
+	total := 0.0
+	for _, r := range list {
+		out := "stuck"
+		switch {
+		case r.SentBack:
+			out = "sent back"
+		case r.Advanced:
+			out = "advanced"
+		}
+		total += r.CostUSD
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t$%.2f\n", r.Item, r.Step, r.From, r.To, out, r.Attempts, r.CostUSD)
+	}
+	fmt.Fprintf(w, "\t\t\t\t\ttotal\t$%.2f\n", total)
+	return w.Flush()
+}
+
+// logOpts are log's flags. asJSON is the global --json, parsed before the
+// command; log's own --json is the same flag.
+type logOpts struct{ raw, json, outcomes bool }
+
+func (p *proc) parseLog(asJSON bool, args []string) (logOpts, error) {
+	usage := Usages["log"]
+	o := logOpts{json: asJSON}
+	lf := flag.NewFlagSet("log", flag.ContinueOnError)
+	lf.BoolVar(&o.raw, "raw", false, "print the run log's JSON lines unchanged")
+	lf.BoolVar(&o.json, "json", asJSON, "print the rows as a JSON array")
+	lf.BoolVar(&o.outcomes, "outcomes", false, "each done item's pull request and the fixes after its merge")
+	if err := p.parseFlags(lf, args); err != nil {
+		return o, err
+	}
+	if lf.NArg() > 0 || (o.raw && o.json) || (o.outcomes && o.raw) {
+		return o, errors.New(usage)
+	}
+	return o, nil
+}
+
+// logCmd prints the run log report (D-013).
+func (p *proc) logCmd(r *runner.Runner, o logOpts) error {
+	if o.raw {
+		in, _, closeLog, err := openLog(r)
+		if err != nil {
+			return err
+		}
+		defer closeLog()
+		_, err = io.Copy(p.stdout, in)
+		return err
+	}
+	rows, waited, err := p.logRows(r)
+	if err != nil {
+		return err
+	}
+	if o.json {
+		enc := json.NewEncoder(p.stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rows)
+	}
+	return p.logReport(p.stdout, rows, waited)
+}
+
+// openLog opens the run log; a clone that has run no session has no log,
+// which reads as an empty one.
+func openLog(r *runner.Runner) (in io.Reader, path string, closeLog func(), err error) {
+	p, err := r.LogPath()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	f, err := os.Open(p)
+	switch {
+	case err == nil:
+		return f, p, func() { f.Close() }, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return strings.NewReader(""), p, func() {}, nil
+	}
+	return nil, "", nil, err
+}
+
+// logRows reads the run log into the report's rows, one per item, noting
+// on stderr the lines it could not read.
+// The wait lines factory run wrote form no row; their time is waited.
+func (p *proc) logRows(r *runner.Runner) ([]runner.Row, runner.WaitTotals, error) {
+	in, lp, closeLog, err := openLog(r)
+	if err != nil {
+		return nil, runner.WaitTotals{}, err
+	}
+	defer closeLog()
+	entries, skipped, err := runner.ReadLog(in)
+	if err != nil {
+		return nil, runner.WaitTotals{}, err
+	}
+	if skipped > 0 {
+		fmt.Fprintf(p.stderr, "factory: skipped %d unreadable lines in %s\n", skipped, lp)
+	}
+	return runner.Report(entries), runner.Waited(entries), nil
+}
+
+// logReport prints the run log report's table to out, as factory log does.
+// Under the table, the time factory run waited, apart from the sessions'
+// seconds, when it waited at all (T-032, D-060).
+func (p *proc) logReport(out io.Writer, rows []runner.Row, waited runner.WaitTotals) error {
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ITEM\tSTEPS\tFIRST\tRETRIES\tREFUSED\tCOST\tIN\tCACHED\tOUT\tSECONDS\tCYCLE")
+	partial := false
+	for _, r := range rows {
+		cycle := "-"
+		if r.CycleSeconds != nil {
+			cycle = time.Duration(*r.CycleSeconds * float64(time.Second)).Round(time.Minute).String()
+		}
+		partial = partial || (r.Tokens != nil && r.Untokened > 0)
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t$%.2f\t%s\t%.0f\t%s\n", r.Item, r.Steps, r.First, r.Retries, r.Refused, r.CostUSD, tokenCols(r), r.Seconds, cycle)
+	}
+	t := runner.Totals(rows)
+	fmt.Fprintf(w, "%s\t%d\t%d/%d\t%d\t%d\t$%.2f\t%s\t%.0f\t\n", t.Item, t.Steps, t.First, t.Steps, t.Retries, t.Refused, t.CostUSD, tokenCols(t), t.Seconds)
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if partial {
+		fmt.Fprintln(out, "* the sum leaves out sessions logged before tokens were recorded, or that reported none")
+	}
+	if waited.Waits > 0 {
+		d := func(s float64) string { return time.Duration(s * float64(time.Second)).Round(time.Second).String() }
+		paused := ""
+		if p := waited.ByReason[runner.WaitPaused]; p > 0 { // only a paused run says it (T-033)
+			paused = ", paused " + d(p)
+		}
+		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s%s)\n", d(waited.Seconds),
+			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]), paused)
+	}
+	return nil
+}
+
+// tokenCols is a row's IN (input and cache creation: what the model read
+// uncached), CACHED and OUT, in thousands; dashes when no entry has tokens
+// and a trailing * when some do not (D-026 §4).
+func tokenCols(r runner.Row) string {
+	if r.Tokens == nil {
+		return "-\t-\t-"
+	}
+	mark := ""
+	if r.Untokened > 0 {
+		mark = "*"
+	}
+	k := func(n int64) string { return fmt.Sprintf("%.1fk%s", float64(n)/1000, mark) }
+	return k(r.Tokens.Input+r.Tokens.CacheCreation) + "\t" + k(r.Tokens.CacheRead) + "\t" + k(r.Tokens.Output)
+}
+
+// outcomesCmd prints each done item's pull request and the fixes after its
+// merge (D-025). A forge that fails is a note and dashes, never an error:
+// the half read from git is still worth printing.
+func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
+	rows, err := p.outcomeRows(e, forge, p.stderr)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		enc := json.NewEncoder(p.stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(struct {
+			Rows   []outcome.Row  `json:"rows"`
+			Totals outcome.Totals `json:"totals"`
+			Note   string         `json:"note"`
+		}{rows, outcome.Sum(rows), outcome.Note})
+	}
+	return p.outcomesReport(p.stdout, rows)
+}
+
+// outcomeRows reads every done item's outcome, with the forge's merged pull
+// requests when there is a forge; a forge that fails is a line on note.
+func (p *proc) outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer) ([]outcome.Row, error) {
+	var merged []outcome.PR
+	if forge != nil {
+		prs, err := forge()
+		if err != nil {
+			fmt.Fprintf(note, "factory: pull requests not read: %v\n", err)
+		}
+		merged = prs
+	}
+	return outcome.Rows(e, merged)
+}
+
+// outcomesReport prints the outcomes table and its totals to out, as
+// factory log --outcomes does.
+func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row) error {
+	totals := outcome.Sum(rows)
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
+	for _, r := range rows {
+		pr, hours, after, tests, rw := "-", "-", "-", "-", "-"
+		if r.TestsPassed {
+			tests = "pass"
+		}
+		if r.PR != nil {
+			pr = fmt.Sprintf("#%d", *r.PR)
+		}
+		if r.Hours != nil {
+			hours = fmt.Sprintf("%.1f", *r.Hours)
+		}
+		if r.After != nil {
+			after = fmt.Sprintf("%d", *r.After)
+		}
+		if len(r.Reworked) > 0 {
+			f := r.Reworked[0]
+			rw = f.SHA[:7] + " " + f.Subject
+			if n := len(r.Reworked) - 1; n > 0 {
+				rw += fmt.Sprintf(" (+%d more)", n)
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, tests, rw)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	mao := "-"
+	if totals.MergedAsOpened != nil {
+		mao = splitLine(*totals.MergedAsOpened)
+	}
+	fmt.Fprintln(out, "merged as opened  "+mao)
+	fmt.Fprintln(out, "reworked  "+splitLine(totals.Reworked))
+	fmt.Fprintln(out, outcome.Note)
+	return nil
+}
+
+// splitLine is "n/m  (tests passed n/m, not passed n/m)".
+func splitLine(s outcome.Split) string {
+	c := func(c outcome.Count) string { return fmt.Sprintf("%d/%d", c.N, c.Of) }
+	return fmt.Sprintf("%s  (tests passed %s, not passed %s)", c(s.All), c(s.TestsPassed), c(s.NotPassed))
+}
+
+func (p *proc) printTools(asJSON bool, list []tools.Listed) error {
+	if asJSON {
+		enc := json.NewEncoder(p.stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(list)
+	}
+	w := tabwriter.NewWriter(p.stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tSOURCE\tRUNS\tNOTE")
+	for _, l := range list {
+		runs := l.Runs
+		if runs == "" {
+			runs = "-"
+		}
+		var note []string
+		if len(l.Overrides) > 0 {
+			hid := make([]string, len(l.Overrides))
+			for i, s := range l.Overrides {
+				hid[i] = string(s)
+			}
+			note = append(note, "overrides "+strings.Join(hid, ", "))
+		}
+		if l.ShadowedBy != "" {
+			note = append(note, "shadowed by "+l.ShadowedBy+", never runs")
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", l.Name, l.Source, runs, strings.Join(note, "; "))
+	}
+	return w.Flush()
+}
+
+// estimates are status's estimated cost and due date per open item, from
+// this clone's run log, the queue's order and the adapter's budgets
+// (T-032, D-062); an empty map with no run log, so every one reads "-".
+// The run log is read, never written, and no state is derived from it.
+// open is every open item, or nil to read them.
+func (p *proc) estimates(r *runner.Runner, e *state.Engine, open []state.State) (map[string]*runner.ItemEstimate, error) {
+	entries, err := r.ReadLogFile()
+	if err != nil {
+		return map[string]*runner.ItemEstimate{}, err
+	}
+	return runner.StatusEstimates(entries, e, open, time.Now())
+}
+
+// print prints the states, as a table or JSON. est, when not nil, adds
+// each row's estimate: COST and DUE columns, and an estimate in --json
+// (status, T-032).
+func (p *proc) print(asJSON bool, base string, list []state.State, est map[string]*runner.ItemEstimate) error {
+	if asJSON {
+		enc := json.NewEncoder(p.stdout)
+		enc.SetIndent("", "  ")
+		if est != nil && len(list) > 0 {
+			rows := make([]runner.StatusRow, len(list))
+			for i, s := range list {
+				rows[i] = runner.StatusRow{State: s, Estimate: est[s.ID]}
+			}
+			if len(rows) == 1 {
+				return enc.Encode(rows[0])
+			}
+			return enc.Encode(rows)
+		}
+		if len(list) == 1 {
+			return enc.Encode(list[0])
+		}
+		return enc.Encode(list)
+	}
+	w := tabwriter.NewWriter(p.stdout, 0, 4, 2, ' ', 0)
+	if est != nil {
+		fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tCOST\tDUE\tDETAIL")
+	} else {
+		fmt.Fprintln(w, "ID\tSTATE\tNEXT\tBRANCH\tDETAIL")
+	}
+	for _, s := range list {
+		cols := ""
+		var detail []string
+		if est != nil {
+			cols = "-\t-\t"
+			if x := est[s.ID]; x != nil {
+				cols = fmt.Sprintf("$%.2f\t%s\t", x.CostUSD, x.Due.Local().Format("2006-01-02T15:04"))
+				if len(x.AllKinds) > 0 {
+					detail = append(detail, "estimate from all kinds: "+strings.Join(x.AllKinds, ","))
+				}
+			}
+		}
+		if s.Criterion != "" {
+			detail = append(detail, "try: "+s.Criterion)
+		}
+		if len(s.Missing) > 0 {
+			detail = append(detail, "unnamed: "+strings.Join(s.Missing, ","))
+		}
+		if len(s.Waiting) > 0 {
+			detail = append(detail, "waits on: "+strings.Join(s.Waiting, ","))
+		}
+		if s.PR != "" {
+			detail = append(detail, s.PR)
+		}
+		if s.GateBehind > 0 {
+			unit := "commits"
+			if s.GateBehind == 1 {
+				unit = "commit"
+			}
+			detail = append(detail, fmt.Sprintf("gate ran %d %s behind %s", s.GateBehind, unit, adapter.Short(base)))
+		}
+		detail = append(detail, s.Notes...)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s%s\n", s.ID, s.State, s.Next, s.Branch, cols, strings.Join(detail, "; "))
+	}
+	return w.Flush()
+}
+
+// newEngine reads the repository with the forge's lookups: the pull
+// request of each branch unless offline, whatever forge says, and the
+// review threads of an open one only online with forge github (T-023).
+func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool) (*state.Engine, error) {
+	var lookup state.PRLookup
+	if !offline {
+		lookup = state.GitHubPR(repo, p.env)
+	}
+	e, err := state.New(repo, a, lookup)
+	if err != nil {
+		return nil, err
+	}
+	if !offline && a.Forge == "github" {
+		e.LookupThreads = state.GitHubThreads(repo, p.env)
+	}
+	return e, nil
+}
+
+// outcomeForge is where log --outcomes and retro read merged pull requests:
+// GitHub, unless offline or the adapter's forge is another.
+func (p *proc) outcomeForge(a *adapter.Adapter, repo string, offline bool) outcome.Forge {
+	if !offline && a.Forge == "github" {
+		return outcome.GitHub(repo, p.env)
+	}
+	return nil
+}
+
+// retroReports renders factory log and factory log --outcomes as they
+// print, for the retrospective's prompt (D-050 §6). A forge that fails is
+// a note in the outcomes text, so the session knows the half it lacks.
+func (p *proc) retroReports(r *runner.Runner, e *state.Engine, forge outcome.Forge) (runner.Reports, error) {
+	var rep runner.Reports
+	logs, waited, err := p.logRows(r)
+	if err != nil {
+		return rep, err
+	}
+	var lb, ob strings.Builder
+	if err := p.logReport(&lb, logs, waited); err != nil {
+		return rep, err
+	}
+	outs, err := p.outcomeRows(e, forge, &ob)
+	if err != nil {
+		return rep, err
+	}
+	if err := p.outcomesReport(&ob, outs); err != nil {
+		return rep, err
+	}
+	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil
+}
+
+// adoptCmd is factory adopt [--brief] <repo>: --brief prints the session's
+// prompt and starts nothing, needing no plugin; otherwise the plugin, one
+// session in a worktree of repo, and the branch and pull request on stdout
+// (T-036, D-080).
+func (p *proc) adoptCmd(r *runner.Runner, args []string, offline bool) error {
+	af := flag.NewFlagSet("adopt", flag.ContinueOnError)
+	only := af.Bool("brief", false, "print the adopt step's brief and start no session")
+	if err := p.parseFlags(af, args); err != nil {
+		return err
+	}
+	if af.NArg() != 1 || strings.TrimSpace(af.Arg(0)) == "" {
+		return errors.New(Usages["adopt"])
+	}
+	// Absolute: the worktree is placed from it, and git and the session
+	// would otherwise resolve a relative one from different directories.
+	root, err := p.absolute(af.Arg(0))
+	if err != nil {
+		return err
+	}
+	r.Root = root
+	if *only {
+		_, text, err := runner.AdoptBrief(r.Root)
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(p.stdout, text)
+		return nil
+	}
+	if err := p.withPlugin(r); err != nil {
+		return err
+	}
+	res, err := r.Adopt(runner.AdoptOptions{Offline: offline})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(p.stdout, "branch %s\n", res.Branch)
+	if res.PR != "" {
+		fmt.Fprintf(p.stdout, "pull request %s\n", res.PR)
+	}
+	return nil
+}

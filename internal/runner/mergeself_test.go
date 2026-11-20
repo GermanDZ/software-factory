@@ -26,11 +26,10 @@ func mergeArgv(t *testing.T, merge string, allowed, allowCmd []string) []string 
 	if err := os.WriteFile(fake, []byte(argvClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ARGV", argv)
 	a := &adapter.Adapter{Merge: merge, Forge: "github"}
 	a.Defaults()
 	a.Session.AllowedTools = allowed
-	r := &Runner{Root: root, Claude: fake, AllowCommands: allowCmd}
+	r := &Runner{Env: []string{"ARGV=" + argv}, Root: root, Claude: fake, AllowCommands: allowCmd}
 	st, err := steps.Get("ship")
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +56,29 @@ func flagValues(argv []string, flag string) []string {
 }
 
 func TestMergeSelfPermissions(t *testing.T) {
+	t.Parallel()
+	// The name is kept from before T-041, which reversed it: a gh rule is
+	// now dropped for every runner session, --allow-cmd gh included, and
+	// the merge belongs to the runner's tool (D-096).
+	t.Run("T-035 AC-2: under merge self an adapter rule Bash(gh pr merge:*) is passed with --allow-cmd gh, and nothing denies it", func(t *testing.T) {
+		argv := mergeArgv(t, "self", []string{"Bash(gh pr merge:*)", "Bash(git:*)"}, []string{"gh"})
+		for _, a := range flagValues(argv, "--allowedTools") {
+			if strings.HasPrefix(a, "Bash(gh") {
+				t.Errorf("--allowedTools passes %s", a)
+			}
+		}
+		if d := flagValues(argv, "--disallowedTools"); !slices.Contains(d, "Bash(gh:*)") {
+			t.Errorf("--disallowedTools %v, want Bash(gh:*)", d)
+		}
+	})
+
+	t.Run("T-035 AC-2: a rule naming a subcommand is checked by its first word", func(t *testing.T) {
+		kept, dropped, _ := checkSession(adapter.Session{PermissionMode: "auto", AllowedTools: []string{"Bash(gh pr merge:*)", "Bash(sh -c:*)", "Bash(gh  pr:*)", "Bash(go test:*)"}}, []string{"gh"})
+		if !slices.Equal(kept, []string{"Bash(gh pr merge:*)", "Bash(go test:*)"}) || !slices.Equal(dropped, []string{"Bash(sh -c:*)", "Bash(gh  pr:*)"}) {
+			t.Errorf("kept %v, dropped %v", kept, dropped)
+		}
+	})
+
 	t.Run("T-035 AC-8: under merge owner gh pr merge is always denied, Bash(gh:*) and --allow-cmd gh included", func(t *testing.T) {
 		// Since T-041 every runner session is denied all of gh, which
 		// subsumes the merge rule (D-096).
@@ -122,14 +144,20 @@ func mergeQueueRepo(t *testing.T) (root, dir string) {
 }
 
 func TestMergeSelfOneAtATime(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-7: factory run ships one green pull request at a time, re-reads the base, and the other re-ships with its gate behind; a ship that leaves its pull request open runs once and is skipped", func(t *testing.T) {
 		root, dir := mergeQueueRepo(t)
 		fake := filepath.Join(root, "claude")
 		if err := os.WriteFile(fake, []byte(mergeQueueClaude), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("Q", root)
-		ghOnPath(t) // the ship's after tools call the forge (T-041)
+		// the ship's after tools call the forge (T-041): a fake gh on this
+		// runner's PATH only, since the test runs in parallel
+		ghBin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(ghBin, "gh"), []byte(fakeGHLog), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		environ := append(os.Environ(), "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_LOG="+filepath.Join(ghBin, "gh.log"))
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self", Judges: []string{}}
 		a.Defaults()
 		eng := func() (*state.Engine, error) {
@@ -151,7 +179,7 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 				t.Fatalf("before the run %s reads %s → %s, behind %d; want shipped → sf-ship on one tip", id, s.State, s.Next, s.GateBehind)
 			}
 		}
-		r := &Runner{Root: dir, Claude: fake, Engine: eng}
+		r := &Runner{Environ: environ, Env: []string{"Q=" + root}, Root: dir, Claude: fake, Engine: eng}
 		res, err := r.Run(context.Background(), 5, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -174,6 +202,7 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 }
 
 func TestMergeSelfPicksAJudgedDecision(t *testing.T) {
+	t.Parallel()
 	t.Run("T-035 AC-6: factory run's pick takes a judged decision under merge self and skips it under merge owner", func(t *testing.T) {
 		_, dir := bugRepo(t)
 		sh(t, dir, "git", "switch", "-q", "-c", "fix/BUG-1-x") // BUG-1 out of the way: claimed, not ready

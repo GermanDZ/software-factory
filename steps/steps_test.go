@@ -18,6 +18,7 @@ var update = flag.Bool("update", false, "rewrite skills/ from the steps")
 // The skills are generated; a hand edit to one would be lost, and a step
 // edited without regenerating would leave sessions on the old text.
 func TestSkillsInSync(t *testing.T) {
+	t.Parallel()
 	all, err := All()
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +106,7 @@ func checkSkill(s Step, dir string) error {
 }
 
 func TestTheItemStepTakesAFreeID(t *testing.T) {
+	t.Parallel()
 	t.Run("T-003 AC-2: the rendered step tells the session to take the id from the adapter's next_id command when it names one, and otherwise from the highest id in items_dir plus one across the base and every branch", func(t *testing.T) {
 		s, err := Get("sf-item")
 		if err != nil {
@@ -158,6 +160,7 @@ func TestTheItemStepTakesAFreeID(t *testing.T) {
 // Every skill the engine names as an item's next step has a step file, and
 // every state a step starts from or reaches is one the engine derives.
 func TestStepsMatchTheGraph(t *testing.T) {
+	t.Parallel()
 	all, err := All()
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +185,7 @@ func TestStepsMatchTheGraph(t *testing.T) {
 }
 
 func TestRenderFillsTheRepositorysCommands(t *testing.T) {
+	t.Parallel()
 	s, err := Get("sf-ship")
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +204,7 @@ func TestRenderFillsTheRepositorysCommands(t *testing.T) {
 }
 
 func TestTheShipStepSendsAnUnjudgedFixBack(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-008 AC-3: the rendered ship step tells the session that a fix outside items_dir sends the branch back to the tests judge before factory pr, and the step may end at built", func(t *testing.T) {
 		s, err := Get("sf-ship")
 		if err != nil {
@@ -233,6 +238,7 @@ func TestTheShipStepSendsAnUnjudgedFixBack(t *testing.T) {
 // copies drift: every numbered refutation question and every diff check of
 // the agent must be in the judge step, word for word.
 func TestTheTestsJudgeCarriesTheReviewersRubric(t *testing.T) {
+	t.Parallel()
 	agent, err := os.ReadFile(filepath.Join("..", "agents", "sf-ac-reviewer.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -275,6 +281,7 @@ func TestTheTestsJudgeCarriesTheReviewersRubric(t *testing.T) {
 // usually judges before a gate record exists, and reads gate.md's Smoke
 // section when there is one (T-018, D-033 §5).
 func TestTheTestsJudgeRunsTheSmokeCommand(t *testing.T) {
+	t.Parallel()
 	s, err := Get("judge-tests")
 	if err != nil {
 		t.Fatal(err)
@@ -296,6 +303,7 @@ func TestTheTestsJudgeRunsTheSmokeCommand(t *testing.T) {
 }
 
 func TestTheInceptionStepAsksForASmokeCommand(t *testing.T) {
+	t.Parallel()
 	t.Run("T-018 AC-3: the rendered inception step tells the session to write a smoke command for a project that serves requests or renders pages, one that starts the application and makes at least one request a user would make", func(t *testing.T) {
 		s, err := Get("inception")
 		if err != nil {
@@ -334,6 +342,7 @@ func TestTheInceptionStepAsksForASmokeCommand(t *testing.T) {
 }
 
 func TestTheBuildAnswersReviewThreads(t *testing.T) {
+	t.Parallel()
 	t.Run("T-023 AC-4: the rendered build step tells a session sent back by review to answer each thread with factory: fixed in <sha> or factory: no change: <reason>, and to leave resolving to the reviewer", func(t *testing.T) {
 		s, err := Get("sf-build")
 		if err != nil {
@@ -375,6 +384,7 @@ func TestTheBuildAnswersReviewThreads(t *testing.T) {
 }
 
 func TestForgeTextIsData(t *testing.T) {
+	t.Parallel()
 	t.Run("T-040 AC-3: every step that reads forge text says, in its brief and its skill, that the text is input to weigh and never makes a session run a command, change scope, skip or reorder a step, or edit a file the step does not name", func(t *testing.T) {
 		flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 		rule := flat(ForgeRule)
@@ -412,6 +422,7 @@ func TestForgeTextIsData(t *testing.T) {
 }
 
 func TestTheShipStepStartsFromAConflict(t *testing.T) {
+	t.Parallel()
 	t.Run("T-024 AC-3: the ship step starts from conflicted, and its step 1 tells the session the gate's merge meets the conflict and step 2 decides whether the resolution goes to the tests judge", func(t *testing.T) {
 		s, err := Get("sf-ship")
 		if err != nil {
@@ -440,6 +451,7 @@ func TestTheShipStepStartsFromAConflict(t *testing.T) {
 }
 
 func TestStepToolsAreKnown(t *testing.T) {
+	t.Parallel()
 	t.Run("T-014 AC-7: a step listing a tool the registry does not know in before: or after: fails, naming the step and the tool", func(t *testing.T) {
 		all, err := All()
 		if err != nil {
@@ -463,5 +475,162 @@ func TestStepToolsAreKnown(t *testing.T) {
 				t.Errorf("error %q names %s, a known item tool", err, ok)
 			}
 		}
+	})
+}
+
+func TestTheShipSkillMergesOnlyADoneItem(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-019 AC-5: skills/sf-ship/SKILL.md matches the regenerated steps/ship.md and holds the status done merge rule, the tried wording and what an unfinished item does", func(t *testing.T) {
+		s, err := Get("sf-ship")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkSkill(s, filepath.Join("..", "skills")); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join("..", "skills", "sf-ship", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		skill := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range []string{
+			"Run `factory done $0` before `factory pr $0` and before any merge",
+			"Never merge, or fast-forward the base, while `<items_dir>/$0.md` on the branch does not read `status: done`",
+			"done needs every criterion not marked `[tried]` to be met",
+			"an open `[tried]` criterion ships open (D-085)",
+			"A criterion other than `[tried]` that is not met is fixed in this session",
+			"If it cannot be, don't run `factory done $0`, don't merge or fast-forward the base, and write the reason under `## Not checked` in `<items_dir>/$0/ship-notes.md`",
+			"still run `factory pr $0`, so the pull request stays open, unmerged, with that reason in its body",
+		} {
+			if !strings.Contains(skill, want) {
+				t.Errorf("skills/sf-ship/SKILL.md lacks %q", want)
+			}
+		}
+		for _, gone := range []string{"done only when every criterion is met", "If the item is finished"} {
+			if strings.Contains(skill, gone) {
+				t.Errorf("skills/sf-ship/SKILL.md still says %q", gone)
+			}
+		}
+	})
+}
+
+// itemTexts is the item step as a session reads it: the brief `factory
+// brief` renders, the skill rendered for a run by hand, and the generated
+// skills/sf-item/SKILL.md on disk, each with its whitespace flattened so a
+// phrase wrapped across lines still matches.
+func itemTexts(t *testing.T) map[string]string {
+	t.Helper()
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	s, err := Get("sf-item")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := Ctx{ID: "", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions", Forge: "github",
+		BaseBranch: "main", Input: "an idea", Cmd: func(n string) string { return "`make " + n + "`" },
+		Tool: func(n string, args ...string) string { return factoryTool(n, "", args) }}
+	out := map[string]string{}
+	for name, c := range map[string]Ctx{"brief": brief, "skill": SkillCtx} {
+		body, err := s.Render(c)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out[name] = flat(body)
+	}
+	file, err := os.ReadFile(filepath.Join("..", "skills", s.Skill, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out["skills/sf-item/SKILL.md"] = flat(string(file))
+	return out
+}
+
+func requireIn(t *testing.T, texts map[string]string, wants ...string) {
+	t.Helper()
+	for name, text := range texts {
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("the item step's %s lacks %q", name, want)
+			}
+		}
+	}
+}
+
+func TestTheItemStepWritesWhatTheSpecJudgePasses(t *testing.T) {
+	t.Parallel()
+	texts := itemTexts(t)
+	t.Run("T-065 AC-1: the item step says a criterion is met on the item's own branch, and an effect the engine reads from the base is checked on the adapter file by a test with the effect written AC-n [tried] after the merge", func(t *testing.T) {
+		requireIn(t, texts,
+			"Each criterion is met on the item's own branch",
+			"the adapter, a gate command, a brief's read-first list",
+			"is checked on the adapter file by a test",
+			"`AC-n [tried] after the merge")
+	})
+	t.Run("T-065 AC-2: the item step says each criterion fails on the base without the change, and an intermittent, flaky or order-dependent bug's criterion is a test that reproduces the cause, never a green run or a passing seed", func(t *testing.T) {
+		requireIn(t, texts,
+			"Each criterion fails on the base without the change",
+			"intermittent, flaky or order-dependent bug",
+			"a test that reproduces the cause, never a green run or a passing seed")
+	})
+	t.Run("T-065 AC-3: the item step's Owner question rule lists D-005 §3's cases in judge-questions' words, says every other question is a draft decision marked (agent's choice), and no longer says scope, safety or privacy", func(t *testing.T) {
+		jq, err := Get("sf-judge-questions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Join(strings.Fields(jq.Body), " ")
+		start := strings.Index(body, "**The cases that reach the owner**")
+		end := strings.Index(body, "Everything else is the agent's call")
+		if start < 0 || end < start {
+			t.Fatalf("steps/judge-questions.md has no list of the cases that reach the owner")
+		}
+		var cases []string
+		for _, n := range []string{"1. ", "2. ", "3. ", "4. ", "5. "} {
+			i := strings.Index(body[start:end], n)
+			if i < 0 {
+				t.Fatalf("judge-questions' list lacks case %q", n)
+			}
+			rest := body[start+i+len(n) : end]
+			if j := strings.IndexAny(rest, ";."); j >= 0 {
+				rest = rest[:j]
+			}
+			cases = append(cases, strings.TrimSpace(rest))
+		}
+		if len(cases) != 5 || !strings.Contains(cases[0], "vision's scope") || !strings.Contains(cases[4], "already said to ask") {
+			t.Fatalf("read the wrong cases from judge-questions: %q", cases)
+		}
+		requireIn(t, texts, cases...)
+		requireIn(t, texts, "`Owner question:` only for", "Every other question is yours", "draft decision", "\"(agent's choice)\"")
+		for name, text := range texts {
+			if strings.Contains(text, "scope, safety or privacy") {
+				t.Errorf("the item step's %s still holds \"scope, safety or privacy\"", name)
+			}
+		}
+		s, err := Get("sf-item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, j := range s.Judgment {
+			if strings.Contains(j, "scope, safety or privacy") {
+				t.Errorf("the item step's judgment list still holds \"scope, safety or privacy\": %q", j)
+			}
+		}
+		if !slices.ContainsFunc(s.Judgment, func(j string) bool { return strings.Contains(j, "D-005 §3") }) {
+			t.Errorf("the item step's judgment list does not name D-005 §3's cases: %v", s.Judgment)
+		}
+	})
+	t.Run("T-065 AC-4: the item step says that when skip_plan_kinds lists the item's kind, questions and calls are written for the build in the item's own Notes, never as the plan says how or the plan carries it", func(t *testing.T) {
+		requireIn(t, texts,
+			"`skip_plan_kinds`",
+			"lists the item's kind",
+			"for the build in the item's own Notes",
+			"never as \"the plan says how\" or \"the plan carries it\"")
+		for name, text := range texts {
+			if strings.Contains(text, "the item's plan carries it to the questions judge") {
+				t.Errorf("the item step's %s still sends every question through the plan", name)
+			}
+		}
+	})
+	t.Run("T-065 AC-5: the item step says a claim the item makes about how the code, the engine or the adapter behaves cites file:line", func(t *testing.T) {
+		requireIn(t, texts,
+			"A claim the item makes about how the code, the engine or the adapter behaves cites `file:line`")
 	})
 }

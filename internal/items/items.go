@@ -3,12 +3,9 @@
 package items
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -16,6 +13,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/GermanDZ/software-factory/internal/gitcat"
 )
 
 // Priorities in rank order.
@@ -128,52 +127,51 @@ func Load(dir string) (map[string]Item, Broken, error) {
 	return out, bad, nil
 }
 
-// LoadRef reads every <ID>.md under dir as git ref holds it, in one
+// LoadRef reads every <ID>.md under dir as git ref holds it, through one
 // `git cat-file --batch` so a repository of hundreds of items stays fast.
 // A file that does not parse goes into Broken; the error is for git.
 func LoadRef(root, ref, dir string) (map[string]Item, Broken, error) {
-	ls := exec.Command("git", "ls-tree", "--name-only", ref, dir+"/")
-	ls.Dir = root
-	names, err := ls.Output()
+	cat := gitcat.New(root)
+	defer cat.Close()
+	return LoadCat(cat, ref, dir)
+}
+
+// LoadCat is LoadRef through a reader the caller holds, the engine's
+// (T-062): the tree of dir at ref, then each item's blob, with no process
+// of its own.
+func LoadCat(cat *gitcat.Reader, ref, dir string) (map[string]Item, Broken, error) {
+	dir = strings.Trim(dir, "/")
+	tree := ref + ":" + dir
+	entries, ok, err := cat.Tree(tree)
 	if err != nil {
-		return nil, nil, fmt.Errorf("git ls-tree %s %s: %w", ref, dir, err)
+		return nil, nil, err
 	}
-	var paths []string
-	for _, p := range strings.Fields(string(names)) {
-		if fileRe.MatchString(filepath.Base(p)) {
-			paths = append(paths, p)
+	if !ok {
+		// A ref that names nothing is an error; a base with no items
+		// directory has no items, as git ls-tree says.
+		_, found, err := cat.Info(ref + "^{commit}")
+		if err != nil {
+			return nil, nil, err
 		}
-	}
-	var in bytes.Buffer
-	for _, p := range paths {
-		fmt.Fprintf(&in, "%s:%s\n", ref, p)
-	}
-	cat := exec.Command("git", "cat-file", "--batch")
-	cat.Dir, cat.Stdin = root, &in
-	out, err := cat.Output()
-	if err != nil {
-		return nil, nil, fmt.Errorf("git cat-file: %w", err)
+		if !found {
+			return nil, nil, fmt.Errorf("%s names no commit, so no items under %s", ref, dir)
+		}
+		return map[string]Item{}, Broken{}, nil
 	}
 	items, bad := map[string]Item{}, Broken{}
-	r := bufio.NewReader(bytes.NewReader(out))
-	for _, p := range paths {
-		header, err := r.ReadString('\n')
+	for _, en := range entries {
+		if !fileRe.MatchString(en.Name) {
+			continue
+		}
+		p := dir + "/" + en.Name
+		obj, ok, err := cat.Read(en.SHA)
 		if err != nil {
 			return nil, nil, err
 		}
-		f := strings.Fields(header) // <sha> blob <size>
-		if len(f) != 3 {
-			return nil, nil, fmt.Errorf("%s: %s", p, strings.TrimSpace(header))
+		if !ok {
+			return nil, nil, fmt.Errorf("%s: %s missing", p, en.SHA)
 		}
-		size, err := strconv.Atoi(f[2])
-		if err != nil {
-			return nil, nil, err
-		}
-		body := make([]byte, size+1) // the content and its trailing newline
-		if _, err := io.ReadFull(r, body); err != nil {
-			return nil, nil, err
-		}
-		add(items, bad, p, body[:size])
+		add(items, bad, p, obj.Body)
 	}
 	return items, bad, nil
 }

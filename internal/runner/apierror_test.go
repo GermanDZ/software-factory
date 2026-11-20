@@ -35,16 +35,12 @@ func refusedRunner(t *testing.T, retries int, status, result, stderr string) (r 
 	if err := os.WriteFile(fake, []byte(fakeRefused), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_CALLS", filepath.Join(root, "calls"))
-	t.Setenv("FAKE_STATUS", status)
-	t.Setenv("FAKE_RESULT", result)
-	t.Setenv("FAKE_STDERR", stderr)
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 	a.Defaults()
 	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	a.Session.Retries = retries
 	out = &strings.Builder{}
-	r = &Runner{Root: dir, Claude: fake, Out: out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+	r = &Runner{Env: []string{"FAKE_CALLS=" + filepath.Join(root, "calls"), "FAKE_STATUS=" + status, "FAKE_RESULT=" + result, "FAKE_STDERR=" + stderr}, Root: dir, Claude: fake, Out: out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 	return r, root, dir, out
 }
 
@@ -76,6 +72,7 @@ func calls(t *testing.T, root string) int {
 }
 
 func TestASessionTheAPIRefused(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-012 AC-1: a session that exits non-zero with is_error and an api_error_status logs and prints the result's text and the status, not only exit status 1", func(t *testing.T) {
 		cases := []struct{ name, status, result string }{
 			{"a rate limit", "429", "You've hit your 5-hour limit · resets 1:30pm (Europe/Madrid)"},
@@ -206,6 +203,7 @@ exit 1
 `
 
 func TestARefusedSessionThatDidItsWork(t *testing.T) {
+	t.Parallel()
 	t.Run("a session the API refused (403) after it reached the step's state still stops factory run", func(t *testing.T) {
 		r, root, dir, out := refusedRunner(t, 3, "403", "", "")
 		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
@@ -236,6 +234,7 @@ func TestARefusedSessionThatDidItsWork(t *testing.T) {
 }
 
 func TestTheResultIsReadWhateverTheStatusFieldHolds(t *testing.T) {
+	t.Parallel()
 	t.Run("an api_error_status that is not a number does not lose the session", func(t *testing.T) {
 		r, root, _, _ := refusedRunner(t, 0, "", "", "")
 		script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"total_cost_usd\":0.2,\"num_turns\":2,\"is_error\":false,\"api_error_status\":\"overloaded\",\"result\":\"done\"}'\n"
@@ -264,12 +263,14 @@ func TestTheResultIsReadWhateverTheStatusFieldHolds(t *testing.T) {
 }
 
 func TestAnAPIErrorNamesItself(t *testing.T) {
+	t.Parallel()
 	if got := (&APIError{Status: 429}).Error(); !strings.Contains(got, "429") {
 		t.Errorf("an APIError with no Err reads %q", got)
 	}
 }
 
 func TestTheRunLogNamesTheAPIError(t *testing.T) {
+	t.Parallel()
 	t.Run("BUG-013 AC-1: a session whose result carries an api_error_status is logged with that status on the attempt it ended, whatever the step's outcome", func(t *testing.T) {
 		for _, status := range []int{429, 403} {
 			t.Run(fmt.Sprintf("stuck on %d", status), func(t *testing.T) {

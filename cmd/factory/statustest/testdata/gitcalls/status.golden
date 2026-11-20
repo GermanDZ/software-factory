@@ -1,0 +1,4 @@
+ID     STATE     NEXT            BRANCH          COST  DUE  DETAIL
+D-001  proposed  sf-judge-owner                  -     -    
+T-4    building  sf-build        feat/T-4-thing  -     -    unnamed: AC-2
+T-5    claimed   sf-judge-spec   feat/T-5-other  -     -    unnamed: AC-1,AC-2; no spec verdict at the item's sha

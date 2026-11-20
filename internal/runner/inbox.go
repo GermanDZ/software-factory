@@ -90,7 +90,7 @@ func (r *Runner) inboxScan(e *state.Engine) (lines []InboxLine, todo []tools.Iss
 	if len(dropped) > 0 {
 		r.logf("inbox: not filing issues by %s: inbox.authors can only narrow %s", strings.Join(dropped, ", "), strings.Join(adapter.InboxAuthors, ", "))
 	}
-	forge = tools.NewIssues(r.Root)
+	forge = tools.NewIssues(r.Root, r.Environ)
 	list, err := forge.Open()
 	if err != nil {
 		return nil, nil, forge, fmt.Errorf("%w: %v", ErrIssuesNotRead, err)

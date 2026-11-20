@@ -9,6 +9,7 @@ import (
 )
 
 func TestReport(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	entries := []Entry{
 		{Time: t0, Item: "T-2", Step: "plan", Attempt: 1, Outcome: "advanced", CostUSD: 1, Seconds: 60},
@@ -73,6 +74,7 @@ func TestReport(t *testing.T) {
 }
 
 func TestReportTokens(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	entries := []Entry{
 		{Time: t0, Item: "T-1", Step: "plan", Attempt: 1, Tokens: &Tokens{Input: 1, Output: 2, CacheRead: 3, CacheCreation: 4}},

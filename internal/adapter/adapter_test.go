@@ -122,6 +122,7 @@ session:
 }
 
 func TestLoad(t *testing.T) {
+	t.Parallel()
 	t.Run("an adapter read from a file gets the defaults", func(t *testing.T) {
 		root := t.TempDir()
 		p := filepath.Join(root, DefaultPath)
@@ -153,6 +154,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestReadList(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, yml string
 		want      map[string][]string
@@ -179,6 +181,7 @@ func TestReadList(t *testing.T) {
 }
 
 func TestJudgeRounds(t *testing.T) {
+	t.Parallel()
 	t.Run("T-055 AC-4: judge_rounds is 3 when unset, keeps 0 and 5, and refuses a negative value", func(t *testing.T) {
 		for _, c := range []struct {
 			yml  string

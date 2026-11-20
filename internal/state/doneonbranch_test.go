@@ -40,6 +40,7 @@ func (r *repo) shipDone() {
 const noPRNote = "done on its branch, but no pull request: not shipped"
 
 func TestDoneOnlyOnItsBranch(t *testing.T) {
+	t.Parallel()
 	const branch = "feat/T-7-tested"
 	judged := func(t *testing.T) *repo {
 		r := builtRepo(t)

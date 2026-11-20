@@ -25,7 +25,7 @@ func (openPR) Run(env Env) error {
 		_, err := fmt.Fprintf(env.Stdout, "open-pr: %s's branch %q is not a filing's or a judge's; factory pr opens its pull request\n", id, name)
 		return err
 	}
-	where, err := OpenPRIfNone(env.Root, env.Engine.Adapter.Forge, env.Engine.Adapter.Base, name)
+	where, err := OpenPRIfNone(env.Root, env.Environ, env.Engine.Adapter.Forge, env.Engine.Adapter.Base, name)
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func (openPR) Run(env Env) error {
 // titled and described from the branch's last commit, into base's branch.
 // Under forge github it answers the pull request's URL; under forge none
 // there is none and it answers the branch. An open one is left as it is.
-func OpenPRIfNone(dir, forge, base, branch string) (string, error) {
+func OpenPRIfNone(dir string, environ []string, forge, base, branch string) (string, error) {
 	switch forge {
 	case "none":
 		return branch + " (forge none: no pull request)", nil
@@ -49,7 +49,7 @@ func OpenPRIfNone(dir, forge, base, branch string) (string, error) {
 	if remote == "" {
 		return "", fmt.Errorf("base %s names no remote", base)
 	}
-	g := newGitHub(Env{}, dir)
+	g := newGitHub(Env{Environ: environ}, dir)
 	out, err := g.gh("pr", "list", "--head", branch, "--state", "open", "--json", "number,url,isDraft", "--limit", "1")
 	if err != nil {
 		return "", err

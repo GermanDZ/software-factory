@@ -3,6 +3,7 @@ package adapter
 import "testing"
 
 func TestWorktreePath(t *testing.T) {
+	t.Parallel()
 	t.Run("T-053 AC-2: without {id}, session.worktrees is the directory the item's worktree goes in, default ../<repo>-worktrees", func(t *testing.T) {
 		a := &Adapter{}
 		if got := a.WorktreePath("/r/repo", "T-7"); got != "/r/repo-worktrees/T-7" {

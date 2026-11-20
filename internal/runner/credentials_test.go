@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
@@ -26,17 +27,18 @@ case "$1 $2" in
 esac
 `
 
-// ghOnPath puts fakeGHLog first on PATH and returns its log's path.
-func ghOnPath(t *testing.T) string {
+// ghEnv returns an environment for Runner.Environ with the script as gh
+// first on its PATH, extra entries after it, and the fake's log path, so a
+// test that calls the forge still runs in parallel (T-060).
+func ghEnv(t *testing.T, script string, extra ...string) (genv []string, log string) {
 	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGHLog), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(bin, "gh.log")
-	t.Setenv("GH_LOG", log)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return log
+	log = filepath.Join(bin, "gh.log")
+	genv = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_LOG="+log)
+	return append(genv, extra...), log
 }
 
 // A session that commits in its worktree and pushes nothing: a spec
@@ -101,6 +103,7 @@ func toolNames(e Entry) []string {
 }
 
 func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
+	t.Parallel()
 	step := func(t *testing.T, name string, judges []string) (*Runner, string, *Result) {
 		t.Helper()
 		root, dir := bugRepo(t)
@@ -108,12 +111,11 @@ func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
 		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_STEP", name)
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 		a.Defaults()
 		a.Judges = judges
 		a.Session.Retries = 0
-		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+		r := &Runner{Env: []string{"FAKE_STEP=" + name}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 		res, err := r.Step("BUG-1", name)
 		if err != nil {
 			t.Fatal(err)
@@ -178,23 +180,21 @@ func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
 		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_STEP", "judge-spec")
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 		a.Defaults()
 		a.Session.Retries = 0
 		engine := func() (*state.Engine, error) { return state.New(dir, a, nil) }
-		r = &Runner{Root: dir, Claude: fake, Engine: engine}
+		r = &Runner{Env: []string{"FAKE_STEP=judge-spec"}, Root: dir, Claude: fake, Engine: engine}
 		// The claim pushes before the session; refuse every push after it.
 		r.Tools = nil
 		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		stepOverride = func(st *steps.Step) {
+		r.stepOverride = func(st *steps.Step) {
 			if st.Step == "judge-spec" {
 				st.Before = []string{"claim", "refuse"}
 			}
 		}
-		t.Cleanup(func() { stepOverride = nil })
 		a.Tools = map[string]string{"refuse": "printf '#!/bin/sh\\necho refused >&2\\nexit 1\\n' > " + hook + " && chmod +x " + hook}
 		res, err := r.Step("BUG-1", "judge-spec")
 		if err != nil {
@@ -229,17 +229,17 @@ func mustBranch(t *testing.T, r *Runner) string {
 }
 
 func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
+	t.Parallel()
 	t.Run("T-041 AC-8: with forge github, the runner opens the filing's and the retrospective's pull request after the session", func(t *testing.T) {
-		log := ghOnPath(t)
+		genv, log := ghEnv(t, fakeGHLog)
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
 		if err := os.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_MODE", "local")
 		a := &adapter.Adapter{Forge: "github", Merge: "owner"}
 		a.Defaults()
-		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { c := *a; return state.New(dir, &c, nil) }}
+		r := &Runner{Environ: genv, Env: []string{"FAKE_MODE=local"}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { c := *a; return state.New(dir, &c, nil) }}
 		if id, err := r.File("tea shops want a loyalty card"); err != nil || id != "T-2" {
 			t.Fatalf("file: %q, %v", id, err)
 		}
@@ -255,7 +255,7 @@ func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := "2026-11-13"
-		t.Setenv("FAKE_DATE", d)
+		r.Env = []string{"FAKE_DATE=" + d}
 		r.Now = func() time.Time { return time.Date(2026, 11, 13, 12, 0, 0, 0, time.Local) }
 		if _, err := r.Retro(Reports{Log: "x\n", LogRows: 1}); err != nil {
 			t.Fatalf("retro: %v", err)
@@ -271,23 +271,22 @@ func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
 }
 
 func TestTheRunnerPostsTheReplies(t *testing.T) {
-	run := func(t *testing.T, replies string) (*Runner, string, Entry) {
+	t.Parallel()
+	run := func(t *testing.T, replies string, extra ...string) (*Runner, string, Entry) {
 		t.Helper()
-		log := ghOnPath(t)
+		genv, log := ghEnv(t, fakeGHLog, extra...)
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
 		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_STEP", "build")
-		t.Setenv("FAKE_REPLIES", replies)
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner"}
 		a.Defaults()
 		a.Judges = []string{"questions"}
 		a.Session.Retries = 0
 		// The item's open pull request has two review threads, PRRT_a and
 		// PRRT_b; the engine reads them, never the session's file.
-		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
+		r := &Runner{Environ: genv, Env: append([]string{"FAKE_STEP=build", "FAKE_REPLIES=" + replies}, extra...), Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
 			e, err := state.New(dir, a, func(b string) (*state.PR, error) {
 				// open once the build committed its fix, as a commented item's is
 				if s, _ := gitOut(dir, "log", "-1", "--format=%s", b, "--"); strings.HasPrefix(b, "fix/BUG-1-") && strings.Contains(string(s), "fix(x)") {
@@ -298,7 +297,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 			if err == nil {
 				e.LookupThreads = func(int) ([]state.Thread, error) {
 					b := []state.Comment{{Body: "Y too?"}}
-					if last := os.Getenv("FAKE_B_LAST"); last != "" { // PRRT_b already answered
+					if last := environ.Get(extra, "FAKE_B_LAST"); last != "" { // PRRT_b already answered
 						b = append(b, state.Comment{Body: last})
 					}
 					return []state.Thread{{ID: "PRRT_a", Comments: []state.Comment{{Body: "X is off."}}}, {ID: "PRRT_b", Comments: b}}, nil
@@ -353,8 +352,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-7: when the second post fails, the file keeps only the reply not posted", func(t *testing.T) {
-		t.Setenv("GH_FAIL", "PRRT_b")
-		r, gh, e := run(t, "1")
+		r, gh, e := run(t, "1", "GH_FAIL=PRRT_b")
 		if n := strings.Count(gh, "addPullRequestReviewThreadReply"); n != 2 {
 			t.Errorf("the fake forge got %d posts, want 2:\n%s", n, gh)
 		}
@@ -368,8 +366,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-7: a thread whose last comment is already an answer gets no second reply", func(t *testing.T) {
-		t.Setenv("FAKE_B_LAST", "factory: no change: said before.")
-		_, gh, e := run(t, "1")
+		_, gh, e := run(t, "1", "FAKE_B_LAST=factory: no change: said before.")
 		if n := strings.Count(gh, "addPullRequestReviewThreadReply"); n != 1 || !strings.Contains(gh, "thread=PRRT_a") {
 			t.Errorf("the fake forge got %q, want PRRT_a's reply alone", gh)
 		}

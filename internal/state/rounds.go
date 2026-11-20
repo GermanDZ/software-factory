@@ -1,13 +1,8 @@
 package state
 
 import (
-	"bufio"
-	"bytes"
 	"fmt"
-	"io"
-	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -60,36 +55,16 @@ func (e *Engine) verdictHistory(revs []string, paths ...string) ([]version, erro
 	if len(vs) == 0 {
 		return nil, nil
 	}
-	var in bytes.Buffer
-	for _, c := range vs {
-		in.WriteString(c.commit + ":" + c.path + "\n")
-	}
-	cmd := exec.Command("git", "-C", e.Root, "cat-file", "--batch")
-	cmd.Stdin = &in
-	raw, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git cat-file --batch: %w", err)
-	}
-	rd := bufio.NewReader(bytes.NewReader(raw))
-	for i := range vs {
-		head, err := rd.ReadString('\n')
+	for i, c := range vs {
+		obj, ok, err := e.cat.Read(c.commit + ":" + c.path)
 		if err != nil {
-			return nil, fmt.Errorf("git cat-file --batch: %w", err)
+			return nil, err
 		}
-		f := strings.Fields(head)
-		if len(f) > 0 && f[len(f)-1] == "missing" {
+		if !ok {
 			vs[i].deleted = true // the commit deleted the verdict
 			continue
 		}
-		n, err := strconv.Atoi(f[len(f)-1])
-		if len(f) != 3 || err != nil {
-			return nil, fmt.Errorf("git cat-file --batch: unexpected header %q", strings.TrimSpace(head))
-		}
-		body := make([]byte, n+1) // the content and its trailing newline
-		if _, err := io.ReadFull(rd, body); err != nil {
-			return nil, fmt.Errorf("git cat-file --batch: %w", err)
-		}
-		b, err := items.Frontmatter(body[:n], &vs[i].v)
+		b, err := items.Frontmatter(obj.Body, &vs[i].v)
 		if err != nil {
 			vs[i].unparsed = true
 			continue

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
 // nextIDEnv is the test's environment without the variables an outer make
@@ -25,7 +27,7 @@ func nextIDEnv() []string {
 		}
 		env = append(env, kv)
 	}
-	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	return append(env, testgit.Env()...)
 }
 
 // nextIDGit runs git in dir and fails the test on error.
@@ -107,6 +109,7 @@ func nextID(t *testing.T, dir, prefix string) string {
 }
 
 func TestNextIDReadsWhatBranchesHold(t *testing.T) {
+	t.Parallel()
 	clone := nextIDRepo(t)
 
 	t.Run("BUG-004 AC-1: a decision committed only on another pushed branch is not handed out again", func(t *testing.T) {

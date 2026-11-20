@@ -28,17 +28,17 @@ echo '{"session_id":"s1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"r
 `
 
 func TestAJudgeThatLeavesItselfNextHasNotAdvanced(t *testing.T) {
+	t.Parallel()
 	run := func(t *testing.T, verdict string) (Result, string) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
 		if err := os.WriteFile(fake, []byte(fakeSpecJudge), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("FAKE_VERDICT", verdict)
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
 		a.Defaults() // every judge, spec included
 		a.Session.Retries = 1
-		r := &Runner{Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+		r := &Runner{Env: []string{"FAKE_VERDICT=" + verdict}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 		res, err := r.Step("BUG-1", "")
 		if err != nil {
 			t.Fatal(err)

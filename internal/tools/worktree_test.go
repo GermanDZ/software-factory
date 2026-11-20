@@ -21,6 +21,7 @@ func worktreeGit(t *testing.T, dir string, args ...string) {
 // The runner hands Worktree the checkout it runs in; from a linked worktree
 // the item's worktree still goes beside the main one, where claim looks.
 func TestWorktreePlacesFromTheMainWorktree(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	origin, w := filepath.Join(root, "o.git"), filepath.Join(root, "w")
 	worktreeGit(t, root, "init", "-q", "--bare", "-b", "main", origin)

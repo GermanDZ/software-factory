@@ -189,7 +189,7 @@ var SkillCtx = Ctx{
 	Cmd: func(name string) string {
 		return "the adapter's `" + name + "` command"
 	},
-	Merge:      "If the adapter says `merge: self` and the gate is green, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.)",
+	Merge:      "If the adapter says `merge: self`, the gate is green and the item's file on the branch reads `status: done`, merge the pull request; otherwise don't merge, and give the owner its URL. (With `forge: none` there is no pull request: run `factory brief $0` for the local steps.)",
 	Forge:      "github",
 	BaseBranch: "main",
 	Input:      "$ARGUMENTS",

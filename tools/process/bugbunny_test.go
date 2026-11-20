@@ -16,6 +16,7 @@ import (
 // T-038: bugbunny-sim is the first `factory adopt` target (D-084), and the
 // pilot item a person runs there is filed here.
 func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
+	t.Parallel()
 	t.Run("T-038 AC-1: docs/vision.md's Repositories running on the factory row reads this one, then kaze-webapp, studiolo and bugbunny-sim and cites D-084", func(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(root, "docs/vision.md"))
 		if err != nil {

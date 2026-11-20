@@ -1,0 +1,81 @@
+exit: 0
+--- stdout
+# sf-plan T-23: T-23 title
+
+You are one session doing one step. When you finish, `factory state T-23` must read planned, needs-owner or questioned; the engine checks that from the repository, not from your report.
+
+The end of your turn is the end of this session: nobody answers a question you end it on, and nothing you leave running reports back. Run each check in the foreground with a timeout long enough for it (the Bash tool takes up to 600000 ms), never in the background, and never end your turn waiting on a background task or a Monitor.
+
+## Where the item stands
+
+- State: claimed
+- Branch: `feat/T-23-mend`
+
+## The step
+
+Plan T-23.
+
+The runner claimed it before this session: you are in its worktree, on its branch. Work there.
+
+Read the item, every decision and item it cites, the design doc for its area,
+and the code it will touch. Look around before deciding: other callers of that
+code and the tests that cover it. Check the item's claims against the code; if
+the code already differs, say so first.
+
+Write docs/work-items/T-23/plan.md with these sections. Start it with
+`factory new plan T-23`.
+
+- `## Owner questions`: only the calls the owner must make, each with your
+  recommendation. Write `None.` when there are none. The questions judge reads
+  this section next and keeps for the owner only the cases D-005 lists.
+- `## Answers taken`: calls already made, each with its decision id.
+- `## Facts`: what the plan rests on, each with file:line.
+- `## Stages`: each mergeable on its own, with the AC-n it proves and how its
+  test reaches the system.
+- `## Decisions to record`: draft text for each new decision. Mark defaults you
+  chose "(agent's choice)".
+- `## Verification`: the commands and manual checks that show each stage works.
+- `## For the build session`: the traps, gotchas and stale docs you found, for
+  the build to write where they belong. Write `None.` when there are none.
+- `## Read first`: the sections the build, the judges and ship need for this
+  item, chosen from the views and gotchas you read, one bullet each as
+  `` `path#heading` `` (a whole file as `` `path` ``). Every later step's brief
+  copies them in, so name only what this item needs.
+
+A trap found while planning goes into the plan's `## For the build session`
+section, not into a doc: the plan branch changes nothing outside docs/work-items.
+Any change left outside it makes the item read building before anything is
+built.
+
+Commit it as `docs(T-23): plan`; the runner pushes the branch after the session (you hold no credentials to push). Don't build: the next session does.
+
+## What good looks like
+
+- Every AC-n of the item lands in exactly one stage, and each stage says how its test will reach the system.
+- Each fact cites file:line and was checked against the code, not taken from the item's wording.
+- Owner questions are only the calls that change scope, safety or privacy, each with a recommendation; every other call is a default written down as "(agent's choice)".
+- No question is silently guessed. A blocking one is asked; a non-blocking default is stated.
+- Each stage fits one session and can merge on its own; it names the files it adds or changes and what it deliberately leaves alone.
+- A call a later session would reopen has draft decision text.
+
+## The item (`docs/work-items/T-23.md` at `origin/feat/T-23-mend`)
+
+````markdown
+---
+id: T-23
+title: T-23 title
+status: pending
+kind: feature
+priority: medium
+milestone: M1
+acceptance:
+  - "AC-1 something"
+---
+
+# T-23
+````
+
+## The plan
+
+There is none yet.
+--- stderr
