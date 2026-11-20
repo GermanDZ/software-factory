@@ -2,6 +2,7 @@ package outcome
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/state"
@@ -23,6 +24,48 @@ type Merge struct {
 	// Verified holds gate, tests, smoke and verify, in that order, each
 	// when it holds; empty, never nil, for none.
 	Verified []string `json:"verified"`
+	// Reworked: a fix commit after the merge names its item (D-025 §4's
+	// rule); never for a merge with no item.
+	Reworked bool `json:"-"`
+}
+
+// VerifiedTotal is one VERIFIED value's merges and how many of them were
+// reworked.
+type VerifiedTotal struct {
+	Value    string `json:"value"`
+	Merges   int    `json:"merges"`
+	Reworked int    `json:"reworked"`
+}
+
+// NoItemNote is what the none line adds: rework is found by an id, so a
+// merge naming no item cannot be counted.
+const NoItemNote = "(no-item merges are never counted as reworked)"
+
+// SumVerified is a VerifiedTotal per distinct value of merges, by merges
+// descending, then value; empty, never nil, for none.
+func SumVerified(merges []Merge) []VerifiedTotal {
+	by := map[string]*VerifiedTotal{}
+	totals := []VerifiedTotal{}
+	for _, m := range merges {
+		v := Value(m)
+		if by[v] == nil {
+			by[v] = &VerifiedTotal{Value: v}
+		}
+		by[v].Merges++
+		if m.Reworked && m.Item != nil {
+			by[v].Reworked++
+		}
+	}
+	for _, t := range by {
+		totals = append(totals, *t)
+	}
+	sort.Slice(totals, func(i, j int) bool {
+		if totals[i].Merges != totals[j].Merges {
+			return totals[i].Merges > totals[j].Merges
+		}
+		return totals[i].Value < totals[j].Value
+	})
+	return totals
 }
 
 // Ways are the ways of verifying a merge, in the order Value joins them.
@@ -68,6 +111,10 @@ func Merges(e *state.Engine) ([]Merge, error) {
 	if err != nil {
 		return nil, err
 	}
+	fixes, err := fixSubjects(e.Root, base)
+	if err != nil {
+		return nil, err
+	}
 	merges := []Merge{}
 	for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		f := strings.SplitN(l, "\x00", 3)
@@ -87,10 +134,46 @@ func Merges(e *state.Engine) ([]Merge, error) {
 		}
 		if m.Item != nil {
 			m.Verified = ways(e, m.SHA, m.Head, dir+"/"+*m.Item, *m.Item)
+			if m.Reworked, err = reworkedAfter(e.Root, base, m.SHA, *m.Item, fixes); err != nil {
+				return nil, err
+			}
 		}
 		merges = append(merges, m)
 	}
 	return merges, nil
+}
+
+// fixSubjects are the subjects of the base's fix commits, read once, so a
+// merge whose item no fix names costs no git call.
+func fixSubjects(root, base string) ([]string, error) {
+	out, err := git(root, "log", "--format=%s", base)
+	if err != nil {
+		return nil, err
+	}
+	var fixes []string
+	for _, s := range strings.Split(out, "\n") {
+		if fixTypeRe.MatchString(s) {
+			fixes = append(fixes, s)
+		}
+	}
+	return fixes, nil
+}
+
+// reworkedAfter says whether a fix in m..base names id; it asks git only
+// when some fix on the base names it.
+func reworkedAfter(root, base, m, id string, fixes []string) (bool, error) {
+	named := false
+	for _, s := range fixes {
+		if Reworks(s, id) {
+			named = true
+			break
+		}
+	}
+	if !named {
+		return false, nil
+	}
+	f, err := reworked(root, base, m, id)
+	return len(f) > 0, err
 }
 
 // ways are the ways that hold for the commit sha whose merged head is

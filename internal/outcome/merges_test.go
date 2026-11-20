@@ -35,3 +35,29 @@ func TestMergeValue(t *testing.T) {
 		}
 	})
 }
+
+func TestSumVerified(t *testing.T) {
+	t.Parallel()
+	t.Run("T-049 AC-3: each value counts its merges and its reworked ones, by merges descending then value; a merge with no item is never reworked", func(t *testing.T) {
+		id := "T-1"
+		got := SumVerified([]Merge{
+			{Verified: []string{}, Reworked: true}, // no item: never counted
+			{Item: &id, Verified: []string{}, Reworked: true},
+			{Item: &id, Verified: []string{}},
+			{Item: &id, Verified: []string{"tests"}, Reworked: true},
+			{Item: &id, Verified: []string{"gate", "tests"}},
+		})
+		want := []VerifiedTotal{{"none", 3, 1}, {"gate+tests", 1, 0}, {"tests", 1, 1}}
+		if len(got) != len(want) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("line %d: %+v, want %+v", i, got[i], want[i])
+			}
+		}
+		if empty := SumVerified(nil); empty == nil || len(empty) != 0 {
+			t.Errorf("no merges: %#v, want an empty slice", empty)
+		}
+	})
+}

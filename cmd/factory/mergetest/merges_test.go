@@ -1,6 +1,8 @@
 package mergetest
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -191,4 +193,99 @@ func TestOutcomesMerges(t *testing.T) {
 		}
 	})
 
+	// The summary lines AC-3 expects: the file merge is reworked by T-1's
+	// own fix, merged after it (D-025 §4's rule); T-15's merge by the fix
+	// naming T-15; T-2's merge by the direct fix naming T-2; no merge with
+	// no item ever is.
+	wantSummary := []string{
+		"none: 7 merges, 2 reworked (no-item merges are never counted as reworked)",
+		"tests: 2 merges, 0 reworked",
+		"gate+tests+smoke+verify: 1 merges, 1 reworked",
+		"smoke: 1 merges, 0 reworked",
+		"tests+smoke+verify: 1 merges, 0 reworked",
+	}
+
+	t.Run("T-049 AC-3: under the table one line per VERIFIED value counts its merges and those whose item a later fix names; the none line says no-item merges are never counted as reworked", func(t *testing.T) {
+		out, errs, code := shipRun(t, w, nil, "--offline", "log", "--outcomes")
+		if code != 0 {
+			t.Fatalf("exit %d:\n%s%s", code, out, errs)
+		}
+		_, summary := outMerges(t, out)
+		if strings.Join(summary, "\n") != strings.Join(wantSummary, "\n") {
+			t.Errorf("summary lines:\n%s\nwant:\n%s", strings.Join(summary, "\n"), strings.Join(wantSummary, "\n"))
+		}
+	})
+
+	t.Run("T-049 AC-4: factory log --outcomes --json carries merges with sha, item or null and verified ([] for none), and verified_totals equal to the summary lines, beside rows, totals and note", func(t *testing.T) {
+		out, errs, code := shipRun(t, w, nil, "--offline", "log", "--outcomes", "--json")
+		if code != 0 {
+			t.Fatalf("exit %d:\n%s%s", code, out, errs)
+		}
+		if g, _, _ := shipRun(t, w, nil, "--offline", "--json", "log", "--outcomes"); g != out {
+			t.Errorf("the global --json differs:\n%s\n%s", g, out)
+		}
+		var got struct {
+			Rows   []json.RawMessage `json:"rows"`
+			Totals json.RawMessage   `json:"totals"`
+			Note   string            `json:"note"`
+			Merges []struct {
+				SHA      string    `json:"sha"`
+				Item     *string   `json:"item"`
+				Verified *[]string `json:"verified"`
+			} `json:"merges"`
+			VerifiedTotals []struct {
+				Value    string `json:"value"`
+				Merges   int    `json:"merges"`
+				Reworked int    `json:"reworked"`
+			} `json:"verified_totals"`
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("not JSON: %v\n%s", err, out)
+		}
+		if len(got.Rows) != 4 || len(got.Totals) == 0 || got.Note == "" {
+			t.Errorf("rows, totals and note are not all there: %d rows, totals %s, note %q", len(got.Rows), got.Totals, got.Note)
+		}
+		if len(got.Merges) != len(want) {
+			t.Fatalf("%d merges, want %d:\n%s", len(got.Merges), len(want), out)
+		}
+		for i, wt := range want {
+			g := got.Merges[i]
+			item, verified := "-", "<null>"
+			if g.Item != nil {
+				item = *g.Item
+			}
+			if g.Verified != nil {
+				verified = strings.Join(*g.Verified, "+")
+				if verified == "" {
+					verified = "none"
+				}
+			}
+			if g.SHA != wt.sha || item != wt.item || verified != wt.verified {
+				t.Errorf("merge %d: %s %s %s, want %s %s %s", i, g.SHA, item, verified, wt.sha, wt.item, wt.verified)
+			}
+		}
+		if !strings.Contains(out, `"item": null`) || !strings.Contains(out, `"verified": []`) {
+			t.Errorf("a no-item merge's item is not null or none's verified is not []:\n%s", out)
+		}
+		var lines []string
+		for _, v := range got.VerifiedTotals {
+			l := fmt.Sprintf("%s: %d merges, %d reworked", v.Value, v.Merges, v.Reworked)
+			if v.Value == "none" {
+				l += " (no-item merges are never counted as reworked)"
+			}
+			lines = append(lines, l)
+		}
+		if strings.Join(lines, "\n") != strings.Join(wantSummary, "\n") {
+			t.Errorf("verified_totals:\n%s\nwant the summary lines:\n%s", strings.Join(lines, "\n"), strings.Join(wantSummary, "\n"))
+		}
+
+		empty, _ := claimRepo(t, "", nil)
+		out, errs, code = shipRun(t, empty, nil, "--offline", "log", "--outcomes", "--json")
+		if code != 0 {
+			t.Fatalf("a base of one commit: exit %d:\n%s%s", code, out, errs)
+		}
+		if strings.Contains(out, `"merges": null`) || strings.Contains(out, `"verified_totals": null`) {
+			t.Errorf("an array printed as null:\n%s", out)
+		}
+	})
 }

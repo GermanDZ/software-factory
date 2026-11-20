@@ -687,7 +687,8 @@ func tokenCols(r runner.Row) string {
 }
 
 // outcomesCmd prints each done item's pull request and the fixes after its
-// merge (D-025). A forge that fails is a note and dashes, never an error:
+// merge (D-025), then every first-parent commit of the base, how it was
+// verified and the rework of each way (T-049, D-125). A forge that fails is a note and dashes, never an error:
 // the half read from git is still worth printing.
 func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) error {
 	rows, err := p.outcomeRows(e, forge, p.stderr)
@@ -702,10 +703,12 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 		enc := json.NewEncoder(p.stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(struct {
-			Rows   []outcome.Row  `json:"rows"`
-			Totals outcome.Totals `json:"totals"`
-			Note   string         `json:"note"`
-		}{rows, outcome.Sum(rows), outcome.Note})
+			Rows           []outcome.Row           `json:"rows"`
+			Totals         outcome.Totals          `json:"totals"`
+			Note           string                  `json:"note"`
+			Merges         []outcome.Merge         `json:"merges"`
+			VerifiedTotals []outcome.VerifiedTotal `json:"verified_totals"`
+		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges)})
 	}
 	return p.outcomesReport(p.stdout, rows, merges)
 }
@@ -775,7 +778,18 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\n", m.SHA[:7], item, outcome.Value(m))
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(out)
+	for _, v := range outcome.SumVerified(merges) {
+		line := fmt.Sprintf("%s: %d merges, %d reworked", v.Value, v.Merges, v.Reworked)
+		if v.Value == "none" {
+			line += " " + outcome.NoItemNote
+		}
+		fmt.Fprintln(out, line)
+	}
+	return nil
 }
 
 // splitLine is "n/m  (tests passed n/m, not passed n/m)".
