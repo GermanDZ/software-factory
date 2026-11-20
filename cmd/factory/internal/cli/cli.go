@@ -411,6 +411,11 @@ func (p *proc) run(args []string) error {
 		if err != nil {
 			return err
 		}
+		// What the brief left out, for the operator; the brief still
+		// prints and the command exits 0 (T-045).
+		for _, n := range b.Notes {
+			fmt.Fprintf(p.stderr, "factory: review rules: %s\n", n)
+		}
 		if *asJSON {
 			enc := json.NewEncoder(p.stdout)
 			enc.SetIndent("", "  ")
@@ -424,6 +429,7 @@ func (p *proc) run(args []string) error {
 				"bytes": len(b.Text), "parts": b.Parts, "read_first": b.ReadFirst,
 				// The reviewers' words, apart from the engine's notes (T-040).
 				"threads": b.State.Threads,
+				"notes":   b.Notes,
 			})
 		}
 		fmt.Fprint(p.stdout, b.Text)

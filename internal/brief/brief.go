@@ -37,6 +37,9 @@ type Brief struct {
 	// ReadFirst sizes each entry the read_first part lists, at the item's
 	// ref: a whole file, or the section a path#heading entry names.
 	ReadFirst []File
+	// Notes are what the brief left out and why, for the operator, not the
+	// session: the review entries it could not read (T-045).
+	Notes []string
 }
 
 // Part is one block of a brief and its size: head, threads, step, read_first,
@@ -96,9 +99,16 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if wants(st, "checks") && ref != a.Base {
 		checks, checksErr = e.ChecksChanged(ref)
 	}
+	// The review rules the diff triggers, read from the base (T-045).
+	var review string
+	var notes []string
+	if wants(st, "review") && a.Review != "" && ref != a.Base {
+		review, notes = reviewSection(e, st, s, ref)
+	}
 	ctx := judgedBy(Ctx(e, id), st)
 	// An unreadable diff is not "no change": the rule is said with it.
 	ctx.Checks = len(checks) > 0 || checksErr != nil
+	ctx.ReviewRules = review != ""
 	body, err := st.Render(ctx)
 	if err != nil {
 		return nil, err
@@ -194,6 +204,8 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		fmt.Fprintf(&b, "\n%s\n\nThe branch changes these paths, which the adapter's `checks:` names as what judges a change, against its merge-base with the base:\n\n%s", tools.ChecksHeading, tools.ChecksLines(checks, nil))
 	}
 	mark("checks")
+	b.WriteString(review)
+	mark("review")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)
@@ -248,7 +260,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		text, _ := e.Show(a.Base, d.Path)
 		fmt.Fprintf(&b, "\n## The decision (`%s` at `%s`)\n\n%s\n", d.Path, adapter.Short(a.Base), Fence(text))
 		mark("decision")
-		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
+		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst, Notes: notes}, nil
 	}
 
 	if st.Skill == "sf-judge-owner" {
@@ -336,7 +348,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			mark(closing)
 		}
 	}
-	return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst}, nil
+	return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst, Notes: notes}, nil
 }
 
 // merge joins neighbouring parts of the same name: the decisions heading
@@ -594,6 +606,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			}
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
+		Review:     a.Review,
 		MergeBy:    a.Merge,
 		Runner:     true,
 		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),

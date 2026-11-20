@@ -87,6 +87,12 @@ Then check the diff for:
   path listed there that no decision on the branch names is an `Important`
   finding naming the path; a change a decision names is judged on that
   decision's reasons;
+- a review rule that does not hold. Check each rule under `## Review rules for
+  this diff` (run `factory brief $0 --step judge-tests` for
+  them) against the diff, and in the verdict's body write one row per
+  rule in a table, `| Rule | Holds |`, the rule's `R-n` and `held` or the
+  finding; never as `- ` lines, since every such line is a finding. A rule that
+  does not hold is also a finding line, with its severity;
 - the item's `status` saying more than the tests show.
 
 Where they apply, hold each document the branch adds to the rubric for its kind

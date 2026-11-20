@@ -10,7 +10,7 @@ before: [claim]
 after: [replies]
 to: [built, shipped]
 back: [unready]
-reads: [item, plan, decisions, items, read_first, missing]
+reads: [item, plan, decisions, items, read_first, missing, review]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
 judgment:
   - Reuses code that already does the job instead of adding a parallel path.
@@ -97,7 +97,10 @@ says, and where the plan's stages disagree with it, the item wins.
 Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the
 branch's diff against the base (`{{.Base}}...HEAD`), so the tests judge sees
-reviewed code. On a refuted item, review only the commits since the refuted
+reviewed code. {{if .ReviewRules}}Give `/code-review` the review rules {{if .Runner}}under
+`## Review rules for this diff` above{{else}}that `factory brief {{.ID}} --step build`
+prints under `## Review rules for this diff`{{end}}, and have it check each: a rule
+that does not hold is a finding like any other. {{end}}On a refuted item, review only the commits since the refuted
 verdict's `sha` you noted (`<sha>..HEAD`); on a `commented` item, only the
 commits the pull request does not have yet (`origin/<branch>..HEAD`). Fix what it finds test-first like
 any other change (a failing test first where the finding is behaviour),

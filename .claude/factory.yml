@@ -10,6 +10,10 @@ decisions: docs/decisions
 # tests judge's brief, and needs a decision naming it. Read from origin/main,
 # so a branch's own edit here is reported, not obeyed.
 checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml]
+# The review rules a diff triggers (T-045, D-118), read from origin/main: the
+# tests judge and the build's and the ship's /code-review get the entries whose
+# paths: the diff touches.
+review: docs/review.md
 # What each step reads first, by step (T-021, D-027): all's entries, then the
 # step's. path#heading is that section only; no space before the #.
 read_first:

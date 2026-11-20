@@ -51,6 +51,10 @@ pull request's body is a finding to weigh here like any other.
    Otherwise (no judge runs here),
    start the sf-ac-reviewer agent with the item id, and run `/code-review` on
    the branch.
+   Whenever you run `/code-review`, give it the review rules that `factory brief $0 --step ship`
+   prints under `## Review rules for this diff` (matched against the commits
+   it reviews), and have it check each: a rule that does not hold is a finding
+   like any other.
    Whenever you start the sf-ac-reviewer agent or run `/code-review`, hand it
    the findings of the rounds before it on this item (the tests verdict,
    `<items_dir>/$0/judgments/tests.md`, and the build's `## Not checked`
