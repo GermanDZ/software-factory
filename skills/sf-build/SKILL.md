@@ -70,7 +70,8 @@ assumes does not exist, a criterion current behaviour already contradicts),
 don't build something other than what the criteria say: stop with a typed
 record. Write <items_dir>/$0/stop.md with frontmatter `kind: spec-mismatch`
 and `sha:` the item file's blob (`git hash-object <items_dir>/$0.md`, run in
-the worktree after any commit to the item), and a body whose findings are
+the worktree once every edit to the item is committed, so it is the blob the
+engine reads), and a body whose findings are
 written as `- ` lines: what you found, with `file:line`; why you stopped; and
 the rewrite you recommend. Anything else in the body goes in prose or a table,
 never as `- ` lines, since every such line is read as a finding. Commit it alone
@@ -78,9 +79,9 @@ as `docs($0): build stopped`, push the branch (the engine reads pushed
 branches, not your checkout), and end. The item then reads `unready`,
 next `sf-revise-item`, which rewrites the item from your findings.
 
-When a note says the build stop is stale, the item was rewritten from it: build
-what the item now says, and where the plan's stages disagree with it, the item
-wins.
+When a note says the build stop is stale, the item changed since a build
+stopped on it, most often rewritten from the stop: build what the item now
+says, and where the plan's stages disagree with it, the item wins.
 
 Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the

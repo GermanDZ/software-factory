@@ -67,6 +67,9 @@ func TestBuildStopRules(t *testing.T) {
 		if !hasNoteWith(s, "the build stopped") || !hasNoteWith(s, "x.go:3") || hasNoteWith(s, "The build stopped.") {
 			t.Fatalf("notes: %q", s.Notes)
 		}
+		if len(s.Missing) != 0 {
+			t.Fatalf("a stopped item lists missing criteria %v: its next step rewrites them", s.Missing)
+		}
 	})
 	t.Run("a stop with an upper-case kind and sha still routes; one with no findings names the file", func(t *testing.T) {
 		r := claimedRepo(t)

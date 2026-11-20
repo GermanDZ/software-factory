@@ -827,6 +827,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	switch {
 	case stop:
 		s.State, routedNext = Unready, "sf-revise-item"
+		s.Missing = nil // the next step rewrites the criteria
 	case open && !work:
 		s.State = Filing
 		s.Missing = nil
