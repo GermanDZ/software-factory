@@ -1,7 +1,7 @@
 ---
 judge: spec
 verdict: fail
-sha: 871fe6566522c5a246f09cf697d3183901c85f0b
+sha: ea86a832bfa7e45c1c8478515dccde4258d6fc44
 step_hash: 39a04210de02
 release: v0.1.1-0.20261120170743-87e5f4066114
 model: opus
@@ -10,19 +10,16 @@ effort: medium
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-4, AC-5 |
+| 1 testable from outside | no | AC-3 |
 | 2 one session's worth | yes | |
-| 3 scope in and out | no | Scope, Why |
-| 4 no open call | no | AC-1, AC-5, Notes |
+| 3 scope in and out | yes | |
+| 4 no open call | no | Notes (split) |
 | 5 within the vision | yes | |
 
-Most of this item is already on `origin/main`. T-055 (done) counts a judge's failed rounds and sends the item to `needs-owner`, next `sf-judge-owner`, at `judge_rounds` (default 3, 0 for no limit): `internal/state/rounds.go` `roundsRoute`, called from `Engine.tested` (`internal/state/state.go:1053`), with `adapter.JudgeRounds` (`internal/adapter/adapter.go:68`). T-054 (done, D-079 §5) gives sf-judge-tests a `## Earlier rounds` part with every earlier tests verdict's findings (`internal/brief/earlier.go`, `Engine.Earlier`), and `steps/judge-tests.md:45-57` already tells the judge to mark each earlier finding fixed, still standing or wrongly raised. `steps/judge-owner.md:122-140` already handles "the tests judge failed it in <n> rounds". What is not there yet is the owner judge's choice to split or park the item.
+The rewrite answers the last round's findings: Scope now names only the owner judge's four options, counting, routing, `judge_rounds` and `## Earlier rounds` are Out as T-055's and T-054's, and AC-1 is the reachable criterion the last verdict suggested. AC-2 reads through `Engine.Item`'s `it.Status == "parked"` case (`internal/state/state.go:786`), which comes before every branch-derived state, so it is a regression check of a state the engine already derives, as Scope says. What still fails is the split: the states AC-3 names are not the ones the engine derives for the split Notes describe.
 
 ## Findings
 
-- 3 scope in and out, Scope and Why: the item claims as new what T-055 and T-054 shipped (counting fail rounds on the branch, routing to the owner judge, earlier findings in the tests judge's brief), and its Why says the next tests judge "starts from scratch", which no longer holds. Rewrite Scope's In to name only what is left (the owner judge's options when a judge's rounds run out: build again with notes, re-plan, split, park). Move counting, routing, the limit field and the earlier-findings brief to Out, citing T-055, T-054 and D-079. Update the Why to match.
-- 1 testable from outside, AC-5: `refute_limit` duplicates the shipped adapter field `judge_rounds`, which already does this (2 sends on the second round, 0 never does). Drop AC-5, or restate it against `judge_rounds` only if it adds a case T-055's tests do not cover.
-- 1 testable from outside, AC-4: `factory brief <ID> --step judge-tests` already prints earlier verdicts under `## Earlier rounds`, and the step already tells the judge to check each earlier finding first. In the judge's verdict, `## Earlier findings` is the table heading, not a brief part. As written, AC-4 either passes on main with no change or asks for a second heading that duplicates the first. Drop AC-4.
-- 4 no open call, AC-1: T-055 counts rounds by distinct reviewed shas (`Engine.rounds`, consecutive fails since the last pass or owner verdict). AC-1 counts commits that add `tests.md` with `verdict: fail`, and AC-2 says it ignores fails the base holds. These rules disagree for a rerun at the same sha and for fail, pass, fail. Either drop AC-1 and AC-2 as already covered by T-055's AC-2, or record in Notes a draft decision that supersedes T-055's counting rule, with its reason.
-- 1 testable from outside, AC-3: the remaining new outcome needs a reachable criterion. For example: "`factory brief <ID> --step judge-owner` for an item whose note reads 'the tests judge failed it in <n> rounds' names four options: build again with notes, re-plan (plan edit), split (new items filed with `factory new item`), or park (`status: parked`). After an owner verdict that parks it, `factory state <ID>` reads `parked`." Keep "its `person` verdict reads `needs-person`" only if it differs from what `roundsRoute` already does.
-- 4 no open call, Notes: the draft decision "default limit is 3" is already T-055's `DefaultJudgeRounds`. Replace it with the open calls the reduced item does raise: when the owner judge should split rather than re-plan, and what a split leaves on the original item's branch (its status, and whether its verdicts stay). Draft each as a decision (agent's choice).
+- 1 testable from outside, AC-3: on "such a branch" (work outside items_dir, a `fail` tests verdict), a split that only edits the item file and files new items changes nothing outside items_dir, so the tests verdict stays current (D-017 §1, D-041; `Engine.tested`, `internal/state/state.go:1038`). Once the owner verdict restarts the rounds, the item reads `refuted` (next `sf-build`) when every narrowed criterion is named by a test, or `building` when one is not. It never reads `claimed` or `planned`, because the `work` cases come before `plan` and `default` (`state.go:838-845`). Rewrite AC-3 to name the state the split leaves, for example: "... `factory state <ID>` reads `refuted` (next `sf-build`), not `needs-owner`, when every narrowed criterion is named by a test, and `building` when one is not." If the split should instead send the narrowed branch back to the tests judge, use `built` and the Note below.
+- 4 no open call, Notes (split): the second draft decision keeps "its tests verdicts in place". It does not say whether a fail verdict whose findings were about the criteria the split moved out should still send the narrowed item to `sf-build`. A build would then answer findings against criteria the item no longer has. The alternative is that the owner judge deletes `tests.md`, which leaves the item `built`, next `sf-judge-tests`, the way D-017 §6 has a fix delete it. Decide one in the draft decision and make AC-3 name the state it gives.
+- 4 no open call, Notes (split): "new items filed with `factory new item`" does not say where those files are committed. Written on the original item's branch, they are not on the base and not on a branch named for them, so the engine does not list them until the original merges (D-035 §2 reads a new item only on the base or on a pushed branch named after it). Draft the call: either file each slice through `factory file` on its own `docs/<ID>-file` branch (D-035 §3) so it is listed at once, or commit it on the original branch and accept that it waits for the merge. Then say it in AC-3's "files the rest as new items".
