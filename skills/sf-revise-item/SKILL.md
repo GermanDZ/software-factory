@@ -1,6 +1,6 @@
 ---
 name: sf-revise-item
-description: Rewrite an existing work item's criteria, scope and notes from the spec judge's findings, so the judge can pass it. Use when an item is unready because the spec judge failed it.
+description: Rewrite an existing work item's criteria, scope and notes from the spec judge's findings, or from a build's stop, so the judge can pass it. Use when an item is unready because the spec judge failed it, or a build stopped on it.
 argument-hint: <ID>
 model: sonnet
 effort: medium
@@ -16,15 +16,20 @@ in, plus the item, its plan and the decisions it cites, and what to read first:
 the adapter's `read_first` for this step, the item's `reads` and, after the plan,
 the plan's `## Read first`. Without `factory`, read those lists yourself.
 
-The spec judge failed $0. Rewrite the item, <items_dir>/$0.md, from
-its findings, so the judge can pass it.
+The spec judge failed $0, or a build stopped on it. Rewrite the item,
+<items_dir>/$0.md, from the findings, so the judge can pass it.
 
 If no branch claims the item, claim it: `factory claim $0`. It makes the branch,
 the worktree and the pushed claim, or says which branch already claims it and
 changes nothing. Work in the worktree it names.
 
 Read the verdict, <items_dir>/$0/judgments/spec.md, and the findings in the
-notes above. Then rewrite only the item file:
+notes above. When <items_dir>/$0/stop.md is there and the notes say the
+build stopped, read it too: a build found that the item's criteria or scope do
+not match the code, and wrote what it found with `file:line`, why it stopped
+and the rewrite it recommends. Answer each of its findings as you answer a spec
+verdict's, by a rewrite or a line in the item's Notes. Then rewrite only the
+item file:
 
 - its `acceptance` criteria, its scope and its notes; keep its id and
   milestone;
@@ -50,6 +55,8 @@ recommendation. Write nothing into the decisions directory.
 
 Commit the item alone as `docs($0): criteria revised` and push. Leave the
 verdict where it is: the edit makes it stale, and the spec judge runs again.
+Leave `stop.md` where it is too: the edit makes it stale, and the item reads
+what it read before the build stopped.
 
 ## What good looks like
 
