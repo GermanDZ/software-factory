@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,14 +76,30 @@ func Worktree(root string, a *adapter.Adapter, env []string, id, branch string) 
 		return "", err
 	}
 	if err := RunCommand(env, a, "worktree", source, path); err != nil {
-		// A half-filled tree must not read as one to reuse (T-058).
-		_, _ = git(root, "worktree", "remove", "--force", "--", path)
-		if made {
-			_, _ = git(root, "branch", "--quiet", "-D", branch)
-		}
-		return "", err
+		return "", errors.Join(err, unmake(root, path, branch, made))
 	}
 	return path, nil
+}
+
+// unmake removes the worktree Worktree just made at path, and branch when
+// made, so a half-filled tree never reads as one to reuse (D-110 §2). A
+// worktree the command locked takes a second --force; one git still will
+// not remove has its directory removed, so the next call cannot reuse it,
+// and the failure is returned.
+func unmake(root, path, branch string, made bool) error {
+	var errs []error
+	if _, err := git(root, "worktree", "remove", "--force", "--force", "--", path); err != nil {
+		errs = append(errs, fmt.Errorf("removing the worktree %s: %w", path, err))
+		if err := os.RemoveAll(path); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if made {
+		if _, err := git(root, "branch", "--quiet", "-D", branch); err != nil {
+			errs = append(errs, fmt.Errorf("deleting the branch %s: %w", branch, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // hasRef reports whether the full ref exists in dir's repository.

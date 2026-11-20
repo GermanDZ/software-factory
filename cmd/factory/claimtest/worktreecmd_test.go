@@ -75,7 +75,7 @@ func TestClaimWorktreeCommand(t *testing.T) {
 		}
 		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
 		if len(lines) != 2 {
-			t.Fatalf("the command ran %d times (record %q), want once", len(lines)/2, b)
+			t.Fatalf("the command left %d lines (record %q), want 2: one run", len(lines), b)
 		}
 		if !filepath.IsAbs(lines[0]) || !claimSame(lines[0], w) {
 			t.Errorf("FACTORY_SOURCE was %q, want the checkout %s, absolute", lines[0], w)

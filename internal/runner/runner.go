@@ -363,8 +363,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// No session starts in a worktree that could not be made or filled
 		// (commands.worktree): logged stuck, with the before tools' runs
 		// when they ran, and a ToolError, so factory run goes on (D-110 §4).
-		r.record(Entry{Time: time.Now(), Item: id, Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort,
-			From: string(from), Outcome: "stuck", Error: err.Error(), Tools: before})
+		entry := Entry{Time: time.Now(), Item: id, Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort,
+			From: string(from), Outcome: "stuck", Error: err.Error(), Tools: before}
+		if now, rerr := r.reread(id); rerr == nil {
+			res.To = now.State
+			entry.Reached, entry.Missing = string(now.State), now.Missing
+		}
+		r.record(entry)
 		r.logf("%s: no session started: %v", id, err)
 		return res, &ToolError{Err: err}
 	}

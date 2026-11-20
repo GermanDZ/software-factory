@@ -64,6 +64,7 @@ func (s *wtSetup) removeWorktree(t *testing.T) {
 type wtEntry struct {
 	Step    string `json:"step"`
 	Outcome string `json:"outcome"`
+	Reached string `json:"reached"`
 	Turns   int    `json:"turns"`
 	Error   string `json:"error"`
 }
@@ -174,8 +175,8 @@ func TestStepWorktreeCommand(t *testing.T) {
 			t.Fatalf("run log %+v, want one line", es)
 		}
 		e := es[0]
-		if e.Outcome != "stuck" || e.Turns != 0 {
-			t.Errorf("entry %+v, want stuck with no turns", e)
+		if e.Outcome != "stuck" || e.Turns != 0 || e.Reached == "" {
+			t.Errorf("entry %+v, want stuck with no turns, at the state it reached", e)
 		}
 		for _, want := range []string{"commands.worktree (" + failing + ")", "exit status 3", "noise\ntail-line"} {
 			if !strings.Contains(e.Error, want) {

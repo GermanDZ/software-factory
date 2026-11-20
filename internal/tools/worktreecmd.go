@@ -72,7 +72,9 @@ func LastLines(s string, n int) string {
 // RunCommand runs the adapter's commands.<name> in dir as D-081 §1 says:
 // source, an absolute path, as FACTORY_SOURCE, and {source} in the line
 // read as "$FACTORY_SOURCE", quoted by the shell, so no path is spliced
-// into it. An empty line runs nothing. A failure is
+// into it. It gets no other FACTORY_* variable: D-081 §1 names only the
+// source, and the same command runs for adopt, where there is no item. An
+// empty line runs nothing. A failure is
 // "commands.<name> (<line>): <exit>" and the output's last TailLines lines;
 // the exit is formatted, not wrapped, so a caller that adds stderr's last
 // line to an *exec.ExitError does not add it twice.
