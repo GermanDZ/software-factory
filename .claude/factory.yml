@@ -5,6 +5,11 @@ test_globs: ["*_test.go"]
 order: [milestone, priority, id]
 skip_plan_kinds: [bug, chore]
 decisions: docs/decisions
+# The paths that judge a change, the gate's own machinery (T-044, D-117): a
+# branch that changes one is reported in evidence, the pull request and the
+# tests judge's brief, and needs a decision naming it. Read from origin/main,
+# so a branch's own edit here is reported, not obeyed.
+checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml]
 # What each step reads first, by step (T-021, D-027): all's entries, then the
 # step's. path#heading is that section only; no space before the #.
 read_first:

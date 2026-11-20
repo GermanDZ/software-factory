@@ -80,6 +80,13 @@ Then check the diff for:
 - a decision log edited rather than appended to, or an accepted decision
   changed without a new one superseding it;
 - docs the change affects (usage guide, design doc, runbook) left stale;
+- a change to the checks that judge it. The adapter's `checks:` names the
+  paths that judge a change (the gate's own machinery), and the brief lists
+  the ones this branch changes under `## Checks changed`
+  (run `factory brief $0 --step judge-tests` for it): a change to a
+  path listed there that no decision on the branch names is an `Important`
+  finding naming the path; a change a decision names is judged on that
+  decision's reasons;
 - the item's `status` saying more than the tests show.
 
 Where they apply, hold each document the branch adds to the rubric for its kind

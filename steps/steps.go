@@ -171,6 +171,10 @@ type Ctx struct {
 	// the model and effort after the adapter's models: (T-039). A skill
 	// holds placeholders naming where factory brief prints them.
 	StepHash, Release, Model, Effort string
+	// Checks is true when the branch changes a path the adapter's checks:
+	// names, so a judge step says what such a change needs (T-044, D-117);
+	// a skill holds the sentence always, for a hand run to apply.
+	Checks bool
 }
 
 // ForgeRule is what every step that reads text from the forge says of it,
@@ -216,7 +220,8 @@ var SkillCtx = Ctx{
 	Input:      "$ARGUMENTS",
 	// A skill run by hand has no adapter: it names the factory's own tool,
 	// which runs the repository's override if it has one.
-	Tool: func(name string, args ...string) string { return factoryTool(name, "$0", args) },
+	Tool:   func(name string, args ...string) string { return factoryTool(name, "$0", args) },
+	Checks: true,
 	// StepHash, Release, Model and Effort are filled per step by SkillFile.
 }
 

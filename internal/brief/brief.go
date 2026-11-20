@@ -87,12 +87,22 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	a := e.Adapter
 	st.Model, st.Effort = a.ModelFor(st.Step, st.Model, st.Effort)
-	body, err := st.Render(judgedBy(Ctx(e, id), st))
+	ref, branch := e.Ref(id)
+	// The check paths the branch changes, for a step that reads them
+	// (T-044, D-117 §3): computed before the body, whose rule on them is
+	// said only when there are some.
+	var checks []state.CheckChange
+	var checksErr error
+	if wants(st, "checks") && ref != a.Base {
+		checks, checksErr = e.ChecksChanged(ref)
+	}
+	ctx := judgedBy(Ctx(e, id), st)
+	ctx.Checks = len(checks) > 0
+	body, err := st.Render(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	ref, branch := e.Ref(id)
 	isDecision := e.IsDecision(id)
 	itemText, _ := e.Show(ref, a.ItemsDir+"/"+id+".md")
 	planText, hasPlan := e.Show(ref, a.ItemsDir+"/"+id+"/plan.md")
@@ -173,6 +183,13 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		earlier(&b, e, ref, id)
 	}
 	mark("earlier")
+	switch {
+	case checksErr != nil:
+		fmt.Fprintf(&b, "\n%s\n\nThe changed checks could not be read: %v\n", tools.ChecksHeading, checksErr)
+	case len(checks) > 0:
+		fmt.Fprintf(&b, "\n%s\n\nThe branch changes these paths, which the adapter's `checks:` names as what judges a change, against its merge-base with the base:\n\n%s", tools.ChecksHeading, tools.ChecksLines(checks, nil))
+	}
+	mark("checks")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)

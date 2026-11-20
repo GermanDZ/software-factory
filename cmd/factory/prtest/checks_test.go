@@ -1,8 +1,10 @@
 package prtest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -89,6 +91,99 @@ func TestChecksPR(t *testing.T) {
 		}
 		if strings.Contains(plain, "Checks changed") {
 			t.Errorf("with no checks the body has the section:\n%s", plain)
+		}
+	})
+}
+
+// checksRule is the judge step's sentence, read with its whitespace folded.
+const checksRule = "a change to a path listed there that no decision on the branch names is an `Important` finding"
+
+func fold(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// checksBrief is factory brief T-1 --step judge-tests, text and parts.
+func checksBrief(t *testing.T, w string, args ...string) (text string, parts []string) {
+	t.Helper()
+	out, errs, code := shipRun(t, w, nil, append(append([]string{"--offline", "--json"}, args...), "brief", "T-1", "--step", "judge-tests")...)
+	if code != 0 {
+		t.Fatalf("factory brief %v exited %d:\n%s%s", args, code, out, errs)
+	}
+	var b struct {
+		Brief string `json:"brief"`
+		Parts []struct {
+			Name string `json:"name"`
+		} `json:"parts"`
+	}
+	if err := json.Unmarshal([]byte(out), &b); err != nil {
+		t.Fatalf("brief --json: %v\n%s", err, out)
+	}
+	for _, p := range b.Parts {
+		parts = append(parts, p.Name)
+	}
+	return b.Brief, parts
+}
+
+func TestChecksJudgeBrief(t *testing.T) {
+	t.Parallel()
+	t.Run("T-044 AC-3: factory brief --step judge-tests names each changed check path under one heading, and the step says an unexplained change to a listed path is a finding", func(t *testing.T) {
+		w, _ := checksRepo(t)
+		text, parts := checksBrief(t, w)
+		if n := strings.Count(text, "\n## Checks changed\n"); n != 1 {
+			t.Fatalf("the brief has %d Checks changed headings, want 1:\n%s", n, text)
+		}
+		_, sec, _ := strings.Cut(text, "\n## Checks changed\n")
+		sec, _, _ = strings.Cut(sec, "\n## ")
+		for _, want := range []string{"- `Makefile`: +1 −1\n", "- `tools/process/conformance_test.go`: +2 −1\n"} {
+			if !strings.Contains(sec, want) {
+				t.Errorf("the section lacks %q:\n%s", want, sec)
+			}
+		}
+		_, step, _ := strings.Cut(text, "\n## The step\n")
+		step, _, _ = strings.Cut(step, "\n## What good looks like\n")
+		if !strings.Contains(fold(step), checksRule) {
+			t.Errorf("the judge step lacks the rule %q:\n%s", checksRule, step)
+		}
+		if !slices.Contains(parts, "checks") {
+			t.Errorf("the brief's parts lack checks: %v", parts)
+		}
+	})
+}
+
+func TestChecksNone(t *testing.T) {
+	t.Parallel()
+	t.Run("T-044 AC-4: with no checks in the adapter, evidence, pr and the tests judge's brief print what they print with checks that name no changed path, with no Checks changed section and no rule", func(t *testing.T) {
+		w, _ := checksRepo(t)
+		none := noChecks(t)
+		other := filepath.Join(t.TempDir(), "factory.yml")
+		b, err := os.ReadFile(none)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(other, append(b, "checks: [nothing/here, \"docs/*.txt\"]\n"...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		evNone, _, codeNone := shipRun(t, w, nil, "--offline", "--config", none, "evidence", "T-1")
+		evOther, _, codeOther := shipRun(t, w, nil, "--offline", "--config", other, "evidence", "T-1")
+		if evNone != evOther || codeNone != codeOther {
+			t.Errorf("evidence differs (exit %d and %d):\n--- no checks\n%s\n--- checks naming nothing changed\n%s", codeNone, codeOther, evNone, evOther)
+		}
+		prNone, draftNone := checksPR(t, w, "--config", none)
+		prOther, draftOther := checksPR(t, w, "--config", other)
+		if prNone != prOther || draftNone != draftOther {
+			t.Errorf("pr's body or draft flag differs:\n--- no checks\n%s\n--- checks naming nothing changed\n%s", prNone, prOther)
+		}
+		brNone, partsNone := checksBrief(t, w, "--config", none)
+		brOther, _ := checksBrief(t, w, "--config", other)
+		if brNone != brOther {
+			t.Errorf("the judge's brief differs:\n--- no checks\n%s\n--- checks naming nothing changed\n%s", brNone, brOther)
+		}
+		for name, s := range map[string]string{"evidence": evNone, "pr": prNone, "brief": brNone} {
+			if strings.Contains(s, "Checks changed") || strings.Contains(fold(s), checksRule) || strings.Contains(s, "`checks:`") {
+				t.Errorf("%s with no checks says something of them:\n%s", name, s)
+			}
+		}
+		if slices.Contains(partsNone, "checks") {
+			t.Errorf("the brief with no checks has a checks part: %v", partsNone)
 		}
 	})
 }
