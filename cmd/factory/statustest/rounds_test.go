@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
 )
 
 // roundsClone files T-7 on the base and pushes n rounds of the spec loop
@@ -111,4 +113,92 @@ func TestJudgeRoundsInBrief(t *testing.T) {
 			}
 		}
 	})
+}
+
+// testsRoundsClone files T-7 on the base, claims and builds it on a pushed
+// branch, and commits n rounds of the tests loop there: a fix that deletes
+// the verdict, then the tests judge's fail at the new head. It returns the
+// clone and each round's reviewed commit.
+func testsRoundsClone(t *testing.T, n int) (string, []string) {
+	t.Helper()
+	dir := clone(t, map[string]string{"docs/work-items/T-7.md": item("T-7", "pending")})
+	sh(t, dir, "git", "switch", "-q", "-c", "feat/T-7-x")
+	write(t, dir, "docs/work-items/T-7.md", item("T-7", "in-progress"))
+	write(t, dir, "docs/work-items/T-7/plan.md", "# plan\n\n## Owner questions\n\nNone.\n")
+	write(t, dir, "x_test.go", "package x\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {\n\tt.Run(\"T-7 AC-1: x\", func(t *testing.T) {})\n}\n")
+	var heads []string
+	for i := 1; i <= n; i++ {
+		write(t, dir, "x.go", fmt.Sprintf("package x\n\nfunc X() int { return %d }\n", i))
+		sh(t, dir, "git", "rm", "-q", "--ignore-unmatch", "docs/work-items/T-7/judgments/tests.md")
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", fmt.Sprintf("build round %d", i))
+		head := strings.TrimSpace(sh(t, dir, "git", "rev-parse", "HEAD"))
+		write(t, dir, "docs/work-items/T-7/judgments/tests.md", "---\njudge: tests\nverdict: fail\nsha: "+head+"\n---\n\n## Findings\n\n"+
+			fmt.Sprintf("- Important: x_test.go:5: T-7 AC-1 asserts nothing, round %d\n", i))
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "docs(T-7): tests judged")
+		heads = append(heads, head)
+	}
+	sh(t, dir, "git", "push", "-q", "-u", "origin", "feat/T-7-x")
+	return dir, heads
+}
+
+// ownerAnswered commits the owner judge's answered verdict for the tests
+// loop on T-7's branch, its sha the commit the last fail reviewed.
+func ownerAnswered(t *testing.T, dir, sha string) {
+	t.Helper()
+	write(t, dir, "docs/work-items/T-7/judgments/owner.md", "---\njudge: owner\nverdict: answered\nsha: "+sha+"\n---\n\n## Reasons\n\n- the loop will not end with a fourth build\n")
+	sh(t, dir, "git", "add", "-A")
+	sh(t, dir, "git", "commit", "-qm", "docs(T-7): owner judged")
+}
+
+func TestOwnerJudgeOptions(t *testing.T) {
+	t.Parallel()
+	t.Run("T-046 AC-1: factory brief <ID> --step judge-owner for an item the tests judge failed in 3 rounds names build again, re-plan, split with factory file, and park", func(t *testing.T) {
+		dir, _ := testsRoundsClone(t, 3)
+		s := states(t, factory(t, dir, "--json", "state", "T-7"))["T-7"]
+		if s.State != "needs-owner" || s.Next != "sf-judge-owner" || !strings.Contains(strings.Join(s.Notes, "; "), "the tests judge failed it in 3 rounds") {
+			t.Fatalf("state: %+v", s)
+		}
+		out := factory(t, dir, "brief", "T-7", "--step", "judge-owner")
+		at := strings.Index(out, "### An item a judge failed `judge_rounds` times")
+		if at < 0 {
+			t.Fatalf("no rounds section in the owner judge's brief:\n%s", out)
+		}
+		section := out[at:]
+		if end := strings.Index(section, "\n## "); end >= 0 {
+			section = section[:end]
+		}
+		for _, want := range []string{
+			"**Build again with notes**", "**Re-plan**", "**Split**", "**Park**",
+			"`factory file`", "`status: parked`", "`## For the build session`",
+			"judgments/tests.md", "sf-judge-tests", "`parked`",
+		} {
+			if !strings.Contains(section, want) {
+				t.Errorf("the rounds section lacks %q:\n%s", want, section)
+			}
+		}
+	})
+
+	t.Run("T-046 AC-2: after an owner answered and status parked on the branch, factory state reads parked and factory next does not offer it", func(t *testing.T) {
+		dir, heads := testsRoundsClone(t, 3)
+		ownerAnswered(t, dir, heads[2])
+		write(t, dir, "docs/work-items/T-7.md", item("T-7", "parked"))
+		sh(t, dir, "git", "commit", "-qam", "docs(T-7): parked")
+		sh(t, dir, "git", "push", "-q")
+		if s := states(t, factory(t, dir, "--json", "state", "T-7"))["T-7"]; s.State != "parked" {
+			t.Fatalf("state after the park: %+v", s)
+		}
+		out, stderr, code := factoryRun(t, dir, "next")
+		if code == 0 || strings.Contains(out, "T-7") || !strings.Contains(stderr, "no item or decision is ready") {
+			t.Fatalf("factory next offered the parked item (exit %d):\n%s\n%s", code, out, stderr)
+		}
+	})
+}
+
+// factoryRun runs factory offline on dir and returns its output and exit
+// code, for a command that is meant to fail.
+func factoryRun(t *testing.T, dir string, args ...string) (string, string, int) {
+	t.Helper()
+	return factorytest.Run(t.Context(), dir, nil, append([]string{"--repo", dir, "--offline"}, args...)...)
 }
