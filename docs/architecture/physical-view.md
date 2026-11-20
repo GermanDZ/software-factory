@@ -94,6 +94,7 @@ flowchart LR
 | A command on the safe list | `runner.SafeCommands`, with a reason: it must not be a shell, an interpreter or a wrapper |
 | CI for an adopting repository | That repository's own workflow; the factory adds no CI of its own to it |
 | A benchmark | `benchmarks/<name>/` with `brief.md` and `holdout/`; run by `make bench B=<name>` (D-030) |
+| A judge's eval case | `evals/judges/<judge>/<tune\|test>/<case>/case.md`, an incident with a one-sentence answer key or a control (T-056); `make check` names a bad one (`TestJudgeEvalsAreWellFormed`) |
 | A release platform | `PLATFORMS` in the `Makefile` and `distPlatforms` in `cmd/factory/claimtest/dist_test.go`; the README's install line (D-015) |
 
 ### Known limits
