@@ -9,7 +9,9 @@ package steps
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -56,6 +58,19 @@ type Step struct {
 	Source   string   `yaml:"source"`
 	Judgment []string `yaml:"judgment"`
 	Body     string   `yaml:"-"`
+	// Hash is the first 12 hex digits of the git blob id of the step file as
+	// embedded, frontmatter included: what a judge's verdict records as
+	// step_hash, so `git log --find-object` finds the rubric it judged by
+	// (T-039).
+	Hash string `yaml:"-"`
+}
+
+// blobHash is git's blob id of b (`git hash-object`), cut to 12 hex digits.
+func blobHash(b []byte) string {
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", len(b))
+	h.Write(b)
+	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 // All reads every step, in file-name order.
@@ -74,6 +89,7 @@ func All() ([]Step, error) {
 		if err != nil {
 			return nil, fmt.Errorf("steps/%s: %w", e.Name(), err)
 		}
+		s.Hash = blobHash(b)
 		if s.Step+".md" != e.Name() {
 			return nil, fmt.Errorf("steps/%s: step is %q", e.Name(), s.Step)
 		}
@@ -150,6 +166,11 @@ type Ctx struct {
 	// hand: a runner session holds no forge credentials, so its step says
 	// to commit and that the runner pushes after it (T-041, D-G).
 	Runner bool
+	// StepHash, Release, Model and Effort are what a judge's verdict
+	// records it was judged by: the step's Hash, the factory's release, and
+	// the model and effort after the adapter's models: (T-039). A skill
+	// holds placeholders naming where factory brief prints them.
+	StepHash, Release, Model, Effort string
 }
 
 // ForgeRule is what every step that reads text from the forge says of it,
@@ -196,6 +217,13 @@ var SkillCtx = Ctx{
 	// A skill run by hand has no adapter: it names the factory's own tool,
 	// which runs the repository's override if it has one.
 	Tool: func(name string, args ...string) string { return factoryTool(name, "$0", args) },
+	// A skill is one text for every step and has no adapter or binary in
+	// hand: it names the field of `factory brief $0 --step <this step>
+	// --json` to copy.
+	StepHash: "<the step_hash that factory brief $0 --json prints for this step>",
+	Release:  "<the release that factory brief $0 --json prints>",
+	Model:    "<the model that factory brief $0 --json prints for this step>",
+	Effort:   "<the effort that factory brief $0 --json prints for this step>",
 }
 
 // factoryTool is `factory <name> <args>`, or `factory <name> <id>` with no

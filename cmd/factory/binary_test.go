@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -48,6 +49,42 @@ func TestBinary(t *testing.T) {
 		stdout, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake), "version")
 		if code := binExit(t, err); code != 0 || stdout != "v9.9.9-t064\n" || stderr != "" {
 			t.Errorf("version exited %d, printed %q and %q; want 0, %q", code, stdout, stderr, "v9.9.9-t064\n")
+		}
+	})
+
+	t.Run("T-039 AC-1: factory --json brief --step <judge> reports the step_hash, release, model and effort the brief's verdict frontmatter names, release being the binary's own stamp", func(t *testing.T) {
+		repo := plugRepo(t)
+		cfg := filepath.Join(t.TempDir(), "factory.yml")
+		if err := os.WriteFile(cfg, []byte("forge: none\ntest_globs: [\"*_test.go\"]\nmodels:\n  judge-tests: {model: sonnet, effort: low}\n  judge-owner: {effort: max}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env := plugEnv(t.TempDir(), fake)
+		for _, c := range []struct{ step, model, effort string }{
+			{"judge-spec", "opus", "medium"},
+			{"judge-questions", "opus", "medium"},
+			{"judge-tests", "sonnet", "low"},
+			{"judge-owner", "opus", "max"},
+		} {
+			stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "--config", cfg, "--offline", "--json", "brief", "T-1", "--step", c.step)
+			if code := binExit(t, err); code != 0 {
+				t.Fatalf("brief --step %s exited %d: %s", c.step, code, stderr)
+			}
+			var b struct {
+				Brief, Model, Effort string
+				StepHash             string `json:"step_hash"`
+				Release              string
+			}
+			if err := json.Unmarshal([]byte(stdout), &b); err != nil {
+				t.Fatalf("%s: %v\n%s", c.step, err, stdout)
+			}
+			if b.Release != "v9.9.9-t064" || b.Model != c.model || b.Effort != c.effort || len(b.StepHash) != 12 {
+				t.Errorf("%s: release %q model %q effort %q step_hash %q; want v9.9.9-t064 %s %s and 12 hex digits", c.step, b.Release, b.Model, b.Effort, b.StepHash, c.model, c.effort)
+			}
+			for _, line := range []string{"\nstep_hash: " + b.StepHash + "\n", "\nrelease: " + b.Release + "\n", "\nmodel: " + b.Model + "\n", "\neffort: " + b.Effort + "\n"} {
+				if !strings.Contains(b.Brief, line) {
+					t.Errorf("%s: the brief has no line %q", c.step, strings.TrimSpace(line))
+				}
+			}
 		}
 	})
 

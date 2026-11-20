@@ -59,13 +59,19 @@ are about. Then, for each question under `## Owner questions`:
 Leave `## Owner questions` as `None.` when you kept nothing. Don't drop a
 question, and don't add new ones.
 
-Then write the verdict, `{{.Items}}/{{.ID}}/judgments/questions.md`:
+Then write the verdict, `{{.Items}}/{{.ID}}/judgments/questions.md`.
+
+Copy `step_hash`, `release`, `model` and `effort` as written here: they record the rules, the release and the model this verdict was judged by (T-039), and the engine routes on none of them.
 
 ```markdown
 ---
 judge: questions
 verdict: owner
 sha: <the output of git hash-object, below>
+step_hash: {{.StepHash}}
+release: {{.Release}}
+model: {{.Model}}
+effort: {{.Effort}}
 ---
 
 ## Kept for the owner
