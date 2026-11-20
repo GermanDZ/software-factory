@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast lint fmt check smoke skills roadmap status next-id dist bench clean
+.PHONY: build test test-fast lint fmt check smoke skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -88,6 +88,22 @@ bench:
 	@[ -n '$(B)' ] || { echo 'usage: make bench B=<name> [O=dir] [BUDGET=usd] [MAX=steps]'; exit 2; }
 	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
 	cd '$(HERE)' && $(GO) run ./tools/bench -name '$(B)' -benchmarks '$(BENCH_DIR)' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -factory '$(HERE)$(BIN)'
+
+# make judge-eval J=<judge> SET=<tune|test>: one judge measured over one set
+# of evals/judges/<J>/<SET>/ (T-056, D-NNN-a): each case judged by this
+# checkout's binary and steps in a clone outside the checkout, its findings
+# graded against the answer key; report.json in O, by default
+# ../software-factory-judge-eval/<J>-<SET>-<stamp>. BUDGET defaults to 20 USD
+# here. A real run spends money; nothing runs it but a person.
+J =
+SET =
+EVAL_O = $(if $(filter command line,$(origin O)),$(O),$(HERE)../software-factory-judge-eval/$(J)-$(SET)-$(shell date -u +%Y%m%dT%H%M%SZ))
+EVAL_BUDGET = $(if $(filter command line,$(origin BUDGET)),$(BUDGET),20)
+judge-eval:
+	@case '$(J)' in spec|questions|tests|owner) ;; *) echo 'usage: make judge-eval J=<spec|questions|tests|owner> SET=<tune|test> [O=dir] [BUDGET=usd]'; exit 2;; esac; \
+	 case '$(SET)' in tune|test) ;; *) echo 'usage: make judge-eval J=<spec|questions|tests|owner> SET=<tune|test> [O=dir] [BUDGET=usd]'; exit 2;; esac
+	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
+	cd '$(HERE)' && $(GO) run ./tools/judgeeval -evals '$(HERE)evals/judges' -judge '$(J)' -set '$(SET)' -out '$(EVAL_O)' -budget '$(EVAL_BUDGET)' -factory '$(HERE)$(BIN)'
 
 clean:
 	rm -rf bin dist

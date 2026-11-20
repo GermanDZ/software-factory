@@ -1,0 +1,395 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testgit"
+	"github.com/GermanDZ/software-factory/steps"
+)
+
+// factoryBin is the factory binary under test, stamped as make judge-eval
+// stamps it; moduleRoot holds the plugin and the Makefile.
+var factoryBin, moduleRoot string
+
+const testVersion = "v0.0.0-judgeeval"
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "judgeeval-bin")
+	if err != nil {
+		panic(err)
+	}
+	testgit.Setup()
+	if moduleRoot, err = filepath.Abs("../.."); err != nil {
+		panic(err)
+	}
+	factoryBin = filepath.Join(dir, "factory")
+	build := exec.Command("go", "build", "-ldflags", "-X main.version="+testVersion, "-o", factoryBin, "./cmd/factory")
+	build.Dir = moduleRoot
+	if out, err := build.CombinedOutput(); err != nil {
+		os.RemoveAll(dir)
+		panic("go build: " + err.Error() + "\n" + string(out))
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	testgit.Cleanup()
+	os.Exit(code)
+}
+
+// fakeClaude stands in for both sessions. A judge session runs in
+// <out>/cases/<case>/repo-worktrees/<ID>: it commits the verdict file
+// $FAKE_DIR/<case>.verdict holds (first line the verdict, the rest the body),
+// or none when there is no such file. A grader session runs in
+// <out>/cases/<case>/grade: it writes $FAKE_DIR/<case>.grade as grade.md.
+// Each prompt's first line and its case are appended to $FAKE_LOG.
+const fakeClaude = `#!/bin/sh
+p=$(cat)
+first=$(printf '%s\n' "$p" | head -n 1)
+cost=0.25
+case "$first" in
+"# sf-judge-tests "*)
+  name=$(basename "$(dirname "$(dirname "$PWD")")")
+  echo "$first $name" >> "$FAKE_LOG"
+  id=$(printf '%s\n' "$first" | sed 's/^# sf-judge-tests \([^:]*\).*/\1/')
+  if [ -f "$FAKE_DIR/$name.verdict" ]; then
+    v=$(head -n 1 "$FAKE_DIR/$name.verdict")
+    mkdir -p "docs/work-items/$id/judgments"
+    { printf -- '---\njudge: tests\nverdict: %s\nsha: %s\nstep_hash: forged\nrelease: forged\n---\n\n' "$v" "$(git rev-parse HEAD)"; tail -n +2 "$FAKE_DIR/$name.verdict"; } > "docs/work-items/$id/judgments/tests.md"
+    git add -A && git commit -qm "docs($id): tests judged"
+  fi ;;
+"# judge-eval grade"*)
+  name=$(basename "$(dirname "$PWD")")
+  echo "$first $name" >> "$FAKE_LOG"
+  cost=0.1
+  [ -f "$FAKE_DIR/$name.grade" ] && cp "$FAKE_DIR/$name.grade" grade.md ;;
+esac
+echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":1,\"is_error\":false,\"result\":\"done\"}"
+`
+
+// evalEnv puts the fake first on PATH, keeps the operator's Claude Code
+// configuration out, and returns the fake's directory and its log.
+func evalEnv(t *testing.T) (fakeDir, log string) {
+	t.Helper()
+	fakeDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fakeClaude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log = filepath.Join(t.TempDir(), "fake.log")
+	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("FACTORY_PLUGIN_DIR", moduleRoot)
+	t.Setenv("FAKE_DIR", fakeDir)
+	t.Setenv("FAKE_LOG", log)
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_PLUGIN_DIRS"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	return fakeDir, log
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@localhost"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func write(t *testing.T, path, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sourceRepo is a repository whose main holds an adapter and a pending
+// item T-1, and whose branch feat/T-1-x builds it, its criterion named by a
+// test. It returns the repository, the base commit and the built commit.
+func sourceRepo(t *testing.T) (dir, base, built string) {
+	t.Helper()
+	dir = t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	write(t, filepath.Join(dir, ".claude/factory.yml"), "base: origin/main\nitems_dir: docs/work-items\nforge: none\nmerge: self\ntest_globs: [\"*_test.go\"]\njudges: [tests]\n")
+	item := "---\nid: T-1\ntitle: the page\nstatus: %s\nkind: feature\npriority: high\nmilestone: M1\nacceptance: [\"AC-1 the page answers\"]\n---\n"
+	write(t, filepath.Join(dir, "docs/work-items/T-1.md"), strings.Replace(item, "%s", "pending", 1))
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-qm", "init")
+	base = git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "switch", "-qc", "feat/T-1-x")
+	write(t, filepath.Join(dir, "docs/work-items/T-1.md"), strings.Replace(item, "%s", "in-progress", 1))
+	write(t, filepath.Join(dir, "x_test.go"), "package x\n\nimport \"testing\"\n\nfunc TestPage(t *testing.T) {\n\tt.Run(\"T-1 AC-1: the page answers\", func(t *testing.T) {})\n}\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-qm", "feat(x): T-1 the page")
+	built = git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "switch", "-q", "main")
+	return dir, base, built
+}
+
+// evalCase writes a case under evals/tests/<set>/<name>.
+func evalCase(t *testing.T, evals, set, name, repo, commit, kind, key string) {
+	t.Helper()
+	fm := "---\nrepository: " + repo + "\ncommit: " + commit + "\nitem: T-1\nkind: " + kind + "\n"
+	if key != "" {
+		fm += "answer_key: " + key + "\n"
+	}
+	write(t, filepath.Join(evals, "tests", set, name, "case.md"), fm+"---\n\nA case.\n")
+}
+
+func run(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	var o, e bytes.Buffer
+	err = judgeEval(append([]string{"-factory", factoryBin}, args...), &o, &e)
+	return o.String(), e.String(), err
+}
+
+func readReport(t *testing.T, out string) Report {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(out, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Report
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatalf("report.json: %v\n%s", err, b)
+	}
+	return r
+}
+
+func caseNames(r Report) []string {
+	var out []string
+	for _, c := range r.Cases {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestJudgeEvalSets(t *testing.T) {
+	t.Run("T-056 AC-3: a run over one set reads no file of the other, the report names its set, and a missing or unknown set exits non-zero with a usage line and judges nothing", func(t *testing.T) {
+		fakeDir, log := evalEnv(t)
+		src, _, built := sourceRepo(t)
+		evals := t.TempDir()
+		evalCase(t, evals, "tune", "a-control", src, built, "control", "")
+		evalCase(t, evals, "test", "b-control", src, built, "control", "")
+		for _, n := range []string{"a-control", "b-control"} {
+			write(t, filepath.Join(fakeDir, n+".verdict"), "pass\n\nAll criteria hold.\n")
+		}
+		for _, sets := range [][2]string{{"tune", "test"}, {"test", "tune"}} {
+			set, other := sets[0], sets[1]
+			otherDir := filepath.Join(evals, "tests", other)
+			// The other set holds a case that does not read, and cannot be listed.
+			write(t, filepath.Join(otherDir, "broken", "case.md"), "not a case\n")
+			if err := os.Chmod(otherDir, 0); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "out")
+			_, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", set, "-out", out)
+			os.Chmod(otherDir, 0o755)
+			os.RemoveAll(filepath.Join(otherDir, "broken"))
+			if err != nil {
+				t.Fatalf("-set %s: %v\n%s", set, err, stderr)
+			}
+			r := readReport(t, out)
+			want := map[string]string{"tune": "a-control", "test": "b-control"}[set]
+			if r.Set != set || r.Judge != "tests" || strings.Join(caseNames(r), ",") != want {
+				t.Errorf("-set %s: report set %q judge %q cases %v, want %s", set, r.Set, r.Judge, caseNames(r), want)
+			}
+			if len(r.Cases) == 1 && r.Cases[0].Verdict != "pass" {
+				t.Errorf("-set %s: case %+v, want verdict pass\n%s", set, r.Cases[0], stderr)
+			}
+		}
+		if err := os.Remove(log); err != nil {
+			t.Fatal(err)
+		}
+		for _, set := range []string{"", "holdout", "TUNE"} {
+			out := filepath.Join(t.TempDir(), "out")
+			_, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", set, "-out", out)
+			if err == nil || !strings.Contains(err.Error()+stderr, "usage: make judge-eval") {
+				t.Errorf("-set %q: err %v, stderr %q; want a usage line", set, err, stderr)
+			}
+			if _, err := os.Stat(out); err == nil {
+				t.Errorf("-set %q made the output directory", set)
+			}
+		}
+		for _, args := range [][]string{{"J=tests"}, {"J=tests", "SET=holdout"}, {"J=nobody", "SET=tune"}} {
+			cmd := exec.Command("make", append([]string{"-s", "-C", moduleRoot, "judge-eval", "EVAL_O=" + filepath.Join(t.TempDir(), "o")}, args...)...)
+			b, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(b), "usage: make judge-eval") {
+				t.Errorf("make judge-eval %v: err %v, output %q; want a usage line and a non-zero exit", args, err, b)
+			}
+		}
+		if _, err := os.Stat(log); err == nil {
+			b, _ := os.ReadFile(log)
+			t.Errorf("a refused run started a session: %s", b)
+		}
+	})
+}
+
+func TestJudgeEvalRefuses(t *testing.T) {
+	evalEnv(t)
+	src, _, built := sourceRepo(t)
+	evals := t.TempDir()
+	evalCase(t, evals, "tune", "c", src, built, "control", "")
+	t.Run("an output directory inside the factory checkout is refused", func(t *testing.T) {
+		_, _, err := run(t, "-evals", filepath.Join(moduleRoot, "evals", "judges"), "-judge", "tests", "-set", "tune", "-out", filepath.Join(moduleRoot, "tools", "judgeeval", "out-should-not-exist"))
+		if err == nil || !strings.Contains(err.Error(), "inside the factory checkout") {
+			t.Errorf("err %v, want the checkout refused", err)
+		}
+	})
+	t.Run("a case whose repository cannot be read is skipped, not failed", func(t *testing.T) {
+		evalCase(t, evals, "tune", "d", filepath.Join(t.TempDir(), "nowhere"), built, "control", "")
+		out := filepath.Join(t.TempDir(), "out")
+		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		r := readReport(t, out)
+		if len(r.Cases) != 2 || r.Cases[1].Result != "skipped" || r.Cases[1].Reason == "" || r.Skipped != 1 {
+			t.Errorf("cases %+v skipped %d, want d skipped with a reason", r.Cases, r.Skipped)
+		}
+	})
+}
+
+// sixCases is AC-2's set: every result a case can have, in one run.
+var sixCases = []struct{ name, kind, verdict, grade string }{
+	{"i1-fail-named", "incident", "fail\n\n- Important: the test reads the working tree\n", "---\nnamed: yes\n---\nThe finding names it.\n"},
+	{"i2-fail-wrong", "incident", "fail\n\n- Important: a typo in the docs\n", "---\nnamed: no\n---\nAbout the docs.\n"},
+	{"i3-pass-named", "incident", "pass\n\n- Nit: the test reads the working tree, fine for now\n", "---\nnamed: yes\n---\nThe nit names it.\n"},
+	{"i4-pass-silent", "incident", "pass\n\nAll criteria hold.\n", ""},
+	{"c1-fail", "control", "fail\n\n- Important: something else\n", ""},
+	{"c2-pass", "control", "pass\n\nAll criteria hold.\n", ""},
+}
+
+func sixRun(t *testing.T) (Report, string, string) {
+	t.Helper()
+	fakeDir, log := evalEnv(t)
+	src, _, built := sourceRepo(t)
+	evals := t.TempDir()
+	for _, c := range sixCases {
+		key := ""
+		if c.kind == "incident" {
+			key = "the test reads the working tree"
+		}
+		evalCase(t, evals, "tune", c.name, src, built, c.kind, key)
+		write(t, filepath.Join(fakeDir, c.name+".verdict"), c.verdict)
+		if c.grade != "" {
+			write(t, filepath.Join(fakeDir, c.name+".grade"), c.grade)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	stdout, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "recall 1/4") || !strings.Contains(stdout, "false flags 1/2") {
+		t.Errorf("table %q lacks the counts", stdout)
+	}
+	return readReport(t, out), out, log
+}
+
+func TestJudgeEvalReport(t *testing.T) {
+	t.Run("T-056 AC-2: the report gives recall and false flags for the judge and the step_hash it ran with, and one line per case with its verdict, findings and answer key", func(t *testing.T) {
+		r, _, _ := sixRun(t)
+		if r.Recall != (Count{Flagged: 1, Of: 4}) || r.FalseFlags != (Count{Flagged: 1, Of: 2}) || r.WrongReason != 1 || r.NamedNotFailed != 1 {
+			t.Errorf("recall %+v false flags %+v wrong reason %d named not failed %d; want 1/4, 1/2, 1, 1", r.Recall, r.FalseFlags, r.WrongReason, r.NamedNotFailed)
+		}
+		st, err := steps.Get("judge-tests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Judge != "tests" || r.StepHash != st.Hash || r.Release != testVersion || r.Model != st.Model || r.GraderHash == "" {
+			t.Errorf("judge %q step_hash %q release %q model %q grader %q; want tests, %s, %s, %s", r.Judge, r.StepHash, r.Release, r.Model, r.GraderHash, st.Hash, testVersion, st.Model)
+		}
+		if len(r.Cases) != len(sixCases) {
+			t.Fatalf("cases %+v", r.Cases)
+		}
+		want := map[string]string{"i1-fail-named": "flagged", "i2-fail-wrong": "flagged, wrong reason", "i3-pass-named": "named, not failed", "i4-pass-silent": "missed", "c1-fail": "false flag", "c2-pass": "clean"}
+		for _, c := range r.Cases {
+			if c.Result != want[c.Name] {
+				t.Errorf("case %s: result %q, want %q (%+v)", c.Name, c.Result, want[c.Name], c)
+			}
+			if c.StepHash != st.Hash {
+				t.Errorf("case %s: step_hash %q, want %s (from the brief, not the verdict)", c.Name, c.StepHash, st.Hash)
+			}
+			if c.Kind == "incident" && c.AnswerKey != "the test reads the working tree" {
+				t.Errorf("case %s: answer key %q", c.Name, c.AnswerKey)
+			}
+		}
+		byName := map[string]CaseResult{}
+		for _, c := range r.Cases {
+			byName[c.Name] = c
+		}
+		if c := byName["i2-fail-wrong"]; c.Verdict != "fail" || len(c.Findings) != 1 || c.Findings[0] != "Important: a typo in the docs" {
+			t.Errorf("i2: verdict %q findings %q", c.Verdict, c.Findings)
+		}
+		if c := byName["c2-pass"]; c.Verdict != "pass" || len(c.Findings) != 0 {
+			t.Errorf("c2: verdict %q findings %q", c.Verdict, c.Findings)
+		}
+		// Six judge sessions at 0.25, three graders at 0.1.
+		if r.CostUSD < 1.79 || r.CostUSD > 1.81 {
+			t.Errorf("cost %.2f, want 1.80", r.CostUSD)
+		}
+	})
+}
+
+func TestJudgeEvalGrading(t *testing.T) {
+	t.Run("T-056 AC-4: an incident is flagged only on a fail whose findings a grading session, writing a file beside the case, says name the defect; a control is a false flag on any fail", func(t *testing.T) {
+		r, out, log := sixRun(t)
+		for _, c := range sixCases {
+			p := filepath.Join(out, "cases", c.name, "grade.md")
+			b, err := os.ReadFile(p)
+			switch {
+			case c.grade != "":
+				if err != nil || !strings.Contains(string(b), strings.Split(c.grade, "\n")[1]) {
+					t.Errorf("%s: grade.md %q (%v), want the grader's %q", c.name, b, err, strings.Split(c.grade, "\n")[1])
+				}
+			case c.kind == "incident":
+				if err != nil || !strings.Contains(string(b), "named: no") {
+					t.Errorf("%s: grade.md %q (%v), want the tool's named: no", c.name, b, err)
+				}
+			}
+		}
+		for _, c := range r.Cases {
+			if c.Name == "i2-fail-wrong" && (c.Result != "flagged, wrong reason" || c.Named != "no") {
+				t.Errorf("i2: %+v", c)
+			}
+			if c.Name == "c1-fail" && c.Result != "false flag" {
+				t.Errorf("c1: %+v", c)
+			}
+		}
+		if r.Recall.Flagged != 1 {
+			t.Errorf("recall %+v: only i1 is flagged", r.Recall)
+		}
+		b, _ := os.ReadFile(log)
+		graded := strings.Count(string(b), "# judge-eval grade")
+		if graded != 3 || strings.Contains(string(b), "grade i4-pass-silent") || strings.Contains(string(b), "grade c1") {
+			t.Errorf("grader sessions %d, want 3 (the incidents with findings):\n%s", graded, b)
+		}
+	})
+}
+
+func TestJudgeEvalBudget(t *testing.T) {
+	fakeDir, _ := evalEnv(t)
+	src, _, built := sourceRepo(t)
+	evals := t.TempDir()
+	for _, n := range []string{"a", "b"} {
+		evalCase(t, evals, "tune", n, src, built, "control", "")
+		write(t, filepath.Join(fakeDir, n+".verdict"), "pass\n\nfine\n")
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out, "-budget", "0.2"); err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	r := readReport(t, out)
+	if len(r.Cases) != 2 || r.Cases[0].Result != "clean" || r.Cases[1].Result != "skipped" || r.Cases[1].Reason != "budget" {
+		t.Errorf("cases %+v, want a clean, b skipped: budget", r.Cases)
+	}
+}
