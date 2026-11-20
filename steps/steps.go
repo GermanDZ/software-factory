@@ -175,6 +175,12 @@ type Ctx struct {
 	// names, so a judge step says what such a change needs (T-044, D-117);
 	// a skill holds the sentence always, for a hand run to apply.
 	Checks bool
+	// ReviewRules is true when the brief carries review rules the diff
+	// triggers, under "## Review rules for this diff" (T-045); a skill
+	// holds the sentence always. Review is the adapter's review file, ""
+	// in a skill.
+	ReviewRules bool
+	Review      string
 }
 
 // ForgeRule is what every step that reads text from the forge says of it,
@@ -220,8 +226,9 @@ var SkillCtx = Ctx{
 	Input:      "$ARGUMENTS",
 	// A skill run by hand has no adapter: it names the factory's own tool,
 	// which runs the repository's override if it has one.
-	Tool:   func(name string, args ...string) string { return factoryTool(name, "$0", args) },
-	Checks: true,
+	Tool:        func(name string, args ...string) string { return factoryTool(name, "$0", args) },
+	Checks:      true,
+	ReviewRules: true,
 	// StepHash, Release, Model and Effort are filled per step by SkillFile.
 }
 

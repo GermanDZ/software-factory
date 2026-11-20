@@ -91,6 +91,13 @@ type Adapter struct {
 	// gated on it. Parse refuses an entry that is empty or ".", has spaces
 	// around it, is absolute, holds "..", or starts with ":".
 	Checks []string `yaml:"checks"`
+	// Review is a repository-relative markdown file of review rules, each
+	// a `### R-<n> <check>` entry with a paths: line of globs and a from:
+	// line of ids (T-045). It is read at Base, never from the branch or the
+	// checkout (D-010), and the briefs of the build, the ship and the tests
+	// judge carry the entries the diff triggers. Unset is none. Parse
+	// refuses a path that is absolute or holds "..".
+	Review string `yaml:"review"`
 }
 
 // ChecksPathspec is the pathspec, "--" first, of the adapter's checks, each
@@ -151,6 +158,25 @@ func (a *Adapter) checkChecks(name string) error {
 		}
 		a.Checks[i] = c
 	}
+	return nil
+}
+
+// checkReview refuses a review path that would reach past the repository,
+// and cleans the rest.
+func (a *Adapter) checkReview(name string) error {
+	r := a.Review
+	if r == "" {
+		return nil
+	}
+	switch {
+	case strings.TrimSpace(r) != r || path.Clean(r) == ".":
+		return fmt.Errorf("%s: review %q must name a file inside the repository", name, r)
+	case path.IsAbs(r) || filepath.IsAbs(r):
+		return fmt.Errorf("%s: review %q is absolute: it must be relative to the repository", name, r)
+	case slices.Contains(strings.Split(r, "/"), ".."):
+		return fmt.Errorf("%s: review %q holds ..: it must stay inside the repository", name, r)
+	}
+	a.Review = path.Clean(r)
 	return nil
 }
 
@@ -340,6 +366,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, err
 	}
 	if err := a.checkChecks(name); err != nil {
+		return nil, err
+	}
+	if err := a.checkReview(name); err != nil {
 		return nil, err
 	}
 	return &a, nil

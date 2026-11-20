@@ -8,7 +8,7 @@ effort: medium
 judges: build
 from: [built]
 to: [verified, refuted, shipped, commented, needs-owner]
-reads: [item, plan, decisions, read_first, earlier, checks, tried]
+reads: [item, plan, decisions, read_first, earlier, checks, review, tried]
 source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (the tests judge); D-017
 judgment:
   - Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
