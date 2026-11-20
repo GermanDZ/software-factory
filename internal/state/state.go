@@ -1000,6 +1000,18 @@ func (v Verdict) Findings() []string {
 	return out
 }
 
+// Standing are the verdict's findings without the "no findings" line a
+// clean verdict writes (steps/judge-tests.md): the lines that name something.
+func (v Verdict) Standing() []string {
+	var out []string
+	for _, f := range v.Findings() {
+		if !strings.EqualFold(strings.TrimSpace(f), "no findings") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // maxFindingNotes caps the findings a refuted item carries as notes; the
 // rest are in the verdict file.
 const maxFindingNotes = 10
@@ -1044,12 +1056,7 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 		return Verified
 	case verdict == "fail":
 		s.judged(v)
-		if f := v.Findings(); len(f) == 0 {
-			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
-		} else {
-			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings:")
-			s.Notes = append(s.Notes, findingNotes(f, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")...)
-		}
+		s.Notes = append(s.Notes, refutedNotes(v.Standing(), short, e.Adapter.ItemsDir+"/"+id)...)
 		if n, ok := e.roundsRoute(s, ref, id, "tests"); ok {
 			return n
 		}
@@ -1246,6 +1253,42 @@ func cut(t string, n int, url string) string {
 		n--
 	}
 	return t[:n] + "… (" + url + ")"
+}
+
+// refutedNotes are a refuted item's notes (T-047): the Important findings
+// and those with no severity first, as the build's job, then the Nit and
+// Pre-existing ones under a heading of their own that says where a line the
+// build leaves goes. Each group is capped by findingNotes; a heading shows
+// only with lines under it, and the first note always names the refutation.
+func refutedNotes(f []string, short, dir string) []string {
+	path := dir + "/judgments/tests.md"
+	opening := "the tests judge refuted the branch at " + short + "; "
+	if len(f) == 0 {
+		return []string{opening + "its findings are in " + path}
+	}
+	var job, rest []string
+	for _, l := range f {
+		if Severity(l) == Important {
+			job = append(job, l)
+		} else {
+			rest = append(rest, l)
+		}
+	}
+	var notes []string
+	if len(job) > 0 {
+		notes = append(notes, opening+"the build's job, its Important findings:")
+		notes = append(notes, findingNotes(job, path)...)
+		opening = ""
+	}
+	if len(job) == 0 {
+		notes = append(notes, opening+"it names no Important finding, though only one fails a verdict (D-079 §3): fix or leave the lines below, and the deleted verdict sends the item back to the judge")
+		opening = ""
+	}
+	if len(rest) > 0 {
+		notes = append(notes, opening+"its Nit and Pre-existing findings: fix each, or leave it under ## Not checked in "+dir+"/ship-notes.md with its reason:")
+		notes = append(notes, findingNotes(rest, path)...)
+	}
+	return notes
 }
 
 // findingNotes are a verdict's findings as notes: at most maxFindingNotes,

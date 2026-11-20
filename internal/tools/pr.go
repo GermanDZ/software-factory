@@ -60,7 +60,7 @@ func (pr) Run(env Env) error {
 	}
 	gateText, gateOK, status := gateSection(env, wt, head)
 	smokeText, smokeOK, smokeLine := smokeSection(env, wt, head)
-	testsText, testsOK, testsLine := testsSection(env, wt, head, ev.SHA)
+	testsText, testsOK, testsLine, findings := testsSection(env, wt, head, ev.SHA)
 	decisionsText := decisionsSection(env, wt, head)
 	// The changed checks, with the added decisions naming each (T-044,
 	// D-117 §3, §4): reported, never part of the draft rule.
@@ -82,6 +82,7 @@ func (pr) Run(env Env) error {
 		}
 		notChecked = append(notChecked, bullets...)
 	}
+	notChecked = carryFindings(notChecked, findings)
 	var mine []string
 	for _, r := range ev.Rows {
 		if r.Result != "pass" && r.Result != AcceptedByAPerson {
@@ -381,10 +382,14 @@ func outsideWork(a *adapter.Adapter) string {
 // naming tests no verdict is read and it counts as ok, as for the state.
 // Like the gate record, it only makes the pull request a draft; pr never
 // refuses for it (D-001, D-021 §4).
-func testsSection(env Env, wt, head, code string) (text string, ok bool, line string) {
+//
+// For a current pass it also returns the verdict's finding lines, which pr
+// carries under Not checked (T-047); any other verdict does not cover the
+// head, and carries none.
+func testsSection(env Env, wt, head, code string) (text string, ok bool, line string, findings []string) {
 	e, id := env.Engine, env.Vars.ID
 	if !e.Adapter.Runs("tests") {
-		return "The adapter's judges do not name tests: no verdict is read.\n", true, ""
+		return "The adapter's judges do not name tests: no verdict is read.\n", true, "", nil
 	}
 	rel := path.Join(e.Adapter.ItemsDir, id, "judgments", "tests.md")
 	short := func(s string) string {
@@ -403,10 +408,10 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		if v.Note != "" {
 			why += ": " + v.Note
 		}
-		return "No tests verdict covers " + h + ": " + why + ".\n", false, why + "; the judge has not seen this branch"
+		return "No tests verdict covers " + h + ": " + why + ".\n", false, why + "; the judge has not seen this branch", nil
 	case !e.IsCommit(sha):
 		why := "the tests verdict's sha " + strconv.Quote(cell(v.SHA)) + " names no commit, so it counts as none"
-		return "No tests verdict covers " + h + ": " + why + ".\n", false, why
+		return "No tests verdict covers " + h + ": " + why + ".\n", false, why, nil
 	case !e.OwnWorkUnchangedSince(sha, head):
 		commits := unjudged(env, wt, sha, head)
 		named := "the branch changed outside " + outsideWork(e.Adapter)
@@ -417,18 +422,50 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 			named = "the branch's own commits outside " + outsideWork(e.Adapter) + " the judge never saw: " + strings.Join(commits, "; ")
 		}
 		text = fmt.Sprintf("%s at %s (%s). It does not cover %s: %s.\n", rel, cell(short(sha)), cell(verdict), h, named)
-		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named)
+		return text, false, fmt.Sprintf("the tests verdict at %s is stale; %s", cell(short(sha)), named), nil
 	}
 	// For a pass the engine reads CoversHead back to tell that pr has named this head (T-023).
 	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 	if verdict == "pass" {
 		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
-		return text, true, ""
+		return text, true, "", v.Standing()
 	}
 	if verdict == "fail" {
-		return text, false, "the tests judge failed the branch at " + short(sha) + " (see " + rel + ")"
+		return text, false, "the tests judge failed the branch at " + short(sha) + " (see " + rel + ")", nil
 	}
-	return text, false, "the tests verdict at " + short(sha) + " is " + cell(verdict) + ", neither pass nor fail"
+	return text, false, "the tests verdict at " + short(sha) + " is " + cell(verdict) + ", neither pass nor fail", nil
+}
+
+// reasonRe is the reason carryFindings ends a bullet with.
+var reasonRe = regexp.MustCompile(`\(tests judge: [A-Za-z-]+\)$`)
+
+// carryFindings adds a current passing verdict's finding lines to the
+// Not checked bullets, each with the reason "(tests judge: <Severity>)"
+// (state.Severity), once (T-047): the first notes bullet not yet standing
+// for another finding that holds a finding's text stands for it, and gains
+// the reason unless it already ends with one, so what the ship wrote beside
+// it (the id a Pre-existing line was filed as) stays; the others follow in
+// the verdict's order. Only the notes' own bullets can stand for a finding,
+// never a line carried here.
+func carryFindings(bullets, findings []string) []string {
+	notes := len(bullets)
+	used := make([]bool, notes)
+	for _, f := range findings {
+		reason := "(tests judge: " + state.Severity(f) + ")"
+		held := false
+		for i := 0; i < notes && !held; i++ {
+			if !used[i] && strings.Contains(bullets[i], f) {
+				held, used[i] = true, true
+				if !reasonRe.MatchString(bullets[i]) {
+					bullets[i] += " " + reason
+				}
+			}
+		}
+		if !held {
+			bullets = append(bullets, "- "+f+" "+reason)
+		}
+	}
+	return bullets
 }
 
 // NotChecked returns the list items of notes' "## Not checked" section, each

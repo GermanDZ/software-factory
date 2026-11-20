@@ -147,13 +147,7 @@ func (e *Engine) Earlier(ref, id, judge string) ([]Round, error) {
 		if (verdict != "pass" && verdict != "fail") || !shaRe.MatchString(sha) {
 			continue
 		}
-		var fs []string
-		for _, f := range c.v.Findings() {
-			if !strings.EqualFold(strings.TrimSpace(f), "no findings") {
-				fs = append(fs, f)
-			}
-		}
-		r := Round{Judge: judge, Subject: sha, Commit: c.commit, Verdict: verdict, Findings: fs}
+		r := Round{Judge: judge, Subject: sha, Commit: c.commit, Verdict: verdict, Findings: c.v.Standing()}
 		if last := len(rs) - 1; last >= 0 && rs[last].Verdict == verdict && e.sameSubject(judge, rs[last].Subject, sha) {
 			rs[len(rs)-1] = r
 			continue

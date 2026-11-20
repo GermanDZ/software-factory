@@ -62,10 +62,12 @@ func TestTheShipChainsTheReviews(t *testing.T) {
 		}
 	})
 
+	// The copy of the verdict's Nit and Pre-existing lines this criterion
+	// also named moved to factory pr (T-047, D-122); the rest of it holds.
 	t.Run("T-054 AC-4: the ship brief lists each earlier finding left unfixed with its reason under Not checked, and copies every Nit and Pre-existing line of the tests verdict there, passing or failing", func(t *testing.T) {
 		text, _, skill := chainedShip(t)
 		for _, want := range []string{
-			"List there too each earlier round's finding you leave unfixed, with its reason, and copy there every `Nit` and `Pre-existing` line of the tests verdict, whether it passed or failed",
+			"List there too each earlier round's finding you leave unfixed, with its reason.",
 			// T-028's sentences survive around it.
 			"A finding you leave rather than fix goes, with the reason, as a list item under `## Not checked` in `docs/work-items/T-7/ship-notes.md`, and does not send the branch back",
 			"keeping the build's `## Not checked` lines",
@@ -74,8 +76,58 @@ func TestTheShipChainsTheReviews(t *testing.T) {
 				t.Errorf("the ship brief lacks %q:\n%s", want, text)
 			}
 		}
-		if !strings.Contains(skill, "copy there every `Nit` and `Pre-existing` line of the tests verdict, whether it passed or failed") {
-			t.Errorf("skills/sf-ship/SKILL.md does not copy the verdict's Nit and Pre-existing lines")
+		if !strings.Contains(skill, "List there too each earlier round's finding you leave unfixed, with its reason.") {
+			t.Errorf("skills/sf-ship/SKILL.md does not list the earlier rounds' findings it leaves")
+		}
+	})
+
+	t.Run("T-047 AC-2: the ship brief no longer tells the session to copy the tests verdict's Nit and Pre-existing lines into ship-notes.md, and still tells it to list each earlier round's finding it leaves, with its reason", func(t *testing.T) {
+		text, _, skill := chainedShip(t)
+		for name, s := range map[string]string{"the ship brief": text, "skills/sf-ship/SKILL.md": skill} {
+			if strings.Contains(s, "copy there every `Nit` and `Pre-existing` line") || strings.Contains(s, "`Nit` and `Pre-existing` lines are under Not checked") {
+				t.Errorf("%s still copies the verdict's lines:\n%s", name, s)
+			}
+			for _, want := range []string{
+				"List there too each earlier round's finding you leave unfixed, with its reason.",
+				"Don't copy the tests verdict's finding lines there:",
+				"carries a current passing verdict's finding lines under Not checked itself, each with its severity",
+			} {
+				if !strings.Contains(s, want) {
+					t.Errorf("%s lacks %q:\n%s", name, want, s)
+				}
+			}
+		}
+	})
+
+	t.Run("T-047 AC-4: the ship brief tells the session to file each Pre-existing line of the tests verdict with factory file and to name the filed id beside it under Not checked", func(t *testing.T) {
+		// The brief is the runner's (brief.Build renders Runner); the
+		// skill is the step run by hand.
+		text, _, skill := chainedShip(t)
+		for name, s := range map[string]string{"the ship brief": text, "skills/sf-ship/SKILL.md": skill} {
+			for _, want := range []string{
+				"File each `Pre-existing` line of the tests verdict as an item of its own",
+				"`factory file",
+				"Name the filed id beside the line under `## Not checked` in that file, as `- <the line, as the verdict writes it>; filed as <NEW>`",
+				"a line whose bullet there already names a filed id is not filed again",
+			} {
+				if !strings.Contains(s, want) {
+					t.Errorf("%s lacks %q:\n%s", name, want, s)
+				}
+			}
+		}
+		if want := "with `factory file \"<the line>\"`, which files it on its own `docs/<NEW>-file` branch"; !strings.Contains(skill, want) {
+			t.Errorf("skills/sf-ship/SKILL.md, the step by hand, lacks %q:\n%s", want, skill)
+		}
+		for _, want := range []string{
+			"by `sf-item`'s steps in this session (a nested `factory file` cannot push here)",
+			"take its id with `factory next-id T`",
+			"`factory new item <NEW>`",
+			"commit it on `docs/<NEW>-file`, and remove the worktree before you end",
+			"the runner pushes the branch and opens its pull request after the session",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the runner's ship brief lacks %q:\n%s", want, text)
+			}
 		}
 	})
 }

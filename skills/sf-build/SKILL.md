@@ -29,11 +29,13 @@ For a bug, state the
 cause in two sentences with file:line before changing code.
 
 If the item is refuted, the tests judge's findings, in the notes above or in
-<items_dir>/$0/judgments/tests.md, are the whole job: fix each one, or
-answer it with a proposed decision. A finding line carries one severity,
+<items_dir>/$0/judgments/tests.md, are the job. A finding line carries one severity,
 `Important`, `Nit` or `Pre-existing`, and a line with no severity is read as
-`Important`; a `Nit` or `Pre-existing` line is fixed or left under
-`## Not checked` with its reason. Delete <items_dir>/$0/judgments/tests.md in
+`Important`; the `Important` lines, and those with no severity, are the whole job,
+listed first in the notes: fix each one, or answer it with a proposed decision.
+The `Nit` and `Pre-existing` lines, under their own heading in the notes, are
+each fixed or left under `## Not checked` in
+<items_dir>/$0/ship-notes.md with its reason. Delete <items_dir>/$0/judgments/tests.md in
 the same commit: a fix inside <items_dir> alone leaves the verdict current, and
 the deleted verdict sends the item back to the judge. Before that commit, note the verdict's `sha`:
 the review below covers only the commits since it.
