@@ -25,7 +25,11 @@ type Rule struct {
 	Text      string
 }
 
-var ruleHead = regexp.MustCompile(`^### (R-[0-9]+)\b[ \t]*(.*)$`)
+var ruleHead = regexp.MustCompile(`^###[ \t]+(R-[0-9]+)\b[ \t]*(.*)$`)
+
+// ruleLike is a level-3 heading meant as an entry: one starting R-, in
+// any case.
+var ruleLike = regexp.MustCompile(`(?i)^###[ \t]+r-`)
 
 // ParseRules reads a review file's entries in order. An entry whose paths:
 // or from: line is missing or empty, or one of whose globs is bad, is
@@ -34,7 +38,7 @@ var ruleHead = regexp.MustCompile(`^### (R-[0-9]+)\b[ \t]*(.*)$`)
 func ParseRules(text []byte) (rules []Rule, skipped []string) {
 	var cur *Rule
 	var lines []string
-	fence := ""
+	fence := "" // the open fence's run of backticks or tildes
 	flush := func() {
 		if cur == nil {
 			return
@@ -50,21 +54,28 @@ func ParseRules(text []byte) (rules []Rule, skipped []string) {
 	gotPaths, gotFrom := false, false
 	for _, l := range strings.Split(strings.ReplaceAll(string(text), "\r\n", "\n"), "\n") {
 		t := strings.TrimSpace(l)
+		// A heading may be indented up to three spaces (CommonMark).
+		h := strings.TrimPrefix(l, strings.Repeat(" ", min(len(l)-len(strings.TrimLeft(l, " ")), 3)))
 		if fence != "" {
-			if strings.HasPrefix(t, fence) {
+			if run := fenceRun(t); run != "" && run[0] == fence[0] && len(run) >= len(fence) && strings.TrimSpace(t[len(run):]) == "" {
 				fence = ""
 			}
-		} else if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = t[:3]
-		} else if level := headingLevel(l); level > 0 && level <= 3 {
+		} else if run := fenceRun(t); run != "" {
+			fence = run
+		} else if level := headingLevel(h); level > 0 && level <= 3 {
 			flush()
-			if m := ruleHead.FindStringSubmatch(l); m != nil {
+			if m := ruleHead.FindStringSubmatch(h); m != nil {
 				cur = &Rule{ID: m[1], Check: strings.TrimSpace(m[2])}
 				gotPaths, gotFrom = false, false
+			} else if ruleLike.MatchString(h) {
+				skipped = append(skipped, fmt.Sprintf("%q: not an R-<n> heading", strings.TrimSpace(strings.TrimLeft(h, "#"))))
 			}
 		} else if cur != nil {
 			if v, ok := strings.CutPrefix(t, "paths:"); ok && !gotPaths {
 				cur.Paths, gotPaths = fieldsOf(v), true
+				for i, g := range cur.Paths {
+					cur.Paths[i] = path.Clean(g)
+				}
 			} else if v, ok := strings.CutPrefix(t, "from:"); ok && !gotFrom {
 				cur.From, gotFrom = fieldsOf(v), true
 			}
@@ -133,6 +144,18 @@ func matchSegs(pat, segs []string) bool {
 		pat, segs = pat[1:], segs[1:]
 	}
 	return len(segs) == 0
+}
+
+// fenceRun is the run of three or more backticks or tildes a line opens
+// with, "" when it opens none.
+func fenceRun(t string) string {
+	for _, c := range "`~" {
+		n := len(t) - len(strings.TrimLeft(t, string(c)))
+		if n >= 3 {
+			return t[:n]
+		}
+	}
+	return ""
 }
 
 // headingLevel is the ATX heading level of line l, 0 when it is none.

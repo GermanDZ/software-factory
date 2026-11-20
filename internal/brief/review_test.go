@@ -52,3 +52,26 @@ func TestParseRules(t *testing.T) {
 		t.Errorf("skipped = %q, want %q", skipped, want)
 	}
 }
+
+func TestParseRulesEdges(t *testing.T) {
+	t.Parallel()
+	text := "### R-1 Fenced\n\npaths: a/**\nfrom: T-1\n\n````markdown\n```go\n### R-9 inside\n```\npaths: inner/**\n````\n\n  ### R-2 Indented\npaths: ./b/**, c/\nfrom: T-2\n\n###\tR-3 Tab\npaths: d/**\nfrom: T-3\n\n### R-4a Bad id\npaths: e/**\nfrom: T-4\n\n### r-5 Lower\npaths: f/**\nfrom: T-5\n"
+	rules, skipped := ParseRules([]byte(text))
+	var ids []string
+	for _, r := range rules {
+		ids = append(ids, r.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"R-1", "R-2", "R-3"}) {
+		t.Fatalf("rules = %q, want R-1 R-2 R-3", ids)
+	}
+	if !reflect.DeepEqual(rules[0].Paths, []string{"a/**"}) {
+		t.Errorf("R-1 paths = %q: a line inside its fence was read", rules[0].Paths)
+	}
+	if !reflect.DeepEqual(rules[1].Paths, []string{"b/**", "c"}) {
+		t.Errorf("R-2 paths = %q, want cleaned", rules[1].Paths)
+	}
+	want := []string{`"R-4a Bad id": not an R-<n> heading`, `"r-5 Lower": not an R-<n> heading`}
+	if !reflect.DeepEqual(skipped, want) {
+		t.Errorf("skipped = %q, want %q", skipped, want)
+	}
+}
