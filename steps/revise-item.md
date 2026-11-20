@@ -29,8 +29,13 @@ changes nothing. Work in the worktree it names.{{end}}
 Read the verdict, {{.Items}}/{{.ID}}/judgments/spec.md, and the findings in the
 notes above. Then rewrite only the item file:
 
-- its `acceptance` criteria, its scope and its notes; keep its id, kind and
+- its `acceptance` criteria, its scope and its notes; keep its id and
   milestone;
+- a fail under the spec judge's point 2, "One session's worth", for a kind the
+  adapter's `skip_plan_kinds` (default `[bug, chore]`) lists is fixed by
+  changing the kind to one that gets a plan (a feature), so a plan can split
+  it into stages, or by narrowing the item to a first slice that fits one
+  session, with the rest in Notes as later items a later item session files;
 - each criterion one outcome a test can reach from outside (a command's output,
   a file written, a request answered, a record persisted), from the user's
   side;
@@ -40,7 +45,9 @@ notes above. Then rewrite only the item file:
   later item.
 
 A call a later session would reopen goes in the item's Notes as draft decision
-text marked "(agent's choice)", for its plan to record. A question that only
+text marked "(agent's choice)": for the build when the adapter's
+`skip_plan_kinds` lists the item's kind, since no plan runs for it, and for
+the plan to record otherwise. A question that only
 the owner can answer (D-005 §3) goes there as `Owner question:` with a
 recommendation. Write nothing into the decisions directory.
 

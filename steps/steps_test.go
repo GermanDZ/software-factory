@@ -520,14 +520,20 @@ func TestTheShipSkillMergesOnlyADoneItem(t *testing.T) {
 // phrase wrapped across lines still matches.
 func itemTexts(t *testing.T) map[string]string {
 	t.Helper()
+	return stepTexts(t, "sf-item", Ctx{ID: "", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions", Forge: "github",
+		BaseBranch: "main", Input: "an idea", Cmd: func(n string) string { return "`make " + n + "`" },
+		Tool: func(n string, args ...string) string { return factoryTool(n, "", args) }})
+}
+
+// stepTexts renders a step as its brief (with brief) and as its skill, and
+// reads the generated skill file, each with its whitespace folded.
+func stepTexts(t *testing.T, skill string, brief Ctx) map[string]string {
+	t.Helper()
 	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	s, err := Get("sf-item")
+	s, err := Get(skill)
 	if err != nil {
 		t.Fatal(err)
 	}
-	brief := Ctx{ID: "", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions", Forge: "github",
-		BaseBranch: "main", Input: "an idea", Cmd: func(n string) string { return "`make " + n + "`" },
-		Tool: func(n string, args ...string) string { return factoryTool(n, "", args) }}
 	out := map[string]string{}
 	for name, c := range map[string]Ctx{"brief": brief, "skill": SkillCtx} {
 		body, err := s.Render(c)
@@ -540,7 +546,7 @@ func itemTexts(t *testing.T) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out["skills/sf-item/SKILL.md"] = flat(string(file))
+	out["skills/"+s.Skill+"/SKILL.md"] = flat(string(file))
 	return out
 }
 
@@ -549,7 +555,7 @@ func requireIn(t *testing.T, texts map[string]string, wants ...string) {
 	for name, text := range texts {
 		for _, want := range wants {
 			if !strings.Contains(text, want) {
-				t.Errorf("the item step's %s lacks %q", name, want)
+				t.Errorf("the step's %s lacks %q", name, want)
 			}
 		}
 	}
@@ -632,5 +638,61 @@ func TestTheItemStepWritesWhatTheSpecJudgePasses(t *testing.T) {
 	t.Run("T-065 AC-5: the item step says a claim the item makes about how the code, the engine or the adapter behaves cites file:line", func(t *testing.T) {
 		requireIn(t, texts,
 			"A claim the item makes about how the code, the engine or the adapter behaves cites `file:line`")
+	})
+}
+
+func reviseTexts(t *testing.T) map[string]string {
+	t.Helper()
+	return stepTexts(t, "sf-revise-item", Ctx{ID: "T-1", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions",
+		Forge: "github", BaseBranch: "main", Runner: true, Cmd: func(n string) string { return "`make " + n + "`" }})
+}
+
+func TestAKindWithNoPlanFitsOneBuild(t *testing.T) {
+	t.Parallel()
+	item, revise := itemTexts(t), reviseTexts(t)
+	t.Run("T-066 AC-1: the item step says the kind decides whether a plan runs, a kind skip_plan_kinds lists fits one build session as written, and staged work is filed as a feature or split into items with depends_on", func(t *testing.T) {
+		requireIn(t, item,
+			"The kind decides whether a plan runs",
+			"When the adapter's `skip_plan_kinds` (default `[bug, chore]`) lists the kind, no plan splits the item into stages: it fits one build session as written",
+			"Work that needs stages is filed as a kind that gets a plan (a feature), or split into items that each fit one session, with `depends_on` between them")
+	})
+	t.Run("T-066 AC-2: the item step's judgment list says an item fits one session unless its kind gets a plan, not a bare fits one session", func(t *testing.T) {
+		// The judgment list is not in the rendered body: the brief lists it
+		// from Judgment, and the skill file under "What good looks like".
+		requireIn(t, map[string]string{"skills/sf-item/SKILL.md": item["skills/sf-item/SKILL.md"]}, "fits one session unless its kind gets a plan")
+		s, err := Get("sf-item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(s.Judgment, func(j string) bool { return strings.Contains(j, "fits one session unless its kind gets a plan") }) {
+			t.Errorf("the item step's judgment list does not size an item by its kind: %v", s.Judgment)
+		}
+		for name, text := range item {
+			if strings.Contains(text, "criteria and fits one session;") {
+				t.Errorf("the item step's %s still says a bare \"fits one session\"", name)
+			}
+		}
+	})
+	t.Run("T-066 AC-3: the revise step fixes a point-2 fail for a kind skip_plan_kinds lists by changing the kind or narrowing to a first slice, and no longer keeps the item's kind", func(t *testing.T) {
+		requireIn(t, revise,
+			"keep its id and milestone",
+			"a fail under the spec judge's point 2, \"One session's worth\", for a kind the adapter's `skip_plan_kinds` (default `[bug, chore]`) lists",
+			"is fixed by changing the kind to one that gets a plan (a feature)",
+			"or by narrowing the item to a first slice that fits one session, with the rest in Notes as later items")
+		for name, text := range revise {
+			if strings.Contains(text, "keep its id, kind and milestone") {
+				t.Errorf("the revise step's %s still keeps the item's kind", name)
+			}
+		}
+	})
+	t.Run("T-066 AC-4: the revise step writes a call in the item's Notes for the build when skip_plan_kinds lists the item's kind, not for its plan to record", func(t *testing.T) {
+		requireIn(t, revise,
+			"for the build when the adapter's `skip_plan_kinds` lists the item's kind, since no plan runs for it",
+			"for the plan to record otherwise")
+		for name, text := range revise {
+			if strings.Contains(text, "\"(agent's choice)\", for its plan to record") {
+				t.Errorf("the revise step's %s still writes every call for a plan to record", name)
+			}
+		}
 	})
 }

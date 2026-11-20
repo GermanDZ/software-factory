@@ -25,7 +25,13 @@ don't write code. The item is the whole job.
    that as an owner question (step 5).
 2. **Kind, prefix and id.** The kind is feature, bug or chore; the prefix is
    `T` for a feature or chore and `BUG` for a bug, unless `<items_dir>` already
-   uses others.
+   uses others. The kind decides whether a plan runs, so pick it by the work's
+   size as well as its subject. When the adapter's `skip_plan_kinds` (default
+   `[bug, chore]`) lists the kind, no plan splits the item into stages: it fits
+   one build session as written. Work that needs stages is filed as a kind
+   that gets a plan (a feature), or split into items that each fit one
+   session, with `depends_on` between them; process or tooling work is no
+   chore when one build cannot hold it.
    Take the id from the adapter's `next_id` command with that prefix, when the adapter names one;
    when it names none, from `factory next-id <PREFIX>`, which takes
    the highest id in `<items_dir>` plus one across `<base>`, every branch and every worktree
@@ -92,7 +98,7 @@ don't write code. The item is the whole job.
 
 - No item already covers it; when one does, the session names it and files nothing.
 - Each criterion is one outcome a test can reach from outside, stated from the user's side, met on the item's own branch and failing on the base without the change (a flaky bug's is a test that reproduces the cause); an effect the engine reads from the base is checked on the adapter file, with the effect itself `AC-n [tried] after the merge ...`; one only a person can accept by trying (feel, visuals, hardware) is `AC-n [tried] <how to try it>`.
-- The item has 1–5 criteria and fits one session; a bigger idea is split, or its first slice filed with the rest in Notes.
+- The item has 1–5 criteria and fits one session unless its kind gets a plan, which may split it into stages that each fit one; a bigger idea, or one of a kind `skip_plan_kinds` lists that needs stages, is filed as a feature, split, or its first slice filed with the rest in Notes.
 - The id is free on the base, on every branch and in every worktree, taken right before writing.
 - The filing branch holds the item's file and nothing else, pushed, from a worktree outside the checkout and the item's own worktree.
 - An `Owner question:` is one of D-005 §3's cases and carries a recommendation; every other question or call a later session would reopen is a draft decision "(agent's choice)" in Notes with its reasons, written for the build when `skip_plan_kinds` lists the kind.
