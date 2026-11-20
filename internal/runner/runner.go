@@ -225,8 +225,9 @@ type ToolRun struct {
 	Error   string  `json:"error,omitempty"`
 }
 
-// ToolError is a before tool's failure: no session started. factory run
-// counts the item stuck and goes on (D-047 §2).
+// ToolError is a before tool's failure, or the item's worktree that could
+// not be made or filled (commands.worktree, D-110 §4): no session started.
+// factory run counts the item stuck and goes on (D-047 §2).
 type ToolError struct{ Err error }
 
 func (e *ToolError) Error() string { return e.Err.Error() }
@@ -359,11 +360,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	}
 	wt, err := r.worktree(e, id)
 	if err != nil {
-		if before != nil { // the tools ran: keep their record
-			r.record(Entry{Time: time.Now(), Item: id, Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort,
-				From: string(from), Outcome: "stuck", Error: err.Error(), Tools: before})
-		}
-		return res, err
+		// No session starts in a worktree that could not be made or filled
+		// (commands.worktree): logged stuck, with the before tools' runs
+		// when they ran, and a ToolError, so factory run goes on (D-110 §4).
+		r.record(Entry{Time: time.Now(), Item: id, Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort,
+			From: string(from), Outcome: "stuck", Error: err.Error(), Tools: before})
+		r.logf("%s: no session started: %v", id, err)
+		return res, &ToolError{Err: err}
 	}
 	prompt := b.Text
 	briefBytes := len(b.Text)
