@@ -1347,7 +1347,7 @@ func checkSession(s adapter.Session, extra []string) (kept, dropped []string, er
 // the branch).
 func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
 	_, branch := e.Ref(id)
-	return tools.Worktree(r.Root, e.Adapter, id, branch)
+	return tools.Worktree(r.Root, e.Adapter, r.Environ, id, branch)
 }
 
 func (r *Runner) logDir() (string, error) {

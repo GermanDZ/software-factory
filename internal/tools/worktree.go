@@ -19,9 +19,17 @@ import (
 //   - on a new branch from the base, with no upstream, when neither has it
 //     (claim pushes it with -u).
 //
+// A worktree it makes is filled by the adapter's commands.worktree, when
+// one is named: run once in it, with the main worktree's absolute path as
+// FACTORY_SOURCE (RunCommand, D-081 §1). One it reuses is never filled
+// again. When the command fails, the worktree, and a branch this call made
+// for it, are removed, so the next call makes and fills it again; the
+// error names the command and its output's last lines (T-058).
+//
 // The runner and claim both make the item's worktree here, so there is one
-// way to do it. Nothing else in root changes.
-func Worktree(root string, a *adapter.Adapter, id, branch string) (string, error) {
+// way to do it; env is the environment factory was given. Nothing else in
+// root changes.
+func Worktree(root string, a *adapter.Adapter, env []string, id, branch string) (string, error) {
 	if !IDRe.MatchString(id) {
 		return "", fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
 	}
@@ -42,6 +50,7 @@ func Worktree(root string, a *adapter.Adapter, id, branch string) (string, error
 	// "--" before the path: a worktrees setting starting with '-' is a
 	// path, never an option.
 	args := []string{"worktree", "add", "--detach", "--", path, a.Base}
+	made := false // this call makes the branch
 	if branch != "" {
 		remote := remoteOf(a.Base)
 		switch {
@@ -49,11 +58,28 @@ func Worktree(root string, a *adapter.Adapter, id, branch string) (string, error
 			args = []string{"worktree", "add", "--", path, branch}
 		case remote != "" && hasRef(root, "refs/remotes/"+remote+"/"+branch):
 			args = []string{"worktree", "add", "--track", "-b", branch, "--", path, "refs/remotes/" + remote + "/" + branch}
+			made = true
 		default:
 			args = []string{"worktree", "add", "--no-track", "-b", branch, "--", path, a.Base}
+			made = true
 		}
 	}
 	if _, err := git(root, args...); err != nil {
+		return "", err
+	}
+	if a.Commands["worktree"] == "" {
+		return path, nil
+	}
+	source, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	if err := RunCommand(env, a, "worktree", source, path); err != nil {
+		// A half-filled tree must not read as one to reuse (T-058).
+		_, _ = git(root, "worktree", "remove", "--force", "--", path)
+		if made {
+			_, _ = git(root, "branch", "--quiet", "-D", branch)
+		}
 		return "", err
 	}
 	return path, nil

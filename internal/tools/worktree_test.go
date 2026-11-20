@@ -32,7 +32,7 @@ func TestWorktreePlacesFromTheMainWorktree(t *testing.T) {
 	worktreeGit(t, w, "worktree", "add", "-q", "--detach", linked, "origin/main")
 
 	a := &adapter.Adapter{Base: "refs/remotes/origin/main"}
-	got, err := Worktree(linked, a, "T-2", "")
+	got, err := Worktree(linked, a, nil, "T-2", "")
 	if err != nil {
 		t.Fatal(err)
 	}

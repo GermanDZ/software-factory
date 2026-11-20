@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -35,13 +35,6 @@ type AdoptOptions struct {
 type AdoptResult struct {
 	Branch, PR, Worktree string
 }
-
-// adoptGateDelay bounds how long a gate's child may hold the output pipe
-// after the gate exits, as factory gate's does.
-const adoptGateDelay = 10 * time.Second
-
-// adoptTail is how many lines of a failing check's output its error keeps.
-const adoptTail = 40
 
 // adapterForAdopt is the default adapter the session runs under: the
 // repository has none yet. Budget $10, as inception's (D-080 §7).
@@ -263,49 +256,11 @@ func (r *Runner) adoptGate(ref string, a *adapter.Adapter) error {
 		return err
 	}
 	for _, name := range []string{"worktree", "gate"} {
-		line := strings.ReplaceAll(a.Commands[name], "{source}", `"$FACTORY_SOURCE"`)
-		r.logf("adopt: %s: %s", name, line)
-		if out, err := shellIn(r.Environ, dir, line, "FACTORY_SOURCE="+src); err != nil {
-			return fmt.Errorf("commands.%s (%s): %v\n%s", name, line, err, lastLines(out, adoptTail))
+		r.logf("adopt: %s: %s", name, strings.ReplaceAll(a.Commands[name], "{source}", `"$FACTORY_SOURCE"`))
+		if err := tools.RunCommand(r.Environ, a, name, src, dir); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// shellIn runs line with /bin/sh -c in dir, with the operator's environment
-// cut to PATH's absolute entries (as a tool's, tools.childEnv) plus extra,
-// and returns its combined output.
-func shellIn(given []string, dir, line string, extra ...string) (string, error) {
-	var buf bytes.Buffer
-	cmd := exec.Command("/bin/sh", "-c", line)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &buf, &buf
-	cmd.WaitDelay = adoptGateDelay
-	var env []string
-	for _, kv := range environ.Of(given) {
-		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
-			var keep []string
-			for _, d := range filepath.SplitList(p) {
-				if filepath.IsAbs(d) {
-					keep = append(keep, d)
-				}
-			}
-			kv = "PATH=" + strings.Join(keep, string(os.PathListSeparator))
-		}
-		env = append(env, kv)
-	}
-	cmd.Env = append(env, extra...)
-	err := cmd.Run()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil // the shell exited 0; a child it left held the pipe
-	}
-	return buf.String(), err
-}
-
-// lastLines is the last n lines of s.
-func lastLines(s string, n int) string {
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
-}

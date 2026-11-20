@@ -144,7 +144,7 @@ func (claim) Run(env Env) error {
 		if _, err := os.Lstat(wt); err == nil {
 			return fmt.Errorf("%s exists but is not a worktree claim can use; move it aside", wt)
 		}
-		if wt, err = Worktree(env.Root, &a, id, branch); err != nil {
+		if wt, err = Worktree(env.Root, &a, env.Environ, id, branch); err != nil {
 			return err
 		}
 		undo = func() {
