@@ -99,7 +99,7 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 			res.Result, res.Reason = "skipped", "budget"
 		} else {
 			logf("case %s: %s %s at %s", c.Name, c.Kind, c.Item, c.Commit[:12])
-			left := 0.0
+			left := -1.0 // no limit
 			if *budget > 0 {
 				left = *budget - rep.CostUSD
 			}
@@ -125,7 +125,8 @@ type eval struct {
 }
 
 // run judges one case in dir and fills res; what goes wrong is the case's
-// skipped or error line, never the tool's failure.
+// skipped or error line, never the tool's failure. left is the budget the
+// run has left, negative for no limit.
 func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) {
 	skip := func(why string) { res.Result, res.Reason = "skipped", why }
 	fail := func(why string) { res.Result, res.Reason = "error", why }
@@ -231,7 +232,15 @@ func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) 
 		res.Findings = []string{}
 	}
 	if c.Kind == "incident" {
-		named, cost, err := grade(c, dir, res.Findings, left-res.CostUSD, ev.stderr)
+		// left is negative when no budget is set; a budget the judge session
+		// spent leaves no grader to run, and none runs uncapped.
+		if left >= 0 {
+			if left -= res.CostUSD; left <= 0 && len(res.Findings) > 0 {
+				skip("budget")
+				return
+			}
+		}
+		named, cost, err := grade(c, dir, res.Findings, left, ev.stderr)
 		res.CostUSD += cost
 		if err != nil {
 			fail("grading: " + err.Error())

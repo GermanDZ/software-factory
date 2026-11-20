@@ -36,7 +36,8 @@ func graderHash() string {
 // grade asks whether any finding names the case's answer key and copies the
 // grader's file to <dir>/grade.md, beside the case's other outputs (AC-4).
 // With no findings it starts no session: the tool writes named: no itself.
-// It returns yes or no and what the session cost.
+// left caps the session's spend; negative is no cap. It returns yes or no
+// and what the session cost.
 func grade(c evalcase.Case, dir string, findings []string, left float64, stderr io.Writer) (string, float64, error) {
 	dst := filepath.Join(dir, "grade.md")
 	if len(findings) == 0 {

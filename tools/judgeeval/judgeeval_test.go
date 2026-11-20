@@ -418,3 +418,25 @@ func TestJudgeEvalMergedCase(t *testing.T) {
 		}
 	})
 }
+
+func TestJudgeEvalBudgetBeforeGrading(t *testing.T) {
+	t.Run("an incident whose judge session spent what was left is skipped for the budget, and no grader runs uncapped", func(t *testing.T) {
+		fakeDir, log := evalEnv(t)
+		src, _, built := sourceRepo(t)
+		evals := t.TempDir()
+		evalCase(t, evals, "tune", "i", src, built, "incident", "the defect")
+		write(t, filepath.Join(fakeDir, "i.verdict"), "fail\n\n- Important: the defect\n")
+		write(t, filepath.Join(fakeDir, "i.grade"), "---\nnamed: yes\n---\nit does\n")
+		out := filepath.Join(t.TempDir(), "out")
+		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out, "-budget", "0.25"); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		r := readReport(t, out)
+		if len(r.Cases) != 1 || r.Cases[0].Result != "skipped" || r.Cases[0].Reason != "budget" {
+			t.Errorf("cases %+v, want i skipped: budget", r.Cases)
+		}
+		if b, _ := os.ReadFile(log); strings.Contains(string(b), "# judge-eval grade") {
+			t.Errorf("a grader ran with no budget left:\n%s", b)
+		}
+	})
+}
