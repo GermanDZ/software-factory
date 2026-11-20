@@ -201,3 +201,43 @@ func TestRetroReadsANewFile(t *testing.T) {
 		}
 	})
 }
+
+// retroRules are the retrospective's two sentences on review rules
+// (T-045), whitespace folded.
+var retroRules = []string{
+	"A miss, an item reworked after the tests judge passed it, seen in at least two items and visible from a diff, is filed with `factory file \"<sentence>\"` as a new review rule for",
+	"A rule whose trigger matched no diff in the span read, or that no finding cited, is a finding to prune it, filed the same way.",
+}
+
+func TestRetroReviewRules(t *testing.T) {
+	t.Parallel()
+	t.Run("T-045 AC-5: the prompt factory retro sends tells the session to file a repeated miss as a review rule and to prune a rule that matched no diff or no finding cited", func(t *testing.T) {
+		root, dir := bugRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a := &adapter.Adapter{Forge: "none", Merge: "self", Review: "docs/review.md"}
+		a.Defaults()
+		r := &Runner{Env: []string{"FAKE_MODE=nothing", "FAKE_DATE=2026-11-13"}, Root: dir, Claude: fake,
+			Now: func() time.Time { return time.Date(2026, 11, 13, 9, 30, 0, 0, time.Local) },
+			Engine: func() (*state.Engine, error) {
+				c := *a
+				return state.New(dir, &c, nil)
+			}}
+		_, _ = r.Retro(Reports{})
+		b, err := os.ReadFile(filepath.Join(root, "retro-prompt.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range retroRules {
+			if !strings.Contains(p, want) {
+				t.Errorf("the prompt lacks %q:\n%s", want, p)
+			}
+		}
+		if !strings.Contains(p, "as a new review rule for `docs/review.md`") {
+			t.Errorf("the prompt does not name the adapter's review file:\n%s", p)
+		}
+	})
+}

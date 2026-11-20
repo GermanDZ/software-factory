@@ -38,6 +38,12 @@ and don't write code. The retrospective file is the whole job.
    main checkout, one sentence per finding, at most five per run. Note the id
    it prints. List the rest in the file as not filed, with the sentence a
    later run or a person can file. Without `factory`, list them all that way.
+   A miss, an item reworked after the tests judge passed it, seen in at least
+   two items and visible from a diff, is filed with `factory file "<sentence>"`
+   as a new review rule for the file the adapter's `review:` names: the
+   sentence names the paths that would trigger it and the items it came from.
+   A rule whose trigger matched no diff in the span read, or that no finding
+   cited, is a finding to prune it, filed the same way.
 5. **Write gotchas** a later session would fall into into `docs/gotchas.md`
    in the retro worktree, under the section they belong to.
 6. **Write the file** `docs/retros/<date>.md` in the retro worktree, or
@@ -59,4 +65,5 @@ and don't write code. The retrospective file is the whole job.
 - What cost most per item is named, with why, from the rows and not from a guess.
 - A judge, a retry or a tool that no row of the log justifies any more is a finding.
 - Each finding ends as an item filed (its id), a gotcha written, or a written reason for neither; "nothing to file, because …" is a finding.
+- A miss seen in two items and visible from a diff is filed as a review rule with its trigger paths and its items; a rule that matched no diff or that no finding cited is filed to prune.
 - Nothing changes a step, a rubric or engine code here; that is the filed item's work, and nothing is pushed to the base.

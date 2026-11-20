@@ -68,6 +68,7 @@ Everything a session learns goes into files before it ends: a trap into [`gotcha
 | Items parse; id equals file name; done items' criteria are named by tests, unless marked `[tried]` | `tools/process/conformance_test.go` (`make check`) |
 | The architecture views name every package, state, step and field, quote real tests, and link to real files; scenarios are named by an item's id or a frozen number, and references to them resolve | `tools/process/architecture_test.go`, `tools/process/scenarios_test.go` (`make check`) |
 | Skills match steps; steps match the graph | `steps/steps_test.go` |
+| This repository's review rules (`docs/review.md`) parse, every glob matches a tracked file and every `from:` id exists; whether a rule holds is the judge's and the review's, never the engine's (D-118) | `tools/process/review_test.go` (`make check`) |
 | Format, vet, tests, build | `make check`, run by `factory gate` in the item's worktree; `factory/gate`, posted by `factory pr` from that record, is the check a pull request carries (`.github/workflows/check.yml` runs only on `workflow_dispatch`, D-022) |
 | The gate record's log and signature | `gate.md`'s `log_sha256`, `tree` and `signed`, checked by whoever reads the branch |
 | State and next step | `bin/factory status`, read from git |

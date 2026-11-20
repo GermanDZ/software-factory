@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -54,4 +55,23 @@ func TestReviewRulesSteps(t *testing.T) {
 			t.Errorf("%s: a runner's step tells the session to run factory brief", step)
 		}
 	}
+}
+
+func TestRetroSkillReviewRules(t *testing.T) {
+	t.Parallel()
+	t.Run("T-045 AC-5: skills/sf-retro/SKILL.md tells the session to file a repeated miss as a review rule and to prune a rule that matched no diff or no finding cited", func(t *testing.T) {
+		b, err := os.ReadFile("../skills/sf-retro/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range []string{
+			"A miss, an item reworked after the tests judge passed it, seen in at least two items and visible from a diff, is filed with `factory file \"<sentence>\"` as a new review rule for the file the adapter's `review:` names",
+			"A rule whose trigger matched no diff in the span read, or that no finding cited, is a finding to prune it, filed the same way.",
+		} {
+			if !strings.Contains(s, want) {
+				t.Errorf("the skill lacks %q", want)
+			}
+		}
+	})
 }
