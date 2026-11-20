@@ -12,6 +12,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 func sh(t *testing.T, dir string, args ...string) {
@@ -33,9 +34,7 @@ case "$*" in
   printf 'package x\n// t.Run("BUG-1 AC-1: fixed")\n' > x_test.go
   git add -A && git commit -qm "fix(x): BUG-1" ;;
 *)
-  git switch -q -c fix/BUG-1-thing
-  sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
-  git commit -qam "docs(BUG-1): claim" && git push -q -u origin fix/BUG-1-thing ;;
+  : # the runner claimed it before the session (before: [claim], T-041) ;;
 esac
 echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done, all good"}'
 `
@@ -153,7 +152,7 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 				a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 				calls := 0
 				r := &Runner{Env: []string{"FAKE_IS_ERROR=" + c.isError}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
-					if calls++; calls == 1 {
+					if calls++; calls <= 3 { // the step's read, its before claim (T-041) and the brief after it
 						return state.New(dir, a, nil)
 					}
 					return c.after(dir, a)
@@ -207,7 +206,7 @@ func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
 	a.Judges = []string{"questions", "tests"} // not about the spec judge: a ready bug goes to sf-build
 	calls := 0
 	r := &Runner{Env: []string{"FAKE_IS_ERROR="}, Root: dir, Claude: fake, Engine: func() (*state.Engine, error) {
-		if calls++; calls <= 2 { // Run's pick and Step's brief
+		if calls++; calls <= 4 { // Run's pick, Step's brief, its before claim (T-041) and the brief after it
 			return state.New(dir, a, nil)
 		}
 		return nil, errors.New("git fetch: network is down")
@@ -257,8 +256,7 @@ func TestAWorktreeIsOnlyMadeForAnItemID(t *testing.T) {
 // (or to $FAKE_PUSH, to play a session that pushes elsewhere).
 const fakeInception = `#!/bin/sh
 cat > ../prompt.md
-target=$(grep -o 'HEAD:[A-Za-z0-9._/-]*' ../prompt.md | head -1 | sed 's/^HEAD://')
-[ -n "$FAKE_PUSH" ] && target=$FAKE_PUSH
+[ -n "$FAKE_NOTHING" ] && { echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"nothing"}'; exit 0; }
 mkdir -p .claude docs/work-items
 { echo 'items_dir: docs/work-items'; grep -o 'base: origin/[A-Za-z0-9._/-]*' ../prompt.md | head -1; } > .claude/factory.yml
 cat > docs/work-items/T-001.md <<'ITEM'
@@ -271,7 +269,8 @@ priority: high
 milestone: M1
 ---
 ITEM
-git add -A && git commit -qm "docs: inception from the stakeholder brief" && git push -q origin HEAD:"$target"
+git add -A && git commit -qm "docs: inception from the stakeholder brief" # the runner pushes (T-041)
+[ -n "$FAKE_PUSH" ] && git push -q origin HEAD:"$FAKE_PUSH" 2>/dev/null # a session's own push fails: it holds no credentials
 echo '{"session_id":"s1","total_cost_usd":0.5,"num_turns":3,"is_error":false,"result":"done"}'
 `
 
@@ -310,7 +309,7 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 			t.Fatalf("inception: %v", err)
 		}
 		p := read(t, prompt)
-		for _, want := range []string{"git push origin HEAD:trunk", "base: origin/trunk", "A tool for tea shops."} {
+		for _, want := range []string{"pushes it to `trunk` after the session", "base: origin/trunk", "A tool for tea shops."} {
 			if !strings.Contains(p, want) {
 				t.Errorf("the prompt lacks %q:\n%s", want, p)
 			}
@@ -320,12 +319,26 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 		}
 	})
 
-	t.Run("a session that pushes to another branch leaves inception stuck", func(t *testing.T) {
+	t.Run("a session that commits nothing leaves inception stuck", func(t *testing.T) {
 		dir, fake, _ := newRepo(t, "trunk")
-		r := &Runner{Env: []string{"FAKE_PUSH=main"}, Root: dir, Claude: fake}
+		r := &Runner{Env: []string{"FAKE_NOTHING=1"}, Root: dir, Claude: fake}
 		err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md"))
 		if err == nil || !strings.Contains(err.Error(), "origin/trunk") {
 			t.Fatalf("inception returned %v, want it stuck on origin/trunk", err)
+		}
+	})
+
+	// The name is kept from before T-041, when a push elsewhere left the
+	// base without the commit; now the session's own push fails, the runner
+	// pushes the base itself, and only the base holds the commit.
+	t.Run("a session that pushes to another branch leaves inception stuck", func(t *testing.T) {
+		dir, fake, _ := newRepo(t, "trunk")
+		r := &Runner{Env: []string{"FAKE_PUSH=main"}, Root: dir, Claude: fake}
+		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
+			t.Fatalf("inception returned %v, want the runner's push of origin/trunk to carry it", err)
+		}
+		if refs, _ := gitOut(dir, "ls-remote", "origin", "refs/heads/main"); strings.TrimSpace(string(refs)) != "" {
+			t.Errorf("the session's own push reached origin/main: %s", refs)
 		}
 	})
 
@@ -336,7 +349,7 @@ func TestInceptionUsesTheRepositorysDefaultBranch(t *testing.T) {
 		if err := r.Inception(filepath.Join(filepath.Dir(dir), "brief.md")); err != nil {
 			t.Fatalf("inception: %v", err)
 		}
-		if p := read(t, prompt); !strings.Contains(p, "git push origin HEAD:main") || !strings.Contains(p, "base: origin/main") {
+		if p := read(t, prompt); !strings.Contains(p, "pushes it to `main`") || !strings.Contains(p, "base: origin/main") {
 			t.Errorf("the prompt does not push to main:\n%s", p)
 		}
 	})
@@ -696,7 +709,9 @@ func TestAReviewRound(t *testing.T) {
 func conflictFake(path string, push bool) string {
 	after := ""
 	if push {
-		after = "; git push -q"
+		// Stands in for the runner's after pr, which pushes the branch: the
+		// session's own push to origin is refused (T-041).
+		after = "; git push -q \"$(git remote get-url origin)\" HEAD && git fetch -q origin"
 	}
 	return `#!/bin/sh
 p=$(cat)
@@ -780,7 +795,10 @@ func TestAShipFromAConflict(t *testing.T) {
 			if s, err := e.Of("BUG-1"); err != nil || s.State != state.Conflicted || s.Next != "sf-ship" {
 				t.Fatalf("%s: the fixture reads %+v (%v), want conflicted, next sf-ship", c.what, s, err)
 			}
+			// The routing from conflicted, not the ship's after tools
+			// (ship_tools_test.go): the fake stands in for their push.
 			r := &Runner{Root: dir, Claude: fake, Engine: eng}
+			r.stepOverride = func(st *steps.Step) { st.After = nil }
 			res, err := r.Step("BUG-1", "")
 			if err != nil {
 				t.Fatal(err)

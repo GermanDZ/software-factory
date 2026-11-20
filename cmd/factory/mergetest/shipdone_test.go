@@ -45,13 +45,12 @@ var shipDoneAdapters = map[string]string{
 // The wording AC-1 adds under merge self, and AC-2's under every adapter.
 const (
 	shipDoneMergeRule = "Never merge, or fast-forward the base, while `docs/work-items/T-1.md` on the branch does not read `status: done`"
-	shipDoneBeforePR  = "Run `factory done T-1` before `factory pr T-1` and before any merge"
+	shipDoneBeforePR  = "Run `factory done T-1` (it commits, locally) before the runner's `pr` and before any merge"
 	shipDoneNeeds     = "done needs every criterion not marked `[tried]` to be met"
 	shipDoneTriedOpen = "an open `[tried]` criterion ships open (D-085)"
 	shipDoneFixed     = "A criterion other than `[tried]` that is not met is fixed in this session"
 	shipDoneCannot    = "If it cannot be, don't run `factory done T-1`, don't merge or fast-forward the base, and write the reason under `## Not checked` in `docs/work-items/T-1/ship-notes.md`"
-	shipDoneNoForge   = "don't run `factory pr T-1` (it would record the item as shipped): commit ship-notes.md and push the branch with `git push origin HEAD`, unmerged; the item still reads `verified`, so `factory run` resumes the session and then logs it stuck"
-	shipDoneStillPR   = "still run `factory pr T-1`, so the pull request stays open, unmerged, with that reason in its body"
+	shipDoneStillPR   = "the runner's `pr` still opens the pull request, unmerged, with that reason in its body"
 )
 
 func TestTheShipMergesOnlyADoneItem(t *testing.T) {
@@ -64,14 +63,13 @@ func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 					t.Errorf("the step lacks %q:\n%s", want, step)
 				}
 			}
-			done, pr := strings.Index(step, "Run `factory done T-1`"), strings.Index(step, "Run `factory pr T-1`")
-			if done < 0 || pr < 0 || done > pr {
-				t.Errorf("the step does not run factory done (at %d) before factory pr (at %d):\n%s", done, pr, step)
+			done := strings.Index(step, "Run `factory done T-1`")
+			if done < 0 {
+				t.Errorf("the step does not run factory done:\n%s", step)
 			}
-			merge := strings.Index(step, "fast-forward of the base")
-			if name == "self, github" {
-				merge = strings.Index(step, "gh pr merge")
-			}
+			// Under the runner the merge is the runner's tool (T-041): the
+			// step's last word on it is the rule that no merge precedes done.
+			merge := strings.Index(step, "Never merge, or fast-forward the base")
 			if merge < 0 || merge < done {
 				t.Errorf("the step merges (at %d) before it runs factory done (at %d):\n%s", merge, done, step)
 			}
@@ -118,11 +116,8 @@ func TestTheShipMergesOnlyADoneItem(t *testing.T) {
 					t.Errorf("the step lacks %q:\n%s", want, step)
 				}
 			}
-			if got := strings.Contains(step, shipDoneStillPR); got != (name == "self, github") {
-				t.Errorf("with %s, the step says the pull request stays open: %v, want %v:\n%s", name, got, name == "self, github", step)
-			}
-			if name == "self, none" && !strings.Contains(step, shipDoneNoForge) {
-				t.Errorf("with no forge, the step lacks %q:\n%s", shipDoneNoForge, step)
+			if !strings.Contains(step, shipDoneStillPR) {
+				t.Errorf("with %s, the step does not say the pull request stays open:\n%s", name, step)
 			}
 		}
 	})

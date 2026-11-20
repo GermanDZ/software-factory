@@ -255,7 +255,11 @@ func TestMergeSelfShipBrief(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("factory brief exited %d:\n%s%s", code, out, errs)
 		}
-		for _, want := range []string{"gh pr merge", "--merge", "the base's current tip", "`factory/gate` is `success`", "isDraft", "gate ran", "merge the base"} {
+		// Since T-041 the runner's merge tool merges, on the same conditions.
+		if strings.Contains(out, "gh pr merge") {
+			t.Errorf("the ship brief tells the session to run gh pr merge:\n%s", out)
+		}
+		for _, want := range []string{"The runner's `merge` merges it", "the gate run on the base's tip", "`factory/gate` is `success`", "is not a draft", "git merge origin/main"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("the ship brief lacks %q:\n%s", want, out)
 			}
@@ -276,7 +280,7 @@ func TestMergeSelfShipBrief(t *testing.T) {
 			if strings.Contains(out, "gh pr merge") {
 				t.Errorf("under merge owner the %s brief names gh pr merge", step)
 			}
-			if step == "sf-ship" && !strings.Contains(out, "Don't merge: the owner does.") {
+			if step == "sf-ship" && !strings.Contains(out, "The owner merges.") {
 				t.Errorf("the ship brief does not say the owner merges:\n%s", out)
 			}
 		}
@@ -319,7 +323,7 @@ func TestMergeSelfJudgedDecision(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("factory brief D-3 exited %d:\n%s%s", code, out, errs)
 		}
-		for _, want := range []string{"# sf-merge D-3", "gh pr merge docs/D-3-judge --merge", "statusCheckRollup", "no `factory/gate`"} {
+		for _, want := range []string{"# sf-merge D-3", "the runner merges `docs/D-3-judge` after this session", "changes only files under `docs/decisions/`", "every check is green"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("the brief lacks %q:\n%s", want, out)
 			}

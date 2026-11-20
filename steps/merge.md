@@ -8,6 +8,7 @@ effort: low
 from: [judged]
 to: [decided]
 back: [proposed]
+after: [merge]
 reads: [read_first]
 source: D-054 §6 (merging becomes the factory's); D-071 §1, §6 (the merge step, and a judged branch that no longer merges)
 judgment:
@@ -19,7 +20,7 @@ judgment:
 {{forgeRule}} Here you read a pull request's state, files and checks to
 decide, never its text.
 
-{{if eq .MergeBy "self"}}The owner judge has judged {{.ID}} on `docs/{{.ID}}-judge`, and the
+{{if .Runner}}You hold no forge credentials, and the runner merges `docs/{{.ID}}-judge` after this session (`merge`) only when the pull request is open, not a draft, `MERGEABLE`, changes only files under `{{.Decisions}}/` and every check is green{{if ne .MergeBy "self"}}; under `merge: owner` it merges nothing. Don't merge: the owner does{{end}}. Run nothing and change no file; end the session.{{else}}{{if eq .MergeBy "self"}}The owner judge has judged {{.ID}} on `docs/{{.ID}}-judge`, and the
 repository lets Claude merge green work (`merge: self`, D-071 §1). Read the
 pull request: `gh pr view docs/{{.ID}}-judge --json state,isDraft,mergeable,statusCheckRollup,files`.
 
@@ -35,4 +36,4 @@ If it no longer merges into {{.Base}}, stop: `factory state {{.ID}}` reads
 `proposed`, and the owner judge merges the base and judges again. If a check
 is red or still running, or Claude Code's permission check refuses the merge,
 don't retry it another way: say why and give the pull request's URL.{{else}}Don't merge: the owner does. Under `merge: owner`, give the owner the
-pull request's URL: `gh pr view docs/{{.ID}}-judge --json url`.{{end}}
+pull request's URL: `gh pr view docs/{{.ID}}-judge --json url`.{{end}}{{end}}

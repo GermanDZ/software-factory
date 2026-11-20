@@ -71,17 +71,16 @@ commands:
   gate: go test ./...
 A
   printf -- '---\nid: T-001\ntitle: the skeleton\nstatus: pending\nkind: chore\npriority: high\nmilestone: M1\nacceptance: ["AC-1 the page answers"]\n---\n' > docs/work-items/T-001.md
-  git add -A && git commit -qm "docs: inception from the stakeholder brief" && git push -q origin HEAD:main
+  git add -A && git commit -qm "docs: inception from the stakeholder brief" # the runner pushes (T-041)
   cost=$FAKE_INCEPTION_COST ;;
 "# sf-build "*)
-  git switch -q -c chore/T-001-skeleton
-  sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/T-001.md && rm docs/work-items/T-001.md.bak
+  # The runner claimed it (before: [claim]); the build stays local (T-041).
   printf 'module x\n\ngo 1.21\n' > go.mod
   printf 'package x\n\nimport "testing"\n\nfunc TestPage(t *testing.T) {\n\tt.Run("T-001 AC-1: the page answers", func(t *testing.T) {})\n}\n' > x_test.go
-  git add -A && git commit -qm "chore(x): T-001 the page" && git push -q -u origin chore/T-001-skeleton ;;
+  git add -A && git commit -qm "chore(x): T-001 the page" ;;
 "# sf-ship "*)
   sed -i.bak 's/status: in-progress/status: done/' docs/work-items/T-001.md && rm docs/work-items/T-001.md.bak
-  git commit -qam "docs(T-001): done" && git push -q origin HEAD && git push -q origin HEAD:main ;;
+  git commit -qam "docs(T-001): done" ;; # the runner's gate, evidence, pr and merge finish it (T-041)
 esac
 echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":2,\"is_error\":false,\"result\":\"done\"}"
 `

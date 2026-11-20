@@ -26,8 +26,8 @@ type Shipment struct {
 
 // Forge is the write side of where pull requests live (D-021 §6): Prepare
 // runs before pr pushes, Publish after; each returns where the shipment is.
-// The read side stays state.PRLookup. Merging is not here: the merge rule
-// is the session's and the owner's (D-004).
+// The read side stays state.PRLookup. Merging is the merge tool's (merge.go,
+// T-041, D-095), which reads the forge itself.
 type Forge interface {
 	Prepare(s Shipment) error
 	Publish(s Shipment) (where string, err error)

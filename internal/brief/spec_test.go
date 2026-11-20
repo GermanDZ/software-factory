@@ -44,7 +44,7 @@ func TestSpecJudgeBrief(t *testing.T) {
 			"judge: spec",
 			"`git hash-object docs/work-items/T-7.md`",
 			"after the claim commit",
-			"`factory claim T-7`",
+			"The runner claimed it before this session",
 			"D-005 §3",
 		} {
 			if !strings.Contains(flat, w) {

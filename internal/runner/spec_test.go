@@ -17,13 +17,11 @@ cat > /dev/null
 case "$*" in
 *--resume*) ;;
 *)
-  git switch -q -c fix/BUG-1-thing
-  sed -i.bak 's/status: pending/status: in-progress/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
-  git commit -qam "docs(BUG-1): claim" && git push -q -u origin fix/BUG-1-thing
+  # The runner claimed it (before: [claim]) and pushes after (T-041).
   if [ -n "$FAKE_VERDICT" ]; then
     mkdir -p docs/work-items/BUG-1/judgments
     printf -- '---\njudge: spec\nverdict: pass\nsha: %s\n---\n' "$(git hash-object docs/work-items/BUG-1.md)" > docs/work-items/BUG-1/judgments/spec.md
-    git add -A && git commit -qm "docs(BUG-1): spec judged" && git push -q
+    git add -A && git commit -qm "docs(BUG-1): spec judged"
   fi ;;
 esac
 echo '{"session_id":"s1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"result":"judged"}'
@@ -56,7 +54,7 @@ func TestAJudgeThatLeavesItselfNextHasNotAdvanced(t *testing.T) {
 	t.Run("a spec judge that only claims leaves the item claimed with sf-judge-spec next: retried, then stuck", func(t *testing.T) {
 		res, log := run(t, "")
 		if res.Step != "judge-spec" || res.Advanced || res.To != state.Claimed || res.Attempts != 2 {
-			t.Fatalf("result %+v, want judge-spec not advanced at claimed after 2 attempts", res)
+			t.Fatalf("result %+v, want judge-spec not advanced at claimed after 2 attempts\n%s", res, log)
 		}
 		lines := strings.Split(strings.TrimSpace(log), "\n")
 		if len(lines) != 2 || !strings.Contains(lines[0], `"outcome":"retry"`) || !strings.Contains(lines[1], `"outcome":"stuck"`) {

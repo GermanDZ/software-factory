@@ -8,6 +8,7 @@ effort: medium
 from: [ready, claimed]
 to: [planned, needs-owner, questioned]
 before: [claim]
+after: [push]
 reads: [item, plan, decisions, items, read_first]
 source: kaze-webapp .claude/skills/sf-plan (2026-11-07); OpenUP task-spec rubric (open-up-for-ai-agents .claude/rubrics/task-spec-rubric.md §3–§9)
 judgment:
@@ -21,9 +22,9 @@ judgment:
 
 Plan {{.ID}}.
 
-Claim it: {{tool "claim"}}. It makes the branch, the worktree and the pushed
+{{if .Runner}}The runner claimed it before this session: you are in its worktree, on its branch. Work there.{{else}}Claim it: {{tool "claim"}}. It makes the branch, the worktree and the pushed
 claim, or says which branch already claims it and changes nothing. Work in the
-worktree it names.
+worktree it names.{{end}}
 
 Read the item, every decision and item it cites, the design doc for its area,
 and the code it will touch. Look around before deciding: other callers of that
@@ -55,4 +56,4 @@ section, not into a doc: the plan branch changes nothing outside {{.Items}}.
 Any change left outside it makes the item read building before anything is
 built.
 
-Commit it as `docs({{.ID}}): plan` and push. Don't build: the next session does.
+Commit it as `docs({{.ID}}): plan`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Don't build: the next session does.

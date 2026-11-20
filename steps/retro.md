@@ -54,9 +54,12 @@ and don't write code. The retrospective file is the whole job.
    It names the rows it read (how many items, steps and sessions, and the
    time they span), and for each finding: what the rows show, and the item id
    filed, the gotcha written, or why neither.
-7. **Push.** Commit only the file and `docs/gotchas.md` as
+7. **{{if .Runner}}Commit.** Commit only the file and `docs/gotchas.md` as
+   `docs(retro): <date>` on `docs/retro-<date>`; the runner pushes the branch{{if eq .Forge "github"}}
+   and opens its pull request{{end}} after the session (you hold no credentials
+   to push). Nothing reaches `{{.Base}}`: the owner merges.{{else}}Push.** Commit only the file and `docs/gotchas.md` as
    `docs(retro): <date>`, push with `git push -u origin docs/retro-<date>`,
    and{{if eq .Forge "github"}} open its pull request (`gh pr create`) if it has none; if you
    can't, give the command in your report{{else}} name the branch for the owner to
-   merge{{end}}. Never push to `{{.Base}}`: the owner merges. Then remove the
+   merge{{end}}. Never push to `{{.Base}}`: the owner merges.{{end}} Then remove the
    worktree (`git worktree remove`). Report the file's path and the findings.

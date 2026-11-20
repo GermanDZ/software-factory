@@ -57,27 +57,18 @@ func flagValues(argv []string, flag string) []string {
 
 func TestMergeSelfPermissions(t *testing.T) {
 	t.Parallel()
+	// The name is kept from before T-041, which reversed it: a gh rule is
+	// now dropped for every runner session, --allow-cmd gh included, and
+	// the merge belongs to the runner's tool (D-096).
 	t.Run("T-035 AC-2: under merge self an adapter rule Bash(gh pr merge:*) is passed with --allow-cmd gh, and nothing denies it", func(t *testing.T) {
 		argv := mergeArgv(t, "self", []string{"Bash(gh pr merge:*)", "Bash(git:*)"}, []string{"gh"})
-		if got := flagValues(argv, "--allowedTools"); !slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("--allowedTools %v, want Bash(gh pr merge:*)", got)
+		for _, a := range flagValues(argv, "--allowedTools") {
+			if strings.HasPrefix(a, "Bash(gh") {
+				t.Errorf("--allowedTools passes %s", a)
+			}
 		}
-		if got := flagValues(argv, "--disallowedTools"); len(got) != 0 {
-			t.Errorf("--disallowedTools %v under merge self", got)
-		}
-		argv = mergeArgv(t, "self", []string{"Bash(gh pr merge:*)"}, nil)
-		if got := flagValues(argv, "--allowedTools"); slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("without --allow-cmd gh the repository allowed gh pr merge: %v", got)
-		}
-	})
-
-	t.Run("T-035 AC-8: under merge owner gh pr merge is always denied, Bash(gh:*) and --allow-cmd gh included", func(t *testing.T) {
-		argv := mergeArgv(t, "owner", []string{"Bash(gh:*)", "Bash(gh pr merge:*)"}, []string{"gh"})
-		if got := flagValues(argv, "--disallowedTools"); !slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("--disallowedTools %v, want Bash(gh pr merge:*)\n%v", got, argv)
-		}
-		if got := flagValues(argv, "--allowedTools"); slices.Contains(got, "Bash(gh pr merge:*)") {
-			t.Errorf("merge owner passes --allowedTools Bash(gh pr merge:*): %v", got)
+		if d := flagValues(argv, "--disallowedTools"); !slices.Contains(d, "Bash(gh:*)") {
+			t.Errorf("--disallowedTools %v, want Bash(gh:*)", d)
 		}
 	})
 
@@ -87,21 +78,30 @@ func TestMergeSelfPermissions(t *testing.T) {
 			t.Errorf("kept %v, dropped %v", kept, dropped)
 		}
 	})
+
+	t.Run("T-035 AC-8: under merge owner gh pr merge is always denied, Bash(gh:*) and --allow-cmd gh included", func(t *testing.T) {
+		// Since T-041 every runner session is denied all of gh, which
+		// subsumes the merge rule (D-096).
+		argv := mergeArgv(t, "owner", []string{"Bash(gh:*)", "Bash(git:*)"}, []string{"gh"})
+		if d := flagValues(argv, "--disallowedTools"); !slices.Contains(d, "Bash(gh:*)") {
+			t.Errorf("--disallowedTools %v, want Bash(gh:*)", d)
+		}
+		for _, a := range flagValues(argv, "--allowedTools") {
+			if strings.HasPrefix(a, "Bash(gh") {
+				t.Errorf("--allowedTools passes %s", a)
+			}
+		}
+	})
 }
 
-// mergeQueueClaude is a ship session that logs "start <id>" and "end <id>"
-// to $Q/log, and "behind <id>" when its prompt carries the gate-behind
-// line and the merge-the-base sentence. For BUG-1 it merges: status done,
-// pushed to main, and the forge told the pull request merged. BUG-2's
-// leaves its pull request open.
 const mergeQueueClaude = `#!/bin/sh
 cat > "$Q/prompt"
 id=$(head -1 "$Q/prompt" | sed 's/^# sf-ship \([A-Z0-9-]*\):.*/\1/')
 echo "start $id" >> "$Q/log"
-if grep -q "Gate ran" "$Q/prompt" && grep -q "merge the base" "$Q/prompt"; then echo "behind $id" >> "$Q/log"; fi
+if grep -q "Gate ran" "$Q/prompt" && grep -q "git merge origin/main" "$Q/prompt"; then echo "behind $id" >> "$Q/log"; fi
 if [ "$id" = BUG-1 ]; then
   sed -i.bak 's/status: in-progress/status: done/' docs/work-items/BUG-1.md && rm docs/work-items/BUG-1.md.bak
-  git commit -qam "docs(BUG-1): done" && git push -q origin HEAD:main && touch "$Q/merged-$id"
+  git commit -qam "docs(BUG-1): done" && git push -q "$(git remote get-url origin)" HEAD:main && git fetch -q origin && touch "$Q/merged-$id" # stands in for the forge's merge
 fi
 echo "end $id" >> "$Q/log"
 echo '{"session_id":"s1","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"ok"}'
@@ -151,6 +151,13 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 		if err := os.WriteFile(fake, []byte(mergeQueueClaude), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		// the ship's after tools call the forge (T-041): a fake gh on this
+		// runner's PATH only, since the test runs in parallel
+		ghBin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(ghBin, "gh"), []byte(fakeGHLog), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		environ := append(os.Environ(), "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_LOG="+filepath.Join(ghBin, "gh.log"))
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self", Judges: []string{}}
 		a.Defaults()
 		eng := func() (*state.Engine, error) {
@@ -172,7 +179,7 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 				t.Fatalf("before the run %s reads %s → %s, behind %d; want shipped → sf-ship on one tip", id, s.State, s.Next, s.GateBehind)
 			}
 		}
-		r := &Runner{Env: []string{"Q=" + root}, Root: dir, Claude: fake, Engine: eng}
+		r := &Runner{Environ: environ, Env: []string{"Q=" + root}, Root: dir, Claude: fake, Engine: eng}
 		res, err := r.Run(context.Background(), 5, 0)
 		if err != nil {
 			t.Fatal(err)

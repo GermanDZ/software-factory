@@ -145,6 +145,11 @@ type Ctx struct {
 	// {{tool "name" args…}} (D-007, D-018 §7). Nil means
 	// `factory <name> <args>`, or `factory <name> <ID>` with none.
 	Tool func(name string, args ...string) string
+	// Runner is true for the text a runner session gets (factory brief,
+	// step, run, file, retro, inception) and false for a skill run by
+	// hand: a runner session holds no forge credentials, so its step says
+	// to commit and that the runner pushes after it (T-041, D-G).
+	Runner bool
 }
 
 // ForgeRule is what every step that reads text from the forge says of it,

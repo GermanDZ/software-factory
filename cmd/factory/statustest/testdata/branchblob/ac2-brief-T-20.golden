@@ -15,9 +15,7 @@ The end of your turn is the end of this session: nobody answers a question you e
 
 Plan T-20.
 
-Claim it: `factory claim T-20`. It makes the branch, the worktree and the pushed
-claim, or says which branch already claims it and changes nothing. Work in the
-worktree it names.
+The runner claimed it before this session: you are in its worktree, on its branch. Work there.
 
 Read the item, every decision and item it cites, the design doc for its area,
 and the code it will touch. Look around before deciding: other callers of that
@@ -49,7 +47,7 @@ section, not into a doc: the plan branch changes nothing outside docs/work-items
 Any change left outside it makes the item read building before anything is
 built.
 
-Commit it as `docs(T-20): plan` and push. Don't build: the next session does.
+Commit it as `docs(T-20): plan`; the runner pushes the branch after the session (you hold no credentials to push). Don't build: the next session does.
 
 ## What good looks like
 

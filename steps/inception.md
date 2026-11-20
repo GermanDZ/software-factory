@@ -21,7 +21,7 @@ judgment:
 Start the project from the stakeholder brief: {{.Input}}.
 
 You are in the repository's main checkout, on its base branch. It is new: work
-here directly, commit, and push to origin's base branch when you are done. Don't
+here directly, commit, and {{if .Runner}}the runner pushes to origin's base branch after the session{{else}}push to origin's base branch when you are done{{end}}. Don't
 write application code; the first work item does that.
 
 1. **Vision**, `docs/vision.md`: the problem and who has it; each stakeholder and
@@ -82,7 +82,8 @@ write application code; the first work item does that.
    own wait, since `factory gate` runs it after the gate and sets no timeout. Each later item is one capability a user can see, small
    enough for one session. Put what M1 leaves out in later milestones only when
    it is clear; otherwise leave it in the vision.
-6. Commit as `docs: inception from the stakeholder brief` and push:
-   `git push origin HEAD:{{.BaseBranch}}`.
+6. Commit as `docs: inception from the stakeholder brief`{{if .Runner}}; the runner
+   pushes it to `{{.BaseBranch}}` after the session (you hold no credentials to push).{{else}} and push:
+   `git push origin HEAD:{{.BaseBranch}}`.{{end}}
 
 Read the brief before anything else.
