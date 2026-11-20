@@ -6,6 +6,12 @@
 - `state.Verdict` reads the four; `factory status --json` lists each current verdict under `verdicts`. Nothing routes on them (D-112, proposed).
 - AC-3 on this repository, by hand: `status --all` from the base's binary and from this branch's are identical on every row, and no note names the new fields.
 
+## Ship summary
+
+- The tests judge passed the head (round 1, verdict `4f24e0b`, no findings); no commit of the branch's own outside `docs/work-items` since its sha, so `/code-review` and the acceptance reviewer did not run. `git merge origin/main` was already up to date (the fetch could not reach the forge from this session).
+- Test plan: `make check` green at the head (lint, every test, build).
+- Gotchas: the verdict's `step_hash` is of the embedded file bytes; editing a judge step's frontmatter changes it.
+
 ## Not checked
 
 - Nit: AC-3's test passes on the base too: the criterion is behaviour the base already had (an unknown frontmatter key is dropped by `yaml.Unmarshal`), so the test guards it against a regression rather than proving new code.
