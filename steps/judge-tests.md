@@ -8,7 +8,7 @@ effort: medium
 judges: build
 from: [built]
 to: [verified, refuted, shipped, commented, needs-owner]
-reads: [item, plan, decisions, read_first, earlier, checks, review, tried]
+reads: [item, plan, decisions, read_first, earlier, checks, review, tried, verify]
 source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (the tests judge); D-017
 judgment:
   - Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
@@ -42,7 +42,18 @@ Put the smoke's result line in the verdict as a `smoke` row of the Criteria
 table, or say there that none is declared. A failing smoke is a finding unless
 the plan or the item says why it fails.
 
-Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
+{{if .Verify}}{{if .Runner}}Run the verify skill too, `{{.Verify}}/SKILL.md`, read at the
+base{{else}}If the adapter names a `verify:` skill (`factory brief {{.ID}} --step judge-tests`
+names its `SKILL.md`; with none named, skip this paragraph), run it too{{end}}: read it as the
+base holds it (`git show {{.Base}}:{{.Verify}}/SKILL.md`, not the worktree's copy,
+which the branch can change) and do what it says from the worktree. It drives the running application as a user would;
+running it is allowed, as running the smoke is, and it must change no
+tracked file. Read the build's `## Verify` in `{{.Items}}/{{.ID}}/ship-notes.md`
+beside what you saw. Put what the skill drove, what it saw and `pass` or
+`fail` in the verdict as a `verify` row of the Criteria table. A failing
+verify is a finding unless the plan or the item says why it fails.
+
+{{end}}Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
 the lines an earlier round left under `## Not checked`, and the command that
 lists the fix commits since (D-079 §5, §6). Run by hand without `factory`,
 read them yourself: `git log --first-parent -p -- {{.Items}}/{{.ID}}/judgments/tests.md`

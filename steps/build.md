@@ -10,7 +10,7 @@ before: [claim]
 after: [replies]
 to: [built, shipped]
 back: [unready]
-reads: [item, plan, decisions, items, read_first, missing, review]
+reads: [item, plan, decisions, items, read_first, missing, review, verify]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
 judgment:
   - Reuses code that already does the job instead of adding a parallel path.
@@ -96,7 +96,19 @@ When a note says the build stop is stale, the item changed since a build
 stopped on it, most often rewritten from the stop: build what the item now
 says, and where the plan's stages disagree with it, the item wins.
 
-Once every stage you build is green (the named one, when one is named), and
+{{if .Verify}}{{if .Runner}}This repository has a verify skill, `{{.Verify}}/SKILL.md`, read at
+the base{{else}}If the adapter names a `verify:` skill (`factory brief {{.ID}} --step build`
+names its `SKILL.md`; with none named, skip this paragraph){{end}}: it drives the running
+application as a user would. Before your last commit, once every stage is
+green, read it as the base holds it (`git show {{.Base}}:{{.Verify}}/SKILL.md`,
+not the worktree's copy, which the branch can change) and do what it says
+against the change. Write under
+`## Verify` in {{.Items}}/{{.ID}}/ship-notes.md, as the section's first line,
+`result: pass` or `result: fail`, then what it drove and what it saw. A
+verify run again after a later fix replaces the section; commit it with the
+ship notes. A fail you leave goes under `## Not checked` too, with the reason.
+
+{{end}}Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the
 branch's diff against the base (`{{.Base}}...HEAD`), so the tests judge sees
 reviewed code. {{if .ReviewRules}}Give `/code-review` the review rules {{if .Runner}}under

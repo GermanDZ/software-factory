@@ -37,6 +37,16 @@ Put the smoke's result line in the verdict as a `smoke` row of the Criteria
 table, or say there that none is declared. A failing smoke is a finding unless
 the plan or the item says why it fails.
 
+If the adapter names a `verify:` skill (`factory brief $0 --step judge-tests`
+names its `SKILL.md`; with none named, skip this paragraph), run it too: read it as the
+base holds it (`git show <base>:<verify>/SKILL.md`, not the worktree's copy,
+which the branch can change) and do what it says from the worktree. It drives the running application as a user would;
+running it is allowed, as running the smoke is, and it must change no
+tracked file. Read the build's `## Verify` in `<items_dir>/$0/ship-notes.md`
+beside what you saw. Put what the skill drove, what it saw and `pass` or
+`fail` in the verdict as a `verify` row of the Criteria table. A failing
+verify is a finding unless the plan or the item says why it fails.
+
 Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
 the lines an earlier round left under `## Not checked`, and the command that
 lists the fix commits since (D-079 §5, §6). Run by hand without `factory`,

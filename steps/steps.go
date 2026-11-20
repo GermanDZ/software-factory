@@ -181,6 +181,12 @@ type Ctx struct {
 	// in a skill.
 	ReviewRules bool
 	Review      string
+	// Verify is the adapter's verify skill directory, whose SKILL.md the
+	// base holds, so the build and the tests judge run it (T-048); "" when
+	// the adapter names none or the base lacks it. A skill holds a
+	// placeholder, so it carries the sentence always, for a hand run to
+	// apply when the adapter names one.
+	Verify string
 }
 
 // ForgeRule is what every step that reads text from the forge says of it,
@@ -229,6 +235,7 @@ var SkillCtx = Ctx{
 	Tool:        func(name string, args ...string) string { return factoryTool(name, "$0", args) },
 	Checks:      true,
 	ReviewRules: true,
+	Verify:      "<verify>",
 	// StepHash, Release, Model and Effort are filled per step by SkillFile.
 }
 

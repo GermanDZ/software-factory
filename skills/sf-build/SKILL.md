@@ -85,6 +85,17 @@ When a note says the build stop is stale, the item changed since a build
 stopped on it, most often rewritten from the stop: build what the item now
 says, and where the plan's stages disagree with it, the item wins.
 
+If the adapter names a `verify:` skill (`factory brief $0 --step build`
+names its `SKILL.md`; with none named, skip this paragraph): it drives the running
+application as a user would. Before your last commit, once every stage is
+green, read it as the base holds it (`git show <base>:<verify>/SKILL.md`,
+not the worktree's copy, which the branch can change) and do what it says
+against the change. Write under
+`## Verify` in <items_dir>/$0/ship-notes.md, as the section's first line,
+`result: pass` or `result: fail`, then what it drove and what it saw. A
+verify run again after a later fix replaces the section; commit it with the
+ship notes. A fail you leave goes under `## Not checked` too, with the reason.
+
 Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the
 branch's diff against the base (`<base>...HEAD`), so the tests judge sees

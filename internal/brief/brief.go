@@ -38,7 +38,9 @@ type Brief struct {
 	// ref: a whole file, or the section a path#heading entry names.
 	ReadFirst []File
 	// Notes are what the brief left out and why, for the operator, not the
-	// session: the review entries it could not read (T-045).
+	// session, each labelled by its source: "review rules: " for the review
+	// entries it could not read (T-045), "verify: " for a verify skill the
+	// base does not hold (T-048).
 	Notes []string
 }
 
@@ -103,9 +105,18 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	var review string
 	var notes []string
 	if wants(st, "review") && a.Review != "" && ref != a.Base {
-		review, notes = reviewSection(e, st, s, ref)
+		var rn []string
+		review, rn = reviewSection(e, st, s, ref)
+		for _, n := range rn {
+			notes = append(notes, "review rules: "+n)
+		}
+	}
+	verify, vnote := verifySkill(e, st)
+	if vnote != "" {
+		notes = append(notes, vnote)
 	}
 	ctx := judgedBy(Ctx(e, id), st)
+	ctx.Verify = verify
 	// An unreadable diff is not "no change": the rule is said with it.
 	ctx.Checks = len(checks) > 0 || checksErr != nil
 	ctx.ReviewRules = review != ""
