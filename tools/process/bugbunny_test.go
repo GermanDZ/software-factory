@@ -149,7 +149,7 @@ func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
 		if id, problems := pilotFiled(t, dir); id != "" {
 			t.Errorf("pilotFiled = %q, %v; want no pilot", id, problems)
 		} else {
-			wantProblems(t, problems, []string{"2 docs(T-038) commits"}, nil)
+			wantProblems(t, problems, []string{"docs(T-038) commits add 2 item files"}, nil)
 		}
 
 		empty := t.TempDir()
@@ -160,7 +160,7 @@ func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
 		if id, problems := pilotFiled(t, empty); id != "" {
 			t.Errorf("pilotFiled = %q, %v; want no pilot", id, problems)
 		} else {
-			wantProblems(t, problems, []string{"0 docs(T-038) commits"}, nil)
+			wantProblems(t, problems, []string{"docs(T-038) commits add 0 item files"}, nil)
 		}
 	})
 
@@ -175,17 +175,32 @@ func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
 		for _, status := range []string{"in-progress", "done"} {
 			clone := filepath.Join(t.TempDir(), "clone")
 			mustGit(t, filepath.Dir(clone), "clone", "-q", abs, clone)
-			rel := filepath.Join(clone, "docs/work-items/T-057.md")
-			b, err := os.ReadFile(rel)
-			if err != nil {
-				t.Fatal(err)
+			// The extra commit is built from the file as T-038 filed it, which
+			// never changes, so T-057's own later edits cannot break this test.
+			sha, rel, problem := pilotFiling(t, clone)
+			if problem != "" || rel != "docs/work-items/T-057.md" {
+				t.Fatalf("pilotFiling(clone) = %s, %q", rel, problem)
 			}
-			s := strings.Replace(string(b), "status: pending", "status: "+status, 1)
-			s = strings.Replace(s, ", its T-008 while no GPX import item is open", ", its T-008", 1)
-			s = strings.Replace(s, "depends_on: [T-038]", "depends_on: [T-038, T-058]", 1)
-			if s == string(b) || strings.Contains(strings.SplitN(s, "\n---", 2)[0], "GPX import item") {
-				t.Fatalf("T-057's file no longer reads as this test expects:\n%s", b)
+			b := []byte(mustGit(t, clone, "show", sha+":"+rel))
+			set := map[string]string{
+				"status":     status,
+				"title":      "bugbunny-sim is adopted with `factory adopt` and its T-008 is merged by `factory run` there",
+				"depends_on": "[T-038, T-058]",
 			}
+			lines := strings.Split(string(b), "\n")
+			for i, l := range lines {
+				if l == "acceptance:" {
+					break
+				}
+				if k, _, ok := strings.Cut(l, ": "); ok && set[k] != "" {
+					lines[i] = k + ": " + set[k]
+					delete(set, k)
+				}
+			}
+			if len(set) != 0 {
+				t.Fatalf("T-057 as filed has no %v:\n%s", set, b)
+			}
+			s := strings.Join(lines, "\n")
 			pilotCommit(t, clone, "docs(T-057): "+status, s)
 			if id, problems := pilotFiled(t, clone); id != "T-057" || len(problems) != 0 {
 				t.Errorf("%s: pilotFiled(clone) = %q, %v; want T-057 and no problem", status, id, problems)
@@ -245,23 +260,10 @@ func pilotCommit(t *testing.T, dir, msg, item string) {
 // its own sessions, so the file as it reads now is never read.
 func pilotFiled(t *testing.T, dir string) (string, []string) {
 	t.Helper()
-	type filing struct{ sha, rel string }
-	var found []filing
-	for _, l := range strings.Split(strings.TrimSpace(mustGit(t, dir, "log", "--no-merges", "--format=%H %s", "HEAD")), "\n") {
-		sha, subject, _ := strings.Cut(l, " ")
-		if !strings.HasPrefix(subject, "docs(T-038)") {
-			continue
-		}
-		for _, f := range strings.Fields(mustGit(t, dir, "show", "--format=", "--name-only", "--diff-filter=A", sha)) {
-			if path.Dir(f) == "docs/work-items" && strings.HasSuffix(f, ".md") && f != "docs/work-items/T-038.md" {
-				found = append(found, filing{sha, f})
-			}
-		}
+	sha, rel, problem := pilotFiling(t, dir)
+	if problem != "" {
+		return "", []string{problem}
 	}
-	if len(found) != 1 {
-		return "", []string{fmt.Sprintf("%d docs(T-038) commits add an item file other than T-038's (%v); want 1", len(found), found)}
-	}
-	sha, rel := found[0].sha, found[0].rel
 	var problems []string
 	if files := strings.Fields(mustGit(t, dir, "show", "--format=", "--name-only", sha)); !slices.Equal(files, []string{rel}) {
 		problems = append(problems, fmt.Sprintf("the docs(T-038) commit %.7s that adds %s changes %v; want the item file alone", sha, rel, files))
@@ -288,7 +290,34 @@ func pilotFiled(t *testing.T, dir string) (string, []string) {
 	if got := p.Criteria(); !slices.Equal(got, wantAC) {
 		problems = append(problems, fmt.Sprintf("%s's criteria as filed are %v; want AC-1 to AC-16", p.ID, got))
 	}
+	if want := strings.TrimSuffix(path.Base(rel), ".md"); p.ID != want {
+		problems = append(problems, fmt.Sprintf("%s as filed reads id %q; want %s", rel, p.ID, want))
+	}
 	return p.ID, problems
+}
+
+// pilotFiling finds the one docs(T-038) commit on HEAD in dir that adds an
+// item file other than T-038's, and that file; problem says why when there
+// is not exactly one.
+func pilotFiling(t *testing.T, dir string) (sha, rel, problem string) {
+	t.Helper()
+	type filing struct{ sha, rel string }
+	var found []filing
+	for _, l := range strings.Split(strings.TrimSpace(mustGit(t, dir, "log", "--no-merges", "--format=%H %s", "HEAD")), "\n") {
+		sha, subject, _ := strings.Cut(l, " ")
+		if !strings.HasPrefix(subject, "docs(T-038):") {
+			continue
+		}
+		for _, f := range strings.Fields(mustGit(t, dir, "show", "--format=", "--name-only", "--diff-filter=A", sha)) {
+			if path.Dir(f) == "docs/work-items" && strings.HasSuffix(f, ".md") && f != "docs/work-items/T-038.md" {
+				found = append(found, filing{sha, f})
+			}
+		}
+	}
+	if len(found) != 1 {
+		return "", "", fmt.Sprintf("docs(T-038) commits add %d item files other than T-038's (%v); want 1", len(found), found)
+	}
+	return found[0].sha, found[0].rel, ""
 }
 
 // git runs git in this checkout, or where -C says, and returns its output.
