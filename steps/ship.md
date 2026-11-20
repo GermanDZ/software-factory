@@ -109,7 +109,8 @@ pull request's body is a finding to weigh here like any other.
    the runner pushes the branch and opens its pull request after the
    session{{else}} with `factory file "<the line>"`, which files it on its own
    `docs/<NEW>-file` branch{{end}}. Name the filed id beside the line under
-   `## Not checked` in that file, as `- Pre-existing: <the line>; filed as <NEW>`;
+   `## Not checked` in that file, as `- <the line, as the verdict writes it>; filed as <NEW>`:
+   the bullet then stands for the line in the pull request, so keep its text exact;
    a line whose bullet there already names a filed id is not filed again. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.

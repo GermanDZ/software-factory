@@ -142,4 +142,42 @@ func TestPRCarriesTheVerdictsFindings(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("a clean pass's no findings line is not carried, and a finding inside another is still listed once, with a bullet standing for one finding only", func(t *testing.T) {
+		w, wt, _ := shipPRRepo(t, "")
+		findingsVerdict(t, wt, "pass", "no findings")
+		env, _, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		if nc := notChecked(shipRead(t, bodyFile)); strings.Contains(nc, "no findings") {
+			t.Errorf("a clean pass carried its no findings line:\n%s", nc)
+		}
+
+		long, short := "Nit: a.go:1: name it X", "Nit: a.go:1: name it"
+		findingsVerdict(t, wt, "pass", long, short)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		nc := notChecked(shipRead(t, bodyFile))
+		for _, want := range []string{"- " + long + " (tests judge: Nit)", "- " + short + " (tests judge: Nit)"} {
+			if n := strings.Count(nc, want); n != 1 {
+				t.Errorf("Not checked holds %q %d times, want once:\n%s", want, n, nc)
+			}
+		}
+
+		// One ship-notes bullet holding both texts stands for the first only;
+		// a bullet that mentions the judge elsewhere still gains the reason.
+		toolsWrite(t, wt, "docs/work-items/T-1/ship-notes.md", "## Not checked\n\n- "+long+"; see tests judge: round 1\n", 0o644)
+		toolsGit(t, wt, "commit", "-qam", "docs(T-1): ship notes")
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		nc = notChecked(shipRead(t, bodyFile))
+		for _, want := range []string{"- " + long + "; see tests judge: round 1 (tests judge: Nit)", "- " + short + " (tests judge: Nit)"} {
+			if n := strings.Count(nc, want); n != 1 {
+				t.Errorf("Not checked holds %q %d times, want once:\n%s", want, n, nc)
+			}
+		}
+	})
 }

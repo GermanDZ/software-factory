@@ -23,3 +23,21 @@ func TestSeverity(t *testing.T) {
 		}
 	}
 }
+
+func TestRefutedNotes(t *testing.T) {
+	t.Parallel()
+	got := refutedNotes([]string{"Nit: a.go:1: name it"}, "abc1234", "docs/work-items/T-1")
+	want := []string{
+		"the tests judge refuted the branch at abc1234; it names no Important finding, though only one fails a verdict (D-079 §3): fix or leave the lines below, and the deleted verdict sends the item back to the judge",
+		"its Nit and Pre-existing findings: fix each, or leave it under ## Not checked in docs/work-items/T-1/ship-notes.md with its reason:",
+		"Nit: a.go:1: name it",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("refutedNotes = %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("note %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}

@@ -107,7 +107,7 @@ func TestTheShipChainsTheReviews(t *testing.T) {
 			for _, want := range []string{
 				"File each `Pre-existing` line of the tests verdict as an item of its own",
 				"`factory file",
-				"Name the filed id beside the line under `## Not checked` in that file, as `- Pre-existing: <the line>; filed as <NEW>`",
+				"Name the filed id beside the line under `## Not checked` in that file, as `- <the line, as the verdict writes it>; filed as <NEW>`",
 				"a line whose bullet there already names a filed id is not filed again",
 			} {
 				if !strings.Contains(s, want) {

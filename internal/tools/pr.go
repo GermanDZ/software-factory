@@ -428,7 +428,7 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 	if verdict == "pass" {
 		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
-		return text, true, "", v.Findings()
+		return text, true, "", v.Standing()
 	}
 	if verdict == "fail" {
 		return text, false, "the tests judge failed the branch at " + short(sha) + " (see " + rel + ")", nil
@@ -436,27 +436,33 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 	return text, false, "the tests verdict at " + short(sha) + " is " + cell(verdict) + ", neither pass nor fail", nil
 }
 
+// reasonRe is the reason carryFindings ends a bullet with.
+var reasonRe = regexp.MustCompile(`\(tests judge: [A-Za-z-]+\)$`)
+
 // carryFindings adds a current passing verdict's finding lines to the
-// Not checked bullets, each with the reason "tests judge: <Severity>"
-// (state.Severity), once (T-047): a bullet that already holds a finding's
-// text stands for it and gains the reason unless it names one, so what the
-// ship wrote beside it (the id a Pre-existing line was filed as) stays; the
-// others follow in the verdict's order.
+// Not checked bullets, each with the reason "(tests judge: <Severity>)"
+// (state.Severity), once (T-047): the first notes bullet not yet standing
+// for another finding that holds a finding's text stands for it, and gains
+// the reason unless it already ends with one, so what the ship wrote beside
+// it (the id a Pre-existing line was filed as) stays; the others follow in
+// the verdict's order. Only the notes' own bullets can stand for a finding,
+// never a line carried here.
 func carryFindings(bullets, findings []string) []string {
+	notes := len(bullets)
+	used := make([]bool, notes)
 	for _, f := range findings {
-		reason := "tests judge: " + state.Severity(f)
+		reason := "(tests judge: " + state.Severity(f) + ")"
 		held := false
-		for i, b := range bullets {
-			if strings.Contains(b, f) {
-				held = true
-				if !strings.Contains(b, "tests judge: ") {
-					bullets[i] = b + " (" + reason + ")"
+		for i := 0; i < notes && !held; i++ {
+			if !used[i] && strings.Contains(bullets[i], f) {
+				held, used[i] = true, true
+				if !reasonRe.MatchString(bullets[i]) {
+					bullets[i] += " " + reason
 				}
-				break
 			}
 		}
 		if !held {
-			bullets = append(bullets, "- "+f+" ("+reason+")")
+			bullets = append(bullets, "- "+f+" "+reason)
 		}
 	}
 	return bullets

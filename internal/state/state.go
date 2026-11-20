@@ -1000,6 +1000,18 @@ func (v Verdict) Findings() []string {
 	return out
 }
 
+// Standing are the verdict's findings without the "no findings" line a
+// clean verdict writes (steps/judge-tests.md): the lines that name something.
+func (v Verdict) Standing() []string {
+	var out []string
+	for _, f := range v.Findings() {
+		if !strings.EqualFold(strings.TrimSpace(f), "no findings") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // maxFindingNotes caps the findings a refuted item carries as notes; the
 // rest are in the verdict file.
 const maxFindingNotes = 10
@@ -1044,7 +1056,7 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 		return Verified
 	case verdict == "fail":
 		s.judged(v)
-		s.Notes = append(s.Notes, refutedNotes(v.Findings(), short, e.Adapter.ItemsDir+"/"+id)...)
+		s.Notes = append(s.Notes, refutedNotes(v.Standing(), short, e.Adapter.ItemsDir+"/"+id)...)
 		if n, ok := e.roundsRoute(s, ref, id, "tests"); ok {
 			return n
 		}
@@ -1266,6 +1278,10 @@ func refutedNotes(f []string, short, dir string) []string {
 	if len(job) > 0 {
 		notes = append(notes, opening+"the build's job, its Important findings:")
 		notes = append(notes, findingNotes(job, path)...)
+		opening = ""
+	}
+	if len(job) == 0 {
+		notes = append(notes, opening+"it names no Important finding, though only one fails a verdict (D-079 §3): fix or leave the lines below, and the deleted verdict sends the item back to the judge")
 		opening = ""
 	}
 	if len(rest) > 0 {
