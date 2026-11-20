@@ -73,6 +73,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **A done item's test never reads another item's file as it is now** (BUG-016, D-108). T-038 AC-2's test once picked T-057 by its live `depends_on` and title and required it `pending`, so claiming, retitling or doing T-057 turned the base red. Read the other file at the commit your item made (`git show <sha>:<path>`, the commit found by your item's subject, as `pilotFiled` in `tools/process/bugbunny_test.go` does); check live only what holds in any state of it, such as `factory status --json` listing the id.
 
+- **A step's judgment list is not in its rendered body** (T-066). `Step.Render` fills the body alone; the skill file adds "What good looks like" from `Judgment`, and `factory brief` lists it from there too. A test of a judgment line reads `s.Judgment` or the generated `SKILL.md`, not `Render`'s output.
+
 - **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`, and a built item goes to `sf-ship`, not `sf-judge-tests`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).
 
 - **An adapter cannot state a zero or an empty `order`.** `defaults()` treats `session.retries: 0`, `order: []` and an empty string as unset and fills the default (3 retries, `[priority, id]`); only `skip_plan_kinds` and `judges` are checked against nil, so only they keep an explicit `[]` (`internal/adapter/adapter_test.go`, T-001).
