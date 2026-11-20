@@ -43,3 +43,24 @@ he starts in bugbunny-sim) either changes the adapter and items there, or this
 item's criteria are revised to the adoption as run; then T-058 ships, a person
 runs `factory run` in bugbunny-sim until T-008 merges, and this record gets the
 pull request, its gate status and the run log's pacing lines.
+
+## Re-read by the build session, 2026-11-20
+
+Nothing above has changed. bugbunny-sim's `origin/main` is still `4bea109`, the
+adapter still reads `merge: owner`, and T-008 still reads `status: pending`.
+T-058 is now done here, so AC-16 waits only on a person.
+
+The build session stopped without naming any criterion by a test. A test here
+that read this record would only repeat sentences a person wrote, and for
+AC-7, AC-12, AC-13 and AC-16 those sentences would be false today. The session
+cannot make them true: it may not commit to bugbunny-sim or start `factory run`
+there (D-084 §3, D-054 §2 case 3), and it holds no `gh` or fetch credentials
+for AC-1's status. Before this item can be built, a person has to do two
+things:
+
+1. Make bugbunny-sim match AC-7, AC-8, AC-10 to AC-13 there, or have this
+   item's criteria revised (`sf-revise-item`) to match the adoption as run.
+   AC-13 would reverse bugbunny-sim's proposed D-015 §2.
+2. Start `factory run` in bugbunny-sim until its T-008 merges, then add the
+   pull request, its `factory/gate` status and the run log's pacing lines
+   here.
