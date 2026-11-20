@@ -16,6 +16,7 @@ flowchart LR
     R --> RD[ready]
     RD -->|sf-judge-spec, fail| UN
     UN -->|sf-revise-item| RD
+    BU -->|sf-build, build stop| UN
     RD -->|sf-judge-spec, owner| NO
     RD -->|sf-judge-spec, pass; then sf-plan| PL[planned]
     RD -->|sf-plan, open questions| QU[questioned]

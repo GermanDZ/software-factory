@@ -9,6 +9,7 @@ from: [ready, claimed, planned, building, refuted, commented]
 before: [claim]
 after: [replies]
 to: [built, shipped]
+back: [unready]
 reads: [item, plan, decisions, items, read_first, missing]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
 judgment:
@@ -70,8 +71,28 @@ value the test supplied.
 
 Finish every stage before you end the turn (only the named one, when one is named), committing as each one goes green.
 Don't stop between criteria or stages to report progress or offer to carry
-on. Stop early only for an owner question the plan doesn't answer or a check
-you can't make green, and say which.
+on. Stop early for an owner question the plan doesn't answer, or a check you
+can't make green, and say which.
+
+When you find that a criterion or the scope contradicts the code (an API it
+assumes does not exist, a criterion current behaviour already contradicts),
+don't build something other than what the criteria say: stop with a typed
+record. Write {{.Items}}/{{.ID}}/stop.md with frontmatter `kind: spec-mismatch`
+and `sha:` the item file's blob (`git hash-object {{.Items}}/{{.ID}}.md`, run in
+the worktree once every edit to the item is committed, so it is the blob the
+engine reads), and a body whose findings are
+written as `- ` lines: what you found, with `file:line`; why you stopped; and
+the rewrite you recommend. Anything else in the body goes in prose or a table,
+never as `- ` lines, since every such line is read as a finding. Commit it alone
+as `docs({{.ID}}): build stopped`{{if .Runner}}, don't push (you hold no
+credentials: the engine reads your local branch, and the revise step pushes the
+stop with its rewrite){{else}}, push the branch (the engine reads pushed
+branches, not your checkout){{end}}, and end. The item then reads `unready`,
+next `sf-revise-item`, which rewrites the item from your findings.
+
+When a note says the build stop is stale, the item changed since a build
+stopped on it, most often rewritten from the stop: build what the item now
+says, and where the plan's stages disagree with it, the item wins.
 
 Once every stage you build is green (the named one, when one is named), and
 before the done checks and before the session ends, run `/code-review` on the
