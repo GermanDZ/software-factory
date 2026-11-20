@@ -39,6 +39,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/dashboard"
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/outcome"
+	"github.com/GermanDZ/software-factory/internal/release"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
@@ -126,7 +127,7 @@ func (p *proc) run(args []string) error {
 		}
 	}
 	if rest[0] == "version" {
-		fmt.Fprintln(p.stdout, versionString())
+		fmt.Fprintln(p.stdout, release.String())
 		return nil
 	}
 	// The plugin is looked up only by the commands that start sessions
@@ -416,6 +417,8 @@ func (p *proc) run(args []string) error {
 			return enc.Encode(map[string]any{
 				"id": rest[1], "step": b.Step.Step, "skill": b.Step.Skill,
 				"model": b.Step.Model, "effort": b.Step.Effort,
+				// What a judge's verdict records it was judged by (T-039).
+				"step_hash": b.Step.Hash, "release": release.String(),
 				"from": b.Step.From, "to": b.Step.To,
 				"state": b.State, "brief": b.Text,
 				"bytes": len(b.Text), "parts": b.Parts, "read_first": b.ReadFirst,

@@ -131,6 +131,10 @@ type State struct {
 	// the reviewers' words, which the brief fences apart from the notes
 	// (T-040). The notes name each thread by id and path:line only.
 	Threads []Thread `json:"threads,omitempty"`
+	// Verdicts are the judges' verdicts the derivation read and found
+	// current, in the order it read them, each with what it records it was
+	// judged by (T-039, D-112). Informational: nothing routes on them.
+	Verdicts []Verdict `json:"verdicts,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -720,11 +724,15 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// routedNext, when set, is the next step a verdict chose (the spec
 	// judge's route); otherwise the state's usual next.
 	var routedNext string
+	// vref is the ref the item's verdicts are read at: its branch, or the
+	// base ("") when none claims it.
+	var vref string
 	defer func() {
 		s.Next = e.next(it, s.State)
 		if routedNext != "" {
 			s.Next = routedNext
 		}
+		e.reportCurrent(&s, vref, id)
 	}()
 
 	ref, name, others := e.claim(id)
@@ -753,6 +761,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	}
 	noForge := e.Adapter.Forge == "none"
 	s.Branch = name
+	vref = ref
 	if open {
 		s.PR = pr.URL
 	}
@@ -866,9 +875,11 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 		s.Notes = append(s.Notes, "plan.md has open owner questions; the questions verdict is stale")
 		return Questioned
 	case v.Verdict == "owner":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the questions judge kept questions for the owner")
 		return e.owner(s, verdictRef, ref, id, plan)
 	case v.Verdict == "pass":
+		s.judged(v)
 		s.Notes = append(s.Notes, "plan.md has open owner questions after a pass: the questions judge did not finish")
 		return Questioned
 	}
@@ -878,11 +889,76 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 
 // Verdict is a judge's file, <items_dir>/<ID>/judgments/<judge>.md (D-005 §2).
 type Verdict struct {
-	Judge   string `yaml:"judge"`
-	Verdict string `yaml:"verdict"` // pass, fail or owner
-	SHA     string `yaml:"sha"`     // what the judge judged; each judge picks its subject
-	Body    string `yaml:"-"`       // the findings
-	Note    string `yaml:"-"`       // why a file that exists was not read
+	Judge   string `yaml:"judge" json:"judge"`
+	Verdict string `yaml:"verdict" json:"verdict"` // pass, fail or owner
+	SHA     string `yaml:"sha" json:"sha"`         // what the judge judged; each judge picks its subject
+	// StepHash, Release, Model and Effort are what the verdict records it
+	// was judged by: the judge step's blob id, the factory's release, and
+	// the model and effort it ran with (T-039, D-112). Read and reported,
+	// never routed on; empty in a verdict written without them.
+	StepHash string `yaml:"step_hash" json:"step_hash,omitempty"`
+	Release  string `yaml:"release" json:"release,omitempty"`
+	Model    string `yaml:"model" json:"model,omitempty"`
+	Effort   string `yaml:"effort" json:"effort,omitempty"`
+	Body     string `yaml:"-" json:"-"` // the findings
+	Note     string `yaml:"-" json:"-"` // why a file that exists was not read
+}
+
+// judged records v as a verdict found current: State.Verdicts reports it,
+// its verdict as the engine reads it, and nothing reads it back (T-039).
+func (s *State) judged(v Verdict) {
+	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
+	s.Verdicts = append(s.Verdicts, v)
+}
+
+// blobJudges are the judges whose verdict pins a blob, and the values each
+// writes: a current one is reported on every path, not only where it routes.
+var blobJudges = []struct {
+	judge  string
+	values []string
+}{
+	{"spec", []string{"pass", "fail", "owner"}},
+	{"questions", []string{"pass", "owner"}},
+	{"owner", []string{"answered", "person"}},
+}
+
+// reportCurrent adds to s.Verdicts the spec, questions and owner verdicts
+// at ref (the base when "") that are current and that the derivation did
+// not already report: an item past its spec judge, a plan with no question
+// left, still carries what it was judged by (T-039, D-112 §6). The spec
+// verdict pins the item file, the questions verdict the plan, the owner's
+// either. The tests verdict is reported only where the derivation checks
+// it (tested), since its currency costs a diff. Routes nothing.
+func (e *Engine) reportCurrent(s *State, ref, id string) {
+	if ref == "" {
+		ref = e.Adapter.Base
+	}
+	itemPath := e.Adapter.ItemsDir + "/" + id + ".md"
+	planPath := e.Adapter.ItemsDir + "/" + id + "/plan.md"
+	planRef := ref
+	if !e.exists(ref, planPath) {
+		planRef = e.Adapter.Base
+	}
+	for _, j := range blobJudges {
+		if slices.ContainsFunc(s.Verdicts, func(v Verdict) bool { return v.Judge == j.judge }) {
+			continue
+		}
+		v, ok := e.Verdict(ref, id, j.judge)
+		if !ok || !slices.Contains(j.values, strings.ToLower(strings.TrimSpace(v.Verdict))) {
+			continue
+		}
+		switch j.judge {
+		case "spec":
+			ok = e.current(v.SHA, ref, itemPath)
+		case "questions":
+			ok = e.current(v.SHA, planRef, planPath)
+		default:
+			ok = e.current(v.SHA, planRef, planPath) || e.current(v.SHA, ref, itemPath)
+		}
+		if ok {
+			s.judged(v)
+		}
+	}
 }
 
 // Verdict reads the named judge's verdict on id at ref. A missing file is
@@ -957,9 +1033,11 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
 		return Built
 	case verdict == "pass":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
 		return Verified
 	case verdict == "fail":
+		s.judged(v)
 		if f := v.Findings(); len(f) == 0 {
 			s.Notes = append(s.Notes, "the tests judge refuted the branch at "+short+"; its findings are in "+e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md")
 		} else {
@@ -1210,9 +1288,11 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 		s.Notes = append(s.Notes, "the spec verdict is stale: the item changed since it was judged")
 		return usual, "sf-judge-spec"
 	case verdict == "pass":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the spec judge passed the item")
 		return usual, ""
 	case verdict == "fail":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the spec judge failed the item; its findings:")
 		f := v.Findings()
 		if len(f) == 0 {
@@ -1224,6 +1304,7 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 		}
 		return Unready, "sf-revise-item"
 	case verdict == "owner":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
 		// e.next names the owner judge, or the owner without one (T-031).
@@ -1769,10 +1850,12 @@ func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Nam
 	case !e.current(v.SHA, subjectRef, subject):
 		s.Notes = append(s.Notes, "the owner verdict is stale: "+subject+" changed since it was judged")
 	case verdict == "person":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the owner judge passed it to a person; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
 		return NeedsPerson
 	case verdict == "answered":
+		s.judged(v)
 		s.Notes = append(s.Notes, "the owner judge answered, but questions are still open: it did not finish")
 	default:
 		s.Notes = append(s.Notes, "the owner verdict is "+strconv.Quote(v.Verdict)+", not answered or person: it counts as none")

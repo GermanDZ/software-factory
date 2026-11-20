@@ -171,6 +171,7 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 			s.Notes = append(s.Notes, "the owner verdict is stale: the decision changed since it was judged")
 			return v, "", false
 		}
+		s.judged(v)
 		return v, verdict, true
 	}
 	if d.Status != "proposed" {

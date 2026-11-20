@@ -91,13 +91,19 @@ Where they apply, hold each document the branch adds to the rubric for its kind
 (a plan: every AC-n in a stage, facts with file:line, owner questions only for
 calls that change scope, safety or privacy).
 
-Then write the verdict, `{{.Items}}/{{.ID}}/judgments/tests.md`:
+Then write the verdict, `{{.Items}}/{{.ID}}/judgments/tests.md`.
+
+The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
 ```markdown
 ---
 judge: tests
 verdict: fail
 sha: <the output of git rev-parse HEAD, taken before the review>
+step_hash: {{.StepHash}}
+release: {{.Release}}
+model: {{.Model}}
+effort: {{.Effort}}
 ---
 
 ## Criteria

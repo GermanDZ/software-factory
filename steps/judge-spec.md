@@ -55,13 +55,19 @@ question the owner said to ask; `steps/judge-questions.md` holds the list), and
 name the case in the finding. With the owner judge running, an `owner` verdict goes to
 `sf-judge-owner`, which passes on to a person only D-054 §2's cases.
 
-Then write the verdict, `{{.Items}}/{{.ID}}/judgments/spec.md`:
+Then write the verdict, `{{.Items}}/{{.ID}}/judgments/spec.md`.
+
+The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
 ```markdown
 ---
 judge: spec
 verdict: fail
 sha: <the output of git hash-object, below>
+step_hash: {{.StepHash}}
+release: {{.Release}}
+model: {{.Model}}
+effort: {{.Effort}}
 ---
 
 | Point | Holds | Where |

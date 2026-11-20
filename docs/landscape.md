@@ -48,7 +48,7 @@ Read for D-019: Factory's *How Missions Work* (2026-04-10) and *Introducing Miss
 | Independent review | fresh validators that run the product | `sf-judge-tests`: reads the builder's tests and runs them, read-only | partly; it reasons about "would this fail without the change" where a tool could run it |
 | Evidence from the running product | browser or computer-use validators, screenshots | none (listed above since 2026-11-07, no item) | behind |
 | Holdout | scenarios outside the codebase | none | behind |
-| Judge calibration | evaluator prompt tuned against a person's judgment | no record of whether a `verified` item was later fixed | behind |
+| Judge calibration | evaluator prompt tuned against a person's judgment | no record of whether a `verified` item was later fixed; each verdict now records the step, release, model and effort it was judged by (T-039), so two verdicts can be told apart by their rules | behind |
 | Running sessions, in parallel | native to the platform | `factory step` and `run`, with T-006 planned | duplicating the platform |
 | Outcome numbers | merge rate, rework, time in review, cost per merged change | first-attempt rate of reaching a state, cost per item, on one benchmark kept out of git | behind |
 | Ceremony by size | plan for features only | bugs and chores skip the plan | level |

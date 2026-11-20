@@ -65,13 +65,19 @@ Decide, then:
   {{.ID}}'s status to `superseded`.
 - **person**: one of the five cases holds. Edit no decision.
 
-Write `{{.Decisions}}/judgments/{{.ID}}.md`:
+Write `{{.Decisions}}/judgments/{{.ID}}.md`.
+
+The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
 ```
 ---
 judge: owner
 verdict: accept | supersede | person
 sha: <the blob you took before any edit>
+step_hash: {{.StepHash}}
+release: {{.Release}}
+model: {{.Model}}
+effort: {{.Effort}}
 ---
 
 ## Reasons
@@ -104,7 +110,8 @@ which). Work on the item's branch, in its worktree.
 - Keep only a question one of the five cases holds, naming the case.
 
 Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
-`verdict: answered` (or `person` when you kept one), the reasons and the files
+`step_hash: {{.StepHash}}`, `release: {{.Release}}`, `model: {{.Model}}` and
+`effort: {{.Effort}}` with the values given (T-039), `verdict: answered` (or `person` when you kept one), the reasons and the files
 you read, and `sha` the blob, **after your last edit**, of the file whose
 questions you answered: `git hash-object {{.Items}}/{{.ID}}/plan.md` for the
 questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
@@ -133,7 +140,8 @@ round's findings under its round and the sha its verdict judged. Read what was t
 - Keep it for a person only for one of the five cases, naming the case.
 
 Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
-`verdict: answered` (or `person`), the reasons and the files you read, and
+`step_hash: {{.StepHash}}`, `release: {{.Release}}`, `model: {{.Model}}` and
+`effort: {{.Effort}}` with the values given (T-039), `verdict: answered` (or `person`), the reasons and the files you read, and
 `sha` `git hash-object {{.Items}}/{{.ID}}.md` after your last edit (the spec
 loop) or the commit the last failed tests verdict names (the tests loop).
 The engine counts the rounds again from your verdict's commit, so the item

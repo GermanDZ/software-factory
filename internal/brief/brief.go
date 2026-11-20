@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/release"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
@@ -86,7 +87,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	a := e.Adapter
 	st.Model, st.Effort = a.ModelFor(st.Step, st.Model, st.Effort)
-	body, err := st.Render(Ctx(e, id))
+	body, err := st.Render(judgedBy(Ctx(e, id), st))
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +505,7 @@ func Project(e *state.Engine, stepName, input string) (steps.Step, string, error
 		return st, "", fmt.Errorf("%s is an item's step: run factory brief <ID> --step %s", st.Step, st.Step)
 	}
 	st.Model, st.Effort = e.Adapter.ModelFor(st.Step, st.Model, st.Effort)
-	c := Ctx(e, "")
+	c := judgedBy(Ctx(e, ""), st)
 	c.Input = input
 	body, err := st.Render(c)
 	if err != nil {
@@ -581,6 +582,14 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			return tools.Render(a, name, v, args...)
 		},
 	}
+}
+
+// judgedBy fills what a judge's verdict records it was judged by (T-039):
+// the step's hash, the running release, and the model and effort st carries,
+// which the caller has resolved through the adapter's models: (D-040).
+func judgedBy(c steps.Ctx, st steps.Step) steps.Ctx {
+	c.StepHash, c.Release, c.Model, c.Effort = st.Hash, release.String(), st.Model, st.Effort
+	return c
 }
 
 func mergeRule(merge, forge, baseBranch, id string) string {
