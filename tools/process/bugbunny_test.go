@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,50 +49,12 @@ func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
 	})
 
 	t.Run("T-038 AC-2: the pilot item for bugbunny-sim is filed by a docs(T-038) commit, pending, a chore of M2 depending on T-038 with AC-1 to AC-16, and factory status --json lists it with no parse error", func(t *testing.T) {
-		dir := filepath.Join(root, "docs/work-items")
-		all, bad, err := items.Load(dir)
-		if err != nil {
-			t.Fatal(err)
+		id, problems := pilotFiled(t, root)
+		for _, p := range problems {
+			t.Error(p)
 		}
-		var pilots []items.Item
-		for _, it := range all {
-			if slices.Equal(it.DependsOn, []string{"T-038"}) && strings.Contains(it.Title, "bugbunny-sim") {
-				pilots = append(pilots, it)
-			}
-		}
-		if len(pilots) != 1 {
-			t.Fatalf("%d items depend on T-038 alone and name bugbunny-sim; want 1 (broken files: %v)", len(pilots), bad)
-		}
-		p := pilots[0]
-		if p.Status != "pending" || p.Kind != "chore" || p.Milestone != "M2" {
-			t.Errorf("%s reads status %q, kind %q, milestone %q; want pending, chore, M2", p.ID, p.Status, p.Kind, p.Milestone)
-		}
-		for _, want := range []string{"bugbunny-sim", "adopted with `factory adopt`", "GPX import item", "`factory run`", "merged"} {
-			if !strings.Contains(p.Title, want) {
-				t.Errorf("%s's title lacks %q: %q", p.ID, want, p.Title)
-			}
-		}
-		var wantAC []string
-		for n := 1; n <= 16; n++ {
-			wantAC = append(wantAC, fmt.Sprintf("AC-%d", n))
-		}
-		if got := p.Criteria(); !slices.Equal(got, wantAC) {
-			t.Errorf("%s's criteria are %v; want AC-1 to AC-16", p.ID, got)
-		}
-
-		// The file was added by a docs(T-038) commit that adds nothing else.
-		rel := "docs/work-items/" + p.ID + ".md"
-		added := git(t, "log", "--diff-filter=A", "--format=%H %s", "--", rel)
-		lines := strings.Split(strings.TrimSpace(added), "\n")
-		if len(lines) != 1 || lines[0] == "" {
-			t.Fatalf("%s was added by %d commits: %q", rel, len(lines), added)
-		}
-		sha, subject, _ := strings.Cut(lines[0], " ")
-		if !strings.HasPrefix(subject, "docs(T-038)") {
-			t.Errorf("%s was added by %q; want a docs(T-038) commit", rel, subject)
-		}
-		if files := strings.Fields(git(t, "show", "--format=", "--name-only", sha)); !slices.Equal(files, []string{rel}) {
-			t.Errorf("the commit that adds %s changes %v; want the item file alone", rel, files)
+		if id == "" {
+			t.FailNow()
 		}
 
 		// The real binary lists it, at a remote-tracking ref of this commit.
@@ -130,14 +93,202 @@ func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
 					t.Errorf("factory status reports %s: %s", r.ID, n)
 				}
 			}
-			if r.ID == p.ID {
+			if r.ID == id {
 				listed = true
 			}
 		}
 		if !listed {
-			t.Errorf("factory status --json lists no %s", p.ID)
+			t.Errorf("factory status --json lists no %s", id)
 		}
 	})
+}
+
+func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-016 AC-1: the pilot as its docs(T-038) commit filed it passes, though later commits claim it, add a dependency and retitle it", func(t *testing.T) {
+		dir := pilotRepo(t, pilotItem("pending", pilotTitle, "[T-038]"), nil)
+		pilotCommit(t, dir, "docs(T-057): claim", pilotItem("in-progress", pilotTitle, "[T-038]"))
+		pilotCommit(t, dir, "docs(T-057): depends on T-058", pilotItem("in-progress", pilotTitle, "[T-038, T-058]"))
+		pilotCommit(t, dir, "docs(T-057): retitle", pilotItem("in-progress", retitled, "[T-038, T-058]"))
+		id, problems := pilotFiled(t, dir)
+		if id != "T-057" || len(problems) != 0 {
+			t.Errorf("pilotFiled = %q, %v; want T-057 and no problem", id, problems)
+		}
+	})
+
+	t.Run("BUG-016 AC-2: a docs(T-038) commit that files the pilot in-progress, without `factory run` in its title or with another file fails and names what is wrong", func(t *testing.T) {
+		for _, c := range []struct {
+			name  string
+			item  string
+			extra map[string]string
+			want  []string
+		}{
+			{"in-progress", pilotItem("in-progress", pilotTitle, "[T-038]"), nil, []string{`status "in-progress"`, "want pending"}},
+			{"no factory run", pilotItem("pending", strings.ReplaceAll(pilotTitle, "`factory run`", "the runner"), "[T-038]"), nil, []string{"title as filed lacks \"`factory run`\""}},
+			{"another file", pilotItem("pending", pilotTitle, "[T-038]"), map[string]string{"docs/notes.md": "x\n"}, []string{"docs/notes.md", "want the item file alone"}},
+			{"two dependencies", pilotItem("pending", pilotTitle, "[T-038, T-058]"), nil, []string{"depends on [T-038 T-058]"}},
+		} {
+			dir := pilotRepo(t, c.item, c.extra)
+			// A later commit that puts it right changes nothing: the filed
+			// version is what T-038 AC-2 holds.
+			pilotCommit(t, dir, "docs(T-057): fix", pilotItem("pending", pilotTitle, "[T-038]"))
+			_, problems := pilotFiled(t, dir)
+			if len(problems) == 0 {
+				t.Errorf("%s: pilotFiled finds no problem", c.name)
+				continue
+			}
+			wantProblems(t, problems, c.want, nil)
+		}
+	})
+
+	t.Run("BUG-016 AC-2: no docs(T-038) commit filing an item, or two, fails and says so", func(t *testing.T) {
+		dir := pilotRepo(t, pilotItem("pending", pilotTitle, "[T-038]"), nil)
+		writeFiles(t, dir, map[string]string{"docs/work-items/T-059.md": pilotItem("pending", pilotTitle, "[T-038]")})
+		mustGit(t, dir, "add", "-A")
+		mustGit(t, dir, "commit", "-q", "-m", "docs(T-038): file another")
+		if id, problems := pilotFiled(t, dir); id != "" {
+			t.Errorf("pilotFiled = %q, %v; want no pilot", id, problems)
+		} else {
+			wantProblems(t, problems, []string{"2 docs(T-038) commits"}, nil)
+		}
+
+		empty := t.TempDir()
+		writeFiles(t, empty, map[string]string{"docs/work-items/T-038.md": "---\nid: T-038\n---\n"})
+		mustGit(t, empty, "init", "-q", "-b", "main")
+		mustGit(t, empty, "add", "-A")
+		mustGit(t, empty, "commit", "-q", "-m", "docs(T-038): file work item")
+		if id, problems := pilotFiled(t, empty); id != "" {
+			t.Errorf("pilotFiled = %q, %v; want no pilot", id, problems)
+		} else {
+			wantProblems(t, problems, []string{"0 docs(T-038) commits"}, nil)
+		}
+	})
+
+	t.Run("BUG-016 AC-3: this repository's pilot passes, and still passes on a clone with one more commit that claims or does T-057, retitles it and adds T-058", func(t *testing.T) {
+		if id, problems := pilotFiled(t, root); id != "T-057" || len(problems) != 0 {
+			t.Fatalf("pilotFiled(this repository) = %q, %v; want T-057 and no problem", id, problems)
+		}
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, status := range []string{"in-progress", "done"} {
+			clone := filepath.Join(t.TempDir(), "clone")
+			mustGit(t, filepath.Dir(clone), "clone", "-q", abs, clone)
+			rel := filepath.Join(clone, "docs/work-items/T-057.md")
+			b, err := os.ReadFile(rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := strings.Replace(string(b), "status: pending", "status: "+status, 1)
+			s = strings.Replace(s, ", its T-008 while no GPX import item is open", ", its T-008", 1)
+			s = strings.Replace(s, "depends_on: [T-038]", "depends_on: [T-038, T-058]", 1)
+			if s == string(b) || strings.Contains(strings.SplitN(s, "\n---", 2)[0], "GPX import item") {
+				t.Fatalf("T-057's file no longer reads as this test expects:\n%s", b)
+			}
+			pilotCommit(t, clone, "docs(T-057): "+status, s)
+			if id, problems := pilotFiled(t, clone); id != "T-057" || len(problems) != 0 {
+				t.Errorf("%s: pilotFiled(clone) = %q, %v; want T-057 and no problem", status, id, problems)
+			}
+		}
+	})
+}
+
+const (
+	pilotTitle = "bugbunny-sim is adopted with `factory adopt` and one GPX import item is merged by `factory run` there"
+	retitled   = "bugbunny-sim is adopted with `factory adopt` and its T-008 is merged by `factory run` there"
+)
+
+// pilotItem is a pilot item file with AC-1 to AC-16.
+func pilotItem(status, title, deps string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\nid: T-057\ntitle: %s\nstatus: %s\nkind: chore\npriority: high\nmilestone: M2\ndepends_on: %s\nacceptance:\n", title, status, deps)
+	for n := 1; n <= 16; n++ {
+		fmt.Fprintf(&b, "  - \"AC-%d something\"\n", n)
+	}
+	b.WriteString("---\n\n# T-057\n")
+	return b.String()
+}
+
+// pilotRepo makes a repository where docs(T-038) commits file T-038, then
+// add the pilot with extra beside it.
+func pilotRepo(t *testing.T, item string, extra map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"docs/work-items/T-038.md": "---\nid: T-038\n---\n"})
+	mustGit(t, dir, "init", "-q", "-b", "main")
+	mustGit(t, dir, "add", "-A")
+	mustGit(t, dir, "commit", "-q", "-m", "docs(T-038): file work item")
+	files := map[string]string{"docs/work-items/T-057.md": item}
+	for p, c := range extra {
+		files[p] = c
+	}
+	writeFiles(t, dir, files)
+	mustGit(t, dir, "add", "-A")
+	mustGit(t, dir, "commit", "-q", "-m", "docs(T-038): file T-057, the bugbunny-sim adoption pilot")
+	return dir
+}
+
+// pilotCommit commits item as T-057's file in dir.
+func pilotCommit(t *testing.T, dir, msg, item string) {
+	t.Helper()
+	writeFiles(t, dir, map[string]string{"docs/work-items/T-057.md": item})
+	mustGit(t, dir, "add", "-A")
+	mustGit(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
+}
+
+// pilotFiled finds the pilot item for bugbunny-sim in the repository at dir
+// as the docs(T-038) commit that filed it wrote it (BUG-016): the one
+// docs(T-038) commit that adds an item file other than T-038's. It returns
+// the pilot's id, empty when no such commit is found, and every way that
+// filed version falls short of T-038 AC-2. The item's later states belong to
+// its own sessions, so the file as it reads now is never read.
+func pilotFiled(t *testing.T, dir string) (string, []string) {
+	t.Helper()
+	type filing struct{ sha, rel string }
+	var found []filing
+	for _, l := range strings.Split(strings.TrimSpace(mustGit(t, dir, "log", "--no-merges", "--format=%H %s", "HEAD")), "\n") {
+		sha, subject, _ := strings.Cut(l, " ")
+		if !strings.HasPrefix(subject, "docs(T-038)") {
+			continue
+		}
+		for _, f := range strings.Fields(mustGit(t, dir, "show", "--format=", "--name-only", "--diff-filter=A", sha)) {
+			if path.Dir(f) == "docs/work-items" && strings.HasSuffix(f, ".md") && f != "docs/work-items/T-038.md" {
+				found = append(found, filing{sha, f})
+			}
+		}
+	}
+	if len(found) != 1 {
+		return "", []string{fmt.Sprintf("%d docs(T-038) commits add an item file other than T-038's (%v); want 1", len(found), found)}
+	}
+	sha, rel := found[0].sha, found[0].rel
+	var problems []string
+	if files := strings.Fields(mustGit(t, dir, "show", "--format=", "--name-only", sha)); !slices.Equal(files, []string{rel}) {
+		problems = append(problems, fmt.Sprintf("the docs(T-038) commit %.7s that adds %s changes %v; want the item file alone", sha, rel, files))
+	}
+	p, err := items.Parse([]byte(mustGit(t, dir, "show", sha+":"+rel)))
+	if err != nil {
+		return "", append(problems, fmt.Sprintf("%s at %.7s does not parse: %v", rel, sha, err))
+	}
+	if p.Status != "pending" || p.Kind != "chore" || p.Milestone != "M2" {
+		problems = append(problems, fmt.Sprintf("%s as filed reads status %q, kind %q, milestone %q; want pending, chore, M2", p.ID, p.Status, p.Kind, p.Milestone))
+	}
+	if !slices.Equal(p.DependsOn, []string{"T-038"}) {
+		problems = append(problems, fmt.Sprintf("%s as filed depends on %v; want [T-038]", p.ID, p.DependsOn))
+	}
+	for _, want := range []string{"bugbunny-sim", "adopted with `factory adopt`", "GPX import item", "`factory run`", "merged"} {
+		if !strings.Contains(p.Title, want) {
+			problems = append(problems, fmt.Sprintf("%s's title as filed lacks %q: %q", p.ID, want, p.Title))
+		}
+	}
+	var wantAC []string
+	for n := 1; n <= 16; n++ {
+		wantAC = append(wantAC, fmt.Sprintf("AC-%d", n))
+	}
+	if got := p.Criteria(); !slices.Equal(got, wantAC) {
+		problems = append(problems, fmt.Sprintf("%s's criteria as filed are %v; want AC-1 to AC-16", p.ID, got))
+	}
+	return p.ID, problems
 }
 
 // git runs git in this checkout, or where -C says, and returns its output.
