@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -76,6 +77,58 @@ type Adapter struct {
 	// Inbox files the repository's open GitHub issues as items (T-034,
 	// D-054 §3). nil, a bare `inbox:` included, is off; `inbox: {}` is on.
 	Inbox *Inbox `yaml:"inbox"`
+	// Bookkeeping are repository-relative paths outside items_dir, a
+	// directory covering what is under it, whose change on a branch is not
+	// the branch's work (T-042, D-109): it neither makes the tests verdict
+	// stale nor makes work. The gate record still sees it. Parse refuses an
+	// entry that is empty or ".", absolute, holds "..", or lies under
+	// items_dir, and keeps each one cleaned.
+	Bookkeeping []string `yaml:"bookkeeping"`
+}
+
+// WorkPathspec is the pathspec, "--" first, of what counts as a branch's
+// work: everything outside items_dir and the bookkeeping paths, each entry
+// literal so no character in it is pathspec magic. With no bookkeeping it
+// is items_dir's exclusion alone, as before T-042.
+func (a *Adapter) WorkPathspec() []string {
+	spec := []string{"--", ".", ":(exclude)" + a.ItemsDir}
+	for _, b := range a.Bookkeeping {
+		spec = append(spec, ":(exclude,literal)"+b)
+	}
+	return spec
+}
+
+// Bookkept says whether the repository-relative path p is a bookkeeping
+// entry or lies under one.
+func (a *Adapter) Bookkept(p string) bool {
+	for _, b := range a.Bookkeeping {
+		if p == b || strings.HasPrefix(p, b+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// checkBookkeeping refuses an entry that would widen what is not work past
+// the repository's own paths outside items_dir, and cleans the rest. It
+// runs after defaults, so the items_dir compared is the one the engine uses.
+func (a *Adapter) checkBookkeeping(name string) error {
+	dir := path.Clean(strings.TrimSuffix(a.ItemsDir, "/"))
+	for i, b := range a.Bookkeeping {
+		c := path.Clean(b)
+		switch {
+		case strings.TrimSpace(b) == "" || c == ".":
+			return fmt.Errorf("%s: bookkeeping entry %q names the whole repository: an entry must name a path inside it", name, b)
+		case path.IsAbs(b) || filepath.IsAbs(b):
+			return fmt.Errorf("%s: bookkeeping entry %q is absolute: an entry must be relative to the repository", name, b)
+		case slices.Contains(strings.Split(b, "/"), ".."):
+			return fmt.Errorf("%s: bookkeeping entry %q holds ..: an entry must stay inside the repository", name, b)
+		case c == dir || strings.HasPrefix(c, dir+"/"):
+			return fmt.Errorf("%s: bookkeeping entry %q lies under items_dir %s, which is never work already", name, b, dir)
+		}
+		a.Bookkeeping[i] = c
+	}
+	return nil
 }
 
 // InboxAuthors are the GitHub author associations the inbox files by
@@ -211,6 +264,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, fmt.Errorf("%s: judge_rounds is %d: it must be 0 (no limit) or more", name, *a.JudgeRounds)
 	}
 	a.defaults()
+	if err := a.checkBookkeeping(name); err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 

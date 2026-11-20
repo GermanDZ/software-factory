@@ -165,14 +165,15 @@ func (e *Engine) Earlier(ref, id, judge string) ([]Round, error) {
 
 // sameSubject: a fail at sha judged what the last round's fail at last
 // judged. One sha a prefix of the other; for the tests judge also a commit
-// whose tree outside items_dir is last's, the rule that keeps a tests
-// verdict current (OnlyItemsChangedSince), so a re-judge of unchanged code
-// after a plan note is not a new round.
+// whose tree outside items_dir and the bookkeeping paths is last's, the
+// first test that keeps a tests verdict current (WorkUnchangedSince, T-042),
+// so a re-judge of unchanged code after a plan note or a bookkeeping commit
+// is not a new round.
 func (e *Engine) sameSubject(judge, last, sha string) bool {
 	if strings.HasPrefix(last, sha) || strings.HasPrefix(sha, last) {
 		return true
 	}
-	return judge == "tests" && e.IsCommit(sha) && e.OnlyItemsChangedSince(last, sha)
+	return judge == "tests" && e.IsCommit(sha) && e.IsCommit(last) && e.WorkUnchangedSince(last, sha)
 }
 
 // roundsRoute is where a judge's current fail goes once its loop has run

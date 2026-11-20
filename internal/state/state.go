@@ -1240,8 +1240,9 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 // gate and smoke records (T-013, T-018). The spec verdict (T-008) pins the
 // item file's blob instead, through current. It compares trees, not history,
 // with hasWork's pathspec, so a base merge that brings code makes it false
-// (D-017 §1, D-041 §4). The tests verdict's rule is OwnWorkUnchangedSince,
-// which starts from this one.
+// (D-017 §1, D-041 §4). A change to an adapter's bookkeeping path makes it
+// false too: what the gate tested moved (T-042). The tests verdict's rule
+// is OwnWorkUnchangedSince, which starts from WorkUnchangedSince instead.
 func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 	sha = strings.ToLower(strings.TrimSpace(sha))
 	if !shaRe.MatchString(sha) {
@@ -1257,27 +1258,28 @@ func (e *Engine) OnlyItemsChangedSince(sha, ref string) bool {
 
 // OwnWorkUnchangedSince is the tests verdict's currency (D-041): sha, 7 to
 // 64 hex digits, names a commit, and what the branch itself changed outside
-// items_dir is what the judge saw there. It holds when
-// OnlyItemsChangedSince does, and when ref's tree outside items_dir equals
+// items_dir and the adapter's bookkeeping paths (T-042) is what the judge
+// saw there. It holds when WorkUnchangedSince does, and when ref's tree
+// there equals
 // the tree git merge-tree writes for the judged commit merged with the
 // base's commit ref has merged (the merge-base of the base and ref): a
 // clean merge of the base since the verdict. A conflict outside items_dir
-// in that rebuilt merge, or any git error, is false: how the branch
-// resolved it is a change of its own. A conflict only inside items_dir
-// does not count. Comparing the two diffs against their merge-bases as
+// and the bookkeeping paths in that rebuilt merge, or any git error, is
+// false: how the branch resolved it is a change of its own. A conflict
+// only inside them does not count. Comparing the two diffs against their merge-bases as
 // text cannot do this: a base change in a file the branch changed shifts
 // the branch's hunks.
 func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
-	if e.OnlyItemsChangedSince(sha, ref) {
-		return true
-	}
 	sha = strings.ToLower(strings.TrimSpace(sha))
 	if !shaRe.MatchString(sha) {
-		return false
+		return false // nothing but hex reaches git, never an option
 	}
 	full, ok := e.commit(sha)
 	if !ok {
 		return false
+	}
+	if e.WorkUnchangedSince(full, ref) {
+		return true
 	}
 	mb, err := git(e.Root, "merge-base", e.Adapter.Base, ref)
 	if err != nil {
@@ -1287,12 +1289,24 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 	if !ok {
 		return false
 	}
-	_, err = git(e.Root, "diff", "--quiet", tree, ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	_, err = git(e.Root, append([]string{"diff", "--quiet", tree, ref}, e.Adapter.WorkPathspec()...)...)
 	return err == nil
 }
 
+// WorkUnchangedSince: the trees at commit and ref are equal outside
+// items_dir and the adapter's bookkeeping paths (Adapter.WorkPathspec,
+// T-042). It is OnlyItemsChangedSince for the branch's work, the tests
+// verdict's first test; the records keep OnlyItemsChangedSince, which a
+// bookkeeping change does move (D-041 §4). commit reaches git as given:
+// pass a full sha or a ref, never a verdict's text.
+func (e *Engine) WorkUnchangedSince(commit, ref string) bool {
+	out, err := git(e.Root, append([]string{"diff", "--name-only", commit, ref}, e.Adapter.WorkPathspec()...)...)
+	return err == nil && strings.TrimSpace(string(out)) == ""
+}
+
 // CleanMerge is the tree git merge-tree writes for a merge of commits a
-// and b, and whether every conflict it found, if any, is inside items_dir.
+// and b, and whether every conflict it found, if any, is inside items_dir
+// or a bookkeeping path (T-042).
 // a and b reach git as given: pass full shas or refs, never a verdict's text.
 func (e *Engine) CleanMerge(a, b string) (string, bool) {
 	tree, paths, conflict, err := e.mergeTree(a, b)
@@ -1301,7 +1315,7 @@ func (e *Engine) CleanMerge(a, b string) (string, bool) {
 	}
 	dir := strings.Trim(e.Adapter.ItemsDir, "/") + "/"
 	for _, p := range paths {
-		if !strings.HasPrefix(p, dir) {
+		if !strings.HasPrefix(p, dir) && !e.Adapter.Bookkept(p) {
 			return "", false
 		}
 	}
@@ -1511,14 +1525,14 @@ func (e *Engine) exists(ref, path string) bool {
 }
 
 // hasWork: the branch's tree differs from its merge-base with the base
-// outside items_dir, files it adds under the adapter's decisions directory
-// aside (D-028). It compares trees, not history, as OnlyItemsChangedSince
+// outside items_dir and the adapter's bookkeeping paths (T-042), files it
+// adds under the adapter's decisions directory aside (D-028). It compares trees, not history, as OnlyItemsChangedSince
 // does: a merge of the base brings nothing the merge-base lacks, so it is
 // never work, and a commit with its revert is none either. Filing,
 // claiming or planning an item, or filing a decision beside it, is not work;
 // editing a decision the base has is.
 func (e *Engine) hasWork(ref string) bool {
-	out, err := git(e.Root, "diff", "--no-renames", "--name-status", "-z", e.Adapter.Base+"..."+ref, "--", ".", ":(exclude)"+e.Adapter.ItemsDir)
+	out, err := git(e.Root, append([]string{"diff", "--no-renames", "--name-status", "-z", e.Adapter.Base + "..." + ref}, e.Adapter.WorkPathspec()...)...)
 	if err != nil {
 		return false
 	}

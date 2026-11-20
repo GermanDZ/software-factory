@@ -60,6 +60,7 @@ write application code; the first work item does that.
    # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
+   # bookkeeping: [docs/progress.md]   # generated files a done commit regenerates, outside items_dir: not a branch's work, still the gate's
    ```
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,
