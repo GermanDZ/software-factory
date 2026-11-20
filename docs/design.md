@@ -53,7 +53,7 @@ pending ────┤
 | needs-owner | the questions judge kept questions for the owner (or the adapter runs no questions judge), or the spec judge kept the item for the owner, or the spec or tests judge failed it `judge_rounds` times in a row (3 by default, D-078), and no current owner verdict passed it to a person | `sf-judge-owner` (owner when the adapter runs no owner judge) |
 | needs-person | the owner judge's current `person` verdict (`<items_dir>/<ID>/judgments/owner.md`, or a decision's): one of D-054 §2's cases | person; `factory run` takes the next item |
 | proposed, judged, decided | a decision's rows (T-031): owed the owner judge, judged on `docs/D-NNN-judge`, or no longer proposed | `sf-judge-owner`, merge, none |
-| unready | no criteria, a file that does not parse, or a current spec `fail` under `judge_rounds` failed rounds (its findings the notes) | owner; `sf-revise-item` for a spec `fail` |
+| unready | no criteria, a file that does not parse, a current spec `fail` under `judge_rounds` failed rounds, or, on the item's branch, a current build stop of `kind: spec-mismatch` (T-070; its findings the notes) | owner; `sf-revise-item` for a spec `fail` or a build stop |
 | planned | plan.md, no work yet | `sf-build` |
 | building | work on the branch, some criteria not named by a test | `sf-build` |
 | built | every criterion named by a test on the branch, and no tests verdict holds for its head | `sf-judge-tests` (`sf-ship` when the adapter runs no tests judge) |

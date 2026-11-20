@@ -821,7 +821,12 @@ func (e *Engine) Of(id string) (s State, err error) {
 	work := e.hasWork(ref)
 	s.Missing = e.missing(ref, id, it.Untried())
 	s.Tried = it.Tried()
+	// A current spec-mismatch build stop is read first on the branch,
+	// whatever it holds: only done and parked, above, win (T-070, D-116 §4).
+	stop := e.stopped(&s, ref, id)
 	switch {
+	case stop:
+		s.State, routedNext = Unready, "sf-revise-item"
 	case open && !work:
 		s.State = Filing
 		s.Missing = nil
