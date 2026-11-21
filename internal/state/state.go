@@ -1050,6 +1050,10 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 	case !e.OwnWorkUnchangedSince(sha, ref):
 		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
 		return Built
+	case (verdict == "pass" || verdict == "fail") && e.Adapter.Observes("tests"):
+		s.judged(v)
+		s.Notes = append(s.Notes, observedNote("tests", verdict, short, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md"))
+		return Verified
 	case verdict == "pass":
 		s.judged(v)
 		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
@@ -1087,10 +1091,27 @@ func CoversHead(verdict, code string) string {
 	return "at " + verdict + ": pass. It covers " + PushedHead(code)
 }
 
+// ObservedCoversHead is CoversHead for an observed tests judge (D-126 §4):
+// its current verdict, pass or fail, routes as a pass, and pr names it so.
+// namesHead reads it as it reads CoversHead's.
+func ObservedCoversHead(sha, verdict, code string) string {
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+	return "at " + sha + ": " + strings.ToLower(strings.TrimSpace(verdict)) + ", observed. It covers " + PushedHead(code)
+}
+
+// observedNote is the one note an observed judge's current verdict leaves
+// (D-126 §4): its findings are in the verdict file and the pull request,
+// never in a note, so no brief carries them.
+func observedNote(judge, verdict, short, path string) string {
+	return "the " + judge + " judge's verdict is " + verdict + " at " + short + ", observed: it routes as a pass (its findings are in " + path + ", carried to the pull request)"
+}
+
 var (
 	testsSectionRe = regexp.MustCompile(`(?m)^##[ \t]*Tests judge[ \t]*\r?$`)
 	nextSectionRe  = regexp.MustCompile(`(?m)^##[ \t]`)
-	coversRe       = regexp.MustCompile(`at ([0-9a-f]{7,64}): pass\. It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
+	coversRe       = regexp.MustCompile(`at ([0-9a-f]{7,64}): (?:pass|(?:pass|fail), observed)\. It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
 )
 
 // namesHead: the pull request's body, in its Tests judge section, says the
@@ -1336,6 +1357,14 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	case !e.current(sha, ref, e.Adapter.ItemsDir+"/"+id+".md"):
 		s.Notes = append(s.Notes, "the spec verdict is stale: the item changed since it was judged")
 		return usual, "sf-judge-spec"
+	case (verdict == "fail" || verdict == "owner") && e.Adapter.Observes("spec"):
+		s.judged(v)
+		short := sha
+		if len(short) > 7 {
+			short = short[:7]
+		}
+		s.Notes = append(s.Notes, observedNote("spec", verdict, short, path))
+		return usual, ""
 	case verdict == "pass":
 		s.judged(v)
 		s.Notes = append(s.Notes, "the spec judge passed the item")

@@ -66,6 +66,11 @@ type Adapter struct {
 	// unset, 0 for no limit; a negative value is refused. A pointer, so 0
 	// and unset differ.
 	JudgeRounds *int `yaml:"judge_rounds"`
+	// Observe lists the judges whose verdicts are written but route as a
+	// pass, so a new or changed judge is measured before it sends work back
+	// (T-050, D-126). Only ObservableJudges, and only judges Judges runs;
+	// Parse refuses any other entry. Nil means every judge is enforced.
+	Observe []string `yaml:"observe"`
 	// Models overrides a step's model and effort by step name (build, not
 	// sf-build) for factory step, run and file (D-006 §3, D-040). A skill
 	// run by hand keeps its frontmatter.
@@ -357,6 +362,32 @@ var KnownJudges = []string{"questions", "tests", "spec", "owner"}
 // Runs says whether the repository runs the named judge.
 func (a *Adapter) Runs(judge string) bool { return slices.Contains(a.Judges, judge) }
 
+// ObservableJudges are the judges observe: may list (D-126 §1): the
+// questions and owner judges decide rather than review, so they have no
+// pass to fall back to.
+var ObservableJudges = []string{"tests", "spec"}
+
+// Observes says whether the repository runs the named judge in observe
+// mode: its verdict is written and read, and routes as a pass (D-126).
+func (a *Adapter) Observes(judge string) bool {
+	return a.Runs(judge) && slices.Contains(a.Observe, judge)
+}
+
+// checkObserve refuses an observe: entry that names no observable judge
+// or one judges: does not run. It runs after defaults(), so an unset
+// judges: reads as every known judge.
+func (a *Adapter) checkObserve(name string) error {
+	for _, j := range a.Observe {
+		if !slices.Contains(ObservableJudges, j) {
+			return fmt.Errorf("%s: observe: judge %q cannot be observed: only tests and spec can (D-126)", name, j)
+		}
+		if !a.Runs(j) {
+			return fmt.Errorf("%s: observe: judge %q is not run: judges does not name it", name, j)
+		}
+	}
+	return nil
+}
+
 // Session configures the headless sessions the engine starts.
 type Session struct {
 	PermissionMode string   `yaml:"permission_mode"` // default auto
@@ -388,6 +419,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, fmt.Errorf("%s: judge_rounds is %d: it must be 0 (no limit) or more", name, *a.JudgeRounds)
 	}
 	a.defaults()
+	if err := a.checkObserve(name); err != nil {
+		return nil, err
+	}
 	if err := a.checkBookkeeping(name); err != nil {
 		return nil, err
 	}

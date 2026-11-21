@@ -23,6 +23,7 @@ bookkeeping: [docs/progress.md]   # the status block studiolo's done tool regene
 # verify: .claude/skills/verify   # a skill that drives the running app as a user would, read from the base: the build and the tests judge run it, and factory pr carries its result (T-048, D-123)
 # checks: [Makefile, tools/process/]   # the gate's own machinery: a branch that changes one is reported in evidence, the pull request and the tests judge's brief, and needs a decision naming it (T-044, D-117)
 # judges: [questions, tests]   # the judges this repository runs; unset means all, [] means none (D-011)
+# observe: [spec]               # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)
 # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before needs-owner; 0 for no limit (D-078)
 # models: {plan: {model: sonnet, effort: low}}   # a step's model and effort, by step name; unset keeps the step's (D-006, D-040)
 # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these, over the run log; block_usd, weekly_usd and usage_command pace to the account's usage (T-032)

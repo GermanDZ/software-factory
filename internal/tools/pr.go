@@ -469,6 +469,12 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 	}
 	// For a pass the engine reads CoversHead back to tell that pr has named this head (T-023).
 	text = fmt.Sprintf("%s at %s: %s. It covers %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, short(sha), cell(verdict), h, outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
+	if (verdict == "pass" || verdict == "fail") && e.Adapter.Observes("tests") {
+		// An observed verdict routes as a pass (D-126 §4): not a draft, and
+		// its findings go under Observed judge, never Not checked.
+		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count). The tests judge is observed: see Observed judge: tests.\n", rel, state.ObservedCoversHead(sha, verdict, code), outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
+		return text, true, "", nil
+	}
 	if verdict == "pass" {
 		text = fmt.Sprintf("%s %s: outside %s, the branch's own change is the one judged (a clean merge of %s does not count).\n", rel, state.CoversHead(sha, code), outsideWork(e.Adapter), adapter.Short(e.Adapter.Base))
 		return text, true, "", v.Standing()
