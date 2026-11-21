@@ -1940,3 +1940,40 @@ func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Nam
 	}
 	return NeedsOwner
 }
+
+var (
+	doneStatusRe = regexp.MustCompile(`(?m)^status:[ \t]*["']?done["']?[ \t]*\r?$`)
+	statusLineRe = regexp.MustCompile(`(?m)^status:.*$`)
+)
+
+// SpecCurrent says whether a spec verdict pinned at sha holds for id at
+// ref (D-126 §5): its sha is the item file's blob at ref, or ref's item
+// reads status: done and differs from the latest earlier first-parent
+// version that does not only in its status line, and the verdict pins
+// that version. So the ship's done commit, which edits only the status
+// line (setStatus), does not make the spec verdict read stale for the pull
+// request or for the outcomes; any other edit to the item does.
+func (e *Engine) SpecCurrent(sha, ref, id string) bool {
+	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	if e.current(sha, ref, path) {
+		return true
+	}
+	cur, ok := e.Show(ref, path)
+	if !ok || !doneStatusRe.Match(cur) || !shaRe.MatchString(strings.ToLower(strings.TrimSpace(sha))) {
+		return false
+	}
+	out, err := git(e.Root, "rev-list", "--first-parent", ref, "--", path)
+	if err != nil {
+		return false
+	}
+	for _, c := range strings.Fields(string(out)) {
+		b, ok := e.Show(c, path)
+		if !ok || !bytes.Equal(statusLineRe.ReplaceAll(b, nil), statusLineRe.ReplaceAll(cur, nil)) {
+			return false
+		}
+		if !doneStatusRe.Match(b) {
+			return e.current(sha, c, path)
+		}
+	}
+	return false
+}

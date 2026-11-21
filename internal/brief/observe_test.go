@@ -60,3 +60,54 @@ func TestObservedSpecFindingsInNoBrief(t *testing.T) {
 		}
 	})
 }
+
+func TestObservedTestsFindingsInNoBuildBrief(t *testing.T) {
+	t.Parallel()
+	t.Run("T-050 AC-3: an observed tests fail's findings, this round's and earlier ones', are in neither the build's nor the ship's brief, and stay in the tests judge's own", func(t *testing.T) {
+		_, dir := testsFixture(t)
+		const first, second = "Important: x_test.go:6: asserts nothing; observed round one", "Important: x.go:3: untested at zero; observed round two"
+		judge(t, dir, "fail", first)
+		write(t, dir, "x.go", "package x\n\nfunc X() int { return 1 } // two\n")
+		run(t, dir, "git", "rm", "-q", "docs/work-items/T-7/judgments/tests.md")
+		run(t, dir, "git", "add", "-A")
+		run(t, dir, "git", "commit", "-qm", "fix(x): round two (T-7)")
+		judge(t, dir, "fail", second)
+
+		// Enforced, the build's brief carries the current round's findings.
+		if b, err := Build(engine(t, dir), "T-7", ""); err != nil || b.Step.Skill != "sf-build" || !strings.Contains(b.Text, second) {
+			t.Fatalf("enforced build brief lacks the finding (%v)", err)
+		}
+		e := observedEngine(t, dir, "[tests]")
+		b, err := Build(e, "T-7", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Step.Skill != "sf-ship" || b.State.State != state.Verified {
+			t.Fatalf("observed: step %s from %s, want sf-ship from verified", b.Step.Skill, b.State.State)
+		}
+		for _, step := range []string{"", "ship", "build"} {
+			b, err := Build(e, "T-7", step)
+			if err != nil {
+				t.Fatalf("brief --step %q: %v", step, err)
+			}
+			for _, f := range []string{first, second} {
+				if strings.Contains(b.Text, f) {
+					t.Errorf("brief --step %q carries %q:\n%s", step, f, b.Text)
+				}
+			}
+		}
+		ship, _ := Build(e, "T-7", "ship")
+		if !strings.Contains(ship.Text, "the tests judge is observed here (D-126)") || !strings.Contains(ship.Text, "Findings not carried") {
+			t.Errorf("the ship's brief does not say the judge is observed:\n%s", ship.Text)
+		}
+		j, err := Build(e, "T-7", "judge-tests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{first, second} {
+			if !strings.Contains(j.Text, f) {
+				t.Errorf("the judge's own brief lacks %q in its earlier rounds", f)
+			}
+		}
+	})
+}

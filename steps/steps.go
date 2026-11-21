@@ -187,6 +187,11 @@ type Ctx struct {
 	// placeholder, so it carries the sentence always, for a hand run to
 	// apply when the adapter names one.
 	Verify string
+	// ObservedTests is true when the adapter observes the tests judge
+	// (T-050, D-126): the ship carries and files none of its findings, which
+	// factory pr prints under "## Observed judge: tests". A skill renders it
+	// false, the enforced text.
+	ObservedTests bool
 }
 
 // ForgeRule is what every step that reads text from the forge says of it,

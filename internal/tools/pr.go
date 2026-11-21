@@ -61,6 +61,7 @@ func (pr) Run(env Env) error {
 	gateText, gateOK, status := gateSection(env, wt, head)
 	smokeText, smokeOK, smokeLine := smokeSection(env, wt, head)
 	testsText, testsOK, testsLine, findings := testsSection(env, wt, head, ev.SHA)
+	observedText := observedSection(env, head)
 	decisionsText := decisionsSection(env, wt, head)
 	// The changed checks, with the added decisions naming each (T-044,
 	// D-117 §3, §4): reported, never part of the draft rule.
@@ -124,7 +125,7 @@ func (pr) Run(env Env) error {
 		// closes the issue when the pull request merges (D-068).
 		body += fmt.Sprintf("Closes #%d\n\n", ev.Issue)
 	}
-	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Verify\n\n" + verifyText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Verify\n\n" + verifyText + "\n## Tests judge\n\n" + testsText + observedText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
 
 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
 	s := Shipment{
@@ -483,6 +484,53 @@ func testsSection(env Env, wt, head, code string) (text string, ok bool, line st
 		return text, false, "the tests judge failed the branch at " + short(sha) + " (see " + rel + ")", nil
 	}
 	return text, false, "the tests verdict at " + short(sha) + " is " + cell(verdict) + ", neither pass nor fail", nil
+}
+
+// observedSection writes one "## Observed judge: <judge>" section per judge
+// the adapter observes, tests then spec (T-050, D-126 §4): the verdict's
+// path, value and sha, whether it holds at head, and every finding line as
+// written, so a judge that routed as a pass is still read. It names no sha
+// of the head and no date, so shipped.md stays the same across runs (D-024
+// §2). It never drafts: an observed verdict routes as a pass.
+func observedSection(env Env, head string) string {
+	e, id := env.Engine, env.Vars.ID
+	var b strings.Builder
+	for _, j := range adapter.ObservableJudges {
+		if !e.Adapter.Observes(j) {
+			continue
+		}
+		rel := path.Join(e.Adapter.ItemsDir, id, "judgments", j+".md")
+		fmt.Fprintf(&b, "\n## Observed judge: %s\n\n", j)
+		v, found := e.Verdict(head, id, j)
+		if !found {
+			fmt.Fprintf(&b, "No %s verdict (%s) at the pushed head.\n", j, rel)
+			continue
+		}
+		sha := strings.ToLower(strings.TrimSpace(v.SHA))
+		short := sha
+		if len(short) > 7 {
+			short = short[:7]
+		}
+		var current bool
+		if j == "tests" {
+			current = e.IsCommit(sha) && e.OwnWorkUnchangedSince(sha, head)
+		} else {
+			current = e.SpecCurrent(sha, head, id)
+		}
+		holds := "current at the pushed head"
+		if !current {
+			holds = "not current at the pushed head"
+		}
+		fmt.Fprintf(&b, "%s: verdict %s at %s, %s; observed: this verdict routed as a pass (D-126).\n\n", rel, cell(strings.ToLower(strings.TrimSpace(v.Verdict))), cell(short), holds)
+		if f := v.Findings(); len(f) > 0 {
+			for _, l := range f {
+				b.WriteString("- " + l + "\n")
+			}
+		} else {
+			b.WriteString("No findings listed.\n")
+		}
+	}
+	return b.String()
 }
 
 // reasonRe is the reason carryFindings ends a bullet with.
