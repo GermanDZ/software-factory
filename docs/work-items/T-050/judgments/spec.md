@@ -1,23 +1,21 @@
 ---
 judge: spec
-verdict: fail
-sha: 5cb643fb28974de7e2224125e1534aface59d675
+verdict: pass
+sha: e0a8a7103f43d2f6bdb64441d304bce98504bd48
 step_hash: 39a04210de02
-release: v0.1.1-0.20261120201953-a5c0a13273ca
+release: v0.1.1-0.20261121080111-59480fa4d646
 model: opus
 effort: medium
 ---
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-1, AC-2 (spec judge has none), AC-4 |
-| 2 one session's worth | yes | five criteria over the adapter, state routing, `factory pr` and `factory log --outcomes`; a plan can stage them |
-| 3 scope in and out | no | Scope vs Notes: the spec judge |
-| 4 no open call | no | AC-3, Notes draft decision |
-| 5 within the vision | yes | no gate added; the engine still only reads verdicts (D-001, D-005) |
+| 1 testable from outside | yes | AC-1, AC-2, AC-6 are `factory status`/`state`/`brief` output on fixture repositories; AC-3 is `factory pr`'s body; AC-4 is `factory log --outcomes`'s output; AC-5 is an exit code and message |
+| 2 one session's worth | yes | adapter field and its check, routing for two judges, the pull request body, the outcomes columns; a plan can stage routing (AC-1, AC-2, AC-5, AC-6) apart from reporting (AC-3, AC-4) |
+| 3 scope in and out | yes | Scope names the four parts in, and the owner judge and a rule for leaving observe mode out; the questions judge is out through Notes and AC-5 |
+| 4 no open call | yes | the earlier findings are answered: the observable set (Notes, AC-5), the observed spec judge (Notes, AC-2), and which merges count and which verdict (Notes, AC-4); an observed spec `owner` verdict routes as a pass by the title's "every verdict routes as a pass" |
+| 5 within the vision | yes | no gate added; the engine still only reads verdicts and routes on them (D-001, D-005) |
 
 ## Findings
 
-- 1 testable from outside / 3 scope, AC-1 and AC-2: the Notes' draft decision says the spec judge can be observed too, and Scope's "the routing of an observed judge's verdict" covers it, but every criterion names only `tests`; nothing says what an observed spec `fail` does (today `unready`, next `sf-revise-item`, D-036 §5) or where its findings go. Add a criterion: "With `observe: [spec]`, an item with a current spec `fail` reads `ready` or `claimed` with its usual next (`sf-plan` or `sf-build`), and its findings are not in the `sf-revise-item` or any other brief", and say in AC-2 where an observed spec verdict's findings appear (for example the same `## Observed judge: spec` section in `factory pr`'s body); or move the spec judge to Out and edit the Notes to match.
-- 1 testable from outside / 4 no open call, AC-4: the Notes say "AC-4's error covers the owner judge", but `owner` and `questions` are both in `adapter.KnownJudges` (internal/adapter/adapter.go:355) and run by default, so as written `observe: [owner]` or `observe: [questions]` passes AC-4; the draft decision (only tests and spec can be observed) is reached by no criterion. Rewrite AC-4 to: "`factory status` given an adapter whose `observe:` names a judge other than `tests` or `spec`, or one the adapter's `judges:` does not run, exits non-zero naming it."
-- 4 no open call, AC-3: it does not say which merged items count for an observed judge: every merged item that judge has a verdict for, or only those merged while the adapter observed it (read from the adapter at the merge commit, or from the verdict's own record). A judge observed after a period of enforcing would otherwise mix verdicts that routed with verdicts that did not, which is the comparison the item exists to make. Make the call in AC-3 (smallest: "for each judge the adapter at the merge commit observed") or draft it in Notes as an agent's-choice decision, and say what counts as the verdict when several were written (the one current at the branch's head at merge).
+No finding stands. For the plan, not the item: the spec verdict is pinned to the item file's blob (D-036 §3), and `factory done` edits the item's `status:` at ship, so AC-3's spec section has to read the verdict from before that edit or say what it prints once the verdict is stale.
