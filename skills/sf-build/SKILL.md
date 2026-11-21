@@ -62,6 +62,9 @@ doesn't count. The test must reach the system (a request, a persisted record, a
 real file, the real binary) and assert on output the code produced, not on a
 value the test supplied.
 
+A test that passes and fails on the same code is never skipped, given a sleep or a retry, or run again until it passes: find the cause and fix it, in
+the code or in the test. If you cannot find the cause, delete the test and write why under `## Not checked` in <items_dir>/$0/ship-notes.md.
+
 Finish every stage before you end the turn (only the named one, when one is named), committing as each one goes green.
 Don't stop between criteria or stages to report progress or offer to carry
 on. Stop early for an owner question the plan doesn't answer, or a check you
@@ -125,5 +128,6 @@ calling the work done.
 - Each test sets up a known state, checks a result decided before the code was written, and leaves nothing behind.
 - Each test fails without the change; it would still fail if the feature's branch or template were deleted.
 - Covers the boundary and error cases the criterion implies, not only the main path.
+- A criterion that states a round trip, an invariant, idempotency or the equivalence of two implementations gets a property test (Go's `testing/quick`) or a fuzz test (`go test -fuzz`), whose inputs carry none of the bias of the code they test, beside its examples.
 - Refactors in small steps with the tests green after each; the code is at least as clear as it was.
 - The docs the change affects are updated in the same commits.
