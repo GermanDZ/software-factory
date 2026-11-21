@@ -203,3 +203,32 @@ func TestJudgeRounds(t *testing.T) {
 		}
 	})
 }
+
+func TestObserve(t *testing.T) {
+	t.Parallel()
+	t.Run("T-050 AC-5: Parse refuses an observe entry that is not tests or spec, or a judge not run", func(t *testing.T) {
+		for _, c := range []struct{ yml, want string }{
+			{"observe: [owner]\n", `"owner" cannot be observed`},
+			{"observe: [questions]\n", `"questions" cannot be observed`},
+			{"observe: [nope]\n", `"nope" cannot be observed`},
+			{"judges: [tests]\nobserve: [spec]\n", `"spec" is not run`},
+			{"judges: []\nobserve: [tests]\n", `"tests" is not run`},
+		} {
+			_, err := Parse([]byte(c.yml), "factory.yml")
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Parse(%q) = %v, want an error naming %s", c.yml, err, c.want)
+			}
+		}
+		for _, yml := range []string{"observe: [tests]\n", "observe: [spec, tests]\n", "judges: [tests]\nobserve: [tests]\n", "observe: []\n", ""} {
+			a, err := Parse([]byte(yml), "factory.yml")
+			if err != nil {
+				t.Errorf("Parse(%q): %v", yml, err)
+				continue
+			}
+			want := strings.Contains(yml, "tests]") || strings.Contains(yml, "tests ")
+			if a.Observes("tests") != want {
+				t.Errorf("Parse(%q).Observes(tests) = %v, want %v", yml, a.Observes("tests"), want)
+			}
+		}
+	})
+}

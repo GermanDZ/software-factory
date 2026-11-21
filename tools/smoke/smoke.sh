@@ -15,6 +15,15 @@ trap 'exit 1' INT TERM
 (cd "$here" && go build -buildvcs=false -o "$tmp/factory" ./cmd/factory)
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# A runner session's push lock reaches git as GIT_CONFIG_COUNT and its
+# KEY_n/VALUE_n pairs (or GIT_CONFIG_PARAMETERS); the smoke's own clone
+# must push to its own origin, so drop them.
+i=0
+while [ "$i" -lt "${GIT_CONFIG_COUNT:-0}" ]; do
+	unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i"
+	i=$((i + 1))
+done
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
 export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
 

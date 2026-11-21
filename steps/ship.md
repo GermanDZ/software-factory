@@ -48,8 +48,11 @@ pull request's body is a finding to weigh here like any other.
    step 2 decides whether the resolution goes to the tests judge.
 {{end}}2. Review the branch. After the {{if .Runner}}merge{{else}}gate{{end}}, run `factory state {{.ID}}`.
    If it reads `verified`, the tests judge's verdict holds for this head:
-   read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the
-   pull request, and don't start the sf-ac-reviewer agent. The build ran
+   {{if .ObservedTests}}the tests judge is observed here (D-126), so its verdict routes
+   as a pass: don't read its findings in `{{.Items}}/{{.ID}}/judgments/tests.md`, fix or
+   file them; {{if .Runner}}the runner's `pr`{{else}}{{tool "pr"}}{{end}} prints them in the pull request under
+   `## Observed judge: tests`. Don't start{{else}}read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the
+   pull request, and don't start{{end}} the sf-ac-reviewer agent. The build ran
    `/code-review` before the judge, so review only what neither has seen:
    list the branch's own commits outside `{{.Items}}` since the verdict's `sha`,
    `git log --first-parent --no-merges --oneline <sha>..HEAD -- . ':(exclude){{.Items}}'`.
@@ -100,7 +103,7 @@ pull request's body is a finding to weigh here like any other.
    earlier round's finding you leave unfixed, with its reason. Don't copy the
    tests verdict's finding lines there: {{if .Runner}}the runner's `pr`{{else}}{{tool "pr"}}{{end}} carries a current passing
    verdict's finding lines under Not checked itself, each with its severity.
-   File each `Pre-existing` line of the tests verdict as an item of its own{{if .Runner}},
+   {{if .ObservedTests}}The tests judge is observed here, so file none of its lines.{{else}}File each `Pre-existing` line of the tests verdict as an item of its own{{if .Runner}},
    as `factory file` would, by `sf-item`'s steps in this session (a nested
    `factory file` cannot push here): take its id with {{tool "next-id" "T"}},
    make a worktree of its own outside the item's, write the item with
@@ -111,7 +114,7 @@ pull request's body is a finding to weigh here like any other.
    `docs/<NEW>-file` branch{{end}}. Name the filed id beside the line under
    `## Not checked` in that file, as `- <the line, as the verdict writes it>; filed as <NEW>`:
    the bullet then stands for the line in the pull request, so keep its text exact;
-   a line whose bullet there already names a filed id is not filed again. Above that section,
+   a line whose bullet there already names a filed id is not filed again.{{end}} Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
    something here would trip the next session. Commit it.
 {{if .Runner}}4. The item's status tells the truth: done needs every criterion not marked

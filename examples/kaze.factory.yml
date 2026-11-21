@@ -14,6 +14,7 @@ commands:
   worktree: bin/worktree {id} {branch}
 merge: owner  # the owner merges (kaze D-076)
 # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before needs-owner; 0 for no limit (D-078)
+# observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)
 decisions: docs/decisions.md     # one file, a "## D-NNN" heading each
 read_first: [AGENTS.md, docs/process.md]
 # Tools kaze runs its own way (D-012, D-018). factory claim T-12 runs the

@@ -708,9 +708,10 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 			Note           string                  `json:"note"`
 			Merges         []outcome.Merge         `json:"merges"`
 			VerifiedTotals []outcome.VerifiedTotal `json:"verified_totals"`
-		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges)})
+			Observed       []outcome.Observed      `json:"observed"`
+		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges), outcome.ObservedRows(e, rows)})
 	}
-	return p.outcomesReport(p.stdout, rows, merges)
+	return p.outcomesReport(p.stdout, rows, merges, outcome.ObservedRows(e, rows))
 }
 
 // outcomeRows reads every done item's outcome, with the forge's merged pull
@@ -729,7 +730,7 @@ func (p *proc) outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer)
 
 // outcomesReport prints the outcomes table and its totals to out, as
 // factory log --outcomes does.
-func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge) error {
+func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge, observed []outcome.Observed) error {
 	totals := outcome.Sum(rows)
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
@@ -788,6 +789,14 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 			line += " " + outcome.NoItemNote
 		}
 		fmt.Fprintln(out, line)
+	}
+	// Each judge the adapter at a merge observed, and how its verdicts
+	// held (T-050, D-126 §6).
+	if len(observed) > 0 {
+		fmt.Fprintln(out)
+	}
+	for _, o := range observed {
+		fmt.Fprintf(out, "observed %s: failed %d (%d reworked), passed %d (%d reworked)\n", o.Judge, o.Failed, o.FailedReworked, o.Passed, o.PassedReworked)
 	}
 	return nil
 }
@@ -953,7 +962,7 @@ func (p *proc) retroReports(r *runner.Runner, e *state.Engine, forge outcome.For
 	if err != nil {
 		return rep, err
 	}
-	if err := p.outcomesReport(&ob, outs, merges); err != nil {
+	if err := p.outcomesReport(&ob, outs, merges, outcome.ObservedRows(e, outs)); err != nil {
 		return rep, err
 	}
 	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil

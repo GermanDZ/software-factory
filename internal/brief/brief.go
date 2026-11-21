@@ -202,7 +202,8 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	mark("rounds")
 	if wants(st, "earlier") {
-		earlier(&b, e, ref, id)
+		// An observed tests judge's findings reach only its own brief (D-126 §4).
+		earlier(&b, e, ref, id, !e.Adapter.Observes("tests") || st.Step == "judge-tests")
 	}
 	mark("earlier")
 	switch {
@@ -617,12 +618,13 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			}
 			return "the `" + name + "` command (the adapter names none: say so in your report)"
 		},
-		Review:     a.Review,
-		MergeBy:    a.Merge,
-		Runner:     true,
-		Merge:      mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
-		Forge:      a.Forge,
-		BaseBranch: strings.TrimPrefix(base, "origin/"),
+		Review:        a.Review,
+		MergeBy:       a.Merge,
+		Runner:        true,
+		ObservedTests: a.Observes("tests"),
+		Merge:         mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
+		Forge:         a.Forge,
+		BaseBranch:    strings.TrimPrefix(base, "origin/"),
 		Tool: func(name string, args ...string) string {
 			return tools.Render(a, name, v, args...)
 		},

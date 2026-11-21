@@ -1050,6 +1050,10 @@ func (e *Engine) tested(s *State, ref, id string) Name {
 	case !e.OwnWorkUnchangedSince(sha, ref):
 		s.Notes = append(s.Notes, "the tests verdict is stale: the branch changed since "+short)
 		return Built
+	case (verdict == "pass" || verdict == "fail") && e.Adapter.Observes("tests"):
+		s.judged(v)
+		s.Notes = append(s.Notes, observedNote("tests", verdict, short, e.Adapter.ItemsDir+"/"+id+"/judgments/tests.md"))
+		return Verified
 	case verdict == "pass":
 		s.judged(v)
 		s.Notes = append(s.Notes, "the tests judge passed the branch at "+short)
@@ -1087,10 +1091,27 @@ func CoversHead(verdict, code string) string {
 	return "at " + verdict + ": pass. It covers " + PushedHead(code)
 }
 
+// ObservedCoversHead is CoversHead for an observed tests judge (D-126 §4):
+// its current verdict, pass or fail, routes as a pass, and pr names it so.
+// namesHead reads it as it reads CoversHead's.
+func ObservedCoversHead(sha, verdict, code string) string {
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+	return "at " + sha + ": " + strings.ToLower(strings.TrimSpace(verdict)) + ", observed. It covers " + PushedHead(code)
+}
+
+// observedNote is the one note an observed judge's current verdict leaves
+// (D-126 §4): its findings are in the verdict file and the pull request,
+// never in a note, so no brief carries them.
+func observedNote(judge, verdict, short, path string) string {
+	return "the " + judge + " judge's verdict is " + verdict + " at " + short + ", observed: it routes as a pass (its findings are in " + path + ", carried to the pull request)"
+}
+
 var (
 	testsSectionRe = regexp.MustCompile(`(?m)^##[ \t]*Tests judge[ \t]*\r?$`)
 	nextSectionRe  = regexp.MustCompile(`(?m)^##[ \t]`)
-	coversRe       = regexp.MustCompile(`at ([0-9a-f]{7,64}): pass\. It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
+	coversRe       = regexp.MustCompile(`at ([0-9a-f]{7,64}): (?:pass|(?:pass|fail), observed)\. It covers the pushed head \(its code at ([0-9a-f]{7,64})\)`)
 )
 
 // namesHead: the pull request's body, in its Tests judge section, says the
@@ -1336,6 +1357,14 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	case !e.current(sha, ref, e.Adapter.ItemsDir+"/"+id+".md"):
 		s.Notes = append(s.Notes, "the spec verdict is stale: the item changed since it was judged")
 		return usual, "sf-judge-spec"
+	case (verdict == "fail" || verdict == "owner") && e.Adapter.Observes("spec"):
+		s.judged(v)
+		short := sha
+		if len(short) > 7 {
+			short = short[:7]
+		}
+		s.Notes = append(s.Notes, observedNote("spec", verdict, short, path))
+		return usual, ""
 	case verdict == "pass":
 		s.judged(v)
 		s.Notes = append(s.Notes, "the spec judge passed the item")
@@ -1408,10 +1437,29 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 	if !ok {
 		return false
 	}
+	return e.ownWorkUnchanged(full, ref, e.Adapter.Base)
+}
+
+// OwnWorkUnchangedAgainst is OwnWorkUnchangedSince with base in place of
+// the adapter's: the outcomes read a merged branch against its merge's
+// first parent, since the base's tip now holds the branch (T-050).
+func (e *Engine) OwnWorkUnchangedAgainst(sha, ref, base string) bool {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	full, ok := e.commit(sha)
+	if !ok {
+		return false
+	}
+	return e.ownWorkUnchanged(full, ref, base)
+}
+
+func (e *Engine) ownWorkUnchanged(full, ref, base string) bool {
 	if e.WorkUnchangedSince(full, ref) {
 		return true
 	}
-	mb, err := git(e.Root, "merge-base", e.Adapter.Base, ref)
+	mb, err := git(e.Root, "merge-base", base, ref)
 	if err != nil {
 		return false
 	}
@@ -1910,4 +1958,80 @@ func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Nam
 		s.Notes = append(s.Notes, "the owner verdict is "+strconv.Quote(v.Verdict)+", not answered or person: it counts as none")
 	}
 	return NeedsOwner
+}
+
+var (
+	doneStatusRe = regexp.MustCompile(`(?m)^status:[ \t]*["']?done["']?[ \t]*\r?$`)
+	statusLineRe = regexp.MustCompile(`(?m)^status:.*$`)
+)
+
+// SpecCurrent says whether a spec verdict pinned at sha holds for id at
+// ref (D-126 §5): its sha is the item file's blob at ref, or ref's item
+// reads status: done and differs from the latest earlier first-parent
+// version that does not only in its status line, and the verdict pins
+// that version. So the ship's done commit, which edits only the status
+// line (setStatus), does not make the spec verdict read stale for the pull
+// request or for the outcomes; any other edit to the item does.
+func (e *Engine) SpecCurrent(sha, ref, id string) bool {
+	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	if e.current(sha, ref, path) {
+		return true
+	}
+	cur, ok := e.Show(ref, path)
+	if !ok || !doneStatusRe.Match(frontOf(cur)) || !shaRe.MatchString(strings.ToLower(strings.TrimSpace(sha))) {
+		return false
+	}
+	out, err := git(e.Root, "rev-list", "--first-parent", ref, "--", path)
+	if err != nil {
+		return false
+	}
+	for _, c := range strings.Fields(string(out)) {
+		b, ok := e.Show(c, path)
+		if !ok || !bytes.Equal(withoutStatus(b), withoutStatus(cur)) {
+			return false
+		}
+		if !doneStatusRe.Match(frontOf(b)) {
+			return e.current(sha, c, path)
+		}
+	}
+	return false
+}
+
+// frontOf is an item file's frontmatter, between its leading "---" lines;
+// nil when it has none.
+func frontOf(b []byte) []byte {
+	n := len(withoutFront(b))
+	if n == len(b) {
+		return nil
+	}
+	return b[:len(b)-n]
+}
+
+// withoutFront is what follows an item file's frontmatter: all of it when
+// it has none.
+func withoutFront(b []byte) []byte {
+	nl := bytes.IndexByte(b, '\n')
+	if nl < 0 || string(bytes.TrimRight(b[:nl], "\r")) != "---" {
+		return b
+	}
+	for i := nl + 1; i < len(b); {
+		j := bytes.IndexByte(b[i:], '\n')
+		end := len(b)
+		if j >= 0 {
+			end = i + j + 1
+		}
+		if string(bytes.TrimRight(b[i:end], "\r\n")) == "---" {
+			return b[end:]
+		}
+		i = end
+	}
+	return b
+}
+
+// withoutStatus is b with its frontmatter's status line blanked: what a
+// done commit (setStatus) leaves unchanged.
+func withoutStatus(b []byte) []byte {
+	body := withoutFront(b)
+	front := b[:len(b)-len(body)]
+	return append(statusLineRe.ReplaceAll(front, nil), body...)
 }

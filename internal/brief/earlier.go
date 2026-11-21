@@ -23,8 +23,10 @@ const (
 // "## Not checked" lines of the item's ship-notes.md at ref, and the command
 // that lists the branch's own commits since the latest verdict's sha. It is
 // read from git, as the rest of the brief; a git error is a line in the
-// part, never the brief's error (D-001).
-func earlier(b *strings.Builder, e *state.Engine, ref, id string) {
+// part, never the brief's error (D-001). With findings false (an observed
+// tests judge, in any brief but the judge's own, D-126 §4) each round is
+// named without its findings.
+func earlier(b *strings.Builder, e *state.Engine, ref, id string, findings bool) {
 	items := e.Adapter.ItemsDir
 	verdict := items + "/" + id + "/judgments/tests.md"
 	notesPath := items + "/" + id + "/ship-notes.md"
@@ -47,13 +49,21 @@ func earlier(b *strings.Builder, e *state.Engine, ref, id string) {
 		return
 	}
 	if len(rs) > 0 {
-		fmt.Fprintf(b, "The tests judge's earlier verdicts on this branch, oldest first, each at the commit it reviewed, with its findings; a line with no severity is read as `Important`.\n")
+		if findings {
+			fmt.Fprintf(b, "The tests judge's earlier verdicts on this branch, oldest first, each at the commit it reviewed, with its findings; a line with no severity is read as `Important`.\n")
+		} else {
+			fmt.Fprintf(b, "The tests judge's earlier verdicts on this branch, oldest first, each at the commit it reviewed.\n")
+		}
 		older := max(len(rs)-MaxEarlierRounds, 0)
 		if older > 0 {
 			fmt.Fprintf(b, "\n%d older round%s not shown: `git log --first-parent -- %s` lists them.\n", older, plural(older), verdict)
 		}
 		for i, r := range rs[older:] {
 			fmt.Fprintf(b, "\n### Round %d: the tests judge at %s: %s (verdict commit %s; read it with `git show %s:%s`)\n\n", older+i+1, short(r.Subject), r.Verdict, short(r.Commit), short(r.Commit), verdict)
+			if !findings {
+				b.WriteString("Findings not carried: the tests judge is observed here (D-126), so its findings go to the pull request, not to this session.\n")
+				continue
+			}
 			shown := r.Findings
 			if len(shown) > MaxEarlierFindings {
 				shown = shown[:MaxEarlierFindings]
