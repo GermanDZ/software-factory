@@ -48,11 +48,10 @@ pull request's body is a finding to weigh here like any other.
    step 2 decides whether the resolution goes to the tests judge.
 {{end}}2. Review the branch. After the {{if .Runner}}merge{{else}}gate{{end}}, run `factory state {{.ID}}`.
    If it reads `verified`, the tests judge's verdict holds for this head:
-   read `{{.Items}}/{{.ID}}/judgments/tests.md`, {{if .ObservedTests}}but don't fix or file its
-   findings: the tests judge is observed here (D-126), so its verdict routes
-   as a pass and its findings go into the pull request through {{if .Runner}}the runner's
-   `pr`{{else}}{{tool "pr"}}{{end}}, under `## Observed judge: tests`, and are neither fixed nor filed. Don't
-   start{{else}}carry its findings into the
+   {{if .ObservedTests}}the tests judge is observed here (D-126), so its verdict routes
+   as a pass: don't read its findings in `{{.Items}}/{{.ID}}/judgments/tests.md`, fix or
+   file them; {{if .Runner}}the runner's `pr`{{else}}{{tool "pr"}}{{end}} prints them in the pull request under
+   `## Observed judge: tests`. Don't start{{else}}read `{{.Items}}/{{.ID}}/judgments/tests.md`, carry its findings into the
    pull request, and don't start{{end}} the sf-ac-reviewer agent. The build ran
    `/code-review` before the judge, so review only what neither has seen:
    list the branch's own commits outside `{{.Items}}` since the verdict's `sha`,

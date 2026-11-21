@@ -150,3 +150,25 @@ func TestNoObserveUnchanged(t *testing.T) {
 		}
 	})
 }
+
+func TestSpecCurrent(t *testing.T) {
+	t.Parallel()
+	t.Run("T-050 AC-3: a spec verdict holds past a done commit that edits only the frontmatter's status, and not past a body edit that looks like a status line", func(t *testing.T) {
+		r := specRepo(t)
+		r.claimT7()
+		r.onBranch(specItem, item("T-7", "in-progress", "feature", "", "AC-1")+"\nstatus: one\n")
+		sha := r.out("hash-object", specItem)
+		r.onBranch(specItem, item("T-7", "done", "feature", "", "AC-1")+"\nstatus: one\n")
+		e := r.parsed("")
+		if !e.SpecCurrent(sha, "HEAD", "T-7") {
+			t.Fatal("the verdict does not hold past the done commit")
+		}
+		if e.SpecCurrent("abcdef0", "HEAD", "T-7") || e.SpecCurrent("-x", "HEAD", "T-7") {
+			t.Fatal("a verdict at another blob holds")
+		}
+		r.onBranch(specItem, item("T-7", "done", "feature", "", "AC-1")+"\nstatus: two\n")
+		if r.parsed("").SpecCurrent(sha, "HEAD", "T-7") {
+			t.Error("a body line that looks like a status line was skipped as the status edit")
+		}
+	})
+}

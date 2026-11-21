@@ -1978,7 +1978,7 @@ func (e *Engine) SpecCurrent(sha, ref, id string) bool {
 		return true
 	}
 	cur, ok := e.Show(ref, path)
-	if !ok || !doneStatusRe.Match(cur) || !shaRe.MatchString(strings.ToLower(strings.TrimSpace(sha))) {
+	if !ok || !doneStatusRe.Match(frontOf(cur)) || !shaRe.MatchString(strings.ToLower(strings.TrimSpace(sha))) {
 		return false
 	}
 	out, err := git(e.Root, "rev-list", "--first-parent", ref, "--", path)
@@ -1987,12 +1987,51 @@ func (e *Engine) SpecCurrent(sha, ref, id string) bool {
 	}
 	for _, c := range strings.Fields(string(out)) {
 		b, ok := e.Show(c, path)
-		if !ok || !bytes.Equal(statusLineRe.ReplaceAll(b, nil), statusLineRe.ReplaceAll(cur, nil)) {
+		if !ok || !bytes.Equal(withoutStatus(b), withoutStatus(cur)) {
 			return false
 		}
-		if !doneStatusRe.Match(b) {
+		if !doneStatusRe.Match(frontOf(b)) {
 			return e.current(sha, c, path)
 		}
 	}
 	return false
+}
+
+// frontOf is an item file's frontmatter, between its leading "---" lines;
+// nil when it has none.
+func frontOf(b []byte) []byte {
+	n := len(withoutFront(b))
+	if n == len(b) {
+		return nil
+	}
+	return b[:len(b)-n]
+}
+
+// withoutFront is what follows an item file's frontmatter: all of it when
+// it has none.
+func withoutFront(b []byte) []byte {
+	nl := bytes.IndexByte(b, '\n')
+	if nl < 0 || string(bytes.TrimRight(b[:nl], "\r")) != "---" {
+		return b
+	}
+	for i := nl + 1; i < len(b); {
+		j := bytes.IndexByte(b[i:], '\n')
+		end := len(b)
+		if j >= 0 {
+			end = i + j + 1
+		}
+		if string(bytes.TrimRight(b[i:end], "\r\n")) == "---" {
+			return b[end:]
+		}
+		i = end
+	}
+	return b
+}
+
+// withoutStatus is b with its frontmatter's status line blanked: what a
+// done commit (setStatus) leaves unchanged.
+func withoutStatus(b []byte) []byte {
+	body := withoutFront(b)
+	front := b[:len(b)-len(body)]
+	return append(statusLineRe.ReplaceAll(front, nil), body...)
 }

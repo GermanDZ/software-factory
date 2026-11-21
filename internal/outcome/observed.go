@@ -39,12 +39,15 @@ func ObservedRows(e *state.Engine, rows []Row) []Observed {
 		if err != nil {
 			continue
 		}
+		// The merged head is the merge's second parent, or the commit
+		// itself with one (a squash, a rebase, a fast-forward); its work
+		// is read against the merge's first parent.
 		head, first := r.Merge, ""
 		if p, err := git(e.Root, "rev-parse", "--verify", "--quiet", r.Merge+"^2"); err == nil && strings.TrimSpace(p) != "" {
 			head = strings.TrimSpace(p)
-			if f, err := git(e.Root, "rev-parse", r.Merge+"^1"); err == nil {
-				first = strings.TrimSpace(f)
-			}
+		}
+		if f, err := git(e.Root, "rev-parse", "--verify", "--quiet", r.Merge+"^1"); err == nil {
+			first = strings.TrimSpace(f)
 		}
 		for _, j := range adapter.ObservableJudges {
 			if !a.Observes(j) {
@@ -60,16 +63,18 @@ func ObservedRows(e *state.Engine, rows []Row) []Observed {
 				continue
 			}
 			var holds bool
+			sha := strings.ToLower(strings.TrimSpace(v.SHA))
 			switch {
 			case j == "spec":
 				holds = e.SpecCurrent(v.SHA, head, r.ID)
-			case first != "":
-				holds = e.OwnWorkUnchangedAgainst(v.SHA, head, first)
+			case !e.IsCommit(sha):
+			case first == "" || ancestor(e.Root, sha, first):
+				// The judged commit is already on the base's line (a
+				// fast-forward): the branch's own work since it is the
+				// tree's change, so only an unchanged tree holds.
+				holds = e.WorkUnchangedSince(sha, head)
 			default:
-				// One parent (a fast-forward): the branch's own commits
-				// are the base's, so only an unchanged tree holds.
-				sha := strings.ToLower(strings.TrimSpace(v.SHA))
-				holds = e.IsCommit(sha) && e.WorkUnchangedSince(sha, head)
+				holds = e.OwnWorkUnchangedAgainst(sha, head, first)
 			}
 			if !holds {
 				continue
@@ -96,4 +101,11 @@ func ObservedRows(e *state.Engine, rows []Row) []Observed {
 		}
 	}
 	return out
+}
+
+// ancestor says whether commit a is an ancestor of b; a and b are hex
+// shas the caller checked, never a verdict's text as written.
+func ancestor(dir, a, b string) bool {
+	_, err := git(dir, "merge-base", "--is-ancestor", a, b)
+	return err == nil
 }

@@ -106,6 +106,36 @@ func TestOutcomesObserved(t *testing.T) {
 		}
 	})
 
+	t.Run("T-050 AC-4: a squash-merged branch's observed fail counts once the base holds other work, and a fast-forward's stale verdict does not", func(t *testing.T) {
+		w, commit, merge := obsRepo(t, "observe: [tests]\n")
+		commit("docs: file", map[string]string{"docs/work-items/T-8.md": claimItem("T-8", "x", "pending", "feature"), "docs/work-items/T-9.md": claimItem("T-9", "x", "pending", "feature"), "docs/work-items/T-10.md": claimItem("T-10", "x", "pending", "feature")})
+		toolsGit(t, w, "checkout", "-q", "-b", "feat/T-8-x")
+		commit("feat(x): T-8", map[string]string{"t8.go": "package x\n"})
+		merge("feat/T-8-x")
+		// T-9 branches from before T-8's merge and is squashed onto it.
+		toolsGit(t, w, "checkout", "-q", "-b", "feat/T-9-x", "HEAD^1")
+		commit("feat(x): T-9", map[string]string{"t9.go": "package x\n"})
+		sha := claimGit(w, "rev-parse", "HEAD")
+		commit("docs(T-9): tests judged", map[string]string{"docs/work-items/T-9/judgments/tests.md": "---\njudge: tests\nverdict: fail\nsha: " + sha + "\n---\n\n- Important: a finding\n"})
+		commit("docs(T-9): done", map[string]string{"docs/work-items/T-9.md": claimItem("T-9", "x", "done", "feature")})
+		toolsGit(t, w, "checkout", "-q", "main")
+		toolsGit(t, w, "merge", "-q", "--squash", "feat/T-9-x")
+		toolsGit(t, w, "commit", "-qm", "feat(x): T-9 (#9)")
+		// T-10 fast-forwards, with code after its pass: stale, not counted.
+		toolsGit(t, w, "checkout", "-q", "-b", "feat/T-10-x")
+		commit("feat(x): T-10", map[string]string{"t10.go": "package x\n"})
+		sha = claimGit(w, "rev-parse", "HEAD")
+		commit("docs(T-10): tests judged", map[string]string{"docs/work-items/T-10/judgments/tests.md": "---\njudge: tests\nverdict: pass\nsha: " + sha + "\n---\n"})
+		commit("feat(x): T-10 more", map[string]string{"t10.go": "package x // more\n"})
+		commit("docs(T-10): done", map[string]string{"docs/work-items/T-10.md": claimItem("T-10", "x", "done", "feature")})
+		toolsGit(t, w, "checkout", "-q", "main")
+		toolsGit(t, w, "merge", "-q", "--ff-only", "feat/T-10-x")
+		out, _ := obsRun(t, w)
+		if want := "observed tests: failed 1 (0 reworked), passed 0 (0 reworked)"; !strings.Contains(out, want) {
+			t.Errorf("the report lacks %q:\n%s", want, out)
+		}
+	})
+
 	t.Run("T-050 AC-4: an observed spec fail taken after the claim and before done counts once; with no observe no line and an empty list", func(t *testing.T) {
 		w, commit, merge := obsRepo(t, "observe: [spec]\n")
 		commit("docs: file", map[string]string{"docs/work-items/T-6.md": claimItem("T-6", "x", "pending", "feature")})
