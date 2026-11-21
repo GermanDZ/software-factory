@@ -1437,10 +1437,29 @@ func (e *Engine) OwnWorkUnchangedSince(sha, ref string) bool {
 	if !ok {
 		return false
 	}
+	return e.ownWorkUnchanged(full, ref, e.Adapter.Base)
+}
+
+// OwnWorkUnchangedAgainst is OwnWorkUnchangedSince with base in place of
+// the adapter's: the outcomes read a merged branch against its merge's
+// first parent, since the base's tip now holds the branch (T-050).
+func (e *Engine) OwnWorkUnchangedAgainst(sha, ref, base string) bool {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !shaRe.MatchString(sha) {
+		return false
+	}
+	full, ok := e.commit(sha)
+	if !ok {
+		return false
+	}
+	return e.ownWorkUnchanged(full, ref, base)
+}
+
+func (e *Engine) ownWorkUnchanged(full, ref, base string) bool {
 	if e.WorkUnchangedSince(full, ref) {
 		return true
 	}
-	mb, err := git(e.Root, "merge-base", e.Adapter.Base, ref)
+	mb, err := git(e.Root, "merge-base", base, ref)
 	if err != nil {
 		return false
 	}
