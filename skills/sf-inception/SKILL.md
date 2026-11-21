@@ -60,6 +60,7 @@ write application code; the first work item does that.
    # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
+   # observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)
    # bookkeeping: [docs/progress.md]   # generated files a done commit regenerates, outside items_dir: not a branch's work, still the gate's
    # review: docs/review.md   # review rules, each a `### R-n <check>` with `paths:` and `from:` lines; read from the base, and the tests judge and the code review get those the diff triggers
    # verify: .claude/skills/verify   # a directory holding a SKILL.md that drives the running application as a user would; read from the base, the build and the tests judge run it and the pull request carries what it saw, never gated
