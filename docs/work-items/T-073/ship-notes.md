@@ -1,6 +1,6 @@
 # T-073 ship notes
 
-Summary: the branch adds `tools/smoke/smoke_test.go`, which runs the real `smoke.sh` with the `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` and `GIT_CONFIG_PARAMETERS` variables set to a push-refusing `remote.origin.pushurl` (AC-1, AC-2). The tests judge passed e50ed42 with no findings. No commit outside `docs/work-items` since that verdict, so `/code-review` and the acceptance reviewer did not run. Merging origin/main was a no-op (the fetch failed here, no credentials, so origin/main is the last fetched tip). `make check` is green.
+Summary: the branch adds `tools/smoke/smoke_test.go`, which runs the real `smoke.sh` with the `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` and `GIT_CONFIG_PARAMETERS` variables set to a push-refusing `remote.origin.pushurl` (AC-1, AC-2). The tests judge passed e50ed42 (round 1) and eea1a97 (round 2, which saw 3b5811e's restructuring into literal `t.Run`s); its one Nit (the summary's wording about commits since e50ed42) is fixed here. No commit outside `docs/work-items` since eea1a97, so `/code-review` and the acceptance reviewer did not run. origin/main (fetched earlier) was merged; one conflict, in `docs/architecture/development-view.md`, resolved by keeping both rows (origin's `tools/judgeeval/evalcase` and this branch's `tools/smoke`). `make check` is green after the merge.
 
 Test plan: `make check`.
 
