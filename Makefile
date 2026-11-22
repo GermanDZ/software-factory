@@ -89,10 +89,12 @@ bench:
 	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
 	cd '$(HERE)' && $(GO) run ./tools/bench -name '$(B)' -benchmarks '$(BENCH_DIR)' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -factory '$(HERE)$(BIN)'
 
-# make judge-eval J=<judge> SET=<tune|test>: one judge measured over one set
-# of evals/judges/<J>/<SET>/ (T-056, D-113): each case judged by this
-# checkout's binary and steps in a clone outside the checkout, its findings
-# graded against the answer key; report.json in O, by default
+# make judge-eval J=<judge|build> SET=<tune|test> [A=arm,...]: one judge, or
+# the build's answer to a finding, measured over one set of
+# evals/judges/<J>/<SET>/ (T-056, D-113): each case run by this checkout's
+# binary and steps in a clone outside the checkout, and graded; with A=, once
+# more per arm of evals/judges/arms/, each in its own clone, beside the
+# current step (T-071, D-131); report.json in O, by default
 # ../software-factory-judge-eval/<J>-<SET>-<stamp>. BUDGET defaults to 20 USD
 # here. A real run spends money; nothing runs it but a person, from a clean
 # worktree at a release tag (D-129).
@@ -101,10 +103,12 @@ SET =
 EVAL_O = $(if $(filter command line,$(origin O)),$(O),$(HERE)../software-factory-judge-eval/$(J)-$(SET)-$(shell date -u +%Y%m%dT%H%M%SZ))
 EVAL_BUDGET = $(if $(filter command line,$(origin BUDGET)),$(BUDGET),20)
 judge-eval:
-	@case '$(J)' in spec|questions|tests|owner) ;; *) echo 'usage: make judge-eval J=<spec|questions|tests|owner> SET=<tune|test> [O=dir] [BUDGET=usd]'; exit 2;; esac; \
-	 case '$(SET)' in tune|test) ;; *) echo 'usage: make judge-eval J=<spec|questions|tests|owner> SET=<tune|test> [O=dir] [BUDGET=usd]'; exit 2;; esac
+	@u='usage: make judge-eval J=<spec|questions|tests|owner|build> SET=<tune|test> [A=arm,...] [O=dir] [BUDGET=usd]'; \
+	 case '$(J)' in spec|questions|tests|owner|build) ;; *) echo "$$u"; exit 2;; esac; \
+	 case '$(SET)' in tune|test) ;; *) echo "$$u"; exit 2;; esac; \
+	 case '$(J):$(A)' in *:|tests:*|build:*) ;; *) echo "arms run with J=tests or J=build only"; echo "$$u"; exit 2;; esac
 	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
-	cd '$(HERE)' && $(GO) run ./tools/judgeeval -evals '$(HERE)evals/judges' -judge '$(J)' -set '$(SET)' -out '$(EVAL_O)' -budget '$(EVAL_BUDGET)' -factory '$(HERE)$(BIN)'
+	cd '$(HERE)' && $(GO) run ./tools/judgeeval -evals '$(HERE)evals/judges' -judge '$(J)' -set '$(SET)' -arms '$(A)' -module '$(HERE).' -out '$(EVAL_O)' -budget '$(EVAL_BUDGET)' -factory '$(HERE)$(BIN)'
 
 clean:
 	rm -rf bin dist

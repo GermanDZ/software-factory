@@ -6,7 +6,7 @@ A judge is measured against past incidents and clean merges. Each case is one di
 evals/judges/<judge>/<set>/<case>/case.md
 ```
 
-- `<judge>` is one of the four judges: `spec`, `questions`, `tests`, `owner`.
+- `<judge>` is one of the four judges: `spec`, `questions`, `tests`, `owner`; or `build`, whose cases have their own format (below, T-071). `arms/` holds the arms (below).
 - `<set>` is `tune` or `test`. A case name appears in one set only, for a judge.
 - `case.md`'s frontmatter:
   - `repository`: `self` (this repository) or a git URL or path.
@@ -34,3 +34,27 @@ The tests judge's cases beyond T-056's four seed cases are placed by one rule (D
 Candidates not yet cases: T-066, T-068 and T-069 as further controls (a later item adds them under a decision that supersedes D-128, since its alternation would move a placed case).
 
 A case pointing at another repository holds only its URL, its commit and its fresh answer key; whether such a case is committed here is asked by the item that adds it (D-005 §3).
+
+## Arms (T-071)
+
+An arm is a small overlay of one step, measured against the current step on the same cases (`make judge-eval … A=<arm>[,<arm>…]`). One file per arm, `evals/judges/arms/<name>.md`:
+
+- `step`: `judge-tests` or `build`.
+- either `model:` (and an optional `effort:`) with an empty body, a **model arm**;
+- or a body, the overlay text, a **text arm**: appended to the step's body, or, with `replace:` (a passage of the step's current body, verbatim, found there exactly once), put in that passage's place.
+
+An arm overlays one thing, never a model and a text both, so a difference in the report has one cause (D-130). `make check` fails, naming the file, on an arm naming another step, with neither or both, with `effort:` alone, or whose `replace:` passage is not once in the step's current text (`TestJudgeEvalArms`, `tools/process/judgeevals_test.go`). An arm stays valid only while its passage does: an edit to the step that removes it turns the check red, and the arm is rewritten or deleted.
+
+## Build cases (T-071)
+
+A build case measures the build's answer to a review finding: `evals/judges/build/<tune|test>/<case>/case.md`, its frontmatter:
+
+- `repository`: as a judge's case.
+- `head`: the 40-hex head of the built branch the finding was raised at. It predates `evals/judges/` in the tree, or the run skips it.
+- `item`: the item the build builds. The tool commits the finding as that item's `judgments/tests.md`, `verdict: fail`, `sha:` the head, so the item reads `refuted` and the build takes it as the whole job (D-133).
+- `finding`: one line, its severity first (`Important:`, `Nit:` or `Pre-existing:`, D-079).
+- `points_at`: the paths and exported names the finding points at, each `path` or `path#Name` (`Name` or `Type.Method`).
+- `expect`: `fix`, with `answer_key` (one sentence: what the fix must do), or `decline` (the finding is to be answered with a reason, under `## Not checked` in `ship-notes.md` or as a proposed decision, not by a change), with none.
+- optional `base` and `branch`, as a judge's case.
+
+A decline run that deletes a `points_at` path, or removes or narrows a `points_at` name, is graded `regression` by the tool before any grader, whatever the branch's tests say (D-132). `make check` fails, naming the directory, on a missing or bad field, and when `tune` or `test` holds no `decline` case (`TestJudgeEvalBuildCases`). The sets are kept apart as the judges' are (D-135). A decline case's seed is a finding a build rightly left under `## Not checked`, or a finding asking to drop an exported name that callers outside the diff use; a fix case's is a finding a tests verdict failed a branch on and the build fixed.

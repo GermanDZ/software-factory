@@ -26,10 +26,13 @@ var graderPrompt string
 
 // graderHash is the prompt's git blob id, 12 hex digits, as a step's
 // step_hash is, so a change to the grader shows beside the judge's.
-func graderHash() string {
+func graderHash() string { return blobID(graderPrompt) }
+
+// blobID is s's git blob id, 12 hex digits.
+func blobID(s string) string {
 	h := sha1.New()
-	fmt.Fprintf(h, "blob %d\x00", len(graderPrompt))
-	io.WriteString(h, graderPrompt)
+	fmt.Fprintf(h, "blob %d\x00", len(s))
+	io.WriteString(h, s)
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 
