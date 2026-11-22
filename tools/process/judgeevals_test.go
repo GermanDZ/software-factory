@@ -173,3 +173,99 @@ func TestJudgeEvalSeed(t *testing.T) {
 		}
 	})
 }
+
+// writeArm writes evals/arms/<name>.md under dir.
+func writeArm(t *testing.T, dir, name, body string) {
+	t.Helper()
+	p := filepath.Join(dir, evalcase.ArmsDir, name+".md")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJudgeEvalArms(t *testing.T) {
+	t.Parallel()
+	t.Run("T-071 AC-1: an arm overlays judge-tests or build by a model or a text; one naming another step, with neither or both, or replacing a passage the step's current text lacks is a problem naming its file", func(t *testing.T) {
+		evals := filepath.Join(root, "evals", "judges")
+		if p := evalcase.ArmProblems(evals); len(p) != 0 {
+			t.Errorf("evals/judges/arms/: %v", p)
+		}
+		if p := evalcase.Problems(evals); len(p) != 0 {
+			t.Errorf("evals/judges/ with arms: %v", p)
+		}
+		arms, _ := evalcase.LoadArms(evals)
+		kinds := map[string]bool{}
+		for _, a := range arms {
+			kinds[a.Overlay()] = true
+		}
+		if !kinds["model"] || !kinds["text"] {
+			t.Errorf("the repository's arms %+v hold no model arm or no text arm", arms)
+		}
+		dir := t.TempDir()
+		writeArm(t, dir, "good-model", "---\nstep: build\nmodel: sonnet\neffort: low\n---\n")
+		writeArm(t, dir, "good-append", "---\nstep: judge-tests\n---\n\nRead every test twice.\n")
+		writeArm(t, dir, "good-replace", "---\nstep: build\nreplace: \"watch\\nit fail\"\n---\n\nwatch it fail twice\n")
+		writeArm(t, dir, "other-step", "---\nstep: plan\nmodel: sonnet\n---\n")
+		writeArm(t, dir, "neither", "---\nstep: build\n---\n")
+		writeArm(t, dir, "both", "---\nstep: build\nmodel: sonnet\n---\n\nAnd a text.\n")
+		writeArm(t, dir, "effort-alone", "---\nstep: build\neffort: low\n---\n")
+		writeArm(t, dir, "missing-passage", "---\nstep: build\nreplace: \"a passage no step holds\"\n---\n\nnew text\n")
+		writeArm(t, dir, "twice-passage", "---\nstep: build\nreplace: \"the\"\n---\n\nnew text\n")
+		got := evalcase.ArmProblems(dir)
+		want := map[string]string{"other-step": "step", "neither": "model or a text", "both": "not both", "effort-alone": "effort", "missing-passage": "0 times", "twice-passage": "times"}
+		if len(got) != len(want) {
+			t.Errorf("problems %d, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
+		}
+		for name, word := range want {
+			f := filepath.Join(dir, evalcase.ArmsDir, name+".md")
+			found := false
+			for _, p := range got {
+				if strings.HasPrefix(p, f+":") && strings.Contains(p, word) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("no problem naming %s and %q in:\n%s", f, word, strings.Join(got, "\n"))
+			}
+		}
+		for _, p := range got {
+			if strings.Contains(p, "good-") {
+				t.Errorf("a good arm is a problem: %s", p)
+			}
+		}
+		// Applied to the real step file, a text arm's overlay is in the body
+		// and the frontmatter is untouched.
+		src, err := os.ReadFile(filepath.Join(root, "steps", "build.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		good, _ := evalcase.LoadArms(dir)
+		for _, a := range good {
+			b, err := a.Apply(src)
+			if err != nil {
+				t.Fatalf("%s: %v", a.Name, err)
+			}
+			fm := string(src[:strings.Index(string(src[4:]), "\n---\n")+9])
+			if !strings.HasPrefix(string(b), fm) {
+				t.Errorf("%s: the frontmatter changed", a.Name)
+			}
+			switch a.Name {
+			case "good-model":
+				if string(b) != string(src) {
+					t.Errorf("a model arm changed the text")
+				}
+			case "good-replace":
+				if !strings.Contains(string(b), "watch it fail twice") || strings.Contains(string(b), "watch\nit fail") {
+					t.Errorf("the passage was not replaced")
+				}
+			case "good-append":
+				if !strings.HasSuffix(string(b), "\n\nRead every test twice.\n") {
+					t.Errorf("the text was not appended")
+				}
+			}
+		}
+	})
+}

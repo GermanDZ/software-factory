@@ -152,6 +152,10 @@ func Problems(evals string) []string {
 	var out []string
 	for _, j := range judges {
 		jdir := filepath.Join(evals, j)
+		if j == ArmsDir {
+			// The arms are files, checked by ArmProblems (T-071).
+			continue
+		}
 		if !known(adapter.KnownJudges, j) {
 			out = append(out, fmt.Sprintf("%s: judge %q is not one of %s", jdir, j, strings.Join(adapter.KnownJudges, ", ")))
 			continue

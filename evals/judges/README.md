@@ -34,3 +34,13 @@ The tests judge's cases beyond T-056's four seed cases are placed by one rule (D
 Candidates not yet cases: T-066, T-068 and T-069 as further controls (a later item adds them under a decision that supersedes D-128, since its alternation would move a placed case).
 
 A case pointing at another repository holds only its URL, its commit and its fresh answer key; whether such a case is committed here is asked by the item that adds it (D-005 §3).
+
+## Arms (T-071)
+
+An arm is a small overlay of one step, measured against the current step on the same cases (`make judge-eval … A=<arm>[,<arm>…]`). One file per arm, `evals/judges/arms/<name>.md`:
+
+- `step`: `judge-tests` or `build`.
+- either `model:` (and an optional `effort:`) with an empty body, a **model arm**;
+- or a body, the overlay text, a **text arm**: appended to the step's body, or, with `replace:` (a passage of the step's current body, verbatim, found there exactly once), put in that passage's place.
+
+An arm overlays one thing, never a model and a text both, so a difference in the report has one cause (D-130). `make check` fails, naming the file, on an arm naming another step, with neither or both, with `effort:` alone, or whose `replace:` passage is not once in the step's current text (`TestJudgeEvalArms`, `tools/process/judgeevals_test.go`). An arm stays valid only while its passage does: an edit to the step that removes it turns the check red, and the arm is rewritten or deleted.
