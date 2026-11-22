@@ -37,7 +37,7 @@ func main() {
 	}
 }
 
-const usage = "usage: make judge-eval J=<spec|questions|tests|owner> SET=<tune|test> [O=dir] [BUDGET=usd]"
+const usage = "usage: make judge-eval J=<spec|questions|tests|owner|build> SET=<tune|test> [A=arm,...] [O=dir] [BUDGET=usd]"
 
 func known(list []string, s string) bool {
 	for _, k := range list {
@@ -48,25 +48,44 @@ func known(list []string, s string) bool {
 	return false
 }
 
+// subject is one case of the set, a judge's or a build case, and how one
+// arm runs it.
+type subject struct {
+	name string
+	line CaseResult
+	run  func(ev *eval, dir string, left float64, res *CaseResult)
+}
+
 // judgeEval is the command: progress goes to stderr, the table to stdout.
-// It exits non-zero only when it cannot start (a bad judge or set, a refused
-// output directory) or cannot write the report; the scores are in the report
-// (as D-032).
+// It exits non-zero only when it cannot start (a bad judge, set or arm, a
+// refused output directory) or cannot write the report; the scores are in
+// the report (as D-032).
 func judgeEval(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("judge-eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	evals := fs.String("evals", "evals/judges", "where the eval cases are")
-	judge := fs.String("judge", "", "the judge: spec, questions, tests or owner")
+	judge := fs.String("judge", "", "the judge: spec, questions, tests or owner; or build, for the build cases")
 	set := fs.String("set", "", "the set: tune or test")
+	armsFlag := fs.String("arms", "", "arms under <evals>/arms/ to run beside the current step, comma-separated (tests and build only)")
+	module := fs.String("module", "", "the factory module a text arm is built from (default: the module go env GOMOD names)")
 	outFlag := fs.String("out", "", "the output directory: new or empty, outside the factory checkout")
-	budget := fs.Float64("budget", 20, "USD for every session of the run (0: no limit)")
+	budget := fs.Float64("budget", 20, "USD for every session of the run, every arm's (0: no limit)")
 	factory := fs.String("factory", "bin/factory", "the factory binary under test")
 	if err := fs.Parse(args); err != nil {
 		return errors.New(usage)
 	}
 	// Refused before any case is read or any process starts (AC-3).
-	if !known(adapter.KnownJudges, *judge) || !known(evalcase.Sets, *set) || *outFlag == "" || fs.NArg() > 0 {
+	subjectOK := known(adapter.KnownJudges, *judge) || *judge == evalcase.BuildSubject
+	if !subjectOK || !known(evalcase.Sets, *set) || *outFlag == "" || fs.NArg() > 0 {
 		return errors.New(usage)
+	}
+	evalsAbs, err := filepath.Abs(*evals)
+	if err != nil {
+		return err
+	}
+	arms, err := pickArms(evalsAbs, *judge, *armsFlag)
+	if err != nil {
+		return err
 	}
 	bin, err := filepath.Abs(*factory)
 	if err != nil {
@@ -75,40 +94,115 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 	if _, err := os.Stat(bin); err != nil {
 		return fmt.Errorf("no factory binary: %w", err)
 	}
-	evalsAbs, err := filepath.Abs(*evals)
-	if err != nil {
-		return err
-	}
 	out, err := scratch.OutDir(*outFlag, scratch.Checkouts(evalsAbs))
 	if err != nil {
 		return err
 	}
 	logf := func(format string, a ...any) { fmt.Fprintf(stderr, "judge-eval: "+format+"\n", a...) }
 
+	rep := &Report{Judge: *judge, Set: *set, Arm: "baseline", BudgetUSD: *budget, Started: time.Now().UTC()}
 	// Only <evals>/<judge>/<set>/ is opened (AC-3).
-	cases, problems := evalcase.LoadSet(evalsAbs, *judge, *set)
-	rep := &Report{Judge: *judge, Set: *set, BudgetUSD: *budget, Started: time.Now().UTC(), GraderHash: graderHash()}
+	var subjects []subject
+	var problems []string
+	if *judge == evalcase.BuildSubject {
+		rep.BuildGraderHash = buildGraderHash()
+		var cases []evalcase.BuildCase
+		cases, problems = evalcase.LoadBuildSet(evalsAbs, *set)
+		for _, c := range cases {
+			c := c
+			subjects = append(subjects, subject{c.Name, CaseResult{Name: c.Name, Kind: c.Expect, Item: c.Item, Commit: c.Head, AnswerKey: c.AnswerKey, Finding: c.Finding},
+				func(ev *eval, dir string, left float64, res *CaseResult) { ev.runBuild(c, dir, left, res) }})
+		}
+	} else {
+		rep.GraderHash = graderHash()
+		var cases []evalcase.Case
+		cases, problems = evalcase.LoadSet(evalsAbs, *judge, *set)
+		for _, c := range cases {
+			c := c
+			subjects = append(subjects, subject{c.Name, CaseResult{Name: c.Name, Kind: c.Kind, Item: c.Item, Commit: c.Commit, AnswerKey: c.AnswerKey},
+				func(ev *eval, dir string, left float64, res *CaseResult) { ev.run(c, dir, left, res) }})
+		}
+	}
 	for _, p := range problems {
 		logf("%s", p)
 		rep.Problems = append(rep.Problems, p)
 	}
 	ev := &eval{bin: bin, evals: evalsAbs, judge: *judge, stderr: stderr, logf: logf}
-	for _, c := range cases {
-		res := CaseResult{Name: c.Name, Kind: c.Kind, Item: c.Item, Commit: c.Commit, AnswerKey: c.AnswerKey}
-		if *budget > 0 && rep.CostUSD >= *budget {
-			res.Result, res.Reason = "skipped", "budget"
-		} else {
-			logf("case %s: %s %s at %s", c.Name, c.Kind, c.Item, c.Commit[:12])
+
+	// Each arm is set up once, before the cases (D-131); one that cannot be
+	// built is an error on each of its cases, and the baseline still runs.
+	armEvs := make([]*eval, len(arms))
+	armErr := make([]string, len(arms))
+	for i := range arms {
+		a := arms[i]
+		e := *ev
+		e.arm = &a
+		armEvs[i] = &e
+		rep.Arms = append(rep.Arms, ArmReport{Name: a.Name, Step: a.Step, Overlay: a.Overlay()})
+		if a.IsModel() {
+			continue
+		}
+		mod := *module
+		if mod == "" {
+			if b, err := exec.Command("go", "env", "GOMOD").Output(); err == nil && strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != os.DevNull {
+				mod = filepath.Dir(strings.TrimSpace(string(b)))
+			}
+		}
+		if mod == "" {
+			armErr[i] = "no factory module to build the arm from (-module)"
+			continue
+		}
+		logf("arm %s: building the factory with steps/%s.md overlaid", a.Name, a.Step)
+		abin, plugin, err := prepareText(a, mod, bin, filepath.Join(out, "arms", a.Name))
+		if err != nil {
+			armErr[i] = "building the arm: " + err.Error()
+			logf("arm %s: %s", a.Name, armErr[i])
+			continue
+		}
+		e.bin, e.env = abin, []string{"FACTORY_PLUGIN_DIR=" + plugin}
+	}
+
+	// Cases one at a time, the baseline and then each arm on it; the budget
+	// is checked before each case and bounds every arm's sessions (D-134).
+	spent := 0.0
+	for _, s := range subjects {
+		started := !(*budget > 0 && spent >= *budget)
+		one := func(e *eval, dir string) CaseResult {
+			res := s.line
+			if !started {
+				res.Result, res.Reason = "skipped", "budget"
+				return res
+			}
 			left := -1.0 // no limit
 			if *budget > 0 {
-				left = *budget - rep.CostUSD
+				left = *budget - spent
 			}
-			ev.run(c, filepath.Join(out, "cases", c.Name), left, &res)
+			s.run(e, dir, left, &res)
+			spent += res.CostUSD
+			return res
 		}
-		rep.CostUSD += res.CostUSD
-		rep.Cases = append(rep.Cases, res)
+		if started {
+			logf("case %s: %s %s at %s", s.name, s.line.Kind, s.line.Item, s.line.Commit[:12])
+		}
+		base := one(ev, filepath.Join(out, "cases", s.name))
+		rep.Cases = append(rep.Cases, base)
+		for i, e := range armEvs {
+			var res CaseResult
+			if armErr[i] != "" {
+				res = s.line
+				res.Result, res.Reason = "error", armErr[i]
+			} else {
+				if started {
+					logf("case %s: arm %s", s.name, arms[i].Name)
+				}
+				res = one(e, filepath.Join(out, "arms", arms[i].Name, "cases", s.name))
+			}
+			res.Baseline = base.Result
+			rep.Arms[i].Cases = append(rep.Arms[i].Cases, res)
+		}
 	}
 	rep.Finished = time.Now().UTC()
+	rep.TotalCostUSD = spent
 	rep.fold()
 	if err := rep.write(out); err != nil {
 		return fmt.Errorf("writing the report: %w", err)
@@ -117,55 +211,48 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 	return rep.print(stdout)
 }
 
-// eval runs cases for one judge.
+// eval runs cases for one judge, or the build, under one arm: the baseline
+// (arm nil) or an arm with its own binary, environment and adapter.
 type eval struct {
 	bin, evals, judge string
+	arm               *evalcase.Arm
+	env               []string // added to each factory command's environment
+	config            string   // the case's --config, when the arm needs one
 	stderr            io.Writer
 	logf              func(string, ...any)
 }
 
-// run judges one case in dir and fills res; what goes wrong is the case's
-// skipped or error line, never the tool's failure. left is the budget the
-// run has left, negative for no limit.
-func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) {
-	skip := func(why string) { res.Result, res.Reason = "skipped", why }
-	fail := func(why string) { res.Result, res.Reason = "error", why }
+// prepare makes dir's bare origin, main at the base and the item branch at
+// commit (main at commit for a decision), and its clone, and returns the
+// clone. A case that cannot be run returns why; failed tells an error from
+// a skip.
+func (ev *eval) prepare(dir, repository, commit, base, branch string, decision bool) (repo, why string, failed bool) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		fail(err.Error())
-		return
+		return "", err.Error(), true
 	}
-	src, err := ev.source(c, dir)
+	src, err := ev.source(repository, dir)
 	if err != nil {
-		skip(err.Error())
-		return
+		return "", err.Error(), false
 	}
-	// A commit whose tree holds the eval cases would let its judge read the
-	// answer keys (D-114 §3).
-	if b, err := gitOut(src, "ls-tree", c.Commit, "evals/judges"); err != nil {
-		skip(fmt.Sprintf("commit %s: %v", c.Commit, err))
-		return
+	// A commit whose tree holds the eval cases would let its session read
+	// the answer keys (D-114 §3).
+	if b, err := gitOut(src, "ls-tree", commit, "evals/judges"); err != nil {
+		return "", fmt.Sprintf("commit %s: %v", commit, err), false
 	} else if strings.TrimSpace(b) != "" {
-		skip("its commit's tree holds evals/judges/")
-		return
+		return "", "its commit's tree holds evals/judges/", false
 	}
-	base := c.Base
 	if base == "" {
-		if base, err = mergeBase(src, c.Commit); err != nil {
-			skip(err.Error())
-			return
+		if base, err = mergeBase(src, commit); err != nil {
+			return "", err.Error(), false
 		}
-	}
-	branch := c.Branch
-	if branch == "" {
-		branch = "eval/" + c.Item
 	}
 	origin, repo := filepath.Join(dir, "origin.git"), filepath.Join(dir, "repo")
 	refs := []string{base + ":refs/heads/main"}
-	if c.IsDecision() {
+	if decision {
 		// A decision is judged at the base, which is the case's commit.
-		refs = []string{c.Commit + ":refs/heads/main"}
+		refs = []string{commit + ":refs/heads/main"}
 	} else {
-		refs = append(refs, c.Commit+":refs/heads/"+branch)
+		refs = append(refs, commit+":refs/heads/"+branch)
 	}
 	for _, cmd := range [][]string{
 		{"init", "-q", "--bare", "-b", "main", origin},
@@ -175,49 +262,91 @@ func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) 
 		{"clone", "-q", origin, repo},
 	} {
 		if _, err := gitOut("", cmd...); err != nil {
-			fail(err.Error())
-			return
+			return "", err.Error(), true
 		}
 	}
 	for k, v := range map[string]string{"user.name": "judge-eval", "user.email": "judge-eval@localhost"} {
 		if b, _ := gitOut(repo, "config", k); strings.TrimSpace(b) == "" {
 			if _, err := gitOut(repo, "config", k, v); err != nil {
-				fail(err.Error())
-				return
+				return "", err.Error(), true
 			}
 		}
 	}
-	skill := "sf-judge-" + ev.judge
-	// What the report says it measured comes from the brief the binary
-	// renders for this clone, never from the verdict the session writes.
-	b, err := ev.factory(dir, repo, nil, "--offline", "--json", "brief", c.Item, "--step", skill)
+	return repo, "", false
+}
+
+// brief writes brief.json for the skill and fills what the report says the
+// case ran with from it, never from what a session writes; it returns the
+// item's state, and false when the case failed.
+func (ev *eval) brief(dir, repo, item, skill string, res *CaseResult) (string, bool) {
+	b, err := ev.factory(dir, repo, nil, "--offline", "--json", "brief", item, "--step", skill)
 	if err != nil {
-		fail("factory brief: " + err.Error())
-		return
+		res.Result, res.Reason = "error", "factory brief: "+err.Error()
+		return "", false
 	}
 	if err := os.WriteFile(filepath.Join(dir, "brief.json"), b, 0o644); err != nil {
-		fail(err.Error())
-		return
+		res.Result, res.Reason = "error", err.Error()
+		return "", false
 	}
-	var br struct{ StepHash, Release, Model, Effort string }
 	var raw map[string]any
 	if err := json.Unmarshal(b, &raw); err != nil {
-		fail("factory brief --json: " + err.Error())
-		return
+		res.Result, res.Reason = "error", "factory brief --json: "+err.Error()
+		return "", false
 	}
-	br.StepHash, br.Release, br.Model, br.Effort = str(raw["step_hash"]), str(raw["release"]), str(raw["model"]), str(raw["effort"])
-	res.StepHash, res.Release, res.Model, res.Effort = br.StepHash, br.Release, br.Model, br.Effort
+	res.StepHash, res.Release, res.Model, res.Effort = str(raw["step_hash"]), str(raw["release"]), str(raw["model"]), str(raw["effort"])
+	st, _ := raw["state"].(map[string]any)
+	return str(st["state"]), true
+}
 
+// step runs the skill's session on the item, its output in step.log, and
+// adds the clone's run log's cost to res.
+func (ev *eval) step(dir, repo, item, skill string, res *CaseResult) error {
 	stepLog, err := os.Create(filepath.Join(dir, "step.log"))
 	if err != nil {
-		fail(err.Error())
-		return
+		return err
 	}
-	_, stepErr := ev.factory(dir, repo, stepLog, "--offline", "step", c.Item, "--step", skill)
+	_, stepErr := ev.factory(dir, repo, stepLog, "--offline", "step", item, "--step", skill)
 	stepLog.Close()
 	if cost, err := logCost(repo); err == nil {
 		res.CostUSD += cost
 	}
+	if stepErr != nil {
+		if b, err := os.ReadFile(stepLog.Name()); err == nil && len(b) > 0 {
+			stepErr = fmt.Errorf("%v: %s", stepErr, strings.ReplaceAll(lastLines(string(b), 3), "\n", " | "))
+		}
+	}
+	return stepErr
+}
+
+// run judges one case in dir and fills res; what goes wrong is the case's
+// skipped or error line, never the tool's failure. left is the budget the
+// run has left, negative for no limit.
+func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) {
+	skip := func(why string) { res.Result, res.Reason = "skipped", why }
+	fail := func(why string) { res.Result, res.Reason = "error", why }
+	branch := c.Branch
+	if branch == "" {
+		branch = "eval/" + c.Item
+	}
+	repo, why, failed := ev.prepare(dir, c.Repository, c.Commit, c.Base, branch, c.IsDecision())
+	if why != "" {
+		if failed {
+			fail(why)
+		} else {
+			skip(why)
+		}
+		return
+	}
+	var err error
+	if ev.config, err = writeConfig(repo, dir, ev.arm, false); err != nil {
+		fail(err.Error())
+		return
+	}
+	skill := "sf-judge-" + ev.judge
+	if _, ok := ev.brief(dir, repo, c.Item, skill, res); !ok {
+		return
+	}
+	stepErr := ev.step(dir, repo, c.Item, skill, res)
 	v, err := ev.verdict(c, repo, branch)
 	if err != nil {
 		why := err.Error()
@@ -259,8 +388,15 @@ func str(v any) string {
 // factory runs the binary under test on repo from dir; with w nil it returns
 // stdout, else it writes both streams to w.
 func (ev *eval) factory(dir, repo string, w io.Writer, args ...string) ([]byte, error) {
-	cmd := exec.Command(ev.bin, append([]string{"--repo", repo}, args...)...)
+	pre := []string{"--repo", repo}
+	if ev.config != "" {
+		pre = append(pre, "--config", ev.config)
+	}
+	cmd := exec.Command(ev.bin, append(pre, args...)...)
 	cmd.Dir = dir
+	if len(ev.env) > 0 {
+		cmd.Env = append(os.Environ(), ev.env...)
+	}
 	if w != nil {
 		cmd.Stdout, cmd.Stderr = w, w
 		return nil, cmd.Run()
@@ -272,20 +408,20 @@ func (ev *eval) factory(dir, repo string, w io.Writer, args ...string) ([]byte, 
 // source is the git directory the case's commits are pushed from: the
 // repository that holds the evals for self, a local path as it is, else a
 // bare clone of the URL into dir. One that cannot be read skips the case.
-func (ev *eval) source(c evalcase.Case, dir string) (string, error) {
-	if c.Repository == "self" {
+func (ev *eval) source(repository, dir string) (string, error) {
+	if repository == "self" {
 		b, err := gitOut(ev.evals, "rev-parse", "--path-format=absolute", "--git-common-dir")
 		if err != nil {
 			return "", fmt.Errorf("repository self: %v", err)
 		}
 		return strings.TrimSpace(b), nil
 	}
-	if fi, err := os.Stat(c.Repository); err == nil && fi.IsDir() {
-		return c.Repository, nil
+	if fi, err := os.Stat(repository); err == nil && fi.IsDir() {
+		return repository, nil
 	}
 	src := filepath.Join(dir, "src.git")
-	if _, err := gitOut("", "clone", "-q", "--bare", "--no-tags", c.Repository, src); err != nil {
-		return "", fmt.Errorf("repository %s cannot be cloned: %v", c.Repository, err)
+	if _, err := gitOut("", "clone", "-q", "--bare", "--no-tags", repository, src); err != nil {
+		return "", fmt.Errorf("repository %s cannot be cloned: %v", repository, err)
 	}
 	return src, nil
 }

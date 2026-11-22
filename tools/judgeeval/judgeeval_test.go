@@ -17,6 +17,9 @@ import (
 // stamps it; moduleRoot holds the plugin and the Makefile.
 var factoryBin, moduleRoot string
 
+// goCaches are go's module and build caches, which evalEnv keeps.
+var goCaches []string
+
 const testVersion = "v0.0.0-judgeeval"
 
 func TestMain(m *testing.M) {
@@ -25,6 +28,12 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	testgit.Setup()
+	if b, err := exec.Command("go", "env", "GOMODCACHE", "GOCACHE").Output(); err == nil {
+		goCaches = strings.Fields(string(b))
+	}
+	if len(goCaches) != 2 {
+		panic("go env GOMODCACHE GOCACHE")
+	}
 	if moduleRoot, err = filepath.Abs("../.."); err != nil {
 		panic(err)
 	}
@@ -41,32 +50,60 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// fakeClaude stands in for both sessions. A judge session runs in
-// <out>/cases/<case>/repo-worktrees/<ID>: it commits the verdict file
-// $FAKE_DIR/<case>.verdict holds (first line the verdict, the rest the body),
-// or none when there is no such file. A grader session runs in
-// <out>/cases/<case>/grade: it writes $FAKE_DIR/<case>.grade as grade.md.
-// Each prompt's first line and its case are appended to $FAKE_LOG.
+// fakeClaude stands in for every session. A session's arm is read from
+// its directory: <out>/cases/<case>/… is the baseline's, and
+// <out>/arms/<arm>/cases/<case>/… the arm's. Every file it reads is
+// $FAKE_DIR/<case>.<arm>.<kind> when there is one, else $FAKE_DIR/<case>.<kind>.
+// A judge session runs in …/cases/<case>/repo-worktrees/<ID>: it commits the
+// verdict file <kind> verdict holds (first line the verdict, the rest the
+// body), or none when there is no such file. A build session runs there too:
+// it runs the script <kind> build in the worktree and commits what it
+// leaves. A grader runs in …/cases/<case>/grade: it copies <kind> grade (an
+// incident's) or gradebuild (a fix case's) as grade.md. Each session's first
+// prompt line, its case and arm, its --model and whether the prompt holds
+// ARM-OVERLAY-MARK are appended to $FAKE_LOG.
 const fakeClaude = `#!/bin/sh
 p=$(cat)
 first=$(printf '%s\n' "$p" | head -n 1)
+model=
+while [ $# -gt 0 ]; do [ "$1" = --model ] && model=$2; shift; done
+overlay=no
+printf '%s\n' "$p" | grep -q ARM-OVERLAY-MARK && overlay=yes
 cost=0.25
 case "$first" in
+"# judge-eval grade"*) cdir=$(dirname "$PWD") ;;
+*) cdir=$(dirname "$(dirname "$PWD")") ;;
+esac
+name=$(basename "$cdir")
+top=$(dirname "$(dirname "$cdir")")
+arm=baseline
+[ "$(basename "$(dirname "$top")")" = arms ] && arm=$(basename "$top")
+pick() { if [ -f "$FAKE_DIR/$name.$arm.$1" ]; then echo "$FAKE_DIR/$name.$arm.$1"; else echo "$FAKE_DIR/$name.$1"; fi; }
+echo "$first $name arm=$arm model=$model overlay=$overlay" >> "$FAKE_LOG"
+case "$first" in
 "# sf-judge-tests "*)
-  name=$(basename "$(dirname "$(dirname "$PWD")")")
-  echo "$first $name" >> "$FAKE_LOG"
   id=$(printf '%s\n' "$first" | sed 's/^# sf-judge-tests \([^:]*\).*/\1/')
-  if [ -f "$FAKE_DIR/$name.verdict" ]; then
-    v=$(head -n 1 "$FAKE_DIR/$name.verdict")
+  f=$(pick verdict)
+  if [ -f "$f" ]; then
+    v=$(head -n 1 "$f")
     mkdir -p "docs/work-items/$id/judgments"
-    { printf -- '---\njudge: tests\nverdict: %s\nsha: %s\nstep_hash: forged\nrelease: forged\n---\n\n' "$v" "$(git rev-parse HEAD)"; tail -n +2 "$FAKE_DIR/$name.verdict"; } > "docs/work-items/$id/judgments/tests.md"
+    { printf -- '---\njudge: tests\nverdict: %s\nsha: %s\nstep_hash: forged\nrelease: forged\n---\n\n' "$v" "$(git rev-parse HEAD)"; tail -n +2 "$f"; } > "docs/work-items/$id/judgments/tests.md"
     git add -A && git commit -qm "docs($id): tests judged"
   fi ;;
-"# judge-eval grade"*)
-  name=$(basename "$(dirname "$PWD")")
-  echo "$first $name" >> "$FAKE_LOG"
+"# sf-build "*)
+  f=$(pick build)
+  if [ -f "$f" ]; then
+    sh "$f"
+    git add -A && git commit -qm "fix: the build's answer" || true
+  fi ;;
+"# judge-eval grade-build"*)
   cost=0.1
-  [ -f "$FAKE_DIR/$name.grade" ] && cp "$FAKE_DIR/$name.grade" grade.md ;;
+  f=$(pick gradebuild)
+  [ -f "$f" ] && cp "$f" grade.md ;;
+"# judge-eval grade"*)
+  cost=0.1
+  f=$(pick grade)
+  [ -f "$f" ] && cp "$f" grade.md ;;
 esac
 echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":1,\"is_error\":false,\"result\":\"done\"}"
 `
@@ -82,6 +119,10 @@ func evalEnv(t *testing.T) (fakeDir, log string) {
 	log = filepath.Join(t.TempDir(), "fake.log")
 	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
+	// A text arm builds a factory: with the caches of the test's go, not
+	// new ones under the new HOME, which would need the network.
+	t.Setenv("GOMODCACHE", goCaches[0])
+	t.Setenv("GOCACHE", goCaches[1])
 	t.Setenv("FACTORY_PLUGIN_DIR", moduleRoot)
 	t.Setenv("FAKE_DIR", fakeDir)
 	t.Setenv("FAKE_LOG", log)
