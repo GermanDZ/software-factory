@@ -27,6 +27,10 @@ A session that edits a judge's rubric reads `tune` cases and `tune` reports only
 
 An incident is a merged item that a later `fix` commit or `BUG-` item names as its cause (`factory log --outcomes`, or the `BUG-` item's text). A control is a merged item with no such fix since. A case whose commit's tree already holds `evals/judges/` is skipped by the tool, since its judge could read the answer keys.
 
-Candidates not yet cases: T-014, whose `runTools` race BUG-018 fixed, once something records T-014 as BUG-018's cause; T-053, T-063, T-065, T-066, T-068 and T-069 as further controls.
+An incident's cause is traced by `git blame` at its fix's parent over the lines the fix changes, not by the ids a `BUG-` item's text names (D-127); the trace goes in the case's body.
+
+The tests judge's cases beyond T-056's four seed cases are placed by one rule (D-128): new incidents ordered by item id go to `test`, `tune`, `test`, …, new controls the same, and each set holds at least as many controls as incidents. `TestJudgeEvalIncidents` (`tools/process/judgeevalincidents_test.go`) checks it, and that each new case's item is one `factory log --outcomes` read with TESTS `pass` at 867947a and each new incident's commit is the `sha:` of the item's passing tests verdict.
+
+Candidates not yet cases: T-066, T-068 and T-069 as further controls (a later item adds them under a decision that supersedes D-128, since its alternation would move a placed case).
 
 A case pointing at another repository holds only its URL, its commit and its fresh answer key; whether such a case is committed here is asked by the item that adds it (D-005 §3).
