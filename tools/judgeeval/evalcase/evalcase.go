@@ -137,7 +137,8 @@ func known(list []string, s string) bool {
 	return false
 }
 
-// Problems walks every judge and set under evals and returns what is wrong,
+// Problems walks every judge and set under evals, and the build cases
+// under evals/build/ by BuildCase's rules (T-071), and returns what is wrong,
 // each naming its directory: a judge that is not one of the four, a set
 // that is neither tune nor test, a case that does not read, and a case name
 // in both sets of a judge. A missing evals directory has no problems.
@@ -152,8 +153,12 @@ func Problems(evals string) []string {
 	var out []string
 	for _, j := range judges {
 		jdir := filepath.Join(evals, j)
-		if !known(adapter.KnownJudges, j) {
-			out = append(out, fmt.Sprintf("%s: judge %q is not one of %s", jdir, j, strings.Join(adapter.KnownJudges, ", ")))
+		if j == ArmsDir {
+			// The arms are files, checked by ArmProblems (T-071).
+			continue
+		}
+		if !known(adapter.KnownJudges, j) && j != BuildSubject {
+			out = append(out, fmt.Sprintf("%s: judge %q is not one of %s, nor %s", jdir, j, strings.Join(adapter.KnownJudges, ", "), BuildSubject))
 			continue
 		}
 		sets, err := caseDirs(jdir)
@@ -167,7 +172,12 @@ func Problems(evals string) []string {
 				out = append(out, fmt.Sprintf("%s: set %q is neither tune nor test", filepath.Join(jdir, s), s))
 				continue
 			}
-			_, problems := LoadSet(evals, j, s)
+			var problems []string
+			if j == BuildSubject {
+				_, problems = LoadBuildSet(evals, s)
+			} else {
+				_, problems = LoadSet(evals, j, s)
+			}
 			out = append(out, problems...)
 			names, _ := caseDirs(filepath.Join(jdir, s))
 			for _, n := range names {
