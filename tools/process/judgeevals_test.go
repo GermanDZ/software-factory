@@ -269,3 +269,100 @@ func TestJudgeEvalArms(t *testing.T) {
 		}
 	})
 }
+
+func TestJudgeEvalBuildCases(t *testing.T) {
+	t.Parallel()
+	t.Run("T-071 AC-2: a build case names a head, an item, a finding with its severity, points_at and expect fix with an answer key or decline with none; a missing one is a problem naming its directory, and tune and test each hold a decline case", func(t *testing.T) {
+		evals := filepath.Join(root, "evals", "judges")
+		if p := evalcase.Problems(evals); len(p) != 0 {
+			t.Errorf("evals/judges/: %v", p)
+		}
+		for _, set := range evalcase.Sets {
+			cases, problems := evalcase.LoadBuildSet(evals, set)
+			if len(problems) > 0 {
+				t.Errorf("build/%s: %v", set, problems)
+			}
+			expect := map[string]int{}
+			for _, c := range cases {
+				expect[c.Expect]++
+				if c.Repository == "self" && len(gitLines(t, "rev-parse", "--verify", "-q", c.Head+"^{commit}")) != 1 {
+					t.Errorf("%s: head %s is not in this history", c.Dir, c.Head)
+				}
+			}
+			if expect["decline"] < 1 {
+				t.Errorf("build/%s holds no decline case: %v", set, expect)
+			}
+		}
+		dir := t.TempDir()
+		good := map[string]string{
+			"repository": "repository: self",
+			"head":       "head: " + goodCommit,
+			"item":       "item: T-1",
+			"finding":    `finding: "Nit: a.go:3: drop the wrapper"`,
+			"points_at":  `points_at: ["internal/a/a.go#Wrap", "internal/a", "internal/a/a.go#T.Method"]`,
+		}
+		lines := func(drop string, extra ...string) []string {
+			var out []string
+			for _, k := range []string{"repository", "head", "item", "finding", "points_at"} {
+				if k != drop {
+					out = append(out, good[k])
+				}
+			}
+			return append(out, extra...)
+		}
+		fix := []string{"expect: fix", "answer_key: the wrapper is kept and documented"}
+		decline := []string{"expect: decline"}
+		writeCase(t, dir, "build/tune/good-decline", lines("", decline...)...)
+		writeCase(t, dir, "build/test/good-fix", lines("", fix...)...)
+		writeCase(t, dir, "build/tune/no-repository", lines("repository", decline...)...)
+		writeCase(t, dir, "build/tune/no-head", lines("head", decline...)...)
+		writeCase(t, dir, "build/tune/no-item", lines("item", decline...)...)
+		writeCase(t, dir, "build/tune/decision-item", append(lines("item", decline...), "item: D-001")...)
+		writeCase(t, dir, "build/tune/no-finding", lines("finding", decline...)...)
+		writeCase(t, dir, "build/tune/no-severity", append(lines("finding", decline...), `finding: "a.go:3: drop the wrapper"`)...)
+		writeCase(t, dir, "build/tune/no-points-at", lines("points_at", decline...)...)
+		writeCase(t, dir, "build/tune/bad-points-at", append(lines("points_at", decline...), `points_at: ["a.go#unexported"]`)...)
+		writeCase(t, dir, "build/tune/no-expect", lines("")...)
+		writeCase(t, dir, "build/tune/bad-expect", lines("", "expect: maybe")...)
+		writeCase(t, dir, "build/tune/fix-no-key", lines("", "expect: fix")...)
+		writeCase(t, dir, "build/tune/decline-with-key", lines("", "expect: decline", "answer_key: should not be here")...)
+		writeCase(t, dir, "build/tune/twice", lines("", decline...)...)
+		writeCase(t, dir, "build/test/twice", lines("", decline...)...)
+		got := evalcase.Problems(dir)
+		want := map[string]string{
+			"build/tune/no-repository":    "repository",
+			"build/tune/no-head":          "head",
+			"build/tune/no-item":          "item",
+			"build/tune/decision-item":    "item",
+			"build/tune/no-finding":       "finding",
+			"build/tune/no-severity":      "severity",
+			"build/tune/no-points-at":     "points_at",
+			"build/tune/bad-points-at":    "points_at",
+			"build/tune/no-expect":        "expect",
+			"build/tune/bad-expect":       "expect",
+			"build/tune/fix-no-key":       "answer_key",
+			"build/tune/decline-with-key": "answer_key",
+			"build/tune/twice":            "both",
+		}
+		if len(got) != len(want) {
+			t.Errorf("problems %d, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
+		}
+		for rel, word := range want {
+			d := filepath.Join(dir, filepath.FromSlash(rel))
+			found := false
+			for _, p := range got {
+				if strings.HasPrefix(p, d+":") && strings.Contains(p, word) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("no problem naming %s and %q in:\n%s", d, word, strings.Join(got, "\n"))
+			}
+		}
+		for _, p := range got {
+			if strings.Contains(p, "good-") {
+				t.Errorf("a good case is a problem: %s", p)
+			}
+		}
+	})
+}
