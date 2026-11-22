@@ -1,7 +1,7 @@
 ---
 judge: spec
-verdict: fail
-sha: 22010bb890721f207037eb62bbe2edb986a4ef36
+verdict: pass
+sha: e2b08d60b2db74919aa78ff98088940db701a7ca
 step_hash: 39a04210de02
 release: v0.2.1-0.20261122182420-54c13180d79d
 model: opus
@@ -10,14 +10,10 @@ effort: medium
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-4 |
-| 2 one session's worth | yes | four criteria; a plan can stage arm format and cases (AC-1, AC-2), the run and report (AC-3), the decline grading (AC-4) |
-| 3 scope in and out | yes | `## Scope` In and Out |
-| 4 no open call | no | AC-2, AC-3, Notes |
-| 5 within the vision | yes | M3 verification (vision.md:68); the engine reads no report (vision.md:39) |
+| 1 testable from outside | yes | AC-1 and AC-2 fail a tools/process test on named malformed files; AC-3's report numbers and spent budget are reached with a stand-in session command; AC-4 is now the tool's own grade from `points_at:`, before any grader session, reached with a stand-in build session for a deleted file, a removed name, a narrowed name and a kept one |
+| 2 one session's worth | yes | a plan can stage the arm and build-case formats (AC-1, AC-2), the arms run and report (AC-3), and the decline grading (AC-4) |
+| 3 scope in and out | yes | `## Scope` In and Out: adopting an arm, any engine read or gate, other steps and judges, and `make check` runs are out |
+| 4 no open call | yes | Notes draft the one-overlay-per-arm rule, same-run baseline, tool-decided regression (grader only on `fix` cases), the refuted-tests-verdict route with the case's `item`, `BUDGET` over the whole run with unrun cases named per arm, and `build` joining `evalcase.Problems`'s names (`tools/process`, `adapter.KnownJudges`) |
+| 5 within the vision | yes | M3 verification (D-076); a person starts the run, as `make bench` (D-032), and the engine reads no report (D-001) |
 
-## Findings
-
-- 1 testable from outside, AC-4: the Notes make the regression rule the grader session's rubric (`tools/judgeeval/grade.md`) and have the stand-in test fix the grader's inputs, so no test reaches "a run whose diff deletes or narrows code, a test or an exported name the finding points at is graded `regression`": the stand-in grader writes whatever the test gives it, and the test proves only the counting; the smallest rewrite is to add a `points_at:` field to AC-2's build case (the paths and exported names the finding points at) and state AC-4 as the tool's own grade: on a `decline` case, a diff that deletes a `points_at:` file or removes or narrows a `points_at:` name is graded `regression` before any grader session runs, and a test with a stand-in build session reaches one diff of each kind; record the choice (tool decides the regression, the grader only judges `fix` against the answer key) as a draft decision in Notes, replacing the third draft.
-- 4 no open call, AC-2 and AC-3: how a build case hands its finding to the build session is not recorded: as a refuted tests verdict (`judgments/tests.md` at the head, the route `steps/build.md:33-41` takes), or as a `/code-review` finding (`steps/build.md:70-79`), and with which item and plan the session builds; a later plan or build would reopen it; add a draft decision to Notes naming the route (for example: the tool commits the finding as a `judgments/tests.md` with `verdict: fail` at the case's head, so the item reads `refuted`) and have AC-2 name the case's `item`.
-- 4 no open call, AC-3: `BUDGET` (Makefile:97, 20 USD by default) is per run today, and with (arms + 1) x cases sessions the item does not say whether it bounds the whole run or each arm, nor what the report says for an arm whose cases were not run when it is spent; add a draft decision to Notes (for example: BUDGET bounds the whole run, cases run baseline-first per case so arms stay comparable, and a case not run is named in the report for every arm, apart from failed).
+The three findings of the earlier verdict (at 22010bb) are answered by the revision: `points_at:` and the tool's grade in AC-2 and AC-4, the `item` and the refuted route in AC-2 and Notes, and the `BUDGET` draft in AC-3 and Notes.
