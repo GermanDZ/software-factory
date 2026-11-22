@@ -1,0 +1,32 @@
+go vet ./...
+go test -count=1 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	10.565s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	67.265s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	86.263s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	79.112s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	84.830s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	80.470s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	68.681s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.128s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.098s
+ok  	github.com/GermanDZ/software-factory/internal/brief	6.538s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	85.565s
+?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	3.047s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	3.695s
+ok  	github.com/GermanDZ/software-factory/internal/items	2.300s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.141s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	128.535s
+ok  	github.com/GermanDZ/software-factory/internal/state	39.666s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	1.859s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.998s
+ok  	github.com/GermanDZ/software-factory/steps	0.944s
+ok  	github.com/GermanDZ/software-factory/tools/bench	45.893s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	74.467s
+?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/process	41.331s
+go build -o bin/factory ./cmd/factory
