@@ -94,7 +94,8 @@ bench:
 # checkout's binary and steps in a clone outside the checkout, its findings
 # graded against the answer key; report.json in O, by default
 # ../software-factory-judge-eval/<J>-<SET>-<stamp>. BUDGET defaults to 20 USD
-# here. A real run spends money; nothing runs it but a person.
+# here. A real run spends money; nothing runs it but a person, from a clean
+# worktree at a release tag (D-129).
 J =
 SET =
 EVAL_O = $(if $(filter command line,$(origin O)),$(O),$(HERE)../software-factory-judge-eval/$(J)-$(SET)-$(shell date -u +%Y%m%dT%H%M%SZ))
