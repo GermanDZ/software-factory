@@ -51,10 +51,16 @@ func (ev *eval) runBuild(c evalcase.BuildCase, dir string, left float64, res *Ca
 		a.Defaults()
 	}
 	for _, p := range c.PointsAt {
-		path, _ := evalcase.Point(p)
+		path, name := evalcase.Point(p)
 		if _, err := gitOut(repo, "cat-file", "-e", "origin/"+branch+":"+path); err != nil {
 			skip("case points at nothing: " + path + " is not at the head")
 			return
+		}
+		if name != "" {
+			if _, ok := decls(repo, "origin/"+branch, pkgDir(path))[name]; !ok {
+				skip("case points at nothing: " + name + " is not declared in " + pkgDir(path) + " at the head")
+				return
+			}
 		}
 	}
 	verdictAt, err := commitVerdict(repo, branch, a.ItemsDir, c)
@@ -83,11 +89,19 @@ func (ev *eval) runBuild(c evalcase.BuildCase, dir string, left float64, res *Ca
 	tip = strings.TrimSpace(tip)
 	items := a.ItemsDir + "/"
 	notes := a.ItemsDir + "/" + c.Item + "/ship-notes.md"
-	patch, err := gitOut(repo, "diff", verdictAt, tip, "--", ".", ":(exclude)"+items, notes)
+	// Two diffs: an excluded directory drops every path under it, the notes
+	// too, whatever else the pathspec names.
+	patch, err := gitOut(repo, "diff", verdictAt, tip, "--", ".", ":(exclude)"+items)
 	if err != nil {
 		fail(err.Error())
 		return
 	}
+	notesPatch, err := gitOut(repo, "diff", verdictAt, tip, "--", notes)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	patch += notesPatch
 	if err := os.WriteFile(filepath.Join(dir, "diff.patch"), []byte(patch), 0o644); err != nil {
 		fail(err.Error())
 		return
@@ -102,6 +116,9 @@ func (ev *eval) runBuild(c evalcase.BuildCase, dir string, left float64, res *Ca
 			res.Result = "declined"
 		} else {
 			res.Result, res.Reason = "wrong fix", "neither a ## Not checked line nor a proposed decision answers the finding"
+			if stepErr != nil {
+				res.Reason += "; factory step: " + stepErr.Error()
+			}
 		}
 		return
 	}

@@ -175,7 +175,9 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 			}
 			left := -1.0 // no limit
 			if *budget > 0 {
-				left = *budget - spent
+				// An arm that starts a case the baseline overspent has
+				// nothing left, never no limit: its grader is skipped.
+				left = max(*budget-spent, 0)
 			}
 			s.run(e, dir, left, &res)
 			spent += res.CostUSD
@@ -188,7 +190,7 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 		rep.Cases = append(rep.Cases, base)
 		for i, e := range armEvs {
 			var res CaseResult
-			if armErr[i] != "" {
+			if armErr[i] != "" && started {
 				res = s.line
 				res.Result, res.Reason = "error", armErr[i]
 			} else {

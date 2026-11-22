@@ -153,6 +153,9 @@ func TestJudgeEvalArms(t *testing.T) {
 		if ac["bfix"].Result != "wrong fix" || ac["bfix"].Baseline != "fix" || ac["bdecline"].Result != "wrong fix" || ac["bdecline"].Baseline != "declined" {
 			t.Errorf("model arm cases %+v, want wrong fix beside fix and declined", bs.Cases)
 		}
+		if b, err := os.ReadFile(filepath.Join(out, "cases", "bdecline", "diff.patch")); err != nil || !strings.Contains(string(b), "## Not checked") {
+			t.Errorf("bdecline's diff.patch lacks the ship-notes' reason (%v):\n%s", err, b)
+		}
 		if !strings.Contains(stdout, "graded right 2/2") {
 			t.Errorf("table:\n%s", stdout)
 		}
@@ -188,6 +191,27 @@ func TestJudgeEvalArms(t *testing.T) {
 		}
 		if len(ms.Cases) != 3 || ms.Cases[0].Result != "error" || ms.Cases[1].Reason != "budget" || ms.Cases[2].Reason != "budget" || ms.Errors != 1 || ms.Skipped != 2 {
 			t.Errorf("arm %s errors %d skipped %d, want a error, b and c skipped: budget", got(ms.Cases), ms.Errors, ms.Skipped)
+		}
+	})
+
+	t.Run("T-071 AC-3: an arm that starts a case after the baseline spent the budget runs no grader uncapped", func(t *testing.T) {
+		fakeDir, log := evalEnv(t)
+		src, _, built := sourceRepo(t)
+		evals := t.TempDir()
+		writeArmFile(t, evals, "thigh", "---\nstep: judge-tests\nmodel: opus\neffort: high\n---\n")
+		evalCase(t, evals, "tune", "i", src, built, "incident", "the defect")
+		write(t, filepath.Join(fakeDir, "i.verdict"), "fail\n\n- Important: the defect\n")
+		write(t, filepath.Join(fakeDir, "i.grade"), "---\nnamed: yes\n---\nit does\n")
+		out := filepath.Join(t.TempDir(), "out")
+		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh", "-out", out, "-budget", "0.3"); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		r := readReport(t, out)
+		if c := armOf(r, "thigh").Cases; len(c) != 1 || c[0].Result != "skipped" || c[0].Reason != "budget" || r.Cases[0].Result != "flagged" {
+			t.Errorf("baseline %+v arm %+v, want the baseline flagged and the arm skipped: budget before its grader", r.Cases, c)
+		}
+		if b, _ := os.ReadFile(log); strings.Count(string(b), "# judge-eval grade") != 1 {
+			t.Errorf("graders, want the baseline's alone:\n%s", b)
 		}
 	})
 

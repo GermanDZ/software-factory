@@ -40,11 +40,13 @@ func pickArms(evals, judge, names string) ([]evalcase.Arm, error) {
 		n = strings.TrimSpace(n)
 		a, ok := byName[n]
 		switch {
+		case n == "baseline":
+			return nil, fmt.Errorf("baseline is the current step, not an arm\n%s", usage)
 		case !ok:
 			return nil, fmt.Errorf("no arm %q under %s\n%s", n, filepath.Join(evals, evalcase.ArmsDir), usage)
 		case a.Step != step:
 			return nil, fmt.Errorf("arm %s overlays %s, and J=%s runs %s\n%s", n, a.Step, judge, step, usage)
-		case seen[n] || n == "baseline":
+		case seen[n]:
 			return nil, fmt.Errorf("arm %q named twice\n%s", n, usage)
 		}
 		seen[n] = true

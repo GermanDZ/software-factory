@@ -30,10 +30,7 @@ func regression(repo, before, after string, pointsAt []string) (bool, string) {
 			}
 			continue
 		}
-		dir := file
-		if strings.HasSuffix(file, ".go") {
-			dir = path.Dir(file)
-		}
+		dir := pkgDir(file)
 		was, ok := decls(repo, before, dir)[name]
 		if !ok {
 			continue // not declared at the head: nothing to keep
@@ -47,6 +44,15 @@ func regression(repo, before, after string, pointsAt []string) (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+// pkgDir is the package directory of a points_at path: the file's
+// directory, or the path itself.
+func pkgDir(p string) string {
+	if strings.HasSuffix(p, ".go") {
+		return path.Dir(p)
+	}
+	return p
 }
 
 // gone says whether p, a file or a directory at before, is gone at after:
@@ -172,7 +178,10 @@ func decls(repo, rev, dir string) map[string]decl {
 				if s, ok := recv.(*ast.StarExpr); ok {
 					recv = s.X
 				}
-				if ix, ok := recv.(*ast.IndexExpr); ok {
+				switch ix := recv.(type) {
+				case *ast.IndexExpr:
+					recv = ix.X
+				case *ast.IndexListExpr:
 					recv = ix.X
 				}
 				if id, ok := recv.(*ast.Ident); ok {
