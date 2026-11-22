@@ -9,3 +9,4 @@ Gotchas: none.
 ## Not checked
 
 - Nit: origin/main could not be fetched in this session (no forge credentials), so the merge was against the last fetched tip; the runner's `gate` merges the current one.
+- Gotchas: a done item's criteria must be named in a literal `t.Run("T-073 AC-n ...")` line (tools/process conformance); a loop over `t.Run(c.name, ...)` fails the gate. The test was restructured into two literal `t.Run`s after the first gate failed; no behaviour change.

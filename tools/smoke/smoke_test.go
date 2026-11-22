@@ -81,44 +81,37 @@ func runSmoke(t *testing.T, env []string) (string, error) {
 
 func TestSmokeIgnoresGitConfigEnvironment(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name string
-		vars func(refuse string) []string
-	}{
-		{
-			// The pushurl is the last of two pairs, so the smoke must
-			// unset every n below GIT_CONFIG_COUNT, not only the first.
-			name: "T-073 AC-1: with GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n giving remote.origin.pushurl a path that refuses pushes, make smoke still pushes to its temporary origin and passes",
-			vars: func(refuse string) []string {
-				return []string{
-					"GIT_CONFIG_COUNT=2",
-					"GIT_CONFIG_KEY_0=core.askPass", "GIT_CONFIG_VALUE_0=false",
-					"GIT_CONFIG_KEY_1=remote.origin.pushurl", "GIT_CONFIG_VALUE_1=" + refuse,
-				}
-			},
-		},
-		{
-			name: "T-073 AC-2: with GIT_CONFIG_PARAMETERS giving remote.origin.pushurl a path that refuses pushes, make smoke still pushes to its temporary origin and passes",
-			vars: func(refuse string) []string {
-				return []string{"GIT_CONFIG_PARAMETERS='remote.origin.pushurl'='" + refuse + "'"}
-			},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			refuse := refusing(t)
-			env := append(os.Environ(), c.vars(refuse)...)
-			refusedHere(t, env)
-			out, err := runSmoke(t, env)
-			if err != nil {
-				t.Fatalf("make smoke failed under the variables: %v\n%s", err, out)
-			}
-			if !strings.Contains(out, "smoke: pass") {
-				t.Fatalf("make smoke exited 0 without saying it passed:\n%s", out)
-			}
-			if r := refs(t, refuse); r != "" {
-				t.Fatalf("the refusing repository received refs:\n%s", r)
+	// The pushurl is the last of two pairs, so the smoke must unset every n
+	// below GIT_CONFIG_COUNT, not only the first.
+	t.Run("T-073 AC-1: with GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n giving remote.origin.pushurl a path that refuses pushes, make smoke still pushes to its temporary origin and passes", func(t *testing.T) {
+		smokeIgnores(t, func(refuse string) []string {
+			return []string{
+				"GIT_CONFIG_COUNT=2",
+				"GIT_CONFIG_KEY_0=core.askPass", "GIT_CONFIG_VALUE_0=false",
+				"GIT_CONFIG_KEY_1=remote.origin.pushurl", "GIT_CONFIG_VALUE_1=" + refuse,
 			}
 		})
+	})
+	t.Run("T-073 AC-2: with GIT_CONFIG_PARAMETERS giving remote.origin.pushurl a path that refuses pushes, make smoke still pushes to its temporary origin and passes", func(t *testing.T) {
+		smokeIgnores(t, func(refuse string) []string {
+			return []string{"GIT_CONFIG_PARAMETERS='remote.origin.pushurl'='" + refuse + "'"}
+		})
+	})
+}
+
+func smokeIgnores(t *testing.T, vars func(refuse string) []string) {
+	t.Helper()
+	refuse := refusing(t)
+	env := append(os.Environ(), vars(refuse)...)
+	refusedHere(t, env)
+	out, err := runSmoke(t, env)
+	if err != nil {
+		t.Fatalf("make smoke failed under the variables: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "smoke: pass") {
+		t.Fatalf("make smoke exited 0 without saying it passed:\n%s", out)
+	}
+	if r := refs(t, refuse); r != "" {
+		t.Fatalf("the refusing repository received refs:\n%s", r)
 	}
 }
