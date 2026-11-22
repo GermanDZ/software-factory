@@ -355,6 +355,7 @@ func TestBenchmarksAreWellFormed(t *testing.T) {
 		write("norun/brief.md", 0o644)
 		write("README.md", 0o644)
 		write(".hidden/x", 0o644)
+		write(judgeEvalDir+"/reports/x.json", 0o644)
 		got := benchmarkProblems(dir)
 		if len(got) != 3 {
 			t.Fatalf("problems %v, want one each for nobrief, notexec and norun", got)
@@ -367,8 +368,13 @@ func TestBenchmarksAreWellFormed(t *testing.T) {
 	})
 }
 
-// benchmarkProblems checks each direct subdirectory of dir, files and
-// dot-directories aside, for brief.md and an executable holdout/run.
+// judgeEvalDir holds the judge-eval reports of tagged releases and is no
+// benchmark (D-129).
+const judgeEvalDir = "judge-eval"
+
+// benchmarkProblems checks each direct subdirectory of dir, files,
+// dot-directories and judgeEvalDir aside, for brief.md and an executable
+// holdout/run.
 func benchmarkProblems(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -376,7 +382,7 @@ func benchmarkProblems(dir string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == judgeEvalDir {
 			continue
 		}
 		d := filepath.Join(dir, e.Name())

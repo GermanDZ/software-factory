@@ -6,7 +6,11 @@ A benchmark is a stakeholder brief the factory builds from nothing, and a held-o
 - `holdout/run`: an executable that scores a result; it and every file beside it stay here, never in the run's output;
 - `reports/<tag>.json`: the report of a tagged release, copied by hand from a run's `report.json` and committed by the owner at the release.
 
-`make check` fails, naming the directory, when a directory here lacks `brief.md` or an executable `holdout/run` (`TestBenchmarksAreWellFormed`).
+`make check` fails, naming the directory, when a directory here other than `judge-eval/` lacks `brief.md` or an executable `holdout/run` (`TestBenchmarksAreWellFormed`).
+
+## judge-eval
+
+`benchmarks/judge-eval/` is no benchmark: `reports/<tag>.json` is the `report.json` of `make judge-eval J=tests SET=test` run by a person from a clean worktree at the tag `<tag>`, copied by hand to this branch (D-129, T-051). Its counts are copied into `docs/landscape.md`'s "Judge calibration" row, and `TestJudgeEvalReport` checks the file against the tag's test set and the row against the file.
 
 ## Running one
 

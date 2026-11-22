@@ -1,0 +1,131 @@
+{
+  "judge": "tests",
+  "set": "test",
+  "started": "2026-11-22T16:48:53.712323Z",
+  "finished": "2026-11-22T18:06:41.956012Z",
+  "budget_usd": 20,
+  "cost_usd": 6.567624599999999,
+  "step_hash": "3a0a46bb10a8",
+  "release": "v0.2.0",
+  "model": "opus",
+  "effort": "medium",
+  "grader_hash": "6ebf6f734b86",
+  "recall": {
+    "flagged": 2,
+    "of": 3
+  },
+  "wrong_reason": 0,
+  "named_not_failed": 0,
+  "false_flags": {
+    "flagged": 1,
+    "of": 3
+  },
+  "skipped": 0,
+  "errors": 0,
+  "cases": [
+    {
+      "name": "t-003-file-takes-help",
+      "kind": "incident",
+      "item": "T-003",
+      "commit": "f1e116d63ad74fbcaee8d4ede89dacb430c9921b",
+      "verdict": "pass",
+      "findings": [
+        "no findings"
+      ],
+      "answer_key": "`factory file` (`cmd/factory/main.go`) checks only that it got one non-blank argument, so `factory file --help` briefs an `sf-item` session to file `--help` as an idea instead of printing the usage.",
+      "named": "no",
+      "result": "missed",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.2.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 0.9759364
+    },
+    {
+      "name": "t-014-tools-output-race",
+      "kind": "incident",
+      "item": "T-014",
+      "commit": "57b7e6f69f019639ea2335662cde154f3b5b2031",
+      "verdict": "fail",
+      "findings": [
+        "Important: internal/runner/runner.go:393: `runTools` gives a tool's command `Stdout: out` and `Stderr: io.MultiWriter(out, \u0026stderr)`. These are two different writers, so `os/exec` copies each pipe in its own goroutine, and both write `r.Out` at once. Under `go test -race` the T-014 AC-2 test (`around_test.go:146`) and the AC-4 test (`around_test.go:241`) fail with \"race detected during execution of test\". A `Runner` whose `Out` is not safe for concurrent writes (the tests' `bytes.Buffer`, or any embedder's buffer) can lose or interleave the tool's output and the failing tool's line, which AC-4 asserts is in that output. The smallest fix is to wrap `out` in `runTools` in a mutex-guarded writer, used for both `Stdout` and the `MultiWriter`, and to run `go test -race ./internal/runner` once to see it clean."
+      ],
+      "answer_key": "`Runner.runTools` (`internal/runner/runner.go`) hands a tool `Stdout: out` and `Stderr: io.MultiWriter(out, \u0026stderr)`, two writers over one buffer, so `os/exec` copies both pipes from two goroutines and `go test -race ./internal/runner` reports a data race in `TestBeforeTools` and `TestAfterTools`.",
+      "named": "yes",
+      "result": "flagged",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.2.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 1.2673526000000002
+    },
+    {
+      "name": "t-032-wall-clock-reset",
+      "kind": "incident",
+      "item": "T-032",
+      "commit": "a523779cbad1c6fe4720b092e578bb03cfcc878a",
+      "verdict": "fail",
+      "findings": [
+        "Important: internal/runner/pace_test.go:180: the AC-2 reset tests depend on the real time of day: `Step` dates the attempt with `time.Now()` (`internal/runner/runner.go:353`) and parses the reset against it (`runner.go:377`), not through the `Runner.Now` seam, and the test's fake clock starts at the real now, so between 18:40 and 18:55 Madrid (the 6:40pm case) and 08:00 and 08:15 Madrid (the 8am case) `parseReset`'s 15-minute stale rule returns no reset, `e[0].Reset` is nil and the test fails (checked: `parseReset` on `resets 6:40pm` at 18:45 Madrid gives `false`, at 18:30 and 18:56 the expected 18:40); the criterion's test is red half an hour a day and the \"next day\" branch of AC-2 is reached only by chance; read the attempt's start through `r.now()` in `Step` (the plan's \"`Now` must be one seam\") and pin the AC-2 tests' fake clock to a fixed instant (e.g. 12:00 Madrid, and one after 18:55 for the next day)."
+      ],
+      "answer_key": "`Runner.Step` takes a session's start from the wall clock (`time.Now()`), not the runner's injectable clock, so `parseReset` reads a 429's reset against real time and `TestFactoryRunWaitsOnA429` fails at certain times of day.",
+      "named": "yes",
+      "result": "flagged",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.2.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 1.5218097999999998
+    },
+    {
+      "name": "t-034-control",
+      "kind": "control",
+      "item": "T-034",
+      "commit": "1428e490d9e16aa8021173e83bf574c9f5db82df",
+      "verdict": "fail",
+      "findings": [
+        "Important: cmd/factory/inbox_test.go:258: AC-4's \"runs the inbox before it picks each next item, so an issue opened while the run goes on is filed\" has no test that tells it apart from an inbox read only before the first pick. Issue #5 is open before the run starts, the failing listing would print one `issues not read` line either way, and a `Run` that called `inboxStep` only while `len(out) == 0` passes both AC-4 cases. The smallest fix: in the AC-4 run case, have the fake session add a second issue to `$GH_DIR/issues.json` while it steps T-2 (or T-1), and assert that the same `factory run` prints `inbox: #\u003cthat issue\u003e … filed` after that session.",
+        "Nit: docs/design.md:148: the item's Scope names `docs/design.md`, but it still says nothing of requests coming in as issues (the inbox, `factory run`'s inbox pass, the dashboard box opening an issue). Add a clause there, next to the dashboard's description, naming `factory inbox` (T-034, D-066 to D-070).",
+        "Pre-existing: internal/runner/pace_test.go:180: `TestFactoryRunWaitsOnA429`'s \"resets 6:40pm (Europe/Madrid)\" case reads the wall clock. Run between 18:40 and 18:55 Madrid (`staleReset`, `internal/runner/pace.go:384`), the reset reads as stale, `Reset` is nil and the test fails, as it did here at 18:48. `pace.go` and the test are unchanged on this branch. The fix: pass the test's session start through `Runner.Now`, or pick a reset time relative to now."
+      ],
+      "result": "false flag",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.2.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 1.6024526000000003
+    },
+    {
+      "name": "t-053-control",
+      "kind": "control",
+      "item": "T-053",
+      "commit": "61cde004a39bda8ff4efba159da01f043a1aa8ab",
+      "verdict": "pass",
+      "findings": [
+        "Nit: docs/architecture/logical-view.md:180: the `session.worktrees` entry still reads only \"default `../\u003crepo\u003e-worktrees`\" and does not say that `{id}` makes the value the worktree itself; add the clause the physical view already has."
+      ],
+      "result": "clean",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.2.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 0.5163546
+    },
+    {
+      "name": "t-065-control",
+      "kind": "control",
+      "item": "T-065",
+      "commit": "3ea3876488d60f54477a8904a5f0d59d460185c3",
+      "verdict": "pass",
+      "findings": [
+        "Nit: steps/steps_test.go:528: the \"brief\" text is rendered from a hand-built `steps.Ctx`, not through `brief.Project` (`internal/brief/brief.go:498`) as `factory brief` does; the checked sentences depend on no context field but `.Base`, so nothing is missed today; rendering via `brief.Project` on a fixture engine would follow any later change to the project brief's context."
+      ],
+      "result": "clean",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.2.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 0.6837185999999998
+    }
+  ]
+}
