@@ -1,38 +1,33 @@
 go vet ./...
 go test -count=1 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	13.210s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	70.696s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	90.655s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	13.244s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	70.753s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	89.697s
 ?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
 ?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
-ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	79.670s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	89.283s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	87.518s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	80.169s
-ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.122s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.120s
-ok  	github.com/GermanDZ/software-factory/internal/brief	6.505s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	89.206s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	75.038s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	89.791s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	84.755s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	72.854s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.245s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.221s
+ok  	github.com/GermanDZ/software-factory/internal/brief	9.865s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	85.451s
 ?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/gitcat	3.216s
-ok  	github.com/GermanDZ/software-factory/internal/gitfixture	3.411s
-ok  	github.com/GermanDZ/software-factory/internal/items	2.959s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.124s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	3.467s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	3.787s
+ok  	github.com/GermanDZ/software-factory/internal/items	3.014s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.278s
 ?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/runner	129.522s
-ok  	github.com/GermanDZ/software-factory/internal/state	36.953s
-ok  	github.com/GermanDZ/software-factory/internal/testgit	2.007s
-ok  	github.com/GermanDZ/software-factory/internal/tools	1.108s
-ok  	github.com/GermanDZ/software-factory/steps	0.923s
-ok  	github.com/GermanDZ/software-factory/tools/bench	46.405s
+ok  	github.com/GermanDZ/software-factory/internal/runner	126.717s
+ok  	github.com/GermanDZ/software-factory/internal/state	36.453s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	1.593s
+ok  	github.com/GermanDZ/software-factory/internal/tools	0.888s
+ok  	github.com/GermanDZ/software-factory/steps	0.889s
+ok  	github.com/GermanDZ/software-factory/tools/bench	47.609s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	37.000s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	37.143s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
---- FAIL: TestDoneItemsCriteriaAreNamedByTests (0.15s)
-    conformance_test.go:74: T-073 is done but no test declaration names "T-073 AC-1"
-    conformance_test.go:74: T-073 is done but no test declaration names "T-073 AC-2"
-FAIL
-FAIL	github.com/GermanDZ/software-factory/tools/process	43.783s
-ok  	github.com/GermanDZ/software-factory/tools/smoke	7.615s
-FAIL
-make: *** [test] Error 1
+ok  	github.com/GermanDZ/software-factory/tools/process	42.881s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	8.385s
+go build -o bin/factory ./cmd/factory
