@@ -89,7 +89,8 @@ func (e *Engine) stopped(s *State, ref, id string) bool {
 // and of the item's owner verdict, on ref's first-parent line since the
 // base, oldest first (T-076, D-138). A stop is a spec-mismatch version whose
 // sha was current at its own commit; a version at the last stop's item sha
-// is a rerun that replaces its findings; a merge commit's version, a deleted
+// is a rerun that replaces its findings; a merge commit's version (of either
+// file), a deleted
 // file, another kind, a bad or stale sha, or one that does not parse is
 // skipped. A stop repeats the last when the item's acceptance list at its
 // commit is the last stop's, each line trimmed, in order; any other list, or
@@ -107,8 +108,8 @@ func (e *Engine) stopRounds(ref, id string) (rs []Round, person *Verdict, err er
 	}
 	var last []string // the acceptance list at the last stop; nil when it did not parse
 	for _, c := range vs {
-		if c.deleted {
-			continue
+		if c.deleted || c.merge {
+			continue // a build commits its stop and the owner judge its verdict; a merge only brings one in
 		}
 		if c.path == opath {
 			if c.unparsed {
@@ -124,9 +125,6 @@ func (e *Engine) stopRounds(ref, id string) (rs []Round, person *Verdict, err er
 				}
 			}
 			continue
-		}
-		if c.merge {
-			continue // a build commits its stop; a merge only brings one in
 		}
 		var st Stop
 		body, ferr := items.Frontmatter(c.raw, &st)

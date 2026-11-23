@@ -190,7 +190,9 @@ the person edits the item file, which makes the stop stale.
    misread them: write the call the build follows (what the criterion
    means, which code it uses) under the plan's `## For the build session`,
    as a draft decision the build writes, and a line in the item's Notes
-   naming it. The item reads what it read before the stops, next `sf-build`.
+   naming it; an item with no plan (a kind that skips it) takes the call in
+   its Notes alone: don't create a plan for it. The item reads what it read
+   before the stops, next `sf-build`.
 2. **Rewrite the criteria**, when the findings stand: edit the `acceptance`
    lines they name so the criteria match the code, answering each finding
    in the item's Notes. The count starts again at the next stop, since the
@@ -218,8 +220,9 @@ last edit. The engine counts the stops again from your verdict's commit, so
 the build gets the full number of stops before the item comes back. Commit
 as `docs($0): owner judged` and push. Then `factory state $0`
 reads `planned`, `building`, `refuted`, `built`, `commented` or
-`conflicted` (next `sf-build`, or `sf-judge-tests` for `built`), `parked`,
-or `needs-person`; with no edit to the item file the stop is still current
+`conflicted` (next `sf-build`, or `sf-judge-tests` for `built`), `claimed`
+or `ready` (next `sf-judge-spec`, on an item with no plan or work, whose
+spec verdict your edit made stale), `parked`, or `needs-person`; with no edit to the item file the stop is still current
 and it reads `unready`, next `sf-revise-item`, its count restarted.
 
 ## A decision on an item's branch
