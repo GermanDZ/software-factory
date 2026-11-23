@@ -60,3 +60,74 @@ func rowKey(journey, persona, expectation string) string {
 	}
 	return journey + " " + persona + " " + expectation
 }
+
+// Finding is one finding of a study's report: its id, F-n by its whole
+// number, and whether a line in its block marks it declined (T-081).
+type Finding struct {
+	ID       string `json:"id"`
+	Declined bool   `json:"declined"`
+}
+
+// findingHeadRe is a finding's heading text once trimmed: F-n, then the
+// end, a colon or a space.
+var findingHeadRe = regexp.MustCompile(`^F-(\d+)(?:$|[:\s])`)
+
+// Findings are the report's findings in their order: each "### F-n"
+// heading inside "## Findings", up to the next heading of level one or
+// two, outside code fences, so a quoted template is no finding. A
+// finding is declined when a line in its block, trimmed of spaces, a list
+// mark and emphasis, starts "declined:". A second heading of the same
+// number joins the first. It reads headings and that one prefix only,
+// never the finding's text or the reason (D-001, T-081).
+func Findings(report []byte) []Finding {
+	var out []Finding
+	at := map[string]int{}
+	in, fenced, cur := false, false, -1
+	for _, line := range strings.Split(string(report), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if strings.HasPrefix(t, "# ") || strings.HasPrefix(t, "## ") || t == "#" || t == "##" {
+			in = strings.TrimSpace(strings.TrimLeft(t, "#")) == "Findings"
+			cur = -1
+			continue
+		}
+		if !in {
+			continue
+		}
+		if strings.HasPrefix(t, "### ") {
+			cur = -1
+			head := strings.Trim(strings.NewReplacer("`", "", "*", "").Replace(t[4:]), "_ ")
+			m := findingHeadRe.FindStringSubmatch(head)
+			if m == nil {
+				continue
+			}
+			n, err := strconv.Atoi(m[1])
+			if err != nil {
+				continue
+			}
+			id := "F-" + strconv.Itoa(n)
+			i, ok := at[id]
+			if !ok {
+				i = len(out)
+				at[id] = i
+				out = append(out, Finding{ID: id})
+			}
+			cur = i
+			continue
+		}
+		if strings.HasPrefix(t, "#") {
+			cur = -1
+			continue
+		}
+		if cur >= 0 && strings.HasPrefix(strings.ToLower(strings.TrimLeft(t, "-*_>` ")), "declined:") {
+			out[cur].Declined = true
+		}
+	}
+	return out
+}
