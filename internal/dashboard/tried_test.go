@@ -75,6 +75,8 @@ cd ../filing
 printf -- '---\nid: BUG-1\ntitle: a rejected try\nstatus: pending\nkind: bug\npriority: high\nmilestone: M1\nacceptance: ["AC-1 works"]\n---\n\n## Why\n\n%s\n' "$prompt" > docs/work-items/BUG-1.md
 git add -A && git -c user.name=f -c user.email=f@example.com commit -qm "docs(BUG-1): file work item"
 git push -q -u origin docs/BUG-1-file
+cd - > /dev/null
+git worktree remove ../filing
 echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"result":"filed BUG-1"}'
 `
 

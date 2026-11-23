@@ -38,6 +38,8 @@ cd ../filing
 printf -- "---\nid: T-3\ntitle: a filed request\nstatus: pending\nkind: chore\npriority: low\nmilestone: M1\n${issue}acceptance: [\"AC-1 works\"]\n---\n" > docs/work-items/T-3.md
 git add -A && git -c user.name=f -c user.email=f@example.com commit -qm "docs(T-3): file work item"
 git push -q -u origin docs/T-3-file
+cd - > /dev/null
+git worktree remove ../filing
 echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"result":"filed T-3"}'
 `
 
