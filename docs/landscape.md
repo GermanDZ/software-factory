@@ -22,6 +22,7 @@ A human states intent as a spec. An agent plans it into small tasks, builds each
 - **Evidence from the running app**: Playwright screenshots, preview URLs (Microsoft); per-feature QA against the running app (Factory). A `smoke` command in the adapter, and screenshots in the ship evidence.
 - **Work the agents file**: follow-ups and tech debt found while building (InterCode). The `sf-item` step (T-003) is the start: a session files one `pending` item on a pushed `docs/<ID>-file` branch, with a free id, for the owner to order; a session calling it on its own while building is not done yet.
 - **Feedback from production** (Microsoft's SRE agent, InterCode's incident stage): out of scope until a project deploys.
+- **Feedback from the product before anyone deploys it** (2026-11-23, the owner's request, no outside source read): personas walk scripted journeys on a staged copy and an analyst files what differs from expectations written beforehand. D-140 makes it M4; T-077 to T-082 are the items. It is the second read's "Evidence from the running product" row taken past one change: Factory's validators run the product against a contract per mission, where a study runs it per release against what the definition promises.
 
 ## Second read, 2026-11-10: where the field moved, and where this factory stands
 
