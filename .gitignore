@@ -2,3 +2,6 @@
 /dist/
 .claude/settings.local.json
 /judgeeval
+# Backups sed -i leaves beside an edited file (BSD sed reads `-i -e` as the suffix `-e`; BUG-022)
+*-e
+*.bak
