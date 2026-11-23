@@ -836,7 +836,13 @@ func (e *Engine) Of(id string) (s State, err error) {
 	stop := e.stopped(&s, ref, id)
 	switch {
 	case stop:
-		s.State, routedNext = Unready, "sf-revise-item"
+		// The judge_rounds-th stop in a row on unchanged criteria goes to
+		// the owner judge, not to another revise (T-076, D-138).
+		if n, ok := e.stopRoute(&s, ref, id); ok {
+			s.State = n
+		} else {
+			s.State, routedNext = Unready, "sf-revise-item"
+		}
 		s.Missing = nil // the next step rewrites the criteria
 	case open && !work:
 		s.State = Filing
