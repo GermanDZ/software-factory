@@ -48,6 +48,9 @@ func TestSkillsInSync(t *testing.T) {
 	t.Run("T-026 AC-1: skills/sf-retro/SKILL.md is generated from steps/retro.md, and go test ./steps fails when they differ", func(t *testing.T) {
 		checkGenerated(t, "retro", "sf-retro")
 	})
+	t.Run("T-078 AC-1: skills/sf-study-design/SKILL.md is generated from steps/study-design.md, and go test ./steps fails when they differ", func(t *testing.T) {
+		checkGenerated(t, "study-design", "sf-study-design")
+	})
 }
 
 // checkGenerated checks that the project step <step> generates
