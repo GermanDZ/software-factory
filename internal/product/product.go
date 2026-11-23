@@ -75,6 +75,7 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 	if err != nil {
 		return Product{}, err
 	}
+	var failed []string // personas with a file that is faulty
 	for _, f := range persons {
 		var per Persona
 		if _, err := items.Frontmatter(f.body, &struct {
@@ -82,9 +83,15 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 			Name *string `yaml:"name"`
 		}{&per.ID, &per.Name}); err != nil {
 			fault(f.path, "frontmatter does not parse: %v", err)
+			failed = append(failed, f.name)
 			continue
 		}
 		per.Path = f.path
+		if per.ID != f.name {
+			fault(f.path, "id %q is not its file name, %q", per.ID, f.name)
+			failed = append(failed, f.name)
+			continue
+		}
 		p.Personas[per.ID] = per
 	}
 
@@ -103,12 +110,42 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 			j.Personas = []string{}
 		}
 		j.Expectations = []Expectation{}
-		for _, line := range jf.Expectations {
-			if m := ExpectationRe.FindStringSubmatch(line); m != nil {
-				j.Expectations = append(j.Expectations, Expectation{ID: "E-" + m[1], Kind: m[2], Text: m[3]})
+		bad := len(faults)
+		switch {
+		case j.ID != f.name:
+			fault(f.path, "id %q is not its file name, %q", j.ID, f.name)
+		case !journeyRe.MatchString(j.ID):
+			fault(f.path, "id %q is not J-<n>", j.ID)
+		}
+		if len(j.Personas) == 0 {
+			fault(f.path, "no persona: a journey names at least one")
+		}
+		for _, slug := range j.Personas {
+			if _, ok := p.Personas[slug]; !ok && !slices.Contains(failed, slug) {
+				fault(f.path, "persona %q has no file %s/personas/%s.md", slug, dir, slug)
 			}
 		}
-		p.Journeys = append(p.Journeys, j)
+		if len(jf.Expectations) == 0 {
+			fault(f.path, "no expectation: a journey has at least one E-n line")
+		}
+		seen := map[string]bool{}
+		for _, line := range jf.Expectations {
+			m := ExpectationRe.FindStringSubmatch(line)
+			if m == nil {
+				fault(f.path, "expectation %q does not start E-n [outcome] or E-n [experience]", line)
+				continue
+			}
+			// The whole id, so E-1 is never E-10.
+			id := "E-" + m[1]
+			if seen[id] {
+				fault(f.path, "expectation %s is repeated", id)
+			}
+			seen[id] = true
+			j.Expectations = append(j.Expectations, Expectation{ID: id, Kind: m[2], Text: m[3]})
+		}
+		if len(faults) == bad {
+			p.Journeys = append(p.Journeys, j)
+		}
 	}
 	slices.SortFunc(p.Journeys, func(a, b Journey) int {
 		if c := number(a.ID) - number(b.ID); c != 0 {
