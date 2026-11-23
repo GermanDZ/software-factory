@@ -70,8 +70,8 @@ func TestDoneOnItsBranchUnaskedOnTheBinary(t *testing.T) {
 				t.Errorf("T-1's row lacks %q:\n%s", want, row)
 			}
 		}
-		if f := strings.Fields(row); f[1] != "verified" {
-			t.Errorf("T-1's state is %q, want verified:\n%s", f[1], row)
+		if f := strings.Fields(row); len(f) < 3 || f[1] != "verified" {
+			t.Errorf("T-1 does not read verified:\n%s", row)
 		}
 		if log := shipRead(t, logFile); !strings.Contains(log, "pr list") {
 			t.Errorf("the forge was not asked for the branch's pull request:\n%s", log)
@@ -82,8 +82,8 @@ func TestDoneOnItsBranchUnaskedOnTheBinary(t *testing.T) {
 		w, _, _ := doneOnBranch(t)
 		for _, args := range [][]string{{"--offline", "status"}, {"--offline", "status", "--all"}} {
 			row := statusRow(t, w, nil, args...)
-			if f := strings.Fields(row); f[1] != "verified" || f[2] != "sf-ship" {
-				t.Errorf("factory %v: T-1 reads %q, next %q, want verified, next sf-ship:\n%s", args, f[1], f[2], row)
+			if f := strings.Fields(row); len(f) < 3 || f[1] != "verified" || f[2] != "sf-ship" {
+				t.Errorf("factory %v: T-1 does not read verified, next sf-ship:\n%s", args, row)
 			}
 			for _, want := range []string{"verified", "sf-ship", "done on its branch, not yet in origin/main", "the forge was not asked about its pull request"} {
 				if !strings.Contains(row, want) {
