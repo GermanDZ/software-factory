@@ -94,7 +94,7 @@ func (p *proc) absolute(path string) (string, error) {
 
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design"}
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk"}
 
 func (p *proc) run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -275,6 +275,23 @@ func (p *proc) run(args []string) error {
 		for _, path := range paths {
 			fmt.Fprintln(p.stdout, path)
 		}
+		return nil
+	case "walk":
+		if len(rest) != 3 || strings.TrimSpace(rest[1]) == "" || strings.TrimSpace(rest[2]) == "" {
+			return errors.New(Usages["walk"])
+		}
+		// Before the plugin, as study-design: with no product: no session.
+		if a.Product == nil {
+			return runner.ErrNoProduct
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		res, err := r.Walk(rest[1], rest[2])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(p.stdout, "%s\n%s\n", res.Record, res.Data)
 		return nil
 	case "step":
 		sf := flag.NewFlagSet("step", flag.ContinueOnError)
@@ -498,7 +515,7 @@ func (p *proc) run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
-	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
+	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID>",
 	"next":         "usage: factory next",
@@ -513,6 +530,7 @@ var Usages = map[string]string{
 	"tools":        "usage: factory tools [--json]",
 	"journeys":     "usage: factory journeys [--json]",
 	"study-design": "usage: factory study-design",
+	"walk":         "usage: factory walk <journey> <persona>",
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"inbox":        "usage: factory inbox [--max N]",
 }
