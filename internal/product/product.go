@@ -202,15 +202,16 @@ type file struct {
 	body       []byte
 }
 
-// files are the .md blobs of ref:dir not starting with _; none when the
-// directory is missing.
-func files(cat *gitcat.Reader, ref, dir string) ([]file, error) {
-	entries, ok, err := cat.Tree(ref + ":" + dir)
+// entries are the entries of ref:dir that Load reads: regular .md files
+// not starting with _, directly under dir; none when the directory is
+// missing.
+func entries(cat *gitcat.Reader, ref, dir string) ([]gitcat.Entry, error) {
+	all, ok, err := cat.Tree(ref + ":" + dir)
 	if err != nil || !ok {
 		return nil, err
 	}
-	var out []file
-	for _, en := range entries {
+	var out []gitcat.Entry
+	for _, en := range all {
 		// Regular files only: no subdirectory, symlink or submodule.
 		if en.Mode != "100644" && en.Mode != "100755" {
 			continue
@@ -218,6 +219,37 @@ func files(cat *gitcat.Reader, ref, dir string) ([]file, error) {
 		if !strings.HasSuffix(en.Name, ".md") || strings.HasPrefix(en.Name, "_") {
 			continue
 		}
+		out = append(out, en)
+	}
+	return out, nil
+}
+
+// Files maps each persona and journey file Load would read at ref to its
+// blob id: what a study design's session left is told by these (T-078).
+// A missing ref or directory holds none.
+func Files(cat *gitcat.Reader, ref, dir string) (map[string]string, error) {
+	dir = strings.Trim(dir, "/")
+	got := map[string]string{}
+	for _, sub := range []string{dir + "/personas", dir + "/journeys"} {
+		es, err := entries(cat, ref, sub)
+		if err != nil {
+			return nil, err
+		}
+		for _, en := range es {
+			got[sub+"/"+en.Name] = en.SHA
+		}
+	}
+	return got, nil
+}
+
+// files are the blobs entries names, with their paths.
+func files(cat *gitcat.Reader, ref, dir string) ([]file, error) {
+	es, err := entries(cat, ref, dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []file
+	for _, en := range es {
 		p := dir + "/" + en.Name
 		obj, ok, err := cat.Read(en.SHA)
 		if err != nil {
