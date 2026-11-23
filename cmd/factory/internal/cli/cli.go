@@ -783,6 +783,12 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 	if err != nil {
 		return err
 	}
+	// A study report that cannot be read is a note, as a forge that fails
+	// is: the rest is still worth printing.
+	studies, strays, err := outcome.Studies(e, rows)
+	if err != nil {
+		fmt.Fprintf(p.stderr, "factory: study reports not read: %v\n", err)
+	}
 	if asJSON {
 		enc := json.NewEncoder(p.stdout)
 		enc.SetIndent("", "  ")
@@ -793,9 +799,11 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 			Merges         []outcome.Merge         `json:"merges"`
 			VerifiedTotals []outcome.VerifiedTotal `json:"verified_totals"`
 			Observed       []outcome.Observed      `json:"observed"`
-		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges), outcome.ObservedRows(e, rows)})
+			Studies        []outcome.Study         `json:"studies,omitempty"`
+			StrayFindings  []outcome.Stray         `json:"stray_findings,omitempty"`
+		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges), outcome.ObservedRows(e, rows), studies, strays})
 	}
-	return p.outcomesReport(p.stdout, rows, merges, outcome.ObservedRows(e, rows))
+	return p.outcomesReport(p.stdout, rows, merges, outcome.ObservedRows(e, rows), studies, strays)
 }
 
 // outcomeRows reads every done item's outcome, with the forge's merged pull
@@ -814,7 +822,7 @@ func (p *proc) outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer)
 
 // outcomesReport prints the outcomes table and its totals to out, as
 // factory log --outcomes does.
-func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge, observed []outcome.Observed) error {
+func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge, observed []outcome.Observed, studies []outcome.Study, strays []outcome.Stray) error {
 	totals := outcome.Sum(rows)
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
@@ -881,6 +889,28 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 	}
 	for _, o := range observed {
 		fmt.Fprintf(out, "observed %s: failed %d (%d reworked), passed %d (%d reworked)\n", o.Judge, o.Failed, o.FailedReworked, o.Passed, o.PassedReworked)
+	}
+	return studiesReport(out, studies, strays)
+}
+
+// studiesReport prints, for each study report on the base, what became of
+// its findings, then each item whose finding counts for no study (T-081);
+// nothing at all with no report, so the output is what it was.
+func studiesReport(out io.Writer, studies []outcome.Study, strays []outcome.Stray) error {
+	if len(studies) == 0 {
+		return nil
+	}
+	fmt.Fprintln(out)
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "STUDY\tFINDINGS\tTAKEN\tDECLINED\tNEITHER\tITEMS\tDONE\tPARKED\tREWORKED")
+	for _, s := range studies {
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", s.Date, s.Findings, s.Taken, s.Declined, s.Neither, s.Items, s.Done, s.Parked, s.Reworked)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, s := range strays {
+		fmt.Fprintf(out, "finding %s: %s %s\n", s.Finding, s.Item, s.Reason)
 	}
 	return nil
 }
@@ -1046,7 +1076,11 @@ func (p *proc) retroReports(r *runner.Runner, e *state.Engine, forge outcome.For
 	if err != nil {
 		return rep, err
 	}
-	if err := p.outcomesReport(&ob, outs, merges, outcome.ObservedRows(e, outs)); err != nil {
+	studies, strays, err := outcome.Studies(e, outs)
+	if err != nil {
+		fmt.Fprintf(&ob, "factory: study reports not read: %v\n", err)
+	}
+	if err := p.outcomesReport(&ob, outs, merges, outcome.ObservedRows(e, outs), studies, strays); err != nil {
 		return rep, err
 	}
 	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil

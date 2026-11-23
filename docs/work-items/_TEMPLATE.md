@@ -16,7 +16,8 @@ acceptance:
      kind: feature | bug | chore     priority: critical | high | medium | low
      Every AC-n of a done item must be named t.Run("<ID> AC-n ...") in the
      test that proves it (docs/process.md §2). A chore may have no criteria.
-     issue: <N> (optional): the GitHub issue the item was filed from. -->
+     issue: <N> (optional): the GitHub issue the item was filed from.
+     finding: <date>/F-n (optional): the study finding it was filed from. -->
 
 # T-000: title
 

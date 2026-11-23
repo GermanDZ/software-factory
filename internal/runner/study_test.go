@@ -163,6 +163,18 @@ const studyReport = "docs/product/studies/" + walkDay + "/report.md"
 
 func TestStudy(t *testing.T) {
 	t.Parallel()
+	t.Run("T-081 AC-1: the analyst's prompt tells it to end each finding's filing sentence with (finding <date>/F-n) and to file that sentence as written", func(t *testing.T) {
+		f := studyRepo(t, "")
+		if _, err := f.r.Study(context.Background(), StudyOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		prompt := f.file(t, "study-prompt-1.md")
+		for _, s := range []string{"ending `(finding <date>/F-n)`", "(finding <date>/F-1)", "`(finding <date>/F-n)` included", "`declined: <reason>`"} {
+			if !strings.Contains(prompt, s) {
+				t.Errorf("the analyst's prompt lacks %q:\n%s", s, prompt)
+			}
+		}
+	})
 	t.Run("T-080 AC-2: factory study runs one walk for each journey, persona and repeat factory journeys lists, then one analyst session whose prompt names every journey with its expectations, every record and data file the walks committed, the walks that left none, and the last study's report on the base (or says there is none)", func(t *testing.T) {
 		f := studyRepo(t, "", "STUDY_NORECORD=J-01.reviewer")
 		if _, err := f.r.Study(context.Background(), StudyOptions{}); err != nil {

@@ -60,3 +60,86 @@ func rowKey(journey, persona, expectation string) string {
 	}
 	return journey + " " + persona + " " + expectation
 }
+
+// Finding is one finding of a study's report: its id, F-n by its whole
+// number, and whether a line in its block marks it declined (T-081).
+type Finding struct {
+	ID       string `json:"id"`
+	Declined bool   `json:"declined"`
+}
+
+// findingHeadRe is a finding's heading text once trimmed: F-n, then the
+// end, a colon or a space.
+var findingHeadRe = regexp.MustCompile(`^F-(\d+)(?:$|[:\s])`)
+
+// headingRe is a Markdown heading: at most three spaces, one to six #, then
+// a space or the end; its level and its text.
+var headingRe = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$`)
+
+// listMarkRe is a list mark or quote at a line's start: -, *, +, >, or 1.
+var listMarkRe = regexp.MustCompile(`^(?:[-*+>]|\d+[.)])\s+`)
+
+// unmark drops code marks and emphasis, and a heading's closing #s.
+func unmark(s string) string {
+	s = strings.NewReplacer("`", "", "*", "").Replace(s)
+	s = strings.TrimRight(strings.TrimSpace(s), "#")
+	return strings.Trim(s, "_ \t")
+}
+
+// Findings are the report's findings in their order: each "### F-n"
+// heading inside the "## Findings" section (its text starting with the
+// word Findings), up to the next heading of level one or two, outside code
+// fences and indented blocks, so a quoted template is no finding. A
+// finding is declined when a line in its block, trimmed of a list mark and
+// emphasis, starts "declined:" in any case. A second heading of the same
+// number joins the first. It reads headings and that one prefix only,
+// never the finding's text or the reason (D-001, T-081).
+func Findings(report []byte) []Finding {
+	var out []Finding
+	at := map[string]int{}
+	in, fenced, cur := false, false, -1
+	for _, line := range strings.Split(strings.ReplaceAll(string(report), "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		if h := headingRe.FindStringSubmatch(line); h != nil {
+			level, text := len(h[1]), unmark(h[2])
+			switch {
+			case level <= 2:
+				in = text == "Findings" || strings.HasPrefix(text, "Findings ")
+				cur = -1
+			case level == 3 && in:
+				cur = -1
+				m := findingHeadRe.FindStringSubmatch(text)
+				if m == nil {
+					continue
+				}
+				n, err := strconv.Atoi(m[1])
+				if err != nil {
+					continue
+				}
+				id := "F-" + strconv.Itoa(n)
+				i, ok := at[id]
+				if !ok {
+					i = len(out)
+					at[id] = i
+					out = append(out, Finding{ID: id})
+				}
+				cur = i
+			}
+			continue
+		}
+		if !in || cur < 0 {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(unmark(listMarkRe.ReplaceAllString(t, ""))), "declined:") {
+			out[cur].Declined = true
+		}
+	}
+	return out
+}

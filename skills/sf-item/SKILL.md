@@ -53,7 +53,10 @@ don't write code. The item is the whole job.
    `AC-n [tried] <how to try it>` (D-085): no test names it, and it waits in
    the person's queue after the merge. When the input is a GitHub issue, write
    `issue: <N>`, its number, in the frontmatter, so the inbox reads it as
-   filed and the ship closes it. Why says what is missing today, who notices
+   filed and the ship closes it. When the input ends `(finding <date>/F-n)`,
+   a study's finding, write `finding: <date>/F-n` in the frontmatter, the
+   study finding it was filed from, and leave the parenthesis out of the
+   title, so `factory log --outcomes` counts the finding as taken. Why says what is missing today, who notices
    and the evidence; Scope says what changes and what does not.
 
    Each criterion is met on the item's own branch: the tests judge and the
@@ -103,4 +106,4 @@ don't write code. The item is the whole job.
 - The filing branch holds the item's file and nothing else, pushed, from a worktree outside the checkout and the item's own worktree.
 - An `Owner question:` is one of D-005 §3's cases and carries a recommendation; every other question or call a later session would reopen is a draft decision "(agent's choice)" in Notes with its reasons, written for the build when `skip_plan_kinds` lists the kind.
 - A claim about how the code, the engine or the adapter behaves cites `file:line`.
-- An item filed from a GitHub issue names it (`issue: <N>`); an issue an item already covers files nothing and the report ends with `covered: <ID>`.
+- An item filed from a GitHub issue names it (`issue: <N>`), and one filed from a sentence ending `(finding <date>/F-n)` names that finding (`finding: <date>/F-n`), its title without the parenthesis; an issue an item already covers files nothing and the report ends with `covered: <ID>`.

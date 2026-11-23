@@ -37,7 +37,15 @@ type Item struct {
 	// Issue is the forge issue the item was filed from, 0 for none: the
 	// inbox reads it to file an issue once, and pr closes it (T-034).
 	Issue int `yaml:"issue,omitempty"`
+	// Finding is the study finding the item was filed from, "<date>/F-n",
+	// empty for none (T-081). Like Issue it is read, never routed on; only
+	// its form is checked, by Parse.
+	Finding string `yaml:"finding,omitempty"`
 }
+
+// FindingRe is the form of an item's finding: a study's date and a
+// finding's F-n under it (T-081).
+var FindingRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})/F-(\d+)$`)
 
 // ACRe finds a criterion's AC-n id at the start of its acceptance line.
 var ACRe = regexp.MustCompile(`^\s*(AC-\d+)\b`)
@@ -179,8 +187,13 @@ func LoadCat(cat *gitcat.Reader, ref, dir string) (map[string]Item, Broken, erro
 // Parse reads an item's frontmatter.
 func Parse(b []byte) (Item, error) {
 	var it Item
-	_, err := Frontmatter(b, &it)
-	return it, err
+	if _, err := Frontmatter(b, &it); err != nil {
+		return it, err
+	}
+	if it.Finding != "" && !FindingRe.MatchString(it.Finding) {
+		return it, fmt.Errorf("finding %q is not of the form <date>/F-n, as 2026-12-01/F-3", it.Finding)
+	}
+	return it, nil
 }
 
 // Frontmatter decodes the YAML between a file's opening "---" and the next

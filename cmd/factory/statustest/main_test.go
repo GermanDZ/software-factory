@@ -253,3 +253,53 @@ func TestTheAdapterIsReadFromItsBase(t *testing.T) {
 		}
 	})
 }
+
+// withFinding is item(id, status) with a finding: line in its frontmatter.
+func withFinding(id, status, finding string) string {
+	return strings.Replace(item(id, status), "milestone: M1\n", "milestone: M1\nfinding: "+finding+"\n", 1)
+}
+
+func TestFindingField(t *testing.T) {
+	t.Parallel()
+	dir := clone(t, map[string]string{
+		"docs/work-items/T-1.md": withFinding("T-1", "pending", "soon"),
+		"docs/work-items/T-2.md": item("T-2", "pending"),
+		"docs/work-items/T-3.md": withFinding("T-3", "pending", "2026-12-01/F-3"),
+		"docs/work-items/T-4.md": item("T-4", "done"),
+	})
+
+	t.Run("T-081 AC-2: an item whose finding is not of the form <date>/F-n reads unready, its note naming the field and the form, and status lists every other item", func(t *testing.T) {
+		got := states(t, factory(t, dir, "--json", "state", "T-1"))["T-1"]
+		notes := strings.Join(got.Notes, "; ")
+		if got.State != "unready" || !strings.Contains(notes, "finding") || !strings.Contains(notes, "<date>/F-n") || !strings.Contains(notes, `"soon"`) {
+			t.Errorf("state T-1: %+v", got)
+		}
+		if text := factory(t, dir, "state", "T-1"); !strings.Contains(text, "unready") || !strings.Contains(text, "<date>/F-n") {
+			t.Errorf("state T-1 as text:\n%s", text)
+		}
+		all := states(t, factory(t, dir, "--json", "status", "--all"))
+		for id, want := range map[string]string{"T-1": "unready", "T-2": "ready", "T-3": "ready", "T-4": "done"} {
+			if got := all[id].State; got != want {
+				t.Errorf("%s: state %q, want %q (all: %+v)", id, got, want, all)
+			}
+		}
+		if a, b := strings.Join(all["T-3"].Notes, "; "), strings.Join(all["T-2"].Notes, "; "); a != b {
+			t.Errorf("a well-formed finding changes the notes: %q, without one %q", a, b)
+		}
+
+		// A branch that writes a bad finding into its own copy reads unready
+		// there; the others are untouched.
+		sh(t, dir, "git", "switch", "-q", "-c", "feat/T-3-thing")
+		write(t, dir, "docs/work-items/T-3.md", withFinding("T-3", "in-progress", "2026-12-01/F3"))
+		sh(t, dir, "git", "commit", "-qam", "claim, badly")
+		sh(t, dir, "git", "push", "-q", "-u", "origin", "feat/T-3-thing")
+		sh(t, dir, "git", "switch", "-q", "main")
+		all = states(t, factory(t, dir, "--json", "status", "--all"))
+		if got := all["T-3"]; got.State != "unready" || !strings.Contains(strings.Join(got.Notes, "; "), "<date>/F-n") {
+			t.Errorf("T-3 with a bad finding on its branch: %+v", got)
+		}
+		if got := all["T-2"].State; got != "ready" {
+			t.Errorf("T-2: %s", got)
+		}
+	})
+}

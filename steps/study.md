@@ -12,7 +12,7 @@ judgment:
   - Each row's Walks cell is met, not met, mixed or not reached, read from the records; its Data cell says what the data showed for an outcome and is - for an experience.
   - Each row's Last study cell is same, better, worse, new or changed, read from the last study's report.
   - A finding rests on two walks, or on a data file that contradicts what a record says the persona believed; what one walk alone shows is under Seen once.
-  - Each finding names its expectation, its walks and data files, its severity (Important or Nit) and the one sentence that would file it.
+  - Each finding names its expectation, its walks and data files, its severity (Important or Nit) and the one sentence that would file it, ending `(finding <date>/F-n)` with its own heading's F-n.
   - Nothing was filed beyond what the prompt's Filings section allows, and every finding not filed is listed with its sentence.
   - Only the report was committed; no record, data file, persona or journey changed.
 ---
@@ -42,7 +42,10 @@ and don't write code. You are not a walker: do not run the product.
 3. **Findings.** A finding names its expectation, the walks and data files it
    rests on, a severity (`Important`: the product fails what it promises;
    `Nit`: the product does it, awkwardly), and the one sentence that would
-   file it as an item. Write a finding only when two walks show it, or when a
+   file it as an item, ending `(finding <date>/F-n)`: the study's date and
+   the finding's own heading, so the item filed from it names the finding
+   and `factory log --outcomes` counts it taken. The owner declines a finding
+   with a line `declined: <reason>` under it. Write a finding only when two walks show it, or when a
    data file contradicts what a record says the persona believed: the
    strongest finding is a persona who believes they succeeded while the data
    says otherwise. What one walk alone shows goes under `## Seen once` and
@@ -67,7 +70,7 @@ and don't write code. You are not a walker: do not run the product.
    ### F-1: <one line>
 
    Expectation, evidence (walks and data files), severity, and the sentence
-   that would file it.
+   that would file it: "<what the item does> (finding <date>/F-1)".
 
    ## Seen once
 
@@ -80,7 +83,8 @@ and don't write code. You are not a walker: do not run the product.
    the report by them.
 5. **Filings.** File nothing unless the prompt's `## Filings` section says how
    many you may file. When it does, file at most that many, the most severe
-   first, with `factory file "<sentence>"` from the main checkout, and note
+   first, with `factory file "<sentence>"` from the main checkout, the sentence as the
+   finding writes it, `(finding <date>/F-n)` included, and note
    each id it prints. Under `## Filed`, list each finding filed with its id,
    and each one not filed with its sentence.
 6. **A worktree of its own.** `git fetch`, then
