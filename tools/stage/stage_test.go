@@ -298,3 +298,60 @@ func TestStageKnownSeeds(t *testing.T) {
 		}
 	})
 }
+
+func TestProductData(t *testing.T) {
+	t.Parallel()
+	t.Run("T-082 AC-2: make product-data prints the clone's status, the origin's branches and commits and the run log, and names a claimed item's branch", func(t *testing.T) {
+		stage := t.TempDir()
+		if out, err := runMake(t, "stage", stage, str("roadmap")); err != nil {
+			t.Fatalf("make stage: %v\n%s", err, out)
+		}
+		out, err := runMake(t, "product-data", stage, nil)
+		if err != nil {
+			t.Fatalf("make product-data: %v\n%s", err, out)
+		}
+		m := regexp.MustCompile(`(?s)## factory --json status --all\n(.*?)\n## `).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("make product-data prints no status section:\n%s", out)
+		}
+		var rows []row
+		if err := json.Unmarshal([]byte(m[1]), &rows); err != nil || len(rows) == 0 {
+			t.Fatalf("the status section does not decode as status rows: %v\n%s", err, m[1])
+		}
+		ready := ""
+		for _, r := range rows {
+			if r.State == "ready" {
+				ready = r.ID
+			}
+		}
+		if ready == "" {
+			t.Fatalf("the staged clone has no ready item: %v", rows)
+		}
+		for _, w := range []string{"## Branches of origin", "refs/heads/main", "## Last commits of origin", "greeter: the first items", "## Run log", "no run log"} {
+			if !strings.Contains(out, w) {
+				t.Errorf("make product-data does not print %q:\n%s", w, out)
+			}
+		}
+		if strings.Contains(out, "feat/"+ready+"-") {
+			t.Fatalf("before the claim the output already names %s's branch:\n%s", ready, out)
+		}
+		claim := exec.Command(filepath.Join(stage, "factory"), "claim", ready)
+		claim.Dir = filepath.Join(stage, "repo")
+		if b, err := claim.CombinedOutput(); err != nil {
+			t.Fatalf("factory claim %s: %v\n%s", ready, err, b)
+		}
+		out, err = runMake(t, "product-data", stage, nil)
+		if err != nil {
+			t.Fatalf("make product-data after the claim: %v\n%s", err, out)
+		}
+		branches := regexp.MustCompile(`(?s)## Branches of origin\n(.*?)\n## `).FindStringSubmatch(out)
+		if branches == nil || !strings.Contains(branches[1], "refs/heads/feat/"+ready+"-") {
+			t.Errorf("after factory claim %s the origin's branches do not name its branch:\n%s", ready, out)
+		}
+	})
+	t.Run("T-082 AC-2: make product-data refuses a FACTORY_STAGE with no staged clone", func(t *testing.T) {
+		if out, err := runMake(t, "product-data", t.TempDir(), nil); err == nil || !strings.Contains(out, "repo") {
+			t.Errorf("make product-data on an empty stage: %v\n%s", err, out)
+		}
+	})
+}

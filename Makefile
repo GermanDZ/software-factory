@@ -48,6 +48,11 @@ smoke:
 stage:
 	@sh $(HERE)/tools/stage/stage.sh
 
+# The product's data after a walk (commands.product_data, T-082, D-147): the
+# staged clone's status, its origin's branches and commits, its run log.
+product-data:
+	@sh $(HERE)/tools/stage/data.sh
+
 # Regenerate skills/ from steps/ (D-002).
 skills:
 	$(GO) test ./steps -update
