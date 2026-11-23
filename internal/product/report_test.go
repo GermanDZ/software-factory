@@ -54,3 +54,18 @@ func TestFindings(t *testing.T) {
 		t.Errorf("a report with no findings: %+v", got)
 	}
 }
+
+func TestFindingsMarkdownForms(t *testing.T) {
+	t.Parallel()
+	report := "## **Findings** ##\n\n### F-1: one\n\n#### Evidence\n\nWalks.\n\n*Declined*: out of scope\n\n" +
+		"### F-2: two\n\n+ declined: no\n\n### F-3: three\n\n1. declined: no\n\n" +
+		"### F-4: four\n\n    ### F-9: an indented example\n    declined: not this\n\n#tag declined: no\n\n## Seen once\n"
+	got := Findings([]byte(report))
+	want := []Finding{{"F-1", true}, {"F-2", true}, {"F-3", true}, {"F-4", false}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Findings = %+v, want %+v", got, want)
+	}
+	if got := Findings([]byte("## Findings (2)\n\n### F-1: one\n")); len(got) != 1 {
+		t.Errorf("## Findings (2): %+v", got)
+	}
+}

@@ -783,9 +783,11 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 	if err != nil {
 		return err
 	}
+	// A study report that cannot be read is a note, as a forge that fails
+	// is: the rest is still worth printing.
 	studies, strays, err := outcome.Studies(e, rows)
 	if err != nil {
-		return err
+		fmt.Fprintf(p.stderr, "factory: study reports not read: %v\n", err)
 	}
 	if asJSON {
 		enc := json.NewEncoder(p.stdout)
@@ -1076,7 +1078,7 @@ func (p *proc) retroReports(r *runner.Runner, e *state.Engine, forge outcome.For
 	}
 	studies, strays, err := outcome.Studies(e, outs)
 	if err != nil {
-		return rep, err
+		fmt.Fprintf(&ob, "factory: study reports not read: %v\n", err)
 	}
 	if err := p.outcomesReport(&ob, outs, merges, outcome.ObservedRows(e, outs), studies, strays); err != nil {
 		return rep, err
