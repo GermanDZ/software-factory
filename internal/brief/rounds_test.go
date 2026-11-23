@@ -93,6 +93,9 @@ func TestRoundsBrief(t *testing.T) {
 				t.Fatalf("no rounds part:\n%s", b.Text)
 			}
 			rounds := b.Text[at:]
+			if !strings.Contains(rounds, "The "+c.judge+" judge failed it in 3 rounds in a row") || strings.Contains(rounds, "### Stop ") {
+				t.Fatalf("a judge's rounds are not worded for the judge:\n%s", rounds)
+			}
 			last := 0
 			for i, sha := range shas {
 				head := fmt.Sprintf("### Round %d: the %s judge at %s", i+1, c.judge, sha[:7])

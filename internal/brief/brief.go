@@ -189,9 +189,19 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if len(s.Rounds) > 0 && wants(st, "rounds") {
 		// Every round's findings, uncapped, so the owner judge reads what
 		// was tried without opening git history (T-055, D-078).
-		fmt.Fprintf(&b, "\n## The rounds\n\nThe %s judge failed it in %d rounds in a row; each round's findings, oldest first.\n", s.Rounds[0].Judge, len(s.Rounds))
+		// A build-stop loop's rounds are the build's stops (T-076, D-138).
+		stops := s.Rounds[0].Judge == "build"
+		if stops {
+			fmt.Fprintf(&b, "\n## The rounds\n\nThe build stopped on it %d times with its criteria unchanged; each stop's findings, oldest first.\n", len(s.Rounds))
+		} else {
+			fmt.Fprintf(&b, "\n## The rounds\n\nThe %s judge failed it in %d rounds in a row; each round's findings, oldest first.\n", s.Rounds[0].Judge, len(s.Rounds))
+		}
 		for i, r := range s.Rounds {
-			fmt.Fprintf(&b, "\n### Round %d: the %s judge at %s (verdict commit %s)\n\n", i+1, r.Judge, short(r.Subject), short(r.Commit))
+			if stops {
+				fmt.Fprintf(&b, "\n### Stop %d: at item %s (stop commit %s)\n\n", i+1, short(r.Subject), short(r.Commit))
+			} else {
+				fmt.Fprintf(&b, "\n### Round %d: the %s judge at %s (verdict commit %s)\n\n", i+1, r.Judge, short(r.Subject), short(r.Commit))
+			}
 			if len(r.Findings) == 0 {
 				b.WriteString("No findings listed.\n")
 			}

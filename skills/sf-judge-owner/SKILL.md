@@ -172,6 +172,56 @@ gets the full number of rounds before it comes back. Commit as
 build again or a re-plan), `built` (next `sf-judge-tests`, a split),
 `parked` (a park), or `needs-person`.
 
+### An item the build stopped on `judge_rounds` times
+
+When a note reads "the build stopped on it <n> times with its criteria
+unchanged", no judge failed it: a build found the item does not match the
+code, wrote `stop.md`, and each revise between the stops left the item's
+`acceptance` list as it was, so the next build found the same thing (T-076,
+D-138). The notes name each stop's item sha and commit and carry the last
+stop's findings; the brief's "The rounds" part carries every stop's findings
+under its stop. Read the findings and the revises' Notes before deciding.
+
+Choose one of six, and say in the verdict's reasons which and why. Change
+nothing outside <items_dir>, and leave `stop.md` in place: every option but
+the person edits the item file, which makes the stop stale.
+
+1. **Build again with a call**, when the criteria stand and the build
+   misread them: write the call the build follows (what the criterion
+   means, which code it uses) under the plan's `## For the build session`,
+   as a draft decision the build writes, and a line in the item's Notes
+   naming it. The item reads what it read before the stops, next `sf-build`.
+2. **Rewrite the criteria**, when the findings stand: edit the `acceptance`
+   lines they name so the criteria match the code, answering each finding
+   in the item's Notes. The count starts again at the next stop, since the
+   list changed. Next `sf-build`.
+3. **Re-plan**, when the criteria stand but the plan's reading of the code
+   is what the build stopped on: rewrite the plan's stages and facts, with a
+   line in the item's Notes so the stop goes stale. Next `sf-build`.
+4. **Split**, when the findings hold for some criteria and not others:
+   narrow the item's `acceptance` to the slice the code can meet and file
+   the rest as new items, as the tests loop's split above does. Next
+   `sf-build`.
+5. **Park**, when the item's Why no longer holds or another item covers it:
+   set `status: parked` in the item file on its branch. The item reads
+   `parked`.
+6. **Pass it to a person**, `verdict: person`, when only a person can
+   answer: one of D-054 §2's cases, named, or a criterion that needs an
+   artifact only a person can produce (a run longer than a session's
+   command can hold, T-051's case). Where a person accepts the criterion by
+   trying the work, rewrite it as `AC-n [tried] <how to try it>` (D-085)
+   instead, which is option 2.
+
+Write <items_dir>/$0/judgments/owner.md as above, `verdict: answered`
+(or `person`), with `sha` `git hash-object <items_dir>/$0.md` after your
+last edit. The engine counts the stops again from your verdict's commit, so
+the build gets the full number of stops before the item comes back. Commit
+as `docs($0): owner judged` and push. Then `factory state $0`
+reads `planned`, `building`, `refuted`, `built`, `commented` or
+`conflicted` (next `sf-build`, or `sf-judge-tests` for `built`), `parked`,
+or `needs-person`; with no edit to the item file the stop is still current
+and it reads `unready`, next `sf-revise-item`, its count restarted.
+
 ## A decision on an item's branch
 
 Under `merge: self`, a decision the item's branch adds is judged on that

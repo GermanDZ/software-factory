@@ -256,3 +256,60 @@ func TestBuildStopCount(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildStopOwnerBrief(t *testing.T) {
+	t.Parallel()
+	t.Run("T-076 AC-5: factory brief <ID> --step judge-owner for an item the build stopped on three times shows every stop's findings under its commit and item sha, and names build again with a call, rewrite the criteria, re-plan, split, park and pass it to a person", func(t *testing.T) {
+		l := newStopLoop(t, "")
+		l.unchanged(3)
+		out := factory(t, l.dir, "brief", "T-7", "--step", "judge-owner")
+		at := strings.Index(out, "## The rounds")
+		if at < 0 {
+			t.Fatalf("no rounds part:\n%s", out)
+		}
+		rounds := out[at:]
+		if end := strings.Index(rounds[1:], "\n## "); end >= 0 {
+			rounds = rounds[:end+1]
+		}
+		if !strings.Contains(rounds, "The build stopped on it 3 times with its criteria unchanged") || strings.Contains(rounds, "the build judge") {
+			t.Fatalf("the rounds part is worded for a judge:\n%s", rounds)
+		}
+		last := -1
+		for i, s := range l.stops {
+			head := fmt.Sprintf("### Stop %d: at item %s (stop commit %s)", i+1, s.sha[:7], s.commit[:7])
+			h := strings.Index(rounds, head)
+			if h <= last {
+				t.Fatalf("stop %d's heading %q missing or out of order:\n%s", i+1, head, rounds)
+			}
+			last = h
+			body := rounds[h+len(head):]
+			if next := strings.Index(body, "### Stop"); next >= 0 {
+				body = body[:next]
+			}
+			for _, f := range []string{fmt.Sprintf("- AC-1 needs an Export API that does not exist (api.go:12), stop %d", i+1), fmt.Sprintf("- rewrite AC-1 to name the Report API, stop %d", i+1)} {
+				if !strings.Contains(body, f) {
+					t.Fatalf("stop %d lacks %q:\n%s", i+1, f, body)
+				}
+			}
+		}
+		sat := strings.Index(out, "### An item the build stopped on `judge_rounds` times")
+		if sat < 0 {
+			t.Fatalf("no build-stop section in the owner judge's brief:\n%s", out)
+		}
+		section := out[sat:]
+		if end := strings.Index(section[1:], "\n## "); end >= 0 {
+			section = section[:end+1]
+		}
+		if end := strings.Index(section[1:], "\n### "); end >= 0 {
+			section = section[:end+1]
+		}
+		for _, want := range []string{
+			"**Build again with a call**", "**Rewrite the criteria**", "**Re-plan**", "**Split**", "**Park**", "**Pass it to a person**",
+			"`## For the build session`", "`acceptance`", "`status: parked`", "[tried]", "`verdict: person`", "sf-build", "sf-revise-item",
+		} {
+			if !strings.Contains(section, want) {
+				t.Errorf("the build-stop section lacks %q:\n%s", want, section)
+			}
+		}
+	})
+}
