@@ -9,7 +9,7 @@ from: [ready, claimed, planned, building, refuted, commented]
 before: [claim]
 after: [replies]
 to: [built, shipped]
-back: [unready]
+back: [unready, needs-owner, needs-person]
 reads: [item, plan, decisions, items, read_first, missing, review, verify]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
 judgment:

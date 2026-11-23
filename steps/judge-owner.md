@@ -8,7 +8,7 @@ effort: high
 judges: plan
 from: [proposed, needs-owner, built, verified, shipped]
 after: [push, open-pr]
-to: [judged, needs-person, planned, claimed, ready, built, verified, shipped, unready, refuted, parked]
+to: [judged, needs-person, planned, claimed, ready, building, built, verified, shipped, commented, conflicted, unready, refuted, parked]
 reads: [item, plan, decisions, items, read_first, rounds]
 source: D-054 §1, §2 (the owner judge and what still reaches a person); D-055 (its verdicts and the decision rows); D-005 §4 (accept or supersede)
 judgment:

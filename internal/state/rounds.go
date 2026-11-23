@@ -27,6 +27,8 @@ type Round struct {
 type version struct {
 	commit, path      string
 	v                 Verdict
+	raw               []byte // the file as the commit holds it, for a reader that parses more than a Verdict
+	merge             bool   // the commit has more than one parent
 	deleted, unparsed bool
 }
 
@@ -34,7 +36,7 @@ type version struct {
 // revs (a ref, and for Earlier "--not" and the base), oldest first, with one
 // git log and one git cat-file --batch. A git error is returned.
 func (e *Engine) verdictHistory(revs []string, paths ...string) ([]version, error) {
-	args := append([]string{"-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--format=%H", "--name-only"}, revs...)
+	args := append([]string{"-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--format=%H %P", "--name-only"}, revs...)
 	args = append(append(args, "--"), paths...)
 	out, err := git(e.Root, args...)
 	if err != nil {
@@ -42,14 +44,16 @@ func (e *Engine) verdictHistory(revs []string, paths ...string) ([]version, erro
 	}
 	var vs []version
 	var commit string
+	var merge bool
 	for _, l := range strings.Split(string(out), "\n") {
 		l = strings.TrimSpace(l)
+		f := strings.Fields(l)
 		switch {
 		case l == "":
 		case slices.Contains(paths, l):
-			vs = append(vs, version{commit: commit, path: l})
-		case shaRe.MatchString(l):
-			commit = l
+			vs = append(vs, version{commit: commit, path: l, merge: merge})
+		case shaRe.MatchString(f[0]):
+			commit, merge = f[0], len(f) > 2
 		}
 	}
 	if len(vs) == 0 {
@@ -64,6 +68,7 @@ func (e *Engine) verdictHistory(revs []string, paths ...string) ([]version, erro
 			vs[i].deleted = true // the commit deleted the verdict
 			continue
 		}
+		vs[i].raw = obj.Body
 		b, err := items.Frontmatter(obj.Body, &vs[i].v)
 		if err != nil {
 			vs[i].unparsed = true
@@ -186,19 +191,29 @@ func (e *Engine) roundsRoute(s *State, ref, id, judge string) (Name, bool) {
 		s.Notes = append(s.Notes, "the "+judge+" judge's rounds could not be read, so they are not counted: "+err.Error())
 		return "", false
 	}
+	return e.loopRoute(s, ref, id, limit, rs, person, func(decides string) string {
+		var at []string
+		for _, r := range rs {
+			at = append(at, short7(r.Subject)+" ("+short7(r.Commit)+")")
+		}
+		return fmt.Sprintf("the %s judge failed it in %d rounds, at %s: %s", judge, len(rs), strings.Join(at, ", "), decides)
+	})
+}
+
+// loopRoute is the part of a fix loop's route that the judges' rounds and
+// the build's stops share (T-055, T-076): under limit rounds nothing; at it,
+// State.Rounds, the note note writes, and needs-owner, or needs-person when
+// the owner judge passed it to a person after the last round.
+func (e *Engine) loopRoute(s *State, ref, id string, limit int, rs []Round, person *Verdict, note func(decides string) string) (Name, bool) {
 	if len(rs) < limit {
 		return "", false
 	}
 	s.Rounds = rs
-	var at []string
-	for _, r := range rs {
-		at = append(at, short7(r.Subject)+" ("+short7(r.Commit)+")")
-	}
 	decides := "the owner judge decides"
 	if !e.Adapter.Runs("owner") {
 		decides = "the owner decides"
 	}
-	s.Notes = append(s.Notes, fmt.Sprintf("the %s judge failed it in %d rounds, at %s: %s", judge, len(rs), strings.Join(at, ", "), decides))
+	s.Notes = append(s.Notes, note(decides))
 	// A person verdict after the last round holds only while owner.md still
 	// says person: a person who deletes or edits it puts the item back.
 	if cur, ok := e.Verdict(ref, id, "owner"); person != nil && ok && e.Adapter.Runs("owner") && strings.EqualFold(strings.TrimSpace(cur.Verdict), "person") {
