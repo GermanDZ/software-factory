@@ -21,6 +21,7 @@ read_first: [CLAUDE.md, docs/process.md, docs/gotchas.md]
 bookkeeping: [docs/progress.md]   # the status block studiolo's done tool regenerates: not a branch's work, so a done commit keeps the tests verdict current (T-042, D-109); the gate still sees it
 # review: docs/review.md   # review rules, read from the base: the tests judge and the code review get the entries whose paths: the diff touches (T-045, D-118)
 # verify: .claude/skills/verify   # a skill that drives the running app as a user would, read from the base: the build and the tests judge run it, and factory pr carries its result (T-048, D-123)
+# product: {dir: docs/product}   # personas and journeys, read from the base; factory journeys lists them and the walks a study would run (repeats: 2, filings: 0 by default; T-077, D-141)
 # checks: [Makefile, tools/process/]   # the gate's own machinery: a branch that changes one is reported in evidence, the pull request and the tests judge's brief, and needs a decision naming it (T-044, D-117)
 # judges: [questions, tests]   # the judges this repository runs; unset means all, [] means none (D-011)
 # observe: [spec]               # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)
