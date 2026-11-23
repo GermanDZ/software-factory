@@ -191,3 +191,20 @@ func TestPushFiledOnlyTheSessionsFilings(t *testing.T) {
 		}
 	})
 }
+
+func TestPushFiledAfterAFilingWorktreeDeletedByHand(t *testing.T) {
+	t.Parallel()
+	// git worktree list still names a worktree whose directory is gone,
+	// marked prunable: it holds nothing, so the filing is pushed.
+	rmrf := strings.Replace(fakeSplit, "git worktree remove ../T-8-filing\n", "rm -rf ../T-8-filing\n", 1)
+	dir, origin, entries, _ := filedStep(t, rmrf)
+	if !strings.Contains(gitText(t, dir, "worktree", "list", "--porcelain"), "prunable") {
+		t.Fatal("git lists no prunable worktree")
+	}
+	if !onOrigin(origin, "docs/T-8-file") {
+		t.Error("origin lacks docs/T-8-file: a filing whose worktree was deleted by hand was not pushed")
+	}
+	if got := allToolNames(entries); got != "push open-pr push open-pr" {
+		t.Errorf("tool runs %q, want the after list's push open-pr, then T-8's", got)
+	}
+}

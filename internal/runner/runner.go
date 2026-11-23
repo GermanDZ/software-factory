@@ -1051,14 +1051,15 @@ func (r *Runner) pushFiled(entry *Entry, known map[string]bool, local bool) {
 		entry.Error = strings.TrimPrefix(entry.Error+"; push: "+err.Error(), "; ")
 		return
 	}
+	// Without the worktree list no filing is pushed this time; the
+	// broken-item report below still runs.
 	held, err := heldBranches(r.Root)
 	if err != nil {
 		entry.Error = strings.TrimPrefix(entry.Error+"; push: "+err.Error(), "; ")
-		return
 	}
 	var news []string
 	for id := range e.Items {
-		if known[id] {
+		if known[id] || err != nil {
 			continue
 		}
 		if _, name := e.Ref(id); name != filingBranch(id) || held[name] {
@@ -1102,16 +1103,26 @@ func (r *Runner) pushFiled(entry *Entry, known map[string]bool, local bool) {
 func filingBranch(id string) string { return "docs/" + id + "-file" }
 
 // heldBranches are the local branches a worktree of dir's clone has
-// checked out, the main worktree's and dir's own included.
+// checked out, the main worktree's and dir's own included. A worktree
+// whose directory is gone (prunable) holds nothing.
 func heldBranches(dir string) (map[string]bool, error) {
 	out, err := gitOut(dir, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
 	held := map[string]bool{}
-	for _, l := range strings.Split(string(out), "\n") {
-		if b, ok := strings.CutPrefix(l, "branch refs/heads/"); ok {
-			held[b] = true
+	for _, block := range strings.Split(string(out), "\n\n") {
+		branch, prunable := "", false
+		for _, l := range strings.Split(block, "\n") {
+			if b, ok := strings.CutPrefix(l, "branch refs/heads/"); ok {
+				branch = b
+			}
+			if l == "prunable" || strings.HasPrefix(l, "prunable ") {
+				prunable = true
+			}
+		}
+		if branch != "" && !prunable {
+			held[branch] = true
 		}
 	}
 	return held, nil
