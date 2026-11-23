@@ -125,7 +125,8 @@ type Product struct {
 	// pair: DefaultRepeats when unset, 1 or more.
 	Repeats *int `yaml:"repeats"`
 	// Filings is how many findings a study may file: 0 (observe) when
-	// unset, at most MaxFilings. T-080 reads it.
+	// unset, at most MaxFilings. factory study reads it: at 0 its analyst
+	// is denied factory (T-080, D-145 §6).
 	Filings *int `yaml:"filings"`
 }
 
