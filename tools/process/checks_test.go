@@ -17,7 +17,7 @@ func TestThisRepositoryNamesItsChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"Makefile", "tools/process", "steps/judge-*.md", ".claude/factory.yml"}
+		want := []string{"Makefile", "tools/process", "steps/judge-*.md", ".claude/factory.yml", "docs/product"}
 		if !slices.Equal(a.Checks, want) {
 			t.Fatalf("this repository's checks are %q, want %q", a.Checks, want)
 		}

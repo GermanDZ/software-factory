@@ -9,7 +9,7 @@ decisions: docs/decisions
 # branch that changes one is reported in evidence, the pull request and the
 # tests judge's brief, and needs a decision naming it. Read from origin/main,
 # so a branch's own edit here is reported, not obeyed.
-checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml]
+checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml, docs/product/]
 # The review rules a diff triggers (T-045, D-118), read from origin/main: the
 # tests judge and the build's and the ship's /code-review get the entries whose
 # paths: the diff touches.
@@ -49,11 +49,17 @@ read_first:
     - docs/process.md#5-ship-and-merge
     - docs/gotchas.md#reading-the-forge
   # The product definition a study design reads, and nothing of the code
-  # (T-078, D-140 §5.2). product: waits for T-082 (D-141 §7).
+  # (T-078, D-140 §5.2), and the seeds a journey may name (T-082, D-147).
   study-design:
     - docs/vision.md
+    - docs/process.md#seeds
+  study:
+    - docs/process.md#seeds
 forge: github
 merge: self  # the ship step merges green work (T-035, D-054 §6, D-071)
+# The product's personas, journeys and studies (T-077, D-140, D-147). filings
+# is unset, so a study files nothing (observe, D-140 §6): the owner raises it.
+product: {dir: docs/product}
 commands:
   gate: make check
   smoke: make smoke
@@ -64,6 +70,10 @@ commands:
   skills: make skills
   next_id: make next-id P={prefix}
   roadmap: make roadmap
+  # A walk's stage and its data (T-079, D-144; T-082, D-147): the built binary
+  # and a seeded bare origin and clone, no source; see process.md, Seeds.
+  stage: make stage
+  product_data: make product-data
 # factory run waits for room in these over the run log instead of stopping
 # (T-032, D-054 §5). The account-usage limits (block_usd, weekly_usd) are
 # not set here: they are each machine's to turn on (FACTORY_BLOCK_USD).
