@@ -1036,32 +1036,37 @@ func knownIDs(e *state.Engine) map[string]bool {
 	return known
 }
 
-// pushFiled runs push and open-pr for each new item a session left on a
-// local branch, since the session holds no credentials (T-041, D-096):
-// after factory file's session and after each attempt of an item step's
-// (T-046, D-121). Their runs join the entry's tools, a failure its error.
-// With local, only an item a local branch holds counts: an item step's
-// session runs long, and an id another clone pushed meanwhile, which an
-// after tool's fetch brought in, is not this session's filing.
+// pushFiled runs push and open-pr for each new item a session filed, since
+// the session holds no credentials (T-041, D-096): after factory file's
+// session and after each attempt of an item step's (T-046, D-121). Their
+// runs join the entry's tools, a failure its error. A new item counts as
+// the session's filing only on the branch sf-item files on, a local
+// docs/<ID>-file that no worktree of the clone holds (BUG-020, D-136): a
+// branch another worktree still holds, or of any other name, is someone
+// else's work, and an id another clone pushed has no such local branch.
+// One that does not count is passed over, and read again next time.
 func (r *Runner) pushFiled(entry *Entry, known map[string]bool, local bool) {
 	e, err := r.Engine()
 	if err != nil {
 		entry.Error = strings.TrimPrefix(entry.Error+"; push: "+err.Error(), "; ")
 		return
 	}
+	// Without the worktree list no filing is pushed this time; the
+	// broken-item report below still runs.
+	held, err := heldBranches(r.Root)
+	if err != nil {
+		entry.Error = strings.TrimPrefix(entry.Error+"; push: "+err.Error(), "; ")
+	}
 	var news []string
 	for id := range e.Items {
-		if known[id] {
+		if known[id] || err != nil {
 			continue
 		}
-		if local {
-			_, name := e.Ref(id)
-			if name == "" {
-				continue
-			}
-			if _, err := gitOut(r.Root, "rev-parse", "-q", "--verify", "refs/heads/"+name+"^{commit}"); err != nil {
-				continue
-			}
+		if _, name := e.Ref(id); name != filingBranch(id) || held[name] {
+			continue
+		}
+		if _, err := gitOut(r.Root, "rev-parse", "-q", "--verify", "refs/heads/"+filingBranch(id)+"^{commit}"); err != nil {
+			continue
 		}
 		news = append(news, id)
 	}
@@ -1092,6 +1097,35 @@ func (r *Runner) pushFiled(entry *Entry, known map[string]bool, local bool) {
 			known[id] = true
 		}
 	}
+}
+
+// filingBranch is the branch sf-item files id on (D-121 §3).
+func filingBranch(id string) string { return "docs/" + id + "-file" }
+
+// heldBranches are the local branches a worktree of dir's clone has
+// checked out, the main worktree's and dir's own included. A worktree
+// whose directory is gone (prunable) holds nothing.
+func heldBranches(dir string) (map[string]bool, error) {
+	out, err := gitOut(dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, block := range strings.Split(string(out), "\n\n") {
+		branch, prunable := "", false
+		for _, l := range strings.Split(block, "\n") {
+			if b, ok := strings.CutPrefix(l, "branch refs/heads/"); ok {
+				branch = b
+			}
+			if l == "prunable" || strings.HasPrefix(l, "prunable ") {
+				prunable = true
+			}
+		}
+		if branch != "" && !prunable {
+			held[branch] = true
+		}
+	}
+	return held, nil
 }
 
 // toolFunc runs one of the runner's own pushes or forge calls as a tool run

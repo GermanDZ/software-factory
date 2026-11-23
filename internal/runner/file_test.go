@@ -14,11 +14,17 @@ import (
 // A fake filing session. It keeps its prompt and the directory it ran in,
 // then files T-2 as $FAKE_MODE says: on a pushed docs/T-2-file branch, on
 // the base, on a branch it never pushes, on a pushed branch not named after
-// the item, or not at all.
+// the item, or not at all, and removes its worktree, as sf-item's steps do.
+// With FAKE_OTHER set, another worktree of the clone first commits T-9 on
+// chore/T-9-x and keeps it.
 const fakeFile = `#!/bin/sh
 cat > ../file-prompt.md
 pwd -P > ../file-pwd
 [ "$FAKE_MODE" = nothing ] && { echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"result":"covered"}'; exit 0; }
+[ -n "$FAKE_OTHER" ] && {
+git worktree add -q --no-track -b chore/T-9-x ../other origin/main
+(cd ../other && printf -- '---\nid: T-9\ntitle: nine\nstatus: pending\nkind: chore\npriority: low\nacceptance: ["AC-1 x"]\n---\n' > docs/work-items/T-9.md && git add -A && git commit -qm "docs(T-9): by hand")
+}
 branch=docs/T-2-file
 [ "$FAKE_MODE" = misnamed ] && branch=docs/file-items
 git fetch -q origin
@@ -40,6 +46,8 @@ base) git push -q origin HEAD:main ;;
 local) ;;
 *) git push -q -u origin "$branch" ;;
 esac
+cd - > /dev/null
+git worktree remove ../filing
 echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"result":"filed T-2"}'
 `
 
@@ -153,6 +161,31 @@ func TestFileReadsANewItem(t *testing.T) {
 		if e := lastEntry(t, r); e.Item != "-" || e.Outcome != "stuck" {
 			t.Errorf("run log entry %+v: want - stuck", e)
 		}
+	})
+
+	t.Run("BUG-020 AC-4: factory file pushes the session's docs/T-2-file filing, not another worktree's chore/T-9-x", func(t *testing.T) {
+		r, root := setup(t, "local")
+		r.Env = append(r.Env, "FAKE_OTHER=1")
+		var buf syncBuf
+		r.Out = &buf
+		id, err := r.File("tea shops want a loyalty card")
+		if err != nil || id != "T-2" {
+			t.Fatalf("file: %q, %v; want T-2", id, err)
+		}
+		if !strings.Contains(gitText(t, r.Root, "branch", "--list", "chore/T-9-x"), "chore/T-9-x") {
+			t.Fatal("the fake left no local chore/T-9-x")
+		}
+		origin := filepath.Join(root, "o.git")
+		if !onOrigin(origin, "docs/T-2-file") {
+			t.Error("origin lacks docs/T-2-file: the session's filing was not pushed")
+		}
+		if onOrigin(origin, "chore/T-9-x") {
+			t.Error("origin has chore/T-9-x: factory file pushed another worktree's branch")
+		}
+		if got := allToolNames([]Entry{lastEntry(t, r)}); got != "push open-pr" {
+			t.Errorf("the filing's tool runs %q, want T-2's push open-pr alone", got)
+		}
+		noToolFor(t, buf.String(), "T-9")
 	})
 
 	t.Run("a new item file that does not parse is stuck with the parse error", func(t *testing.T) {
