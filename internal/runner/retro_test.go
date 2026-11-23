@@ -15,11 +15,20 @@ import (
 // in, then writes a retrospective for $FAKE_DATE as $FAKE_MODE says: on a
 // pushed docs/retro-<date> branch, on a branch it never pushes, on a pushed
 // branch named otherwise, rewriting a file the branch already holds, adding
-// <date>-2.md beside it, or nothing at all.
+// <date>-2.md beside it, or nothing at all. With $FAKE_FILE set to an id it
+// first files that item as a nested factory file does under the runner: a
+// commit on a local docs/<id>-file whose worktree it then removes.
 const fakeRetro = `#!/bin/sh
 cat > ../retro-prompt.md
 pwd -P > ../retro-pwd
 d=$FAKE_DATE
+if [ -n "$FAKE_FILE" ]; then
+	git worktree add -q --no-track -B "docs/$FAKE_FILE-file" ../filewt origin/main >/dev/null 2>&1
+	mkdir -p ../filewt/docs/work-items
+	printf -- '---\nid: %s\ntitle: a finding\nstatus: pending\nkind: chore\npriority: low\nacceptance: ["AC-1 x"]\n---\n' "$FAKE_FILE" > "../filewt/docs/work-items/$FAKE_FILE.md"
+	git -C ../filewt add -A && git -C ../filewt commit -qm "docs($FAKE_FILE): file"
+	git worktree remove --force ../filewt
+fi
 [ "$FAKE_MODE" = nothing ] && { echo '{"session_id":"r1","total_cost_usd":0.4,"num_turns":3,"is_error":false,"result":"nothing"}'; exit 0; }
 branch=docs/retro-$d
 [ "$FAKE_MODE" = misnamed ] && branch=docs/retros-x
@@ -238,6 +247,89 @@ func TestRetroReviewRules(t *testing.T) {
 		}
 		if !strings.Contains(p, "as a new review rule for `docs/review.md`") {
 			t.Errorf("the prompt does not name the adapter's review file:\n%s", p)
+		}
+	})
+}
+
+func TestRetroPushesItsFilings(t *testing.T) {
+	t.Parallel()
+	const d = "2026-11-23"
+	setup := func(t *testing.T, forge string, env ...string) (r *Runner, root, ghLog string) {
+		t.Helper()
+		root, dir := bugRepo(t)
+		fake := filepath.Join(root, "claude")
+		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		genv, ghLog := ghEnv(t, fakeGHLog)
+		a := &adapter.Adapter{Forge: forge, Merge: "self"}
+		a.Defaults()
+		// local: the session commits its retrospective and pushes nothing,
+		// as a locked session does (D-096).
+		return &Runner{Environ: genv, Env: append([]string{"FAKE_MODE=local", "FAKE_DATE=" + d}, env...), Root: dir, Claude: fake,
+			Now:    func() time.Time { return time.Date(2026, 11, 23, 10, 0, 0, 0, time.Local) },
+			Engine: func() (*state.Engine, error) { c := *a; return state.New(dir, &c, nil) }}, root, ghLog
+	}
+	heads := func(t *testing.T, root string) []string {
+		t.Helper()
+		out, err := gitOut(filepath.Join(root, "o.git"), "for-each-ref", "--format=%(refname)", "refs/heads/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(out))
+	}
+
+	t.Run("T-083 AC-1: after a factory retro whose session commits a new item on a local docs/<ID>-file branch no worktree holds, origin holds that branch and, with forge github, its pull request is opened; the retrospective's run-log line lists the push", func(t *testing.T) {
+		for _, forge := range []string{"github", "none"} {
+			t.Run(forge, func(t *testing.T) {
+				r, root, ghLog := setup(t, forge, "FAKE_FILE=T-9")
+				if _, err := r.Retro(Reports{Log: "x\n", LogRows: 1}); err != nil {
+					t.Fatalf("retro: %v", err)
+				}
+				if got, want := strings.Join(heads(t, root), " "), "refs/heads/docs/T-9-file refs/heads/docs/retro-"+d+" refs/heads/main"; got != want {
+					t.Errorf("origin's branches %q, want %q", got, want)
+				}
+				if got, err := gitOut(filepath.Join(root, "o.git"), "show", "docs/T-9-file:docs/work-items/T-9.md"); err != nil || !strings.Contains(string(got), "id: T-9") {
+					t.Errorf("origin's docs/T-9-file does not hold the filing: %q, %v", got, err)
+				}
+				b, _ := os.ReadFile(ghLog)
+				opened := strings.Contains(string(b), "pr create --head docs/T-9-file --base main")
+				if forge == "github" && !opened {
+					t.Errorf("no pull request opened for docs/T-9-file:\n%s", b)
+				}
+				if forge == "none" && len(b) != 0 {
+					t.Errorf("forge none called gh:\n%s", b)
+				}
+				e := lastLogEntry(t, r)
+				if e.Step != "retro" || e.Outcome != "advanced" || e.Error != "" {
+					t.Errorf("run log entry %+v: want the retrospective's, advanced", e)
+				}
+				if got, want := strings.Join(toolNames(e), ","), "push ok,open-pr ok,push ok,open-pr ok"; got != want {
+					t.Errorf("the retrospective's tools %q, want its own push and open-pr, then the filing's: %q", got, want)
+				}
+			})
+		}
+	})
+
+	t.Run("T-083 AC-2: a factory retro whose session files nothing pushes no branch but its own docs/retro-<date>", func(t *testing.T) {
+		r, root, _ := setup(t, "github")
+		// A filing left local before the retrospective is not its session's:
+		// the runner leaves it for whoever filed it.
+		sh(t, r.Root, "git", "switch", "-q", "-c", "docs/T-8-file")
+		if err := os.WriteFile(filepath.Join(r.Root, "docs/work-items/T-8.md"), []byte("---\nid: T-8\ntitle: earlier\nstatus: pending\nkind: chore\npriority: low\nacceptance: [\"AC-1 x\"]\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, r.Root, "git", "add", "-A")
+		sh(t, r.Root, "git", "commit", "-qm", "docs(T-8): file")
+		sh(t, r.Root, "git", "switch", "-q", "main")
+		if _, err := r.Retro(Reports{Log: "x\n", LogRows: 1}); err != nil {
+			t.Fatalf("retro: %v", err)
+		}
+		if got, want := strings.Join(heads(t, root), " "), "refs/heads/docs/retro-"+d+" refs/heads/main"; got != want {
+			t.Errorf("origin's branches %q, want %q", got, want)
+		}
+		if got, want := strings.Join(toolNames(lastLogEntry(t, r)), ","), "push ok,open-pr ok"; got != want {
+			t.Errorf("the retrospective's tools %q, want only its own %q", got, want)
 		}
 	})
 }

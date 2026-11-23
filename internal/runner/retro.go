@@ -33,7 +33,9 @@ const RetroDir = "docs/retros/"
 // the retrospective file it wrote. It succeeds only when, after a fetch,
 // origin's docs/retro-<date> branch holds a path under docs/retros/ it did
 // not hold before the session; <date> is the local day it runs. Anything
-// else is stuck. One line in the run log; no retry, as File (D-050).
+// else is stuck. One line in the run log; no retry, as File (D-050). The
+// filing branches its session's nested factory file left local are pushed,
+// and their pull requests opened, after its own (D-121, T-083).
 func (r *Runner) Retro(rep Reports) (string, error) {
 	day := r.now().Format("2006-01-02")
 	branch := "docs/retro-" + day
@@ -68,6 +70,9 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 	// The engine's day, not the session's clock, names the branch it checks.
 	prompt += fmt.Sprintf("\n\n`<date>` is %s: the branch is `%s`.", day, branch)
 	prompt += retroReports(rep)
+	// The ids before the session, so its nested factory file's filing is
+	// told apart from what was there (D-121).
+	ids := knownIDs(e)
 	start := time.Now()
 	r.logf("retrospective in %s", r.Root)
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "retro")
@@ -94,6 +99,9 @@ func (r *Runner) Retro(rep Reports) (string, error) {
 			return err
 		})
 	}
+	// A nested factory file cannot push from a locked session either: the
+	// runner pushes the filing branches it left (D-121, T-083).
+	r.pushFiled(&entry, ids, false)
 	path, err := r.newRetro(ref, base, known)
 	if err == nil && path == "" {
 		err = fmt.Errorf("no new file under %s on origin/%s", RetroDir, branch)
