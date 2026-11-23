@@ -111,12 +111,12 @@ type Adapter struct {
 	// none. Parse refuses a path that is absolute or holds "..".
 	Verify string `yaml:"verify"`
 	// Product names the directory of the product's personas and journeys,
-	// read at Base, and how a study walks them (T-077, D-140). nil, a bare
+	// read at Base, and how a study walks them (T-077, D-140, D-141). nil, a bare
 	// `product:` included, is none; Parse refuses a set product with no dir.
 	Product *Product `yaml:"product"`
 }
 
-// Product is the adapter's product: (T-077, D-140 §4, §5.6, §6).
+// Product is the adapter's product: (T-077, D-141 §1, from D-140 §4, §5.6, §6).
 type Product struct {
 	// Dir is the repository-relative directory holding personas/ and
 	// journeys/; required when product: is set.
@@ -129,10 +129,10 @@ type Product struct {
 	Filings *int `yaml:"filings"`
 }
 
-// DefaultRepeats is product.repeats when unset (D-140 §5.6).
+// DefaultRepeats is product.repeats when unset (D-141 §1, D-140 §5.6).
 const DefaultRepeats = 2
 
-// MaxFilings caps product.filings (D-140 §6, D-050 §4).
+// MaxFilings caps product.filings (D-141 §1, D-140 §6, D-050 §4).
 const MaxFilings = 5
 
 // ChecksPathspec is the pathspec, "--" first, of the adapter's checks, each

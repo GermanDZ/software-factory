@@ -44,6 +44,10 @@ func TestJourneysFaults(t *testing.T) {
 			{"an expectation of another kind", journeysWith("", rep("[experience]", "[feeling]"), nil), "docs/product/journeys/J-01.md", "[feeling]"},
 			{"an expectation not starting E-n", journeysWith("", rep("E-2 [experience]", "AC-2 [experience]"), nil), "docs/product/journeys/J-01.md", "AC-2"},
 			{"an expectation id repeated", journeysWith("", rep("E-2 [experience]", "E-1 [experience]"), nil), "docs/product/journeys/J-01.md", "E-1"},
+			{"a journey that names a persona twice", journeysWith("", rep("personas: [owner]", "personas: [owner, owner]"), nil), "docs/product/journeys/J-01.md", "owner"},
+			{"an expectation id repeated with a leading zero", journeysWith("", rep("E-2 [experience]", "E-01 [experience]"), nil), "docs/product/journeys/J-01.md", "E-01"},
+			{"two journeys with one number", journeysWith("", "", map[string]string{"docs/product/journeys/J-1.md": rep("id: J-01", "id: J-1")}), "docs/product/journeys/J-1.md", "J-01"},
+			{"a persona with no name", journeysWith("", "", map[string]string{"docs/product/personas/admin.md": "---\nid: admin\n---\n"}), "docs/product/personas/admin.md", "name"},
 			{"a persona whose id is not its file name", journeysWith("", "", map[string]string{"docs/product/personas/admin.md": "---\nid: administrator\nname: A\n---\n"}), "docs/product/personas/admin.md", "id"},
 			{"a journey whose frontmatter does not parse", journeysWith("", "---\nid: [J-01\n---\n", nil), "docs/product/journeys/J-01.md", "parse"},
 		} {
@@ -60,6 +64,17 @@ func TestJourneysFaults(t *testing.T) {
 		_, rows := cliTable(t, cliOK(t, dir, cfg, "journeys"))
 		if len(rows) != 2 || rows[0][2] != "2" {
 			t.Errorf("rows %q, want J-01 with 2 expectations", rows)
+		}
+	})
+
+	t.Run("a product.dir missing at the base is said on stderr, and lists none", func(t *testing.T) {
+		dir, _ := cliRepo(t, journeysBase())
+		out, errs, code := cliRun(t, dir, rulesConfig(t, "product: {dir: docs/prodcut}\n"), "journeys")
+		if code != 0 || !strings.Contains(errs, "docs/prodcut") || !strings.Contains(out, "total: 0 walks") {
+			t.Errorf("exit %d, stderr %q, stdout %q; want 0, a note naming docs/prodcut and no walks", code, errs, out)
+		}
+		if _, errs, _ := cliRun(t, dir, rulesConfig(t, journeysProduct), "journeys"); errs != "" {
+			t.Errorf("stderr %q with the directory there, want none", errs)
 		}
 	})
 

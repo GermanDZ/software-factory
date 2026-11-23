@@ -199,10 +199,10 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 
 | File | Frontmatter | Body |
 |---|---|---|
-| `<dir>/personas/<slug>.md` (`product.Persona`) | `id` (the slug, its file name), `name` | Who they are, what they want from the product, what they know and do not, the words they use, how long they keep trying. |
-| `<dir>/journeys/J-<n>.md` (`product.Journey`) | `id` (its file name), `title`, `personas` (slugs, at least one, each with a file), `seed` (a name the repository's stage command understands, T-079), `expectations` (at least one `"E-n [outcome] …"` or `"E-n [experience] …"`, `product.ExpectationRe`, each id unique in its journey and compared whole, so `E-1` is not `E-10`; `product.Expectation`) | The task in the persona's words, never the clicks or commands. |
+| `<dir>/personas/<slug>.md` (`product.Persona`) | `id` (the slug, its file name), `name` (required) | Who they are, what they want from the product, what they know and do not, the words they use, how long they keep trying. |
+| `<dir>/journeys/J-<n>.md` (`product.Journey`) | `id` (its file name), `title`, `personas` (slugs, at least one, each with a file, none twice), `seed` (a name the repository's stage command understands, T-079), `expectations` (at least one `"E-n [outcome] …"` or `"E-n [experience] …"`, `product.ExpectationRe`, each id unique in its journey by its whole number, so `E-1` is not `E-10` and `E-01` is `E-1`; no two journeys share a number; `product.Expectation`) | The task in the persona's words, never the clicks or commands. |
 
-A journey's walks are its personas × `product.repeats` (`Journey.Walks`); `factory journeys` lists each with its walks and the total, journeys sorted by number (`J-2` before `J-10`). A malformed file is a configuration error that command reports, every fault at once, each naming the file. Nothing else reads the directory: it is no item, has no state and routes nothing (D-001).
+A journey's walks are its personas × `product.repeats` (`Journey.Walks`); `factory journeys` lists each with its walks and the total, journeys sorted by number (`J-2` before `J-10`). A `product.dir` that is not a directory at the base lists none, with a note on stderr. A malformed file is a configuration error that command reports, every fault at once, each naming the file. Nothing else reads the directory: it is no item, has no state and routes nothing (D-001).
 
 ## The run log
 

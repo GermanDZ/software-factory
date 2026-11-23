@@ -43,6 +43,8 @@ type Journey struct {
 type Product struct {
 	Personas map[string]Persona
 	Journeys []Journey
+	// Found is whether the directory itself is a tree at the ref.
+	Found bool
 }
 
 // Walks is how many walks a study runs of j: a walk per persona per repeat.
@@ -68,6 +70,11 @@ type journeyFile struct {
 func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 	dir = strings.Trim(dir, "/")
 	p := Product{Personas: map[string]Persona{}}
+	_, found, err := cat.Tree(ref + ":" + dir)
+	if err != nil {
+		return Product{}, err
+	}
+	p.Found = found
 	var faults []string
 	fault := func(path, f string, args ...any) { faults = append(faults, path+": "+fmt.Sprintf(f, args...)) }
 
@@ -92,6 +99,9 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 			failed = append(failed, f.name)
 			continue
 		}
+		if strings.TrimSpace(per.Name) == "" {
+			fault(f.path, "no name: a persona's frontmatter names it")
+		}
 		p.Personas[per.ID] = per
 	}
 
@@ -99,6 +109,7 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 	if err != nil {
 		return Product{}, err
 	}
+	numbers := map[int]string{}
 	for _, f := range journeys {
 		var jf journeyFile
 		if _, err := items.Frontmatter(f.body, &jf); err != nil {
@@ -116,11 +127,23 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 			fault(f.path, "id %q is not its file name, %q", j.ID, f.name)
 		case !journeyRe.MatchString(j.ID):
 			fault(f.path, "id %q is not J-<n>", j.ID)
+		default:
+			// J-1 and J-01 are one number, which sorts nothing apart.
+			if other, ok := numbers[number(j.ID)]; ok {
+				fault(f.path, "id %q has the number of %s", j.ID, other)
+			}
+			numbers[number(j.ID)] = j.ID
 		}
 		if len(j.Personas) == 0 {
 			fault(f.path, "no persona: a journey names at least one")
 		}
+		named := map[string]bool{}
 		for _, slug := range j.Personas {
+			if named[slug] {
+				// Twice would count its walks twice.
+				fault(f.path, "persona %q is named twice", slug)
+			}
+			named[slug] = true
 			if _, ok := p.Personas[slug]; !ok && !slices.Contains(failed, slug) {
 				fault(f.path, "persona %q has no file %s/personas/%s.md", slug, dir, slug)
 			}
@@ -128,19 +151,20 @@ func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
 		if len(jf.Expectations) == 0 {
 			fault(f.path, "no expectation: a journey has at least one E-n line")
 		}
-		seen := map[string]bool{}
+		seen := map[int]string{}
 		for _, line := range jf.Expectations {
 			m := ExpectationRe.FindStringSubmatch(line)
 			if m == nil {
 				fault(f.path, "expectation %q does not start E-n [outcome] or E-n [experience]", line)
 				continue
 			}
-			// The whole id, so E-1 is never E-10.
+			// The whole number, so E-1 is never E-10, and E-01 is E-1.
 			id := "E-" + m[1]
-			if seen[id] {
-				fault(f.path, "expectation %s is repeated", id)
+			n, _ := strconv.Atoi(m[1])
+			if other, ok := seen[n]; ok {
+				fault(f.path, "expectation %s is repeated (%s)", id, other)
 			}
-			seen[id] = true
+			seen[n] = id
 			j.Expectations = append(j.Expectations, Expectation{ID: id, Kind: m[2], Text: m[3]})
 		}
 		if len(faults) == bad {
@@ -187,6 +211,10 @@ func files(cat *gitcat.Reader, ref, dir string) ([]file, error) {
 	}
 	var out []file
 	for _, en := range entries {
+		// Regular files only: no subdirectory, symlink or submodule.
+		if en.Mode != "100644" && en.Mode != "100755" {
+			continue
+		}
 		if !strings.HasSuffix(en.Name, ".md") || strings.HasPrefix(en.Name, "_") {
 			continue
 		}
@@ -197,9 +225,6 @@ func files(cat *gitcat.Reader, ref, dir string) ([]file, error) {
 		}
 		if !ok {
 			return nil, fmt.Errorf("%s: %s missing", p, en.SHA)
-		}
-		if obj.Type != "blob" {
-			continue
 		}
 		out = append(out, file{path: p, name: strings.TrimSuffix(en.Name, ".md"), body: obj.Body})
 	}

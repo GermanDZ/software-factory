@@ -38,6 +38,11 @@ func (p *proc) journeysCmd(repo string, a *adapter.Adapter, asJSON bool) error {
 	if err != nil {
 		return err
 	}
+	if !prod.Found {
+		// Not a fault: the directory comes with the first personas (T-078);
+		// but a typo in product.dir should not read as an empty product.
+		fmt.Fprintf(p.stderr, "factory: journeys: %s is not a directory at %s\n", a.Product.Dir, adapter.Short(full))
+	}
 	repeats := *a.Product.Repeats
 	total := 0
 	for _, j := range prod.Journeys {
