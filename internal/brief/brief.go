@@ -542,6 +542,8 @@ func ProjectCommand(step string) string {
 		return "factory inception <brief.md>"
 	case "adopt":
 		return "factory adopt <repo>"
+	case "walk":
+		return "factory walk <journey> <persona>"
 	}
 	return "factory " + step
 }
