@@ -105,4 +105,28 @@ func TestStudyCommand(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("T-080 AC-5: factory study rejects --journey with --analyze and a malformed date with the usage line, starting no session", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"--journey", "J-01", "--analyze", "2026-11-23"},
+			{"--analyze", "23-11-2026"},
+			{"--analyze", "2026-11-23", "extra"},
+		} {
+			repo := studyRepo(t, true)
+			out, env := studyEnv(t, "report")
+			_, stderr, err := plugRun(t, bin, env, append([]string{"--repo", repo, "--offline", "study"}, args...)...)
+			if err == nil || !strings.Contains(stderr, "usage: factory study [--journey J-NN | --analyze YYYY-MM-DD]") {
+				t.Errorf("study %q: err %v, stderr:\n%s", args, err, stderr)
+			}
+			if ran(out) {
+				t.Errorf("study %q started a session", args)
+			}
+		}
+		repo := studyRepo(t, true)
+		out, env := studyEnv(t, "report")
+		stdout, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "study", "--journey", "J-01")
+		if err != nil || !strings.HasSuffix(strings.TrimSpace(stdout), "/report.md") || !ran(out) {
+			t.Errorf("study --journey J-01: %v, %q\n%s", err, stdout, stderr)
+		}
+	})
 }

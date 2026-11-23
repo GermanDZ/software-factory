@@ -56,7 +56,7 @@ if [ "$STUDY_MODE" != none ]; then
 	git worktree add -q --no-track -B "docs/study-$date" "$wt" "origin/docs/study-$date" >/dev/null 2>&1
 	mkdir -p "$wt/docs/product/studies/$date"
 	{
-		echo "## Expectations"; echo
+		echo "Analysis $n."; echo; echo "## Expectations"; echo
 		echo "| Journey | Persona | Expectation | Kind | Walks | Data | Last study |"
 		echo "|---|---|---|---|---|---|---|"
 		awk '/^## The journeys/{on=1} /^## The records/{on=0}
@@ -333,6 +333,67 @@ func TestStudy(t *testing.T) {
 					t.Error("the filing branch the analyst left is not on origin")
 				}
 			})
+		}
+	})
+
+	t.Run("T-080 AC-5: factory study --journey J-01 walks only that journey, and factory study --analyze <date> starts no walk and runs the analyst on the walks that date's branch already holds", func(t *testing.T) {
+		f := studyRepo(t, "")
+		if _, err := f.r.Study(context.Background(), StudyOptions{Journey: "J-01"}); err != nil {
+			t.Fatal(err)
+		}
+		calls := f.calls(t)
+		if len(calls) != 5 || calls[4] != "study" {
+			t.Fatalf("calls %q, want four walks of J-01 and the analyst", calls)
+		}
+		for _, c := range calls[:4] {
+			if !strings.HasPrefix(c, "walk J-01 ") {
+				t.Errorf("--journey J-01 walked %q", c)
+			}
+		}
+		prompt := f.file(t, "study-prompt-1.md")
+		if !strings.Contains(prompt, "- J-02 owner: 0 of 2 walks left a record") || !strings.Contains(prompt, "### J-02: Do J-02") {
+			t.Errorf("the analyst's prompt does not list J-02 as not walked:\n%s", prompt)
+		}
+
+		if err := os.Remove(filepath.Join(f.tmp, "staged")); err != nil {
+			t.Fatal(err)
+		}
+		path, err := f.r.Study(context.Background(), StudyOptions{Analyze: walkDay})
+		if err != nil || path != studyReport {
+			t.Fatalf("--analyze = %q, %v", path, err)
+		}
+		if calls := f.calls(t); len(calls) != 6 || calls[5] != "study" {
+			t.Errorf("--analyze ran %q, want the analyst alone", calls[5:])
+		}
+		if _, err := os.Stat(filepath.Join(f.tmp, "staged")); err == nil {
+			t.Error("--analyze ran the stage command")
+		}
+		prompt = f.file(t, "study-prompt-2.md")
+		dir := "docs/product/studies/" + walkDay
+		for _, s := range []string{dir + "/walks/J-01.owner.1.md", dir + "/walks/J-01.reviewer.2.md", dir + "/data/J-01.owner.2.txt", "- J-02 owner: 0 of 2 walks left a record"} {
+			if !strings.Contains(prompt, s) {
+				t.Errorf("the --analyze prompt lacks %q:\n%s", s, prompt)
+			}
+		}
+		if n := strings.Count(prompt, dir+"/walks/"); n != 4 {
+			t.Errorf("the --analyze prompt names %d records, want the branch's 4:\n%s", n, prompt)
+		}
+
+		for _, c := range []struct {
+			o    StudyOptions
+			want string
+		}{
+			{StudyOptions{Analyze: "2026-11-30"}, "no study branch docs/study-2026-11-30 on origin"},
+			{StudyOptions{Analyze: "30-11-2026"}, "--analyze takes a date YYYY-MM-DD"},
+			{StudyOptions{Journey: "J-9"}, "journey J-9 is not under docs/product/journeys"},
+			{StudyOptions{Journey: "J-1"}, "journey J-1 is not under docs/product/journeys"},
+		} {
+			if _, err := f.r.Study(context.Background(), c.o); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%+v: err %v, want %q", c.o, err, c.want)
+			}
+		}
+		if calls := f.calls(t); len(calls) != 6 {
+			t.Errorf("a refused study started a session: %q", calls[6:])
 		}
 	})
 }

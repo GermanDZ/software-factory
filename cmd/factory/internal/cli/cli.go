@@ -294,8 +294,19 @@ func (p *proc) run(args []string) error {
 		fmt.Fprintf(p.stdout, "%s\n%s\n", res.Record, res.Data)
 		return nil
 	case "study":
-		if len(rest) != 1 {
+		sf := flag.NewFlagSet("study", flag.ContinueOnError)
+		journey := sf.String("journey", "", "walk only this journey (J-NN)")
+		analyze := sf.String("analyze", "", "walk nothing; analyse the walks of this date's branch (YYYY-MM-DD)")
+		if err := p.parseFlags(sf, rest[1:]); err != nil {
+			return err
+		}
+		if sf.NArg() != 0 || (*journey != "" && *analyze != "") {
 			return errors.New(Usages["study"])
+		}
+		if *analyze != "" {
+			if _, err := time.Parse("2006-01-02", *analyze); err != nil {
+				return fmt.Errorf("--analyze takes a date YYYY-MM-DD\n%s", Usages["study"])
+			}
 		}
 		// Before the plugin, as walk: with no product: no session.
 		if a.Product == nil {
@@ -307,7 +318,7 @@ func (p *proc) run(args []string) error {
 		// Ctrl-C or a kill ends the study before its next walk (T-080).
 		ctx, stop := signal.NotifyContext(p.ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		path, err := r.Study(ctx, runner.StudyOptions{})
+		path, err := r.Study(ctx, runner.StudyOptions{Journey: *journey, Analyze: *analyze})
 		if err != nil {
 			return err
 		}
@@ -535,7 +546,7 @@ func (p *proc) run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
-	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
+	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID>",
 	"next":         "usage: factory next",
@@ -551,7 +562,7 @@ var Usages = map[string]string{
 	"journeys":     "usage: factory journeys [--json]",
 	"study-design": "usage: factory study-design",
 	"walk":         "usage: factory walk <journey> <persona>",
-	"study":        "usage: factory study",
+	"study":        "usage: factory study [--journey J-NN | --analyze YYYY-MM-DD]",
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"inbox":        "usage: factory inbox [--max N]",
 }
