@@ -41,14 +41,20 @@ func strayBackups(tracked []string) []string {
 // trackedStrayBackups lists the files git tracks in dir and fails, naming
 // each, when one is a backup of another.
 func trackedStrayBackups(dir string) error {
-	out, err := exec.Command("git", "-C", dir, "ls-files").Output()
+	out, err := exec.Command("git", "-C", dir, "ls-files", "-z").Output()
 	if err != nil {
 		return fmt.Errorf("git ls-files: %w", err)
 	}
-	if stray := strayBackups(strings.Fields(string(out))); len(stray) > 0 {
+	if stray := strayBackups(nulPaths(out)); len(stray) > 0 {
 		return errors.New("tracked backup files (a sed -i edit's copy; delete them, see docs/gotchas.md): " + strings.Join(stray, ", "))
 	}
 	return nil
+}
+
+// nulPaths splits git's -z output, so a path holding a space or a non-ASCII
+// letter reads as written, not split or quoted.
+func nulPaths(out []byte) []string {
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
 }
 
 // TestNoTrackedBackups: this repository tracks no sed backup of a file it
@@ -141,13 +147,32 @@ func TestStrayBackups(t *testing.T) {
 			t.Errorf("the error names a file that is no backup: %v", err)
 		}
 
+		// A path holding a space or a non-ASCII letter is read as written,
+		// not split or quoted by git.
+		odd := t.TempDir()
+		writeFiles(t, odd, map[string]string{
+			"my notes.md":   "x\n",
+			"my notes.md-e": "y\n",
+			"café.md":       "x\n",
+			"café.md.bak":   "y\n",
+			"notes.md":      "z\n",
+		})
+		mustGit(t, odd, "init", "-q", "-b", "main")
+		mustGit(t, odd, "add", "-f", "-A")
+		mustGit(t, odd, "commit", "-q", "-m", "odd names")
+		err = trackedStrayBackups(odd)
+		want := "café.md.bak, my notes.md-e"
+		if err == nil || !strings.HasSuffix(err.Error(), ": "+want) {
+			t.Errorf("a tree tracking odd backups: %v, want an error ending %q", err, want)
+		}
+
 		// 9153f8e itself, where the history holds it.
 		if exec.Command("git", "-C", root, "cat-file", "-e", "9153f8e^{tree}").Run() == nil {
-			out, err := exec.Command("git", "-C", root, "ls-tree", "-r", "--name-only", "9153f8e").Output()
+			out, err := exec.Command("git", "-C", root, "ls-tree", "-r", "-z", "--name-only", "9153f8e").Output()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strayBackups(strings.Fields(string(out))); !reflect.DeepEqual(got, []string{view + "-e"}) {
+			if got := strayBackups(nulPaths(out)); !reflect.DeepEqual(got, []string{view + "-e"}) {
 				t.Errorf("9153f8e's tree: %q, want [%s-e]", got, view)
 			}
 		}
