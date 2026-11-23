@@ -74,8 +74,15 @@ func TestObservedJudgeInPullRequest(t *testing.T) {
 			t.Errorf("Tests judge lacks the observed cover line:\n%s", body)
 		}
 		// The engine reads that line back: the open pull request is shipped.
-		if got := states(t, factory(t, w, "--json", "state", "T-1"))["T-1"]; got.State == "verified" || got.State == "built" {
-			t.Errorf("after pr, the observed item reads %s → %s, want past verified", got.State, got.Next)
+		// The forge answers with the body factory pr wrote: unasked, a done
+		// branch reads as before ship (BUG-021).
+		prEnv, _ := reviewGH(t, body, nil)
+		out, errs, code := shipRun(t, w, prEnv, "--json", "state", "T-1")
+		if code != 0 {
+			t.Fatalf("factory state exited %d:\n%s%s", code, out, errs)
+		}
+		if got := states(t, out)["T-1"]; got.State != "shipped" {
+			t.Errorf("after pr, the observed item reads %s → %s, want shipped", got.State, got.Next)
 		}
 
 		// An edit to the item beyond its status makes the spec verdict not current.
