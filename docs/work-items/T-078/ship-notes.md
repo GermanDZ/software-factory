@@ -1,5 +1,11 @@
 # T-078 ship notes
 
+Summary: the base was already merged (origin/main unchanged, offline fetch refused); `make check` is green at this head. The branch has no commit of its own outside `docs/work-items` since the tests verdict's sha (6caa49d), so `/code-review` and the acceptance reviewer did not run. The verdict's one Nit (CLAUDE.md's command list lacks `factory study-design`) is left, not fixed: the edit is outside `docs/work-items` and would send the branch back to the tests judge for a one-line doc; the pull request carries it under Not checked.
+
+Test plan: `make check` (lint, every test, build).
+
+Gotchas: `factory study-design` refuses here until T-082 declares `product:`.
+
 ## Not checked
 
 - Nit: when `product.Load` at the base fails for a git error rather than a fault (a broken `cat-file` stream, a missing blob), the prompt still lists the error as faults for the session to fix; telling the two apart needs `product.Load` to type its fault error, which `factory journeys` does not need either. Left: such a run is visible in the transcript and the run is no worse than the session reading broken files.
