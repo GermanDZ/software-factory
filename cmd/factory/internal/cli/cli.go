@@ -94,7 +94,7 @@ func (p *proc) absolute(path string) (string, error) {
 
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys"}
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design"}
 
 func (p *proc) run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -255,6 +255,26 @@ func (p *proc) run(args []string) error {
 			return err
 		}
 		fmt.Fprintln(p.stdout, path)
+		return nil
+	case "study-design":
+		if len(rest) != 1 {
+			return errors.New(Usages["study-design"])
+		}
+		// Before the plugin: with no product: no session starts, whatever
+		// is installed (T-078 AC-4).
+		if a.Product == nil {
+			return runner.ErrNoProduct
+		}
+		if err := p.withPlugin(r); err != nil {
+			return err
+		}
+		paths, err := r.StudyDesign()
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			fmt.Fprintln(p.stdout, path)
+		}
 		return nil
 	case "step":
 		sf := flag.NewFlagSet("step", flag.ContinueOnError)
@@ -478,22 +498,23 @@ func (p *proc) run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
-	"factory":   "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
-	"status":    "usage: factory status [--all] [--base <origin/branch>]",
-	"state":     "usage: factory state <ID>",
-	"next":      "usage: factory next",
-	"brief":     "usage: factory brief <ID> [--step S]",
-	"step":      "usage: factory step <ID> [--step S]",
-	"run":       "usage: factory run [--max N] [--budget USD]",
-	"inception": "usage: factory inception <stakeholder-brief.md>",
-	"adopt":     "usage: factory adopt [--brief] <path to a local clone> (with --offline for a repository not on GitHub)",
-	"file":      `usage: factory file "<the idea, bug or chore in a sentence or two>"`,
-	"retro":     "usage: factory retro",
-	"log":       "usage: factory log [--raw] [--json] | log --outcomes [--json]",
-	"tools":     "usage: factory tools [--json]",
-	"journeys":  "usage: factory journeys [--json]",
-	"dashboard": "usage: factory dashboard [--port N]",
-	"inbox":     "usage: factory inbox [--max N]",
+	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | new item|plan|decision <ID> [<title>] | version",
+	"status":       "usage: factory status [--all] [--base <origin/branch>]",
+	"state":        "usage: factory state <ID>",
+	"next":         "usage: factory next",
+	"brief":        "usage: factory brief <ID> [--step S]",
+	"step":         "usage: factory step <ID> [--step S]",
+	"run":          "usage: factory run [--max N] [--budget USD]",
+	"inception":    "usage: factory inception <stakeholder-brief.md>",
+	"adopt":        "usage: factory adopt [--brief] <path to a local clone> (with --offline for a repository not on GitHub)",
+	"file":         `usage: factory file "<the idea, bug or chore in a sentence or two>"`,
+	"retro":        "usage: factory retro",
+	"log":          "usage: factory log [--raw] [--json] | log --outcomes [--json]",
+	"tools":        "usage: factory tools [--json]",
+	"journeys":     "usage: factory journeys [--json]",
+	"study-design": "usage: factory study-design",
+	"dashboard":    "usage: factory dashboard [--port N]",
+	"inbox":        "usage: factory inbox [--max N]",
 }
 
 // errHelp is returned once a usage asked for has been printed: main exits 0.

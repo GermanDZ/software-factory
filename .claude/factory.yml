@@ -48,6 +48,10 @@ read_first:
   ship:
     - docs/process.md#5-ship-and-merge
     - docs/gotchas.md#reading-the-forge
+  # The product definition a study design reads, and nothing of the code
+  # (T-078, D-140 §5.2). product: waits for T-082 (D-141 §7).
+  study-design:
+    - docs/vision.md
 forge: github
 merge: self  # the ship step merges green work (T-035, D-054 §6, D-071)
 commands:
