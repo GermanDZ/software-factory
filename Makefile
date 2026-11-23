@@ -46,7 +46,7 @@ smoke:
 # a bare origin and a clone seeded from FACTORY_SEED (docs/process.md, Seeds),
 # in FACTORY_STAGE, an empty directory; no source of this repository.
 stage:
-	@sh $(HERE)/tools/stage/stage.sh
+	@GO='$(GO)' sh $(HERE)/tools/stage/stage.sh
 
 # The product's data after a walk (commands.product_data, T-082, D-147): the
 # staged clone's status, its origin's branches and commits, its run log.

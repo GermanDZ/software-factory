@@ -22,12 +22,22 @@ if [ -e "$FACTORY_STAGE" ]; then
 	[ -d "$FACTORY_STAGE" ] || fail "FACTORY_STAGE $FACTORY_STAGE is not a directory"
 	[ -z "$(ls -A "$FACTORY_STAGE")" ] || fail "FACTORY_STAGE $FACTORY_STAGE is not empty"
 fi
+here=$(cd "$(dirname "$0")/../.." && pwd -P)
+# The stage keeps the source away by distance (D-144): never inside the tree
+# this script runs from. Resolve the nearest directory that exists.
+case $FACTORY_STAGE in /*) want=$FACTORY_STAGE ;; *) want=$(pwd -P)/$FACTORY_STAGE ;; esac
+up=$want
+while [ ! -d "$up" ]; do up=$(dirname "$up"); done
+real=$(cd "$up" && pwd -P)${want#"$up"}
+case $real/ in "$here"/*) fail "FACTORY_STAGE $FACTORY_STAGE is inside $here: name a directory outside the source" ;; esac
 mkdir -p "$FACTORY_STAGE"
 stage=$(cd "$FACTORY_STAGE" && pwd)
-here=$(cd "$(dirname "$0")/../.." && pwd)
+# A stage that fails partway is emptied, so it can be run again.
+trap 'code=$?; if [ "$code" -ne 0 ]; then find "$stage" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; fi' EXIT
+trap 'exit 1' INT TERM
 
 # The stage runs in an export with no .git (D-144 §1): no VCS stamp.
-(cd "$here" && go build -buildvcs=false -trimpath -o "$stage/factory" ./cmd/factory)
+(cd "$here" && "${GO:-go}" build -buildvcs=false -trimpath -o "$stage/factory" ./cmd/factory)
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 # A runner session's push lock reaches git as GIT_CONFIG_COUNT and its
@@ -45,7 +55,8 @@ export GIT_COMMITTER_NAME=stage GIT_COMMITTER_EMAIL=stage@example.com
 origin=$stage/origin.git
 repo=$stage/repo
 git init -q --bare -b main "$origin"
-git clone -q "$origin" "$repo" 2>/dev/null
+git -c advice.detachedHead=false clone -q "$origin" "$repo" 2>&1 | grep -v "cloned an empty repository" >&2 || true
+[ -d "$repo/.git" ] || fail "git clone $origin failed"
 cd "$repo"
 git checkout -q -B main
 git config user.name walker

@@ -27,6 +27,7 @@ agents/                 hand-written agents (sf-ac-reviewer)
 .claude-plugin/         plugin.json and marketplace.json: this checkout is the plugin
 examples/               adapters for kaze-webapp and studiolo
 tools/process/          this repository's own conformance tests (not part of the engine)
+tools/stage/            make stage and make product-data: this repository staged for a study's walk, a built binary and a seeded bare origin and clone (T-082, D-147)
 tools/bench/            make bench: runs a pinned benchmark into a directory outside the checkout (T-016)
 tools/judgeeval/         make judge-eval: one judge, or the build's answer to a finding, over one set of eval cases, in clones outside the checkout; recall and false flags, or graded right and regressions; with arms beside the current step (T-056, T-071)
 tools/judgeeval/evalcase/  the eval-case, build-case and arm formats under evals/judges/ and their check (T-056, T-071)
@@ -34,7 +35,7 @@ tools/internal/scratch/ the output directory make bench and make judge-eval refu
 evals/judges/           eval cases a judge is measured against: <judge>/<tune|test>/<case>/case.md (T-056); build/<tune|test>/<case>/case.md and arms/<name>.md (T-071)
 docs/                   vision, design, process, architecture, decisions, work items, gotchas
 .claude/factory.yml     this repository's own adapter (D-004)
-Makefile                build, test, lint, check, skills, roadmap, next-id, dist, bench, judge-eval
+Makefile                build, test, lint, check, smoke, stage, product-data, skills, roadmap, next-id, dist, bench, judge-eval
 .github/workflows/      check.yml: make check, on workflow_dispatch only (the gate of record is factory gate, D-022);
                         release.yml: make dist and a GitHub release on a v* tag (D-015)
 ```

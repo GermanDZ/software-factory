@@ -79,4 +79,4 @@ Everything a session learns goes into files before it ends: a trap into [`gotcha
 
 A seed is a repository `make stage` builds for a study's walk (T-082, D-147): the built `factory` binary in `$FACTORY_STAGE`, beside a bare origin (`origin.git`) and its clone (`repo`), with no source, test, step or `docs/` of this repository. A journey names its seed in its optional `seed`; unset or empty, `FACTORY_SEED` means `roadmap`, and a name not listed here is refused, naming the ones that are. Name only a seed listed here; a journey that needs another adds it in the item that adds the journey's capability, here and in `tools/stage/stage.sh` together (`tools/stage/stage_test.go` keeps them equal).
 
-- `roadmap`: a small product (a greeter) on the factory with `forge: none` and every judge: items reading ready, planned, building, built, needs-owner and done, each in flight on its own pushed branch, and one proposed decision.
+- `roadmap`: a small product (a greeter) on the factory with `forge: none` and every judge: items reading ready and done on `main`, and planned, building, built and needs-owner each on its own pushed branch, and one proposed decision.

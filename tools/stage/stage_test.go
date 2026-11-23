@@ -198,16 +198,14 @@ func TestStageRoadmap(t *testing.T) {
 		if b, err := exec.Command("git", "-C", filepath.Join(stage, "origin.git"), "show", "main:.claude/factory.yml").Output(); err != nil || !strings.Contains(string(b), "items_dir:") {
 			t.Errorf("the origin's main holds no adapter: %v\n%s", err, b)
 		}
-		distinct := map[string]bool{}
-		items := 0
-		for _, r := range status(t, stage) {
-			if strings.HasPrefix(r.ID, "T-") {
-				items++
-				distinct[r.State] = true
+		// The states process.md's Seeds promises for roadmap.
+		got := states(status(t, stage))
+		want := map[string]string{"T-1": "ready", "T-2": "planned", "T-3": "building", "T-4": "built",
+			"T-5": "needs-owner", "T-6": "done", "D-1": "proposed"}
+		for id, s := range want {
+			if got[id] != s {
+				t.Errorf("the seed's %s reads %q, want %q (all: %v)", id, got[id], s, got)
 			}
-		}
-		if len(distinct) < 4 {
-			t.Errorf("the seed's items read %d distinct states, want at least 4: %v", len(distinct), distinct)
 		}
 		forbidden := map[string]bool{"steps": true, "skills": true, "cmd": true, "internal": true, "architecture": true}
 		docs := map[string]bool{"process.md": true, "design.md": true, "vision.md": true, "gotchas.md": true}
@@ -273,6 +271,13 @@ func TestStageSeeds(t *testing.T) {
 		}
 		if out, err := runMake(t, "stage", full, nil); err == nil || !strings.Contains(out, "not empty") {
 			t.Errorf("make stage into a non-empty directory: %v\n%s", err, out)
+		}
+		inside := filepath.Join(export(t), "tmp-stage-"+filepath.Base(t.TempDir()))
+		if out, err := runMake(t, "stage", inside, nil); err == nil || !strings.Contains(out, "inside") {
+			t.Errorf("make stage into the tree it runs from: %v\n%s", err, out)
+		}
+		if _, err := os.Stat(inside); err == nil {
+			t.Errorf("a refused stage inside the tree left %s", inside)
 		}
 		if out, err := runMake(t, "stage", "", nil); err == nil || !strings.Contains(out, "FACTORY_STAGE") {
 			t.Errorf("make stage with FACTORY_STAGE empty: %v\n%s", err, out)
