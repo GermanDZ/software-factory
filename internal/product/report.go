@@ -14,7 +14,7 @@ var reportExpectationRe = regexp.MustCompile(`^E-(\d+)$`)
 // table row of a study's report keys, written "J-01 owner E-2", in the
 // order of the journeys, then each journey's personas, then its
 // expectations, each named by the id Load gives it (T-080, D-140 §7). A row is a line starting with "|" whose
-// first three cells, trimmed, are a journey's id, one of its personas and
+// first three cells, trimmed of spaces, backticks and emphasis, are a journey's id, one of its personas and
 // one of its expectations' ids; any other line, the header and the
 // separator included, is passed over. It reads no other cell and no
 // finding: it says whether the rows are there, never what they say (D-001).
@@ -29,7 +29,7 @@ func ReportMissing(report []byte, p Product) []string {
 		if len(cells) < 3 {
 			continue
 		}
-		have[rowKey(strings.TrimSpace(cells[0]), strings.TrimSpace(cells[1]), strings.TrimSpace(cells[2]))] = true
+		have[rowKey(cell(cells[0]), cell(cells[1]), cell(cells[2]))] = true
 	}
 	var missing []string
 	for _, j := range p.Journeys {
@@ -42,6 +42,12 @@ func ReportMissing(report []byte, p Product) []string {
 		}
 	}
 	return missing
+}
+
+// cell is a key cell's text without spaces, code marks or emphasis, so
+// `J-01` and **E-1** key as J-01 and E-1.
+func cell(c string) string {
+	return strings.Trim(strings.TrimSpace(c), "`*_ ")
 }
 
 // rowKey keys a row by its journey, its persona and its expectation's

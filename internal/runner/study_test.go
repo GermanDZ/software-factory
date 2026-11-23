@@ -310,7 +310,7 @@ func TestStudy(t *testing.T) {
 							t.Errorf("the prompt lacks %q:\n%s", s, prompt)
 						}
 					}
-					if has("--allowedTools", "Bash(factory:*)") || !has("--disallowedTools", "Bash(factory:*)") {
+					if has("--allowedTools", "Bash(factory:*)") || !has("--disallowedTools", "Bash(factory:*)") || !has("--disallowedTools", "Bash(./bin/factory:*)") || !has("--disallowedTools", "Bash(bin/factory:*)") {
 						t.Errorf("an observed study's session may run factory:%s", args)
 					}
 					if filed {
@@ -358,6 +358,19 @@ func TestStudy(t *testing.T) {
 		if err := os.Remove(filepath.Join(f.tmp, "staged")); err != nil {
 			t.Fatal(err)
 		}
+		// The base moves after the walks, adding an expectation no walk was
+		// judged against: --analyze reads the commit the walks ran on.
+		walked := strings.TrimSpace(string(must(exec.Command("git", "-C", f.dir, "rev-parse", "origin/main").Output())))
+		j01 := filepath.Join(f.dir, "docs/product/journeys/J-01.md")
+		b, err := os.ReadFile(j01)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(j01, []byte(strings.Replace(string(b), "---\n\nI want", "  - \"E-3 [outcome] LATER-EXPECTATION\"\n---\n\nI want", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, f.dir, "git", "commit", "-qam", "a later expectation")
+		sh(t, f.dir, "git", "push", "-q", "origin", "main")
 		path, err := f.r.Study(context.Background(), StudyOptions{Analyze: walkDay})
 		if err != nil || path != studyReport {
 			t.Fatalf("--analyze = %q, %v", path, err)
@@ -370,10 +383,13 @@ func TestStudy(t *testing.T) {
 		}
 		prompt = f.file(t, "study-prompt-2.md")
 		dir := "docs/product/studies/" + walkDay
-		for _, s := range []string{dir + "/walks/J-01.owner.1.md", dir + "/walks/J-01.reviewer.2.md", dir + "/data/J-01.owner.2.txt", "- J-02 owner: 0 of 2 walks left a record"} {
+		for _, s := range []string{dir + "/walks/J-01.owner.1.md", dir + "/walks/J-01.reviewer.2.md", dir + "/data/J-01.owner.2.txt", "- J-02 owner: 0 of 2 walks left a record", "The base's commit `" + walked + "`"} {
 			if !strings.Contains(prompt, s) {
 				t.Errorf("the --analyze prompt lacks %q:\n%s", s, prompt)
 			}
+		}
+		if strings.Contains(prompt, "LATER-EXPECTATION") {
+			t.Errorf("the --analyze prompt holds an expectation the base gained after the walks:\n%s", prompt)
 		}
 		if n := strings.Count(prompt, dir+"/walks/"); n != 4 {
 			t.Errorf("the --analyze prompt names %d records, want the branch's 4:\n%s", n, prompt)
@@ -396,4 +412,11 @@ func TestStudy(t *testing.T) {
 			t.Errorf("a refused study started a session: %q", calls[6:])
 		}
 	})
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

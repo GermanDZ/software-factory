@@ -12,6 +12,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/gitcat"
+	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/product"
 	"github.com/GermanDZ/software-factory/internal/tools"
 )
@@ -22,6 +23,11 @@ import (
 type StudyOptions struct {
 	Journey, Analyze string
 }
+
+// observeDeny is what an observed study's analyst may not run: factory,
+// and the binary as a path from the checkout it runs in. A path elsewhere,
+// or go run, matches none of them: a known limit, not a fence (D-145).
+var observeDeny = []string{"Bash(factory:*)", "Bash(bin/factory:*)", "Bash(./bin/factory:*)"}
 
 // studyDayRe is a study's directory name under <dir>/studies/.
 var studyDayRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -66,6 +72,21 @@ func (r *Runner) Study(ctx context.Context, o StudyOptions) (string, error) {
 	sha := strings.TrimSpace(string(out))
 	cat := gitcat.New(r.Root)
 	defer cat.Close()
+	if o.Analyze != "" {
+		// The walks are read against the commit they ran on, not the base
+		// as it is now, which may hold expectations no walk saw.
+		ref := "refs/remotes/origin/docs/study-" + o.Analyze
+		if _, err := gitOut(r.Root, "rev-parse", "-q", "--verify", ref+"^{commit}"); err != nil {
+			return "", fmt.Errorf("no study branch docs/study-%s on origin", o.Analyze)
+		}
+		walked, err := walkedSHA(cat, ref, dir+"/studies/"+o.Analyze+"/walks")
+		if err != nil {
+			return "", err
+		}
+		if walked != "" {
+			sha = walked
+		}
+	}
 	p, err := product.Load(cat, sha, dir)
 	if err != nil {
 		return "", err
@@ -157,7 +178,7 @@ func (r *Runner) Study(ctx context.Context, o StudyOptions) (string, error) {
 	// allowed_tools say; the deny is what holds under permission_mode auto.
 	var opts sessionOpts
 	if *a.Product.Filings == 0 {
-		opts = sessionOpts{drop: []string{"factory"}, deny: []string{"Bash(factory:*)"}}
+		opts = sessionOpts{drop: []string{"factory"}, deny: observeDeny}
 	}
 	known := knownIDs(e)
 
@@ -293,6 +314,38 @@ func studyPrompt(in studyInput) string {
 		fmt.Fprintf(&b, "You may file at most %d findings with `factory file \"<sentence>\"`, the most severe first; list the rest under `## Filed` with their sentences.\n", in.filings)
 	}
 	return b.String()
+}
+
+// walkedSHA is the base commit the records under tree at ref name in their
+// frontmatter's sha, the one most of them name (the first read on a tie),
+// or "" when none names a commit this clone holds.
+func walkedSHA(cat *gitcat.Reader, ref, tree string) (string, error) {
+	files, err := treeFiles(cat, ref+":"+tree, ".md")
+	if err != nil {
+		return "", err
+	}
+	count := map[string]int{}
+	best := ""
+	for _, f := range files {
+		body, err := readBlob(cat, ref+":"+tree+"/"+f)
+		if err != nil {
+			return "", err
+		}
+		var front walkFront
+		if _, err := items.Frontmatter(body, &front); err != nil || front.SHA == "" {
+			continue
+		}
+		if obj, ok, err := cat.Info(front.SHA); err != nil {
+			return "", err
+		} else if !ok || obj.Type != "commit" {
+			continue
+		}
+		count[front.SHA]++
+		if count[front.SHA] > count[best] {
+			best = front.SHA
+		}
+	}
+	return best, nil
 }
 
 // treeFiles lists the files under tree whose name ends in suffix, sorted; none

@@ -28,6 +28,7 @@ func TestReportMissing(t *testing.T) {
 		{"a missing persona", "| J-01 | owner | E-1 |\n| J-01 | owner | E-2 |\n| J-02 | owner | E-1 |\n", []string{"J-01 reviewer E-1", "J-01 reviewer E-02"}},
 		{"a persona the journey does not name, or E-10, keys nothing", "| J-02 | reviewer | E-1 |\n| J-02 | owner | E-10 |\n| J-1 | owner | E-1 |\n", all},
 		{"E-02 in the journey is keyed by E-2, and named as the journey spells it", "|J-01|owner|E-1|\n|J-01|owner|E-2|\n|J-01|reviewer|E-1|\n|J-01|reviewer|E-2|\n|J-02|owner|E-1|\n", nil},
+		{"backticks and emphasis around a key are passed over", "| `J-01` | **owner** | `E-1` |\n| J-01 | owner | E-2 |\n| J-01 | reviewer | E-1 |\n| J-01 | reviewer | E-2 |\n| J-02 | owner | *E-1* |\n", nil},
 		{"a line not starting with | is no row", "J-02 | owner | E-1 |\n", all},
 	} {
 		if got := ReportMissing([]byte(c.report), p); !slices.Equal(got, c.want) {
