@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast lint fmt check smoke skills roadmap status next-id dist bench judge-eval clean
+.PHONY: build test test-fast lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -41,6 +41,12 @@ check: lint test build
 # temporary repository; factory gate runs it after the gate.
 smoke:
 	@sh $(HERE)/tools/smoke/smoke.sh
+
+# The product a study walks (commands.stage, T-082, D-147): the built binary,
+# a bare origin and a clone seeded from FACTORY_SEED (docs/process.md, Seeds),
+# in FACTORY_STAGE, an empty directory; no source of this repository.
+stage:
+	@sh $(HERE)/tools/stage/stage.sh
 
 # Regenerate skills/ from steps/ (D-002).
 skills:
