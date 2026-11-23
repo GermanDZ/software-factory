@@ -79,20 +79,69 @@ func TestDoneOnlyOnItsBranch(t *testing.T) {
 		}
 	})
 
-	t.Run("BUG-011 AC-1: a closed pull request, a failed lookup or no lookup keeps done as before", func(t *testing.T) {
+	t.Run("BUG-011 AC-1: a closed pull request keeps done as before", func(t *testing.T) {
 		r := judged(t)
 		r.shipDone()
 		r.git("push", "-q")
-		if s := r.state(r.forged("", map[string]PR{branch: {State: "CLOSED", URL: "u1"}}), "T-7"); s.State != Done {
+		if s := r.state(r.forged("", map[string]PR{branch: {State: "CLOSED", URL: "u1"}}), "T-7"); s.State != Done || s.Next != "" {
 			t.Fatalf("closed PR: %+v", s)
 		}
-		failing := r.forged("", nil)
-		failing.LookupPR = func(string) (*PR, error) { return nil, errors.New("gh: offline") }
-		if s := r.state(failing, "T-7"); s.State != Done || !hasNote(s, "pull request lookup failed") {
+	})
+
+	failing := func(r *repo) *Engine {
+		e := r.forged("", nil)
+		e.LookupPR = func(string) (*PR, error) { return nil, errors.New("gh: offline") }
+		return e
+	}
+	const (
+		failedNote  = "done on its branch, not yet in origin/main: pull request lookup failed"
+		offlineNote = "done on its branch, not yet in origin/main: the forge was not asked about its pull request"
+	)
+
+	t.Run("BUG-021 AC-1: done only on its branch with a failed pull request lookup reads verified, next sf-ship, with a note", func(t *testing.T) {
+		r := judged(t)
+		r.shipDone()
+		r.git("push", "-q")
+		s := r.state(failing(r), "T-7")
+		if s.State != Verified || s.Next != "sf-ship" || s.Branch != branch || !hasNote(s, failedNote) || !hasNote(s, "pull request lookup failed: gh: offline") || hasNote(s, noPRNote) {
 			t.Fatalf("failed lookup: %+v", s)
 		}
-		if s := r.state(r.parsed(""), "T-7"); s.State != Done || hasNote(s, noPRNote) {
-			t.Fatalf("no lookup (offline): %+v", s)
+	})
+
+	t.Run("BUG-021 AC-1: with code changed since the tests verdict and a failed lookup it reads built, next the tests judge", func(t *testing.T) {
+		r := judged(t)
+		r.write("x.go", "package x\n\nfunc X() int { return 3 }\n")
+		r.commit("fix X")
+		r.shipDone()
+		s := r.state(failing(r), "T-7")
+		if s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, failedNote) {
+			t.Fatalf("failed lookup, code changed since the verdict: %+v", s)
+		}
+	})
+
+	t.Run("BUG-021 AC-2: done only on its branch with no lookup (offline) reads as before ship, with a note", func(t *testing.T) {
+		r := judged(t)
+		r.shipDone()
+		s := r.state(r.parsed(""), "T-7")
+		if s.State != Verified || s.Next != "sf-ship" || !hasNote(s, offlineNote) || hasNote(s, noPRNote) || hasNote(s, "lookup failed") {
+			t.Fatalf("offline, verdict covers the head: %+v", s)
+		}
+		r.write("x.go", "package x\n\nfunc X() int { return 4 }\n")
+		r.commit("fix X")
+		if s := r.state(r.parsed(""), "T-7"); s.State != Built || s.Next != "sf-judge-tests" || !hasNote(s, offlineNote) {
+			t.Fatalf("offline, code changed since the verdict: %+v", s)
+		}
+	})
+
+	t.Run("BUG-021 AC-3: once the base reads done, offline or with a failed lookup, the item is done with no next step and no done-on-its-branch note", func(t *testing.T) {
+		r := judged(t)
+		r.shipDone()
+		r.git("push", "-q")
+		r.mergeToMain(branch)
+		for name, e := range map[string]*Engine{"offline": r.parsed(""), "failed": failing(r)} {
+			if s := r.state(e, "T-7"); s.State != Done || s.Next != "" || hasNote(s, "done on its branch") {
+				t.Fatalf("%s, base done: %+v", name, s)
+			}
 		}
 	})
 

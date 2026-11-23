@@ -132,8 +132,9 @@ func TestBuildStopRules(t *testing.T) {
 		r.write("docs/work-items/T-7.md", item("T-7", "done", "feature", "", "AC-1"))
 		r.write(stopPath, stopRecord("spec-mismatch", r.itemBlob(), "x"))
 		r.commit("done")
-		e := r.engine(nil)
-		e.LookupPR = nil // offline: the forge is not asked
+		// A closed pull request keeps done; offline, a done only on the
+		// branch reads as before ship (BUG-021).
+		e := r.engine(map[string]PR{"feat/T-7-tested": {State: "CLOSED", URL: "https://example.com/pr/1"}})
 		if s := r.state(e, "T-7"); s.State != Done {
 			t.Fatalf("%+v", s)
 		}
