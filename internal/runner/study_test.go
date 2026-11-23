@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,7 +111,10 @@ func studyRepo(t *testing.T, yml string, env ...string) studyFixture {
 	if err := os.WriteFile(fake, []byte(fakeStudy), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	full := "forge: none\njudges: []\nproduct: {dir: docs/product, repeats: 2}\ncommands:\n  stage: 'touch \"$STUDY_T/staged\"; echo run it here'\n  product_data: 'echo data-ok'\n" + yml
+	if !strings.Contains(yml, "product:") {
+		yml += "product: {dir: docs/product, repeats: 2}\n"
+	}
+	full := "forge: none\njudges: []\ncommands:\n  stage: 'touch \"$STUDY_T/staged\"; echo run it here'\n  product_data: 'echo data-ok'\n" + yml
 	a, err := adapter.Parse([]byte(full), "factory.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -270,6 +274,63 @@ func TestStudy(t *testing.T) {
 				}
 				if c.norecord != "" && strings.Contains(strings.Join(f.calls(t), " "), "study") {
 					t.Errorf("the analyst ran with no record: %q", f.calls(t))
+				}
+			})
+		}
+	})
+
+	t.Run("T-080 AC-4: with product.filings unset or 0 the analyst's prompt tells it to file nothing and to write each finding with the sentence that would file it, and the session is started without factory among its allowed commands; with product.filings: 3 the prompt tells it to file at most three with factory file and to list the rest", func(t *testing.T) {
+		tools := "session:\n  allowed_tools: [\"Bash(factory:*)\", \"Bash(go:*)\"]\n"
+		// One journey, one repeat: the adapter's product line is replaced.
+		for _, c := range []struct {
+			name, product string
+			observe       bool
+		}{
+			{"filings unset", "product: {dir: docs/product, repeats: 1}\n", true},
+			{"filings 0", "product: {dir: docs/product, repeats: 1, filings: 0}\n", true},
+			{"filings 3", "product: {dir: docs/product, repeats: 1, filings: 3}\n", false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				f := studyRepo(t, tools+c.product, "STUDY_FILE=1")
+				f.r.AllowCommands = []string{"factory"}
+				if _, err := f.r.Study(context.Background(), StudyOptions{Journey: "J-02"}); err != nil {
+					t.Fatal(err)
+				}
+				prompt := f.file(t, "study-prompt-1.md")
+				args := "\n" + f.file(t, "study-args-1")
+				has := func(flag, rule string) bool { return strings.Contains(args, "\n"+flag+"\n"+rule+"\n") }
+				if !has("--allowedTools", "Bash(go:*)") {
+					t.Errorf("the session lost Bash(go:*):%s", args)
+				}
+				remote, _ := exec.Command("git", "-C", f.dir, "ls-remote", "origin", "refs/heads/docs/T-9-file").Output()
+				filed := strings.Contains(string(remote), "docs/T-9-file")
+				if c.observe {
+					for _, s := range []string{"## Filings", "file nothing", "the sentence that would file it"} {
+						if !strings.Contains(prompt, s) {
+							t.Errorf("the prompt lacks %q:\n%s", s, prompt)
+						}
+					}
+					if has("--allowedTools", "Bash(factory:*)") || !has("--disallowedTools", "Bash(factory:*)") {
+						t.Errorf("an observed study's session may run factory:%s", args)
+					}
+					if filed {
+						t.Error("an observed study's filing was pushed")
+					}
+					return
+				}
+				for _, s := range []string{"## Filings", "at most 3", "factory file", "list the rest"} {
+					if !strings.Contains(prompt, s) {
+						t.Errorf("the prompt lacks %q:\n%s", s, prompt)
+					}
+				}
+				if strings.Contains(prompt, "file nothing") {
+					t.Errorf("the prompt says to file nothing:\n%s", prompt)
+				}
+				if !has("--allowedTools", "Bash(factory:*)") || has("--disallowedTools", "Bash(factory:*)") {
+					t.Errorf("a study with filings 3 may not run factory:%s", args)
+				}
+				if !filed {
+					t.Error("the filing branch the analyst left is not on origin")
 				}
 			})
 		}

@@ -151,14 +151,22 @@ func (r *Runner) Study(ctx context.Context, o StudyOptions) (string, error) {
 		return "", err
 	}
 	prompt += studyPrompt(studyInput{dir: dir, day: day, branch: branch, ref: ref, sha: sha, base: base, p: p, repeats: repeats,
-		records: records, data: data, walkErrs: walkErrs, last: last})
+		records: records, data: data, walkErrs: walkErrs, last: last, filings: *a.Product.Filings})
+	// Observe is the tool's absence, not only a sentence (D-145 §6): with
+	// filings 0 the session may not run factory, whatever --allow-cmd or
+	// allowed_tools say; the deny is what holds under permission_mode auto.
+	var opts sessionOpts
+	if *a.Product.Filings == 0 {
+		opts = sessionOpts{drop: []string{"factory"}, deny: []string{"Bash(factory:*)"}}
+	}
+	known := knownIDs(e)
 
 	if err := r.pace(ctx, a, st.Step); err != nil {
 		return "", err
 	}
 	start := time.Now()
 	r.logf("study analyst in %s", r.Root)
-	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "study")
+	sess, runErr := r.claudeWith(e.Adapter, r.Root, st, prompt, "", "study", opts)
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
@@ -181,6 +189,11 @@ func (r *Runner) Study(ctx context.Context, o StudyOptions) (string, error) {
 			}
 			return err
 		})
+	}
+	if *a.Product.Filings > 0 {
+		// A nested factory file cannot push from a locked session: the
+		// runner pushes the filing branches it left (D-121).
+		r.pushFiled(&entry, known, false)
 	}
 	stuck := func(err error) (string, error) {
 		entry.Outcome, entry.Error = "stuck", strings.TrimSpace(entry.Error+" "+err.Error())
@@ -215,6 +228,7 @@ type studyInput struct {
 	records, data                    []string
 	walkErrs                         []string
 	last                             string
+	filings                          int
 }
 
 // studyPrompt is the part of the analyst's prompt after brief.Project's:
@@ -271,6 +285,12 @@ func studyPrompt(in studyInput) string {
 		fmt.Fprintf(&b, "There is no earlier study on %s: every row's last study is new.\n", adapter.Short(in.base))
 	} else {
 		fmt.Fprintf(&b, "`%s`, on the base: read it with `git show %s:%s`.\n", in.last, in.sha, in.last)
+	}
+	b.WriteString("\n## Filings\n\n")
+	if in.filings == 0 {
+		b.WriteString("This study is observed (`product.filings` is 0): file nothing. Write each finding with the sentence that would file it, under `## Filed` as not filed.\n")
+	} else {
+		fmt.Fprintf(&b, "You may file at most %d findings with `factory file \"<sentence>\"`, the most severe first; list the rest under `## Filed` with their sentences.\n", in.filings)
 	}
 	return b.String()
 }
