@@ -62,7 +62,19 @@ type walkFront struct {
 // frontmatter, and the data, pushed to origin's docs/study-<date>
 // (T-079, D-144). Whatever the stage started is stopped by process group,
 // and both directories removed, when it returns, by any path.
-func (r *Runner) Walk(journey, persona string) (res WalkResult, err error) {
+func (r *Runner) Walk(journey, persona string) (WalkResult, error) {
+	return r.walk(journey, persona, walkAt{})
+}
+
+// walkAt is the day and the base's commit a study fixes for every walk it
+// runs, so a study that crosses midnight stays on one branch and every walk
+// ran on one commit (T-080). Empty, as factory walk passes it, the walk
+// resolves the base itself and takes the day when it commits (D-144 §6).
+type walkAt struct {
+	Day, SHA string
+}
+
+func (r *Runner) walk(journey, persona string, at walkAt) (res WalkResult, err error) {
 	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
 		return res, err
 	}
@@ -78,11 +90,14 @@ func (r *Runner) Walk(journey, persona string) (res WalkResult, err error) {
 	base := e.Adapter.Base
 	// Everything is read at one commit, so the export, the prompt and the
 	// record's sha agree even if origin moves during the walk.
-	out, err := gitOut(r.Root, "rev-parse", "--verify", "--end-of-options", base+"^{commit}")
-	if err != nil {
-		return res, err
+	sha := at.SHA
+	if sha == "" {
+		out, err := gitOut(r.Root, "rev-parse", "--verify", "--end-of-options", base+"^{commit}")
+		if err != nil {
+			return res, err
+		}
+		sha = strings.TrimSpace(string(out))
 	}
-	sha := strings.TrimSpace(string(out))
 	cat := gitcat.New(r.Root)
 	defer cat.Close()
 	p, err := product.Load(cat, sha, dir)
@@ -211,7 +226,10 @@ func (r *Runner) Walk(journey, persona string) (res WalkResult, err error) {
 	}
 
 	front := walkFront{Journey: journey, Persona: persona, SHA: sha, Seed: j.Seed, Model: st.Model, Effort: st.Effort, StepHash: st.Hash, Release: release.String()}
-	day := r.now().Format("2006-01-02")
+	day := at.Day
+	if day == "" {
+		day = r.now().Format("2006-01-02")
+	}
 	res, err = r.commitWalk(&entry, cat, base, dir, day, front, body, data)
 	if err != nil {
 		return stuck(err)

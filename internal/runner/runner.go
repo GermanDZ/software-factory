@@ -1214,6 +1214,20 @@ func (r *Runner) pushedFor(e *state.Engine, id string) bool {
 
 // claude runs one headless session and returns what it reported.
 func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, resume, tag string) (*Session, error) {
+	return r.claudeWith(a, dir, st, prompt, resume, tag, sessionOpts{})
+}
+
+// sessionOpts narrows one session's tools: drop takes every allowed rule
+// whose command (toolRe) is in it out of --allowedTools, after
+// checkSession and whatever --allow-cmd gave; deny adds --disallowedTools
+// rules, which hold under permission_mode auto, where a command absent from
+// --allowedTools may still run (T-080). Every caller but factory study's
+// passes none, and its arguments are as they were.
+type sessionOpts struct {
+	drop, deny []string
+}
+
+func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, prompt, resume, tag string, o sessionOpts) (*Session, error) {
 	bin := r.Claude
 	if bin == "" {
 		bin = "claude"
@@ -1230,6 +1244,16 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		for _, t := range tools {
 			if m := toolRe.FindStringSubmatch(t); m != nil && m[1] == "gh" {
 				dropped = append(dropped, t+" (a runner session holds no forge credentials, T-041)")
+				continue
+			}
+			kept = append(kept, t)
+		}
+		tools = kept
+	}
+	if len(o.drop) > 0 {
+		var kept []string
+		for _, t := range tools {
+			if m := toolRe.FindStringSubmatch(t); m != nil && slices.Contains(o.drop, m[1]) {
 				continue
 			}
 			kept = append(kept, t)
@@ -1258,6 +1282,9 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 		}
 	} else if a.Merge != "self" {
 		args = append(args, "--disallowedTools", mergeDenied)
+	}
+	for _, d := range o.deny {
+		args = append(args, "--disallowedTools", d)
 	}
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
