@@ -34,10 +34,17 @@ func NoDesign(dir string) string {
 // branch reports no fault; <date> is the local day it runs. Anything else
 // is stuck. One line in the run log; no retry, as Retro (T-078, D-050).
 func (r *Runner) StudyDesign() ([]string, error) {
+	// Fetch first, so a design pushed earlier today is known before the
+	// session runs and is not mistaken for its own, and the engine reads
+	// the base as origin holds it.
+	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
+		return nil, err
+	}
 	e, err := r.Engine()
 	if err != nil {
 		return nil, err
 	}
+	defer e.Close()
 	if e.Adapter.Product == nil {
 		return nil, ErrNoProduct
 	}
@@ -45,14 +52,6 @@ func (r *Runner) StudyDesign() ([]string, error) {
 	day := r.now().Format("2006-01-02")
 	branch := "docs/study-design-" + day
 	ref := "refs/remotes/origin/" + branch
-	// Fetch first, so a design pushed earlier today is known before the
-	// session runs and is not mistaken for its own.
-	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
-		return nil, err
-	}
-	if e, err = r.Engine(); err != nil {
-		return nil, err
-	}
 	base := e.Adapter.Base
 	cat := gitcat.New(r.Root)
 	defer cat.Close()
