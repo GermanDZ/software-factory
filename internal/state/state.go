@@ -773,13 +773,23 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// With a forge, a branch that says done while the base does not, and
 	// for which the forge holds no pull request at all, is a ship that
 	// ended before factory pr: it reads as it did before ship (BUG-011).
+	// When the forge was not asked (offline) or the lookup failed, an open
+	// pull request cannot be told from a merged one, so done is read from
+	// the base too: a merge carries the done commit there (BUG-021).
 	// A closed pull request is the owner's release and keeps done.
 	baseDone := e.BaseItems[id].Status == "done"
 	switch {
 	case it.Status == "done" && noForge && !baseDone:
 		s.Notes = append(s.Notes, "done on its branch, not yet in "+adapter.Short(e.Adapter.Base))
-	case it.Status == "done" && !noForge && asked && pr == nil && !baseDone:
-		s.Notes = append(s.Notes, "done on its branch, but no pull request: not shipped until factory pr opens one")
+	case it.Status == "done" && !noForge && ref != "" && pr == nil && !baseDone:
+		switch {
+		case asked:
+			s.Notes = append(s.Notes, "done on its branch, but no pull request: not shipped until factory pr opens one")
+		case e.LookupPR == nil:
+			s.Notes = append(s.Notes, "done on its branch, not yet in "+adapter.Short(e.Adapter.Base)+": the forge was not asked about its pull request")
+		default:
+			s.Notes = append(s.Notes, "done on its branch, not yet in "+adapter.Short(e.Adapter.Base)+": pull request lookup failed")
+		}
 	case it.Status == "done" && !open:
 		s.State = Done
 		return s, nil

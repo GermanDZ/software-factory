@@ -63,7 +63,7 @@ pending ────┤
 | conflicted | an open PR that would read shipped, whose branch no longer merges into the base's tip (git merge-tree, no forge call); the conflicted paths are its notes | `sf-ship` |
 | filing | an open PR that only files or plans the item | merge |
 | shipped | an open PR with the work, its head judged and named in it (with the tests judge running) | merge; `sf-ship` under `merge: self` with a forge, which merges it (T-035, D-071) |
-| done | status done and no open PR carries it; with a forge, a branch with no PR at all must have the base say done too (D-048) | |
+| done | status done and no open PR carries it; with a forge, a branch with no PR at all, or whose PR the forge was not asked about or failed to answer, must have the base say done too (D-048, D-137) | |
 | parked | status parked | |
 
 A branch that forked before the base set the item `done` or `parked` (the commit that last changed the item's file on the base is not in it), and that no open PR carries, is stale: the item reads the base's `done` or `parked`, and a note names the branch and how far behind it is, for a person to delete (D-077). Offline or when the forge did not answer, the rule holds and the note says the PR was not checked. A branch cut after the close reads as usual, so an item reopened on purpose reads from its branch.
