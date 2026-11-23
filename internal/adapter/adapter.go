@@ -110,7 +110,30 @@ type Adapter struct {
 	// the result the build wrote under ship-notes' ## Verify. Unset is
 	// none. Parse refuses a path that is absolute or holds "..".
 	Verify string `yaml:"verify"`
+	// Product names the directory of the product's personas and journeys,
+	// read at Base, and how a study walks them (T-077, D-140, D-141). nil, a bare
+	// `product:` included, is none; Parse refuses a set product with no dir.
+	Product *Product `yaml:"product"`
 }
+
+// Product is the adapter's product: (T-077, D-141 §1, from D-140 §4, §5.6, §6).
+type Product struct {
+	// Dir is the repository-relative directory holding personas/ and
+	// journeys/; required when product: is set.
+	Dir string `yaml:"dir"`
+	// Repeats is how many times a study walks each journey and persona
+	// pair: DefaultRepeats when unset, 1 or more.
+	Repeats *int `yaml:"repeats"`
+	// Filings is how many findings a study may file: 0 (observe) when
+	// unset, at most MaxFilings. T-080 reads it.
+	Filings *int `yaml:"filings"`
+}
+
+// DefaultRepeats is product.repeats when unset (D-141 §1, D-140 §5.6).
+const DefaultRepeats = 2
+
+// MaxFilings caps product.filings (D-141 §1, D-140 §6, D-050 §4).
+const MaxFilings = 5
 
 // ChecksPathspec is the pathspec, "--" first, of the adapter's checks, each
 // entry read with glob magic so steps/judge-*.md matches the judge steps
@@ -208,6 +231,35 @@ func (a *Adapter) checkVerify(name string) error {
 		return fmt.Errorf("%s: verify %q holds ..: it must stay inside the repository", name, v)
 	}
 	a.Verify = path.Clean(v)
+	return nil
+}
+
+// checkProduct refuses a product: whose dir would reach past the
+// repository or whose repeats or filings are out of range, naming the field,
+// and cleans dir.
+func (a *Adapter) checkProduct(name string) error {
+	p := a.Product
+	if p == nil {
+		return nil
+	}
+	d := p.Dir
+	switch {
+	case d == "":
+		return fmt.Errorf("%s: product.dir is empty: product: must name its directory", name)
+	case strings.TrimSpace(d) != d || path.Clean(d) == ".":
+		return fmt.Errorf("%s: product.dir %q must name a directory inside the repository", name, d)
+	case path.IsAbs(d) || filepath.IsAbs(d):
+		return fmt.Errorf("%s: product.dir %q is absolute: it must be relative to the repository", name, d)
+	case slices.Contains(strings.Split(d, "/"), ".."):
+		return fmt.Errorf("%s: product.dir %q holds ..: it must stay inside the repository", name, d)
+	}
+	p.Dir = path.Clean(d)
+	if *p.Repeats < 1 {
+		return fmt.Errorf("%s: product.repeats is %d: it must be 1 or more", name, *p.Repeats)
+	}
+	if *p.Filings < 0 || *p.Filings > MaxFilings {
+		return fmt.Errorf("%s: product.filings is %d: it must be 0 to %d", name, *p.Filings, MaxFilings)
+	}
 	return nil
 }
 
@@ -434,6 +486,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	if err := a.checkVerify(name); err != nil {
 		return nil, err
 	}
+	if err := a.checkProduct(name); err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 
@@ -507,6 +562,17 @@ func (a *Adapter) defaults() {
 	}
 	if a.Session.Retries == 0 {
 		a.Session.Retries = 3
+	}
+	if a.Product != nil {
+		// Only when nil: a stated 0 stays 0, for checkProduct to refuse.
+		if a.Product.Repeats == nil {
+			n := DefaultRepeats
+			a.Product.Repeats = &n
+		}
+		if a.Product.Filings == nil {
+			n := 0
+			a.Product.Filings = &n
+		}
 	}
 }
 
