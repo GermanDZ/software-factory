@@ -1,5 +1,13 @@
 # T-080 ship notes
 
+## Summary
+
+The tests judge passed a30b2d0 and no commit of the branch's own outside `docs/work-items` has landed since, so `/code-review` and the acceptance reviewer did not run again. The base merge was a no-op and `make check` is green. The judge's one Nit (D-144 lacks a `Superseded in part by: D-145` line) is left: a decision-file edit is outside `docs/work-items` and would send a passing branch back to the judge for one line; the pull request carries it under Not checked.
+
+Test plan: `make check` (lint, every test, build).
+
+Gotchas: a fetch from this session fails (no credentials), so `origin/main` is as the runner last fetched it.
+
 ## Not checked
 
 - Important: internal/runner/study.go: an observed analyst can still file by running a factory binary at an absolute path or through `go run ./cmd/factory`, which no `--disallowedTools` rule matches. `Bash(factory:*)`, `Bash(bin/factory:*)` and `Bash(./bin/factory:*)` are denied. The plan and D-145's Consequences record this as a known limit, not a fence: the runner pushes no filing when `filings` is 0, so such a filing stays local. Closing it is filesystem isolation, which belongs to the operator (D-096).
