@@ -19,6 +19,7 @@ One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work
 | `depends_on` | no | ids of other items; the engine holds the item until they are done |
 | `acceptance` | features and bugs | a list of `"AC-n <criterion>"` strings; a chore may have none |
 | `issue` | no | the number of the GitHub issue the item was filed from: the inbox files an issue once, and its pull request closes it (T-034) |
+| `finding` | no | the study finding the item was filed from, `<date>/F-n` (`2026-12-01/F-3`): the filing sentence's `(finding <date>/F-n)` ending, written by the item step; another form makes the file not parse, so it reads `unready`; `log --outcomes` counts the finding taken (T-081) |
 | `reads` | no | paths or `path#heading` sections every step of this item reads first, for an item with no plan to name them (not a step file's `reads`, which names parts of a brief) |
 
 `make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`), which runs `factory next-id`, gives the next free id, reading every branch's files and every worktree; `bin/factory new item|plan|decision <ID>` writes the file from its template. `bin/factory claim <ID>` makes the branch from the base in the item's worktree, sets `status: in-progress`, commits and pushes: a pushed branch is the claim. Run again, it names the branch that claims the item and changes nothing.

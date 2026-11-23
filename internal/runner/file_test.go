@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
@@ -40,6 +41,12 @@ priority: low
 acceptance: ["AC-1 something a test reaches"]
 ---
 ITEM
+# A filing from a study's sentence: the step's rule turns its
+# "(finding <x>)" ending into the frontmatter's finding.
+f=$(sed -n 's/^File a work item for: .*(finding \([^)]*\))$/\1/p' ../file-prompt.md)
+if [ -n "$f" ] && grep -q 'write .finding: <date>/F-n. in the frontmatter' ../file-prompt.md; then
+printf -- '---\nid: T-2\ntitle: a filed idea\nstatus: pending\nkind: feature\npriority: low\nfinding: %s\nacceptance: ["AC-1 something a test reaches"]\n---\n' "$f" > docs/work-items/T-2.md
+fi
 git add -A && git commit -qm "docs(T-2): file work item"
 case "$FAKE_MODE" in
 base) git push -q origin HEAD:main ;;
@@ -138,6 +145,31 @@ func TestFileReadsANewItem(t *testing.T) {
 					t.Errorf("run log entry %+v: want - stuck with %q", e, tc.reason)
 				}
 			})
+		}
+	})
+
+	t.Run("T-081 AC-1: factory file given a sentence ending (finding 2026-12-01/F-3) files an item whose frontmatter holds finding: 2026-12-01/F-3", func(t *testing.T) {
+		r, root := setup(t, "branch")
+		id, err := r.File("tea shops want a loyalty card (finding 2026-12-01/F-3)")
+		if err != nil || id != "T-2" {
+			t.Fatalf("file: %q, %v; want T-2", id, err)
+		}
+		p := read(t, filepath.Join(root, "file-prompt.md"))
+		if !strings.Contains(p, "File a work item for: tea shops want a loyalty card (finding 2026-12-01/F-3)\n") || !strings.Contains(p, "leave the parenthesis out of the") {
+			t.Errorf("the prompt does not carry the sentence and the finding rule:\n%s", p)
+		}
+		it, err := items.Parse([]byte(gitText(t, r.Root, "show", "origin/docs/T-2-file:docs/work-items/T-2.md")))
+		if err != nil || it.Finding != "2026-12-01/F-3" {
+			t.Errorf("the filed item: %+v, %v; want finding 2026-12-01/F-3", it, err)
+		}
+
+		// A sentence that names no finding files an item with none.
+		r, _ = setup(t, "branch")
+		if _, err := r.File("tea shops want a loyalty card"); err != nil {
+			t.Fatal(err)
+		}
+		if it, err := items.Parse([]byte(gitText(t, r.Root, "show", "origin/docs/T-2-file:docs/work-items/T-2.md"))); err != nil || it.Finding != "" {
+			t.Errorf("an item filed from no finding: %+v, %v", it, err)
 		}
 	})
 

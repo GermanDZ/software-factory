@@ -250,3 +250,28 @@ func TestLoadRef(t *testing.T) {
 		}
 	})
 }
+
+func TestParseFinding(t *testing.T) {
+	t.Parallel()
+	with := func(f string) []byte {
+		return []byte(strings.Replace(good, "milestone: M1\n", "milestone: M1\nfinding: "+f+"\n", 1))
+	}
+	for _, ok := range []string{"2026-12-01/F-3", "2026-12-01/F-10", "'2026-12-01/F-03'"} {
+		it, err := Parse(with(ok))
+		if err != nil {
+			t.Errorf("finding %s: %v", ok, err)
+		}
+		if want := strings.Trim(ok, "'"); it.Finding != want {
+			t.Errorf("finding %s read %q", ok, it.Finding)
+		}
+	}
+	if it, err := Parse([]byte(good)); err != nil || it.Finding != "" {
+		t.Errorf("no finding: %+v, %v", it, err)
+	}
+	for _, bad := range []string{"soon", "2026-12-01", "2026-12-01/F-", "2026-12-01/F-x", "F-3", "26-12-01/F-3", "2026-12-01/F-3/x", "' 2026-12-01/F-3'", "2026-12-01/E-3"} {
+		_, err := Parse(with(bad))
+		if err == nil || !strings.Contains(err.Error(), "finding") || !strings.Contains(err.Error(), "<date>/F-n") {
+			t.Errorf("finding %s: error %v, want one naming finding and <date>/F-n", bad, err)
+		}
+	}
+}
