@@ -1,0 +1,170 @@
+// Package product reads a repository's personas and journeys (T-077,
+// D-140, D-141): <dir>/personas/<slug>.md and <dir>/journeys/J-<n>.md, at
+// a ref, never the working tree. It stores nothing and derives no state.
+package product
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/gitcat"
+	"github.com/GermanDZ/software-factory/internal/items"
+)
+
+// Persona is who uses the product: <dir>/personas/<id>.md.
+type Persona struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"-"`
+}
+
+// Expectation is one E-n line of a journey, written before any walk.
+type Expectation struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // outcome or experience
+	Text string `json:"text"`
+}
+
+// Journey is one scripted task with its expectations: <dir>/journeys/J-<n>.md.
+type Journey struct {
+	ID           string        `json:"id"`
+	Title        string        `json:"title"`
+	Personas     []string      `json:"personas"`
+	Seed         string        `json:"seed"`
+	Expectations []Expectation `json:"expectations"`
+	Path         string        `json:"-"`
+}
+
+// Product is what a product directory holds: its personas by id and its
+// journeys, sorted by number.
+type Product struct {
+	Personas map[string]Persona
+	Journeys []Journey
+}
+
+// Walks is how many walks a study runs of j: a walk per persona per repeat.
+func (j Journey) Walks(repeats int) int { return len(j.Personas) * repeats }
+
+// ExpectationRe is an expectation line: its id, its kind and its text, as
+// items.CriterionPattern reads an AC-n.
+var ExpectationRe = regexp.MustCompile(`^E-(\d+) \[(outcome|experience)\] (\S.*)$`)
+
+var journeyRe = regexp.MustCompile(`^J-(\d+)$`)
+
+type journeyFile struct {
+	ID           string   `yaml:"id"`
+	Title        string   `yaml:"title"`
+	Personas     []string `yaml:"personas"`
+	Seed         string   `yaml:"seed"`
+	Expectations []string `yaml:"expectations"`
+}
+
+// Load reads dir's personas and journeys at ref through cat. A missing
+// directory holds none; a file whose name starts with _ (a template) is
+// skipped.
+func Load(cat *gitcat.Reader, ref, dir string) (Product, error) {
+	dir = strings.Trim(dir, "/")
+	p := Product{Personas: map[string]Persona{}}
+	var faults []string
+	fault := func(path, f string, args ...any) { faults = append(faults, path+": "+fmt.Sprintf(f, args...)) }
+
+	persons, err := files(cat, ref, dir+"/personas")
+	if err != nil {
+		return Product{}, err
+	}
+	for _, f := range persons {
+		var per Persona
+		if _, err := items.Frontmatter(f.body, &struct {
+			ID   *string `yaml:"id"`
+			Name *string `yaml:"name"`
+		}{&per.ID, &per.Name}); err != nil {
+			fault(f.path, "frontmatter does not parse: %v", err)
+			continue
+		}
+		per.Path = f.path
+		p.Personas[per.ID] = per
+	}
+
+	journeys, err := files(cat, ref, dir+"/journeys")
+	if err != nil {
+		return Product{}, err
+	}
+	for _, f := range journeys {
+		var jf journeyFile
+		if _, err := items.Frontmatter(f.body, &jf); err != nil {
+			fault(f.path, "frontmatter does not parse: %v", err)
+			continue
+		}
+		j := Journey{ID: jf.ID, Title: jf.Title, Personas: jf.Personas, Seed: jf.Seed, Path: f.path}
+		if j.Personas == nil {
+			j.Personas = []string{}
+		}
+		j.Expectations = []Expectation{}
+		for _, line := range jf.Expectations {
+			if m := ExpectationRe.FindStringSubmatch(line); m != nil {
+				j.Expectations = append(j.Expectations, Expectation{ID: "E-" + m[1], Kind: m[2], Text: m[3]})
+			}
+		}
+		p.Journeys = append(p.Journeys, j)
+	}
+	slices.SortFunc(p.Journeys, func(a, b Journey) int {
+		if c := number(a.ID) - number(b.ID); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if len(faults) > 0 {
+		slices.Sort(faults)
+		return Product{}, fmt.Errorf("%s at %s:\n%s", dir, ref, strings.Join(faults, "\n"))
+	}
+	return p, nil
+}
+
+// number is a journey id's number, J-2 before J-10; -1 for none.
+func number(id string) int {
+	m := journeyRe.FindStringSubmatch(id)
+	if m == nil {
+		return -1
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+type file struct {
+	path, name string
+	body       []byte
+}
+
+// files are the .md blobs of ref:dir not starting with _; none when the
+// directory is missing.
+func files(cat *gitcat.Reader, ref, dir string) ([]file, error) {
+	entries, ok, err := cat.Tree(ref + ":" + dir)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var out []file
+	for _, en := range entries {
+		if !strings.HasSuffix(en.Name, ".md") || strings.HasPrefix(en.Name, "_") {
+			continue
+		}
+		p := dir + "/" + en.Name
+		obj, ok, err := cat.Read(en.SHA)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("%s: %s missing", p, en.SHA)
+		}
+		if obj.Type != "blob" {
+			continue
+		}
+		out = append(out, file{path: p, name: strings.TrimSuffix(en.Name, ".md"), body: obj.Body})
+	}
+	return out, nil
+}
