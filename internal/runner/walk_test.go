@@ -317,6 +317,32 @@ func TestWalk(t *testing.T) {
 		}
 		show(walks + "J-01.owner.3.md")
 	})
+	t.Run("a walk whose push origin refuses twice keeps its record under the run log's walks/, one file per walk", func(t *testing.T) {
+		f := walkRepo(t, walkCommands, "")
+		hook := filepath.Join(f.root, "o.git", "hooks", "pre-receive")
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		kept := map[string]bool{}
+		for range 2 {
+			_, err := f.r.Walk("J-01", "owner")
+			if err == nil || !strings.Contains(err.Error(), "the record is kept at ") {
+				t.Fatalf("err %v, want the record kept", err)
+			}
+			path := strings.TrimSpace(err.Error()[strings.Index(err.Error(), "the record is kept at ")+len("the record is kept at "):])
+			b, rerr := os.ReadFile(path)
+			if rerr != nil || !strings.Contains(string(b), "I ran ./factory") {
+				t.Fatalf("kept record %s: %v %q", path, rerr, b)
+			}
+			kept[path] = true
+		}
+		if len(kept) != 2 {
+			t.Errorf("two refused walks kept %v, want two files", kept)
+		}
+		if es := f.entries(t); len(es) != 2 || es[0].Outcome != "stuck" || es[1].Outcome != "stuck" {
+			t.Errorf("run log %+v, want two stuck lines", es)
+		}
+	})
 	t.Run("T-079 AC-4: a session that leaves no record is stuck with one run-log line and commits nothing; a product_data that fails leaves the record committed with its exit code and output in the data file", func(t *testing.T) {
 		f := walkRepo(t, walkCommands, "norecord")
 		_, err := f.r.Walk("J-01", "owner")

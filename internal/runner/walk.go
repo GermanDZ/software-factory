@@ -274,9 +274,14 @@ func (r *Runner) commitWalk(entry *Entry, cat *gitcat.Reader, base, dir, day str
 	kept := "the run log's walks/ could not be written"
 	if p, err := r.LogPath(); err == nil {
 		d := filepath.Join(filepath.Dir(p), "walks")
-		path := filepath.Join(d, fmt.Sprintf("%s.%s.%s.md", day, front.Journey, front.Persona))
-		if os.MkdirAll(d, 0o755) == nil && os.WriteFile(path, record, 0o644) == nil {
-			kept = "the record is kept at " + path
+		if os.MkdirAll(d, 0o755) == nil {
+			// A file of its own: two refused walks of a pair keep two.
+			if f, err := os.CreateTemp(d, fmt.Sprintf("%s.%s.%s.%d-*.md", day, front.Journey, front.Persona, front.Repeat)); err == nil {
+				_, werr := f.Write(record)
+				if cerr := f.Close(); werr == nil && cerr == nil {
+					kept = "the record is kept at " + f.Name()
+				}
+			}
 		}
 	}
 	return res, fmt.Errorf("%w; %s", last, kept)
