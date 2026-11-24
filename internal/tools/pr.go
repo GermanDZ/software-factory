@@ -26,9 +26,9 @@ type pr struct{}
 func (pr) Name() string   { return "pr" }
 func (pr) Source() Source { return BuiltIn }
 
-// templatePaths are where GitHub looks for a pull request template, in
-// order.
-var templatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}
+// TemplatePaths are where GitHub looks for a pull request template, in
+// order; the ship step names them in this order (BUG-023).
+var TemplatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}
 
 func (pr) Run(env Env) error {
 	id, a := env.Vars.ID, env.Engine.Adapter
@@ -78,7 +78,7 @@ func (pr) Run(env Env) error {
 	// holding every ## heading of it take its place; otherwise it stays as
 	// written and Not checked says so. Presence only, never the answers (D-001).
 	templateLine := ""
-	for _, p := range templatePaths {
+	for _, p := range TemplatePaths {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
 			heads := templateHeadings(string(b))
 			missing := missingHeadings(heads, shipNotes)

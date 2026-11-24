@@ -89,7 +89,24 @@ pull request's body is a finding to weigh here like any other.
    the bullet then stands for the line in the pull request, so keep its text exact;
    a line whose bullet there already names a filed id is not filed again. Above that section,
    a short summary, the test plan you ran, and one "Gotchas" line if
-   something here would trip the next session. Commit it.
+   something here would trip the next session. Then read the repository's
+   pull request template from the branch's head, the first of
+   `.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE.md`,
+   `docs/pull_request_template.md`, `pull_request_template.md` and
+   `PULL_REQUEST_TEMPLATE.md` there (`git show HEAD:<path>`), and, when there
+   is one, write it into `<items_dir>/$0/ship-notes.md` filled, above
+   `## Not checked`: every section it has, under its `## ` heading exactly as
+   the template writes it, each comment it asks you to replace replaced,
+   each checkbox group answered by the template's own rules (one box ticked
+   where it asks for one, a migration or other change the template names as
+   high risk ticked so, from what the branch changes against <base>), and
+   a section about checks a person owes after the merge (the template's own,
+   or `## Owed checks` when it has none) listing each criterion that changes
+   what a user sees (an `AC-n [tried]` criterion is one), or `None` with the
+   reason. `factory pr $0` puts the notes in the template's place when
+   they hold every `## ` heading of it, and otherwise keeps the template
+   unfilled and says so under Not checked (D-149); a template with no `## `
+   heading stays as written, so answer its questions in the summary. Commit it.
 4. Run `factory evidence $0` and read the table. A `fail` or `none` row is fixed,
    or goes under Not checked.
 5. The item's status tells the truth: done needs every criterion not marked
