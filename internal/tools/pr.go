@@ -70,15 +70,26 @@ func (pr) Run(env Env) error {
 		checksText += "\n"
 	}
 	body, notChecked := "", []string{}
-	for _, p := range templatePaths {
-		if b, err := git(wt, "show", head+":"+p); err == nil {
-			body = strings.TrimRight(string(b), "\n") + "\n\n"
-			break
-		}
-	}
 	shipNotes := ""
 	if b, err := git(wt, "show", head+":"+path.Join(a.ItemsDir, id, "ship-notes.md")); err == nil {
 		shipNotes = string(b)
+	}
+	// The ship session fills the template in ship-notes.md (BUG-023): notes
+	// holding every ## heading of it take its place; otherwise it stays as
+	// written and Not checked says so. Presence only, never the answers (D-001).
+	templateLine := ""
+	for _, p := range templatePaths {
+		if b, err := git(wt, "show", head+":"+p); err == nil {
+			heads := templateHeadings(string(b))
+			missing := missingHeadings(heads, shipNotes)
+			if len(heads) == 0 || len(missing) > 0 {
+				body = strings.TrimRight(string(b), "\n") + "\n\n"
+			}
+			if len(missing) > 0 {
+				templateLine = fmt.Sprintf("- The pull request template (`%s`): not filled in by the ship session; ship-notes.md lacks `%s`", p, strings.Join(missing, "`, `"))
+			}
+			break
+		}
 	}
 	// The build's ## Verify is the body's own section (T-048), so the
 	// notes copied above Decisions leave it out.
@@ -117,6 +128,9 @@ func (pr) Run(env Env) error {
 	}
 	if !testsOK {
 		mine = append(mine, "- The tests judge: "+testsLine)
+	}
+	if templateLine != "" {
+		mine = append(mine, templateLine)
 	}
 	mine = append(mine, "- CI on the forge: not read by the factory")
 	notChecked = append(mine, notChecked...)
@@ -588,6 +602,40 @@ func splitSection(notes string, re *regexp.Regexp) (rest, section string, found 
 		}
 		notes, section, found = notes[:loc[0]]+after[end:], strings.TrimSpace(after[:end]), true
 	}
+}
+
+// templateHeadings are the ## headings of a pull request template, in
+// order, each once, trailing blanks cut; a fenced line is not a heading.
+func templateHeadings(tmpl string) []string {
+	var heads []string
+	seen, fence := map[string]bool{}, false
+	for _, l := range strings.Split(tmpl, "\n") {
+		l = strings.TrimRight(l, " \t\r")
+		if strings.HasPrefix(strings.TrimLeft(l, " "), "```") {
+			fence = !fence
+			continue
+		}
+		if !fence && strings.HasPrefix(l, "## ") && !seen[l] {
+			seen[l] = true
+			heads = append(heads, l)
+		}
+	}
+	return heads
+}
+
+// missingHeadings are the headings no line of notes reads exactly.
+func missingHeadings(heads []string, notes string) []string {
+	have := map[string]bool{}
+	for _, l := range strings.Split(notes, "\n") {
+		have[strings.TrimRight(l, " \t\r")] = true
+	}
+	var missing []string
+	for _, h := range heads {
+		if !have[h] {
+			missing = append(missing, h)
+		}
+	}
+	return missing
 }
 
 // verifySection is the body's Verify section (T-048, D-123 §4, §5): the
