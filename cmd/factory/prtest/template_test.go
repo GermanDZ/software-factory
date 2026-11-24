@@ -160,6 +160,18 @@ func TestPRTemplateUnfilled(t *testing.T) {
 				}
 			})
 		}
+		t.Run("notes quoting the template in a fence", func(t *testing.T) {
+			notes := "## Summary\n\nNOTES-MARKER\n\n```markdown\n" + riskTemplate + "```\n\n## Not checked\n\n- the colour of the button\n"
+			w, _, _ := shipPRRepoFiles(t, "true", "", nil, map[string]string{".github/pull_request_template.md": riskTemplate, "docs/work-items/T-1/ship-notes.md": notes})
+			env, _, bodyFile := shipGH(t)
+			if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+				t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+			}
+			nc := notCheckedOf(t, shipRead(t, bodyFile))
+			if !strings.Contains(nc, line) || !strings.Contains(nc, "`## Risk classification`") || strings.Contains(nc, "`## Summary`") {
+				t.Errorf("a heading quoted in a fence counted as filled:\n%s", nc)
+			}
+		})
 		t.Run("no template", func(t *testing.T) {
 			w, wt, _ := shipPRRepoFiles(t, "true", "", nil, nil)
 			toolsGit(t, wt, "rm", "-q", ".github/pull_request_template.md")
@@ -176,5 +188,27 @@ func TestPRTemplateUnfilled(t *testing.T) {
 				t.Errorf("the notes are missing:\n%s", body)
 			}
 		})
+	})
+}
+
+func TestPRTemplateOwnSections(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-023 AC-1: a template's sections pr writes itself, a heading's case and spacing, and its comments and fences do not make filled notes read unfilled", func(t *testing.T) {
+		tmpl := "Read CONTRIBUTING first.\n\n## Risk Classification\n\n- [ ] Low risk\n- [ ] High risk\n\n<!--\n## Example\n-->\n\n~~~\n## Quoted\n~~~\n\n## Verify\n\nHow did you verify it?\n\n## Not checked\n"
+		notes := "##  risk classification\n\n- [x] High risk\n\n## Not checked\n\n- the colour of the button\n"
+		w, _, _ := shipPRRepoFiles(t, "true", "", nil, map[string]string{".github/pull_request_template.md": tmpl, "docs/work-items/T-1/ship-notes.md": notes})
+		env, _, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		body := shipRead(t, bodyFile)
+		if strings.Contains(body, "- [ ] High risk") || strings.Contains(notCheckedOf(t, body), "pull request template") {
+			t.Errorf("filled notes read as unfilled:\n%s", body)
+		}
+		for _, h := range []string{"## Verify", "## Not checked"} {
+			if n := countLines(body, h); n != 1 {
+				t.Errorf("the body holds %q %d times, want once:\n%s", h, n, body)
+			}
+		}
 	})
 }

@@ -26,9 +26,9 @@ type pr struct{}
 func (pr) Name() string   { return "pr" }
 func (pr) Source() Source { return BuiltIn }
 
-// TemplatePaths are where GitHub looks for a pull request template, in
-// order; the ship step names them in this order (BUG-023).
-var TemplatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}
+// templatePaths are where GitHub looks for a pull request template, in
+// order.
+var templatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}
 
 func (pr) Run(env Env) error {
 	id, a := env.Vars.ID, env.Engine.Adapter
@@ -78,7 +78,7 @@ func (pr) Run(env Env) error {
 	// holding every ## heading of it take its place; otherwise it stays as
 	// written and Not checked says so. Presence only, never the answers (D-001).
 	templateLine := ""
-	for _, p := range TemplatePaths {
+	for _, p := range templatePaths {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
 			heads := templateHeadings(string(b))
 			missing := missingHeadings(heads, shipNotes)
@@ -604,34 +604,78 @@ func splitSection(notes string, re *regexp.Regexp) (rest, section string, found 
 	}
 }
 
-// templateHeadings are the ## headings of a pull request template, in
-// order, each once, trailing blanks cut; a fenced line is not a heading.
-func templateHeadings(tmpl string) []string {
-	var heads []string
-	seen, fence := map[string]bool{}, false
-	for _, l := range strings.Split(tmpl, "\n") {
+// TemplatePaths is a copy of where pr looks for a pull request template,
+// in order; the ship step names them in this order (BUG-023).
+func TemplatePaths() []string { return append([]string(nil), templatePaths...) }
+
+// headingLines are the ## heading lines of md outside fenced blocks
+// (``` or ~~~) and HTML comments, each once, trailing blanks cut, keyed by
+// headingKey.
+func headingLines(md string) (heads []string, keys map[string]bool) {
+	keys = map[string]bool{}
+	fence, comment := "", false
+	for _, l := range strings.Split(md, "\n") {
 		l = strings.TrimRight(l, " \t\r")
-		if strings.HasPrefix(strings.TrimLeft(l, " "), "```") {
-			fence = !fence
+		t := strings.TrimLeft(l, " ")
+		switch {
+		case comment:
+			comment = !strings.Contains(l, "-->")
+			continue
+		case fence != "":
+			if strings.HasPrefix(t, fence) {
+				fence = ""
+			}
+			continue
+		case strings.HasPrefix(t, "```"), strings.HasPrefix(t, "~~~"):
+			fence = t[:3]
+			continue
+		case strings.HasPrefix(t, "<!--") && !strings.Contains(t, "-->"):
+			comment = true
 			continue
 		}
-		if !fence && strings.HasPrefix(l, "## ") && !seen[l] {
-			seen[l] = true
+		if k := headingKey(l); k != "" && !keys[k] {
+			keys[k] = true
 			heads = append(heads, l)
+		}
+	}
+	return heads, keys
+}
+
+// headingKey is a ## heading line folded for comparison (case, and the
+// blanks around and inside it), or "" when l is not one.
+func headingKey(l string) string {
+	f := strings.Fields(l)
+	if len(f) < 2 || f[0] != "##" {
+		return ""
+	}
+	return strings.ToLower(strings.Join(f[1:], " "))
+}
+
+// ownSections are the sections pr writes into the body itself, whatever the
+// notes hold: a template's heading of the same name is not asked of the
+// notes (BUG-023, D-149).
+var ownSections = map[string]bool{"decisions": true, "checks changed": true, "evidence": true, "gate": true, "smoke": true, "verify": true, "tests judge": true, "not checked": true}
+
+// templateHeadings are the ## headings of a pull request template that the
+// ship session's notes must hold, in order (BUG-023).
+func templateHeadings(tmpl string) []string {
+	all, _ := headingLines(tmpl)
+	var heads []string
+	for _, h := range all {
+		if !ownSections[headingKey(h)] {
+			heads = append(heads, h)
 		}
 	}
 	return heads
 }
 
-// missingHeadings are the headings no line of notes reads exactly.
+// missingHeadings are the headings notes does not hold as headings of its
+// own (headingLines: a quoted or fenced copy does not count).
 func missingHeadings(heads []string, notes string) []string {
-	have := map[string]bool{}
-	for _, l := range strings.Split(notes, "\n") {
-		have[strings.TrimRight(l, " \t\r")] = true
-	}
+	_, have := headingLines(notes)
 	var missing []string
 	for _, h := range heads {
-		if !have[h] {
+		if !have[headingKey(h)] {
 			missing = append(missing, h)
 		}
 	}

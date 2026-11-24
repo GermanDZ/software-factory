@@ -122,8 +122,8 @@ pull request's body is a finding to weigh here like any other.
    `docs/pull_request_template.md`, `pull_request_template.md` and
    `PULL_REQUEST_TEMPLATE.md` there (`git show HEAD:<path>`), and, when there
    is one, write it into `{{.Items}}/{{.ID}}/ship-notes.md` filled, above
-   `## Not checked`: every section it has, under its `## ` heading exactly as
-   the template writes it, each comment it asks you to replace replaced,
+   `## Not checked`: every section it has, under its `## ` heading as the
+   template writes it, and its text above the first heading, each comment it asks you to replace replaced,
    each checkbox group answered by the template's own rules (one box ticked
    where it asks for one, a migration or other change the template names as
    high risk ticked so, from what the branch changes against {{.Base}}), and
@@ -131,7 +131,8 @@ pull request's body is a finding to weigh here like any other.
    or `## Owed checks` when it has none) listing each criterion that changes
    what a user sees (an `AC-n [tried]` criterion is one), or `None` with the
    reason. {{if .Runner}}The runner's `pr`{{else}}{{tool "pr"}}{{end}} puts the notes in the template's place when
-   they hold every `## ` heading of it, and otherwise keeps the template
+   they hold every `## ` heading of it (but the sections it writes itself,
+   such as `## Verify` and `## Not checked`, which stay its own), and otherwise keeps the template
    unfilled and says so under Not checked (D-149); a template with no `## `
    heading stays as written, so answer its questions in the summary. Commit it.
 {{if .Runner}}4. The item's status tells the truth: done needs every criterion not marked
