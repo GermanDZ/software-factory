@@ -141,6 +141,7 @@ echo '{"session_id":"o2","total_cost_usd":0.1,"num_turns":1,"is_error":false,"re
 func TestOwnerJudgeSplit(t *testing.T) {
 	t.Parallel()
 	t.Run("T-046 AC-3: after an owner answered, a commit narrowing the criteria and deleting tests.md, and a later slice filed on its own docs/<ID>-file branch, factory state reads built, next sf-judge-tests, not needs-owner", func(t *testing.T) {
+		t.Parallel()
 		root, dir, last := splitRepo(t)
 		e, err := splitEngine(dir)()
 		if err != nil {
@@ -211,6 +212,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 	})
 
 	t.Run("an item another clone pushed while the session ran is not the session's to push", func(t *testing.T) {
+		t.Parallel()
 		root, dir, _ := splitRepo(t)
 		fake := filepath.Join(root, "claude")
 		// The other clone's filing reaches origin by its path, not through
@@ -247,6 +249,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 	})
 
 	t.Run("a new item the session filed broken is named in the attempt's error", func(t *testing.T) {
+		t.Parallel()
 		root, dir, last := splitRepo(t)
 		fake := filepath.Join(root, "claude")
 		broken := strings.Replace(fakeSplit, "---\nid: T-8\n", "---\nid: T-8\n\n# never closed\n", 1)
@@ -277,6 +280,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 	})
 
 	t.Run("T-046 AC-3: the same split made and pushed by hand reads built, next sf-judge-tests", func(t *testing.T) {
+		t.Parallel()
 		root, dir, last := splitRepo(t)
 		wt := filepath.Join(root, "wt")
 		sh(t, dir, "git", "worktree", "add", "-q", wt, "feat/T-7-x")

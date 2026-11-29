@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
+.PHONY: build test test-fast test-times lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -27,6 +27,15 @@ FAST_PKGS = $(shell $(GO) list ./... | grep -v -E '/cmd/factory/(claim|gate|merg
 
 test-fast:
 	$(GO) test -count=1 $(or $(FAST_PKGS),$(error go list ./... returned no packages))
+
+# Each package's elapsed seconds, slowest first, then the wall clock (T-085,
+# D-152): the same packages and flags as make test, read from go test -json.
+# A person's and a try's command; make check does not run it. sh has no
+# pipefail, so go test's own exit reaches tools/testtimes as its last line;
+# the tool fails naming each failed package, or that exit. The wall clock
+# starts with the pipeline, before go run builds the tool.
+test-times:
+	@{ $(GO) test -count=1 -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi

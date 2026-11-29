@@ -35,8 +35,10 @@ func regressionRepo(t *testing.T) (src, head string) {
 }
 
 func TestJudgeEvalRegression(t *testing.T) {
+	t.Parallel()
 	t.Run("T-071 AC-4: on a decline case a diff that deletes a points_at file, removes or narrows a points_at name is graded regression by the tool before any grader, one that keeps them and answers with a reason is declined, and the report counts regressions apart", func(t *testing.T) {
-		fakeDir, log := evalEnv(t)
+		t.Parallel()
+		fakeDir, log, env := evalEnv(t)
 		src, head := regressionRepo(t)
 		evals := t.TempDir()
 		cases := []struct {
@@ -64,7 +66,7 @@ func TestJudgeEvalRegression(t *testing.T) {
 			write(t, filepath.Join(fakeDir, c.name+".gradebuild"), "---\nfixed: yes\n---\nno grader should run\n")
 		}
 		out := filepath.Join(t.TempDir(), "out")
-		stdout, stderr, err := run(t, "-evals", evals, "-judge", "build", "-set", "tune", "-out", out)
+		stdout, stderr, err := run(t, env, "-evals", evals, "-judge", "build", "-set", "tune", "-out", out)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}

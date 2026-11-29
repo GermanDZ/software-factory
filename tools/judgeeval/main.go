@@ -19,10 +19,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
@@ -31,7 +33,7 @@ import (
 )
 
 func main() {
-	if err := judgeEval(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+	if err := judgeEval(os.Args[1:], nil, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "judge-eval:", err)
 		os.Exit(2)
 	}
@@ -59,8 +61,10 @@ type subject struct {
 // judgeEval is the command: progress goes to stderr, the table to stdout.
 // It exits non-zero only when it cannot start (a bad judge, set or arm, a
 // refused output directory) or cannot write the report; the scores are in
-// the report (as D-032).
-func judgeEval(args []string, stdout, stderr io.Writer) error {
+// the report (as D-032). env is the environment its children see and
+// where claude and go are looked up, nil for the process's own (T-085,
+// D-153): a test passes its own, so tests run side by side.
+func judgeEval(args []string, env []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("judge-eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	evals := fs.String("evals", "evals/judges", "where the eval cases are")
@@ -127,7 +131,7 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 		logf("%s", p)
 		rep.Problems = append(rep.Problems, p)
 	}
-	ev := &eval{bin: bin, evals: evalsAbs, judge: *judge, stderr: stderr, logf: logf}
+	ev := &eval{bin: bin, evals: evalsAbs, judge: *judge, procEnv: env, stderr: stderr, logf: logf}
 
 	// Each arm is set up once, before the cases (D-131); one that cannot be
 	// built is an error on each of its cases, and the baseline still runs.
@@ -144,7 +148,7 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 		}
 		mod := *module
 		if mod == "" {
-			if b, err := exec.Command("go", "env", "GOMOD").Output(); err == nil && strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != os.DevNull {
+			if b, err := environ.Command(env, "go", "env", "GOMOD").Output(); err == nil && strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != os.DevNull {
 				mod = filepath.Dir(strings.TrimSpace(string(b)))
 			}
 		}
@@ -153,7 +157,7 @@ func judgeEval(args []string, stdout, stderr io.Writer) error {
 			continue
 		}
 		logf("arm %s: building the factory with steps/%s.md overlaid", a.Name, a.Step)
-		abin, plugin, err := prepareText(a, mod, bin, filepath.Join(out, "arms", a.Name))
+		abin, plugin, err := prepareText(env, a, mod, bin, filepath.Join(out, "arms", a.Name))
 		if err != nil {
 			armErr[i] = "building the arm: " + err.Error()
 			logf("arm %s: %s", a.Name, armErr[i])
@@ -219,6 +223,7 @@ type eval struct {
 	bin, evals, judge string
 	arm               *evalcase.Arm
 	env               []string // added to each factory command's environment
+	procEnv           []string // the environment every child starts from, nil for the process's
 	config            string   // the case's --config, when the arm needs one
 	stderr            io.Writer
 	logf              func(string, ...any)
@@ -371,7 +376,7 @@ func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) 
 				return
 			}
 		}
-		named, cost, err := grade(c, dir, res.Findings, left, ev.stderr)
+		named, cost, err := grade(ev.procEnv, c, dir, res.Findings, left, ev.stderr)
 		res.CostUSD += cost
 		if err != nil {
 			fail("grading: " + err.Error())
@@ -394,11 +399,8 @@ func (ev *eval) factory(dir, repo string, w io.Writer, args ...string) ([]byte, 
 	if ev.config != "" {
 		pre = append(pre, "--config", ev.config)
 	}
-	cmd := exec.Command(ev.bin, append(pre, args...)...)
+	cmd := environ.Command(slices.Concat(environ.Of(ev.procEnv), ev.env), ev.bin, append(pre, args...)...)
 	cmd.Dir = dir
-	if len(ev.env) > 0 {
-		cmd.Env = append(os.Environ(), ev.env...)
-	}
 	if w != nil {
 		cmd.Stdout, cmd.Stderr = w, w
 		return nil, cmd.Run()

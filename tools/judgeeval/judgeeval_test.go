@@ -109,28 +109,35 @@ echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":1,\"is_err
 `
 
 // evalEnv puts the fake first on PATH, keeps the operator's Claude Code
-// configuration out, and returns the fake's directory and its log.
-func evalEnv(t *testing.T) (fakeDir, log string) {
+// configuration out, and returns the fake's directory, its log and the
+// environment judgeEval and make get: the process's is left alone, so the
+// tests run side by side (T-085, D-153).
+func evalEnv(t *testing.T) (fakeDir, log string, env []string) {
 	t.Helper()
 	fakeDir = t.TempDir()
 	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fakeClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	log = filepath.Join(t.TempDir(), "fake.log")
-	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("HOME", t.TempDir())
-	// A text arm builds a factory: with the caches of the test's go, not
-	// new ones under the new HOME, which would need the network.
-	t.Setenv("GOMODCACHE", goCaches[0])
-	t.Setenv("GOCACHE", goCaches[1])
-	t.Setenv("FACTORY_PLUGIN_DIR", moduleRoot)
-	t.Setenv("FAKE_DIR", fakeDir)
-	t.Setenv("FAKE_LOG", log)
-	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_PLUGIN_DIRS"} {
-		t.Setenv(k, "")
-		os.Unsetenv(k)
+	drop := map[string]bool{"PATH": true, "HOME": true, "GOMODCACHE": true, "GOCACHE": true, "FACTORY_PLUGIN_DIR": true, "FAKE_DIR": true, "FAKE_LOG": true,
+		"CLAUDE_CONFIG_DIR": true, "CLAUDE_CODE_PLUGIN_CACHE_DIR": true, "CLAUDE_CODE_PLUGIN_DIRS": true}
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); !drop[k] {
+			env = append(env, kv)
+		}
 	}
-	return fakeDir, log
+	env = append(env,
+		"PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"HOME="+t.TempDir(),
+		// A text arm builds a factory: with the caches of the test's go, not
+		// new ones under the new HOME, which would need the network.
+		"GOMODCACHE="+goCaches[0],
+		"GOCACHE="+goCaches[1],
+		"FACTORY_PLUGIN_DIR="+moduleRoot,
+		"FAKE_DIR="+fakeDir,
+		"FAKE_LOG="+log,
+	)
+	return fakeDir, log, env
 }
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -186,10 +193,10 @@ func evalCase(t *testing.T, evals, set, name, repo, commit, kind, key string) {
 	write(t, filepath.Join(evals, "tests", set, name, "case.md"), fm+"---\n\nA case.\n")
 }
 
-func run(t *testing.T, args ...string) (stdout, stderr string, err error) {
+func run(t *testing.T, env []string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	var o, e bytes.Buffer
-	err = judgeEval(append([]string{"-factory", factoryBin}, args...), &o, &e)
+	err = judgeEval(append([]string{"-factory", factoryBin}, args...), env, &o, &e)
 	return o.String(), e.String(), err
 }
 
@@ -215,8 +222,10 @@ func caseNames(r Report) []string {
 }
 
 func TestJudgeEvalSets(t *testing.T) {
+	t.Parallel()
 	t.Run("T-056 AC-3: a run over one set reads no file of the other, the report names its set, and a missing or unknown set exits non-zero with a usage line and judges nothing", func(t *testing.T) {
-		fakeDir, log := evalEnv(t)
+		t.Parallel()
+		fakeDir, log, env := evalEnv(t)
 		src, _, built := sourceRepo(t)
 		evals := t.TempDir()
 		evalCase(t, evals, "tune", "a-control", src, built, "control", "")
@@ -233,7 +242,7 @@ func TestJudgeEvalSets(t *testing.T) {
 				t.Fatal(err)
 			}
 			out := filepath.Join(t.TempDir(), "out")
-			_, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", set, "-out", out)
+			_, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", set, "-out", out)
 			os.Chmod(otherDir, 0o755)
 			os.RemoveAll(filepath.Join(otherDir, "broken"))
 			if err != nil {
@@ -253,7 +262,7 @@ func TestJudgeEvalSets(t *testing.T) {
 		}
 		for _, set := range []string{"", "holdout", "TUNE"} {
 			out := filepath.Join(t.TempDir(), "out")
-			_, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", set, "-out", out)
+			_, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", set, "-out", out)
 			if err == nil || !strings.Contains(err.Error()+stderr, "usage: make judge-eval") {
 				t.Errorf("-set %q: err %v, stderr %q; want a usage line", set, err, stderr)
 			}
@@ -263,6 +272,7 @@ func TestJudgeEvalSets(t *testing.T) {
 		}
 		for _, args := range [][]string{{"J=tests"}, {"J=tests", "SET=holdout"}, {"J=nobody", "SET=tune"}} {
 			cmd := exec.Command("make", append([]string{"-s", "-C", moduleRoot, "judge-eval", "EVAL_O=" + filepath.Join(t.TempDir(), "o")}, args...)...)
+			cmd.Env = env
 			b, err := cmd.CombinedOutput()
 			if err == nil || !strings.Contains(string(b), "usage: make judge-eval") {
 				t.Errorf("make judge-eval %v: err %v, output %q; want a usage line and a non-zero exit", args, err, b)
@@ -276,12 +286,13 @@ func TestJudgeEvalSets(t *testing.T) {
 }
 
 func TestJudgeEvalRefuses(t *testing.T) {
-	evalEnv(t)
+	t.Parallel()
+	_, _, env := evalEnv(t)
 	src, _, built := sourceRepo(t)
 	evals := t.TempDir()
 	evalCase(t, evals, "tune", "c", src, built, "control", "")
 	t.Run("an output directory inside the factory checkout is refused", func(t *testing.T) {
-		_, _, err := run(t, "-evals", filepath.Join(moduleRoot, "evals", "judges"), "-judge", "tests", "-set", "tune", "-out", filepath.Join(moduleRoot, "tools", "judgeeval", "out-should-not-exist"))
+		_, _, err := run(t, env, "-evals", filepath.Join(moduleRoot, "evals", "judges"), "-judge", "tests", "-set", "tune", "-out", filepath.Join(moduleRoot, "tools", "judgeeval", "out-should-not-exist"))
 		if err == nil || !strings.Contains(err.Error(), "inside the factory checkout") {
 			t.Errorf("err %v, want the checkout refused", err)
 		}
@@ -289,7 +300,7 @@ func TestJudgeEvalRefuses(t *testing.T) {
 	t.Run("a case whose repository cannot be read is skipped, not failed", func(t *testing.T) {
 		evalCase(t, evals, "tune", "d", filepath.Join(t.TempDir(), "nowhere"), built, "control", "")
 		out := filepath.Join(t.TempDir(), "out")
-		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out); err != nil {
+		if _, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out); err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
 		r := readReport(t, out)
@@ -311,7 +322,7 @@ var sixCases = []struct{ name, kind, verdict, grade string }{
 
 func sixRun(t *testing.T) (Report, string, string) {
 	t.Helper()
-	fakeDir, log := evalEnv(t)
+	fakeDir, log, env := evalEnv(t)
 	src, _, built := sourceRepo(t)
 	evals := t.TempDir()
 	for _, c := range sixCases {
@@ -326,7 +337,7 @@ func sixRun(t *testing.T) (Report, string, string) {
 		}
 	}
 	out := filepath.Join(t.TempDir(), "out")
-	stdout, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out)
+	stdout, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
@@ -337,6 +348,7 @@ func sixRun(t *testing.T) (Report, string, string) {
 }
 
 func TestJudgeEvalReport(t *testing.T) {
+	t.Parallel()
 	t.Run("T-056 AC-2: the report gives recall and false flags for the judge and the step_hash it ran with, and one line per case with its verdict, findings and answer key", func(t *testing.T) {
 		r, _, _ := sixRun(t)
 		if r.Recall != (Count{Flagged: 1, Of: 4}) || r.FalseFlags != (Count{Flagged: 1, Of: 2}) || r.WrongReason != 1 || r.NamedNotFailed != 1 {
@@ -382,6 +394,7 @@ func TestJudgeEvalReport(t *testing.T) {
 }
 
 func TestJudgeEvalGrading(t *testing.T) {
+	t.Parallel()
 	t.Run("T-056 AC-4: an incident is flagged only on a fail whose findings a grading session, writing a file beside the case, says name the defect; a control is a false flag on any fail", func(t *testing.T) {
 		r, out, log := sixRun(t)
 		for _, c := range sixCases {
@@ -418,7 +431,8 @@ func TestJudgeEvalGrading(t *testing.T) {
 }
 
 func TestJudgeEvalBudget(t *testing.T) {
-	fakeDir, _ := evalEnv(t)
+	t.Parallel()
+	fakeDir, _, env := evalEnv(t)
 	src, _, built := sourceRepo(t)
 	evals := t.TempDir()
 	for _, n := range []string{"a", "b"} {
@@ -426,7 +440,7 @@ func TestJudgeEvalBudget(t *testing.T) {
 		write(t, filepath.Join(fakeDir, n+".verdict"), "pass\n\nfine\n")
 	}
 	out := filepath.Join(t.TempDir(), "out")
-	if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out, "-budget", "0.2"); err != nil {
+	if _, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out, "-budget", "0.2"); err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
 	r := readReport(t, out)
@@ -436,8 +450,10 @@ func TestJudgeEvalBudget(t *testing.T) {
 }
 
 func TestJudgeEvalMergedCase(t *testing.T) {
+	t.Parallel()
 	t.Run("a commit already merged into the source's default branch is judged against the base it forked from, not against itself", func(t *testing.T) {
-		fakeDir, _ := evalEnv(t)
+		t.Parallel()
+		fakeDir, _, env := evalEnv(t)
 		src, base, built := sourceRepo(t)
 		write(t, filepath.Join(src, "later.txt"), "later\n")
 		git(t, src, "add", "-A")
@@ -447,7 +463,7 @@ func TestJudgeEvalMergedCase(t *testing.T) {
 		evalCase(t, evals, "tune", "merged", src, built, "control", "")
 		write(t, filepath.Join(fakeDir, "merged.verdict"), "pass\n\nfine\n")
 		out := filepath.Join(t.TempDir(), "out")
-		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out); err != nil {
+		if _, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out); err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
 		r := readReport(t, out)
@@ -461,15 +477,17 @@ func TestJudgeEvalMergedCase(t *testing.T) {
 }
 
 func TestJudgeEvalBudgetBeforeGrading(t *testing.T) {
+	t.Parallel()
 	t.Run("an incident whose judge session spent what was left is skipped for the budget, and no grader runs uncapped", func(t *testing.T) {
-		fakeDir, log := evalEnv(t)
+		t.Parallel()
+		fakeDir, log, env := evalEnv(t)
 		src, _, built := sourceRepo(t)
 		evals := t.TempDir()
 		evalCase(t, evals, "tune", "i", src, built, "incident", "the defect")
 		write(t, filepath.Join(fakeDir, "i.verdict"), "fail\n\n- Important: the defect\n")
 		write(t, filepath.Join(fakeDir, "i.grade"), "---\nnamed: yes\n---\nit does\n")
 		out := filepath.Join(t.TempDir(), "out")
-		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out, "-budget", "0.25"); err != nil {
+		if _, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-out", out, "-budget", "0.25"); err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
 		r := readReport(t, out)

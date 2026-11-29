@@ -44,6 +44,7 @@ echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"r
 `
 
 func TestDashboardRequestOpensAnIssue(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, adapter string) (root, dir string, s *Server) {
 		t.Helper()
 		root, dir = dashRepo(t)
@@ -55,11 +56,8 @@ func TestDashboardRequestOpensAnIssue(t *testing.T) {
 		write(t, bin, "claude", requestFiler)
 		os.Chmod(filepath.Join(bin, "gh"), 0o755)
 		os.Chmod(filepath.Join(bin, "claude"), 0o755)
-		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-		t.Setenv("REQ_DIR", root)
-		t.Setenv("FACTORY_BLOCK_USD", "")
-		t.Setenv("FACTORY_WEEKLY_USD", "")
 		s = dashServer(t, dir)
+		setEnv(s, "REQ_DIR="+root)
 		s.Runner.Claude = filepath.Join(bin, "claude")
 		return root, dir, s
 	}

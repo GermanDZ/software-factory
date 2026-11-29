@@ -100,9 +100,31 @@ func dashRepo(t *testing.T) (root, dir string) {
 	return root, dir
 }
 
+// dashEnv is the environment a test's server hands its runner and tools:
+// the process's without the account's limits and usage command, with the
+// fixture's bin/ (a fake gh or claude a helper wrote there) first on PATH.
+// The process's is never set, so the tests run side by side (T-085, D-153).
+func dashEnv(dir string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		switch k, _, _ := strings.Cut(kv, "="); k {
+		case "FACTORY_BLOCK_USD", "FACTORY_WEEKLY_USD", "FACTORY_USAGE_COMMAND", "PATH":
+		default:
+			env = append(env, kv)
+		}
+	}
+	return append(env, "PATH="+filepath.Join(filepath.Dir(dir), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// setEnv sets variables in the environment s hands its runner, the later
+// entry winning.
+func setEnv(s *Server, kv ...string) {
+	s.Runner.Environ = append(s.Runner.Environ[:len(s.Runner.Environ):len(s.Runner.Environ)], kv...)
+}
+
 func dashServer(t *testing.T, dir string) *Server {
 	t.Helper()
-	r := &runner.Runner{Root: dir, Out: io.Discard}
+	r := &runner.Runner{Root: dir, Out: io.Discard, Environ: dashEnv(dir)}
 	engine := func() (*state.Engine, error) {
 		a, err := adapter.FromBase(dir)
 		if err != nil {
@@ -165,8 +187,7 @@ func itemOf(v View, id string) *Item {
 }
 
 func TestDashboardShowsWhatRuns(t *testing.T) {
-	t.Setenv("FACTORY_BLOCK_USD", "")
-	t.Setenv("FACTORY_WEEKLY_USD", "")
+	t.Parallel()
 	now := time.Now().Round(0)
 
 	t.Run("T-033 AC-1: /api/state and the page name the session running now and every item with its state, next step, cost so far, estimate and due date", func(t *testing.T) {
@@ -261,8 +282,7 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 }
 
 func TestDashboardTimelineAndVerdicts(t *testing.T) {
-	t.Setenv("FACTORY_BLOCK_USD", "")
-	t.Setenv("FACTORY_WEEKLY_USD", "")
+	t.Parallel()
 	t.Run("T-033 AC-2: the timeline lists sessions, refusals, waits and merged pull requests newest first, and the verdicts list the owner judge's calls with reasons and files read", func(t *testing.T) {
 		_, dir := dashRepo(t)
 		s := dashServer(t, dir)
@@ -325,6 +345,7 @@ func usageScript(t *testing.T, body string) string {
 }
 
 func TestDashboardBurnAndQueue(t *testing.T) {
+	t.Parallel()
 	now := time.Now().Round(0).UTC()
 	log := func(t *testing.T, s *Server) {
 		writeLog(t, s,
@@ -340,9 +361,9 @@ func TestDashboardBurnAndQueue(t *testing.T) {
 		blocks := `{"blocks":[` +
 			`{"startTime":"` + now.Add(-2*time.Hour).Format(time.RFC3339) + `","endTime":"` + now.Add(3*time.Hour).Format(time.RFC3339) + `","isActive":true,"isGap":false,"costUSD":10,"models":["x"]},` +
 			`{"startTime":"` + now.Add(-48*time.Hour).Format(time.RFC3339) + `","endTime":"` + now.Add(-43*time.Hour).Format(time.RFC3339) + `","isActive":false,"isGap":false,"costUSD":6}]}`
-		t.Setenv("FACTORY_USAGE_COMMAND", usageScript(t, "cat <<'J'\n"+blocks+"\nJ"))
-		t.Setenv("FACTORY_BLOCK_USD", "20")
-		t.Setenv("FACTORY_WEEKLY_USD", "100")
+		setEnv(s, "FACTORY_USAGE_COMMAND="+usageScript(t, "cat <<'J'\n"+blocks+"\nJ"))
+		setEnv(s, "FACTORY_BLOCK_USD=20")
+		setEnv(s, "FACTORY_WEEKLY_USD=100")
 		v := apiState(t, s.Handler())
 		b := v.Burn
 		if b.Hour != 2 || b.Day != 3 || b.HourlyUSD != 5 || b.DailyUSD != 40 {
@@ -371,13 +392,13 @@ func TestDashboardBurnAndQueue(t *testing.T) {
 		_, dir := dashRepo(t)
 		s := dashServer(t, dir)
 		log(t, s)
-		t.Setenv("FACTORY_BLOCK_USD", "20")
+		setEnv(s, "FACTORY_BLOCK_USD=20")
 		for name, cmd := range map[string]string{
 			"missing":   filepath.Join(t.TempDir(), "no-such-ccusage"),
 			"junk":      usageScript(t, "echo not json"),
 			"no blocks": usageScript(t, `echo '{"other":[]}'`),
 		} {
-			t.Setenv("FACTORY_USAGE_COMMAND", cmd)
+			setEnv(s, "FACTORY_USAGE_COMMAND="+cmd)
 			v := apiState(t, s.Handler())
 			if v.Burn.Hour != 2 || v.Burn.Day != 3 || v.Burn.Block != nil || v.Burn.Week != nil || !strings.HasPrefix(v.Burn.Note, "account usage not read: ") {
 				t.Errorf("%s: burn %+v, want the run log's alone and a note", name, v.Burn)
@@ -386,7 +407,7 @@ func TestDashboardBurnAndQueue(t *testing.T) {
 				t.Errorf("%s: the page does not say the usage was not read", name)
 			}
 		}
-		t.Setenv("FACTORY_BLOCK_USD", "")
+		setEnv(s, "FACTORY_BLOCK_USD=")
 		if v := apiState(t, s.Handler()); !strings.Contains(v.Burn.Note, "unset (D-061)") || v.Burn.Block != nil {
 			t.Errorf("no limit set: burn %+v, want no usage read and the D-061 note", v.Burn)
 		}

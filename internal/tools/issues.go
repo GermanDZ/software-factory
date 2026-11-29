@@ -147,7 +147,7 @@ func (i Issues) CommentOnce(n int, marker, body string) error {
 // OpenIssue opens an issue on the repository checked out at dir with gh,
 // labelled label when one is given, and returns its URL: the dashboard's
 // new request when the inbox is on (T-034, D-070).
-func OpenIssue(dir, title, body, label string) (string, error) {
+func OpenIssue(dir string, env []string, title, body, label string) (string, error) {
 	f, err := os.CreateTemp("", "factory-issue-*.md")
 	if err != nil {
 		return "", err
@@ -164,7 +164,7 @@ func OpenIssue(dir, title, body, label string) (string, error) {
 	if label != "" {
 		args = append(args, "--label", label)
 	}
-	out, err := newGitHub(Env{}, dir).gh(args...)
+	out, err := newGitHub(Env{Environ: env}, dir).gh(args...)
 	if err != nil {
 		return "", err
 	}

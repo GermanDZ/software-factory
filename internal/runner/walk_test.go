@@ -157,6 +157,7 @@ const walkCommands = "commands:\n  stage: '" + walkStage + "'\n  product_data: '
 func TestWalk(t *testing.T) {
 	t.Parallel()
 	t.Run("T-079 AC-2: factory walk J-01 owner runs commands.stage outside the checkout with the base's tree and the journey's seed, and the session runs in that directory with the persona, the task and the stage's output in its prompt and no expectation", func(t *testing.T) {
+		t.Parallel()
 		f := walkRepo(t, walkCommands, "")
 		if _, err := f.r.Walk("J-01", "owner"); err != nil {
 			t.Fatal(err)
@@ -193,6 +194,7 @@ func TestWalk(t *testing.T) {
 		}
 	})
 	t.Run("T-079 AC-5: a journey or persona the base does not hold, a persona the journey does not name, no commands.stage, or a stage that exits non-zero starts no session; the stage's processes are stopped and its directories removed whatever the outcome", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			name, journey, persona, commands, want string
 		}{
@@ -205,6 +207,7 @@ func TestWalk(t *testing.T) {
 			{"no commands.stage", "J-01", "owner", "commands:\n  product_data: 'echo x'\n", "no stage command is declared"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				f := walkRepo(t, c.commands, "")
 				sh(t, f.dir, "git", "switch", "-q", "-c", "docs/J-02")
 				if err := os.WriteFile(filepath.Join(f.dir, "docs/product/journeys/J-02.md"), []byte("---\nid: J-02\ntitle: x\npersonas: [owner]\nseed: empty\nexpectations:\n  - \"E-1 [outcome] y\"\n---\n\nz\n"), 0o644); err != nil {
@@ -229,6 +232,7 @@ func TestWalk(t *testing.T) {
 			})
 		}
 		t.Run("a stage that exits non-zero", func(t *testing.T) {
+			t.Parallel()
 			f := walkRepo(t, "commands:\n  stage: '"+strings.Replace(walkStage, `echo "run ./factory in this directory"`, `echo stage-broke; exit 4`, 1)+"'\n", "")
 			_, err := f.r.Walk("J-01", "owner")
 			if err == nil || !strings.Contains(err.Error(), "commands.stage exited 4") || !strings.Contains(err.Error(), "stage-broke") {
@@ -240,6 +244,7 @@ func TestWalk(t *testing.T) {
 			f.torn(t)
 		})
 		t.Run("a walk that succeeds", func(t *testing.T) {
+			t.Parallel()
 			f := walkRepo(t, walkCommands, "")
 			if _, err := f.r.Walk("J-01", "owner"); err != nil {
 				t.Fatal(err)
@@ -248,6 +253,7 @@ func TestWalk(t *testing.T) {
 		})
 	})
 	t.Run("T-079 AC-3: after the session the runner runs commands.product_data against the stage and commits the record with its pinned frontmatter and the data file to docs/study-<date>, pushed to origin; a second walk the same day writes J-01.owner.2", func(t *testing.T) {
+		t.Parallel()
 		f := walkRepo(t, walkCommands, "")
 		res, err := f.r.Walk("J-01", "owner")
 		if err != nil {
@@ -318,6 +324,7 @@ func TestWalk(t *testing.T) {
 		show(walks + "J-01.owner.3.md")
 	})
 	t.Run("a walk whose push origin refuses twice keeps its record under the run log's walks/, one file per walk", func(t *testing.T) {
+		t.Parallel()
 		f := walkRepo(t, walkCommands, "")
 		hook := filepath.Join(f.root, "o.git", "hooks", "pre-receive")
 		if err := os.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
@@ -344,6 +351,7 @@ func TestWalk(t *testing.T) {
 		}
 	})
 	t.Run("T-079 AC-4: a session that leaves no record is stuck with one run-log line and commits nothing; a product_data that fails leaves the record committed with its exit code and output in the data file", func(t *testing.T) {
+		t.Parallel()
 		f := walkRepo(t, walkCommands, "norecord")
 		_, err := f.r.Walk("J-01", "owner")
 		if err == nil || !strings.Contains(err.Error(), "no record at") {

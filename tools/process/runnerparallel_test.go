@@ -17,15 +17,12 @@ import (
 
 // runnerSerial lists the top-level tests of internal/runner that run
 // alone, each because it, or a helper it calls, sets a variable the runner
-// itself reads (the pace tests) or one the adopt flow's gh and scripts read
-// (the adopt tests), which Runner.Env does not reach (T-060).
+// itself reads, or one the adopt flow's gh and scripts read (the adopt
+// tests), which Runner.Env does not reach (T-060). The pace tests pass the
+// account's limits through Runner.Environ instead and run in parallel
+// (T-085, D-153).
 var runnerSerial = []string{
-	"TestARunInterruptedBetweenSessions",
 	"TestAdopt",
-	"TestEveryWaitIsARunLogLine",
-	"TestFactoryRunPacesToTheAccountsUsage",
-	"TestFactoryRunPacesToTheBudgets",
-	"TestFactoryRunWaitsOnA429",
 }
 
 // serialVars are the variables whose setting keeps a runner test serial.

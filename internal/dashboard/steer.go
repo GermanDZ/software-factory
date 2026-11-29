@@ -172,7 +172,7 @@ func (s *Server) publish(e *state.Engine, branch, title, body string, edits []to
 	if err := tools.PushSHA(e.Root, remote, sha, branch); err != nil {
 		return "", err
 	}
-	return tools.OpenPR(e.Root, e.Adapter.Forge, tools.Shipment{Branch: branch, Base: baseBranch, Title: title, Body: body + "\n\nOpened from `factory dashboard` (T-033, D-065).\n"})
+	return tools.OpenPR(e.Root, s.Runner.Environ, e.Adapter.Forge, tools.Shipment{Branch: branch, Base: baseBranch, Title: title, Body: body + "\n\nOpened from `factory dashboard` (T-033, D-065).\n"})
 }
 
 func (s *Server) park(e *state.Engine, r *http.Request) (string, error) {
@@ -320,7 +320,7 @@ func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
 		return "", fail(http.StatusBadRequest, "a request takes a sentence")
 	}
 	if e.Adapter.InboxOff() == "" {
-		u, err := tools.OpenIssue(e.Root, titleOf(sentence), sentence, e.Adapter.Inbox.Label)
+		u, err := tools.OpenIssue(e.Root, s.Runner.Environ, titleOf(sentence), sentence, e.Adapter.Inbox.Label)
 		if err != nil {
 			return "", fail(http.StatusBadGateway, "gh issue create: %v", err)
 		}

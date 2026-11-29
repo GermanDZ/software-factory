@@ -54,8 +54,10 @@ func armOf(r Report, name string) ArmReport {
 func near(a, b float64) bool { return a-b < 0.001 && b-a < 0.001 }
 
 func TestJudgeEvalArms(t *testing.T) {
+	t.Parallel()
 	t.Run("T-071 AC-3: judge-eval runs each case with the baseline and once per arm, each in its own clone, and reports per arm its accuracy, total and mean cost, step hash and model, and per case its result beside the baseline's; a spent budget names every later case for every arm, a failed one as failed", func(t *testing.T) {
-		fakeDir, log := evalEnv(t)
+		t.Parallel()
+		fakeDir, log, env := evalEnv(t)
 		src, _, built := sourceRepo(t)
 		evals := t.TempDir()
 		writeArmFile(t, evals, "thigh", "---\nstep: judge-tests\nmodel: opus\neffort: high\n---\n")
@@ -72,7 +74,7 @@ func TestJudgeEvalArms(t *testing.T) {
 		write(t, filepath.Join(fakeDir, "tc.verdict"), "pass\n\nAll criteria hold.\n")
 		write(t, filepath.Join(fakeDir, "tc.tmark.verdict"), "fail\n\n- Important: something else\n")
 		out := filepath.Join(t.TempDir(), "out")
-		stdout, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh,tmark", "-out", out)
+		stdout, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh,tmark", "-out", out)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
@@ -128,7 +130,7 @@ func TestJudgeEvalArms(t *testing.T) {
 		write(t, filepath.Join(fakeDir, "bdecline.build"), declineBy)
 		write(t, filepath.Join(fakeDir, "bdecline.bsonnet.build"), codeChange)
 		out = filepath.Join(t.TempDir(), "out")
-		stdout, stderr, err = run(t, "-evals", evals, "-judge", "build", "-set", "test", "-arms", "bsonnet", "-out", out)
+		stdout, stderr, err = run(t, env, "-evals", evals, "-judge", "build", "-set", "test", "-arms", "bsonnet", "-out", out)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
@@ -162,7 +164,8 @@ func TestJudgeEvalArms(t *testing.T) {
 	})
 
 	t.Run("T-071 AC-3: once the budget is spent every later case is skipped for the budget for the baseline and every arm, and a case that failed reads error", func(t *testing.T) {
-		fakeDir, _ := evalEnv(t)
+		t.Parallel()
+		fakeDir, _, env := evalEnv(t)
 		src, _, built := sourceRepo(t)
 		evals := t.TempDir()
 		writeArmFile(t, evals, "thigh", "---\nstep: judge-tests\nmodel: opus\neffort: high\n---\n")
@@ -174,7 +177,7 @@ func TestJudgeEvalArms(t *testing.T) {
 		// error, not a skip.
 		write(t, filepath.Join(fakeDir, "a.thigh.verdict"), "\n\nno verdict line\n")
 		out := filepath.Join(t.TempDir(), "out")
-		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh", "-out", out, "-budget", "0.3"); err != nil {
+		if _, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh", "-out", out, "-budget", "0.3"); err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
 		r := readReport(t, out)
@@ -195,7 +198,8 @@ func TestJudgeEvalArms(t *testing.T) {
 	})
 
 	t.Run("T-071 AC-3: an arm that starts a case after the baseline spent the budget runs no grader uncapped", func(t *testing.T) {
-		fakeDir, log := evalEnv(t)
+		t.Parallel()
+		fakeDir, log, env := evalEnv(t)
 		src, _, built := sourceRepo(t)
 		evals := t.TempDir()
 		writeArmFile(t, evals, "thigh", "---\nstep: judge-tests\nmodel: opus\neffort: high\n---\n")
@@ -203,7 +207,7 @@ func TestJudgeEvalArms(t *testing.T) {
 		write(t, filepath.Join(fakeDir, "i.verdict"), "fail\n\n- Important: the defect\n")
 		write(t, filepath.Join(fakeDir, "i.grade"), "---\nnamed: yes\n---\nit does\n")
 		out := filepath.Join(t.TempDir(), "out")
-		if _, stderr, err := run(t, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh", "-out", out, "-budget", "0.3"); err != nil {
+		if _, stderr, err := run(t, env, "-evals", evals, "-judge", "tests", "-set", "tune", "-arms", "thigh", "-out", out, "-budget", "0.3"); err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
 		r := readReport(t, out)
@@ -216,7 +220,8 @@ func TestJudgeEvalArms(t *testing.T) {
 	})
 
 	t.Run("T-071 AC-3: arms with a judge other than tests or build, an unknown arm, or an arm of the other step are refused with the usage line before anything runs", func(t *testing.T) {
-		_, log := evalEnv(t)
+		t.Parallel()
+		_, log, env := evalEnv(t)
 		evals := t.TempDir()
 		writeArmFile(t, evals, "bsonnet", "---\nstep: build\nmodel: sonnet\n---\n")
 		for _, args := range [][]string{
@@ -225,7 +230,7 @@ func TestJudgeEvalArms(t *testing.T) {
 			{"-judge", "build", "-arms", "nobody"},
 		} {
 			out := filepath.Join(t.TempDir(), "out")
-			_, _, err := run(t, append([]string{"-evals", evals, "-set", "tune", "-out", out}, args...)...)
+			_, _, err := run(t, env, append([]string{"-evals", evals, "-set", "tune", "-out", out}, args...)...)
 			if err == nil || !strings.Contains(err.Error(), "usage: make judge-eval") {
 				t.Errorf("%v: err %v, want the usage line", args, err)
 			}
@@ -235,6 +240,7 @@ func TestJudgeEvalArms(t *testing.T) {
 		}
 		for _, args := range [][]string{{"J=spec", "SET=tune", "A=build-sonnet"}, {"J=tests", "SET=tune", "A=build-sonnet"}} {
 			cmd := exec.Command("make", append([]string{"-s", "-C", moduleRoot, "judge-eval", "EVAL_O=" + filepath.Join(t.TempDir(), "o")}, args...)...)
+			cmd.Env = env
 			b, err := cmd.CombinedOutput()
 			if err == nil || !strings.Contains(string(b), "usage: make judge-eval") {
 				t.Errorf("make judge-eval %v: err %v, output %q; want the usage line and a non-zero exit", args, err, b)

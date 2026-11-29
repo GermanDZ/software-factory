@@ -96,6 +96,7 @@ func gateRecordAt(t *testing.T, dir string) string {
 func TestGateOwnerExit(t *testing.T) {
 	t.Parallel()
 	t.Run("BUG-024 AC-1: a gate exiting the adapter's gate_owner_exit is recorded, pr opens a draft saying the owner reads the changed check files, the item reads shipped with next none, and the step is not retried", func(t *testing.T) {
+		t.Parallel()
 		gh, body, res, ships, dir, r := ownerShip(t, "echo check-set; exit 3", 3)
 		if rec := gateRecordAt(t, dir); !strings.Contains(rec, "exit: 3") || !strings.Contains(rec, "result: fail") {
 			t.Errorf("gate.md does not record exit 3:\n%s", rec)
@@ -127,11 +128,13 @@ func TestGateOwnerExit(t *testing.T) {
 	})
 
 	t.Run("BUG-024 AC-2: with no gate_owner_exit, or a gate exiting another non-zero code, the gate's failure is recorded, the step is retried and reads stuck at verified after the adapter's attempts", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			name, gate string
 			owner      int
 		}{{"no field, exit 3", "exit 3", 0}, {"field 3, exit 1", "exit 1", 3}, {"field 3, exit 4", "exit 4", 3}} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				gh, _, res, ships, dir, _ := ownerShip(t, c.gate, c.owner)
 				code := strings.TrimPrefix(c.gate, "exit ")
 				if rec := gateRecordAt(t, dir); !strings.Contains(rec, "exit: "+code) || !strings.Contains(rec, "result: fail") {

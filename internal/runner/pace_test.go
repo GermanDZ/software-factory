@@ -50,10 +50,6 @@ type paced struct {
 
 func newPaced(t *testing.T, b adapter.Budget) *paced {
 	t.Helper()
-	for _, k := range []string{"FACTORY_USAGE_COMMAND", "FACTORY_BLOCK_USD", "FACTORY_WEEKLY_USD"} {
-		t.Setenv(k, "")
-		os.Unsetenv(k)
-	}
 	root, dir := bugRepo(t)
 	if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-2.md"), []byte("---\nid: BUG-2\ntitle: another bug\nstatus: pending\nkind: bug\npriority: low\nacceptance: [\"AC-1 fixed\"]\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -76,6 +72,16 @@ func newPaced(t *testing.T, b adapter.Budget) *paced {
 	// later are appended and override these.
 	env := []string{"FAKE_CALLS=" + filepath.Join(root, "calls"), "FAKE_REFUSALS=", "FAKE_WORK=", "FAKE_STATUS=", "FAKE_RESULT="}
 	p.r = &Runner{Env: env, Root: dir, Claude: fake, Out: p.out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
+	// The account's limits and usage command reach the runner through
+	// Environ, never the process's, so the pace tests run side by side
+	// (T-085, D-153); setEnv adds a test's own.
+	for _, kv := range os.Environ() {
+		switch k, _, _ := strings.Cut(kv, "="); k {
+		case "FACTORY_USAGE_COMMAND", "FACTORY_BLOCK_USD", "FACTORY_WEEKLY_USD":
+		default:
+			p.r.Environ = append(p.r.Environ, kv)
+		}
+	}
 	p.r.Now = func() time.Time { return p.clock }
 	p.r.Sleep = func(ctx context.Context, d time.Duration) error {
 		p.callsAt = append(p.callsAt, calls(t, root))
@@ -85,6 +91,10 @@ func newPaced(t *testing.T, b adapter.Budget) *paced {
 	}
 	return p
 }
+
+// setEnv sets a variable in the environment p's runner was given, the
+// later entry winning.
+func (p *paced) setEnv(kv string) { p.r.Environ = append(p.r.Environ, kv) }
 
 // waits are the run log's wait lines.
 func waits(t *testing.T, r *Runner) []Entry {
@@ -99,7 +109,9 @@ func waits(t *testing.T, r *Runner) []Entry {
 }
 
 func TestFactoryRunPacesToTheBudgets(t *testing.T) {
+	t.Parallel()
 	t.Run("T-032 AC-1: entries in the last hour already cost hourly_usd; factory run starts no session, prints when the window opens, waits until then, and runs the next item", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{HourlyUSD: 5, DailyUSD: 40})
 		p.r.record(Entry{Time: p.t0.Add(-10 * time.Minute), Item: "-", Step: "retro", Attempt: 1, CostUSD: 5, Outcome: "advanced"})
 		if _, err := p.r.Run(context.Background(), 2, 0); err != nil {
@@ -118,6 +130,7 @@ func TestFactoryRunPacesToTheBudgets(t *testing.T) {
 	})
 
 	t.Run("T-032 AC-1: entries in the last 24 hours already cost daily_usd; the run waits until enough age out of the day", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{HourlyUSD: 5, DailyUSD: 40})
 		p.r.record(Entry{Time: p.t0.Add(-5 * time.Hour), Item: "-", Step: "retro", Attempt: 1, CostUSD: 30, Outcome: "advanced"})
 		p.r.record(Entry{Time: p.t0.Add(-3 * time.Hour), Item: "-", Step: "retro", Attempt: 1, CostUSD: 10, Outcome: "advanced"})
@@ -134,6 +147,7 @@ func TestFactoryRunPacesToTheBudgets(t *testing.T) {
 	})
 
 	t.Run("T-032 AC-1: the window must have room for the step's estimated cost, not only for any spend", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{HourlyUSD: 5})
 		// A bug's build has cost $1; $4.50 spent ten minutes ago leaves $0.50.
 		p.r.record(Entry{Time: p.t0.Add(-3 * time.Hour), Item: "BUG-1", Step: "build", Attempt: 1, CostUSD: 1, Outcome: "stuck"})
@@ -147,6 +161,7 @@ func TestFactoryRunPacesToTheBudgets(t *testing.T) {
 	})
 
 	t.Run("T-032 AC-1: with no budget in the adapter factory run waits for nothing", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{})
 		p.r.record(Entry{Time: p.t0.Add(-10 * time.Minute), Item: "-", Step: "retro", Attempt: 1, CostUSD: 500, Outcome: "advanced"})
 		if _, err := p.r.Run(context.Background(), 2, 0); err != nil {
@@ -158,6 +173,7 @@ func TestFactoryRunPacesToTheBudgets(t *testing.T) {
 	})
 
 	t.Run("T-032 AC-1: --budget still stops the run once that many USD are spent", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{HourlyUSD: 5, DailyUSD: 40})
 		res, err := p.r.Run(context.Background(), 10, 0.5)
 		if err != nil {
@@ -170,6 +186,7 @@ func TestFactoryRunPacesToTheBudgets(t *testing.T) {
 }
 
 func TestFactoryRunWaitsOnA429(t *testing.T) {
+	t.Parallel()
 	madrid, err := time.LoadLocation("Europe/Madrid")
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +205,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 			time.Date(2026, 11, 10, 8, 16, 0, 0, madrid), time.Date(2026, 11, 11, 8, 0, 0, 0, madrid)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{})
 			p.t0, p.clock = c.start, c.start
 			p.r.Env = append(p.r.Env, "FAKE_REFUSALS=1", "FAKE_RESULT="+c.result, "FAKE_WORK=1")
@@ -197,11 +215,13 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 			}
 			e := readEntries(t, p.r)
 			t.Run(fmt.Sprintf("BUG-017 AC-1: the reset is the next %s Madrid after a session started on Runner.Now at %s Madrid, whatever the wall clock reads", c.want.Format("15:04"), c.start.Format("15:04")), func(t *testing.T) {
+				t.Parallel()
 				if len(e) == 0 || e[0].Reset == nil || !e[0].Reset.Equal(c.want) {
 					t.Fatalf("run log %+v, want the first entry's reset %v", e, c.want)
 				}
 			})
 			t.Run("BUG-017 AC-2: the first entry carries the 429 and a reset strictly after the session's start and less than 24 hours after it, then a wait and BUG-1's same step advanced", func(t *testing.T) {
+				t.Parallel()
 				if len(e) != 3 || e[0].APIStatus != 429 || e[0].Reset == nil || e[1].Wait == nil || e[2].Item != "BUG-1" || e[2].Step != e[0].Step || e[2].Attempt != 1 || e[2].Outcome != "advanced" {
 					t.Fatalf("run log %+v, want the refusal with its reset, a wait, then BUG-1's same step advanced", e)
 				}
@@ -238,6 +258,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 		{"You've hit your weekly limit · resets 8am (Europe/Madrid)", time.Date(2026, 11, 10, 8, 5, 0, 0, madrid)},
 	} {
 		t.Run(fmt.Sprintf("BUG-017 AC-1: a session started on Runner.Now at %s Madrid reads its reset as stale and waits the back-off, whatever the wall clock reads", c.start.Format("15:04")), func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{})
 			p.t0, p.clock = c.start, c.start
 			p.r.Env = append(p.r.Env, "FAKE_REFUSALS=1", "FAKE_RESULT="+c.result, "FAKE_WORK=1")
@@ -255,6 +276,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 	}
 
 	t.Run("T-032 AC-2: a 429 with no reset it can read waits the back-off, doubling, and the run never stops on it", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{})
 		p.r.Env = append(p.r.Env, "FAKE_REFUSALS=2", "FAKE_RESULT=Rate limited, try later", "FAKE_WORK=1")
 		if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
@@ -274,6 +296,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 
 	for _, status := range []int{403, 401} {
 		t.Run(fmt.Sprintf("T-032 AC-2: a refusal with %d ends the run with the status in its error and waits for nothing", status), func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{HourlyUSD: 5})
 			p.r.Env = append(p.r.Env, "FAKE_REFUSALS=1", "FAKE_STATUS="+fmt.Sprint(status), "FAKE_RESULT=Failed to authenticate")
 			_, err := p.r.Run(context.Background(), 5, 0)
@@ -296,7 +319,7 @@ func usageFile(t *testing.T, p *paced, body string) {
 	if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FACTORY_USAGE_COMMAND", "echo x >> '"+filepath.Join(p.root, "reads")+"'; cat '"+f+"'")
+	p.setEnv("FACTORY_USAGE_COMMAND=echo x >> '" + filepath.Join(p.root, "reads") + "'; cat '" + f + "'")
 }
 
 func (p *paced) reads(t *testing.T) int {
@@ -310,8 +333,11 @@ func block(start, end time.Time, active, gap bool, cost float64) string {
 }
 
 func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
+	t.Parallel()
 	t.Run("T-032 AC-3: with block_usd and weekly_usd, factory run reads the usage command before each session and waits for the active block's end, or for the oldest counted block to leave the 7 days", func(t *testing.T) {
+		t.Parallel()
 		t.Run("the active block is over block_usd", func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{BlockUSD: 20, WeeklyUSD: 1000})
 			end := p.t0.Add(4 * time.Hour)
 			usageFile(t, p, `{"blocks":[`+block(p.t0.Add(-time.Hour), end, true, false, 25)+`]}`)
@@ -330,6 +356,7 @@ func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
 		})
 
 		t.Run("the week is over weekly_usd; a gap block does not count", func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{BlockUSD: 20, WeeklyUSD: 100})
 			old := p.t0.Add(-6 * 24 * time.Hour)
 			usageFile(t, p, `{"blocks":[`+block(old, old.Add(5*time.Hour), false, false, 60)+","+
@@ -347,6 +374,7 @@ func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
 		})
 
 		t.Run("both under: no wait, and the command is read before each session", func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{BlockUSD: 20, WeeklyUSD: 100})
 			usageFile(t, p, `{"blocks":[`+block(p.t0.Add(-time.Hour), p.t0.Add(4*time.Hour), true, false, 5)+`]}`)
 			if _, err := p.r.Run(context.Background(), 2, 0); err != nil {
@@ -358,10 +386,11 @@ func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
 		})
 
 		t.Run("the environment's limits override the adapter's", func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{BlockUSD: 100})
 			end := p.t0.Add(2 * time.Hour)
 			usageFile(t, p, `{"blocks":[`+block(p.t0.Add(-3*time.Hour), end, true, false, 25)+`]}`)
-			t.Setenv("FACTORY_BLOCK_USD", "20")
+			p.setEnv("FACTORY_BLOCK_USD=20")
 			if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
 				t.Fatal(err)
 			}
@@ -371,6 +400,7 @@ func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
 		})
 
 		t.Run("no limit set: the command never runs", func(t *testing.T) {
+			t.Parallel()
 			p := newPaced(t, adapter.Budget{HourlyUSD: 5})
 			usageFile(t, p, `{"blocks":[]}`)
 			if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
@@ -387,8 +417,9 @@ func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
 			{"output with no blocks", `echo '{"other":1}'`},
 		} {
 			t.Run(c.name+" is noted once over two sessions and the run paces on the run log alone", func(t *testing.T) {
+				t.Parallel()
 				p := newPaced(t, adapter.Budget{HourlyUSD: 5, BlockUSD: 20})
-				t.Setenv("FACTORY_USAGE_COMMAND", c.command)
+				p.setEnv("FACTORY_USAGE_COMMAND=" + c.command)
 				p.r.record(Entry{Time: p.t0.Add(-10 * time.Minute), Item: "-", Step: "retro", Attempt: 1, CostUSD: 5, Outcome: "advanced"})
 				if _, err := p.r.Run(context.Background(), 2, 0); err != nil {
 					t.Fatal(err)
@@ -405,7 +436,9 @@ func TestFactoryRunPacesToTheAccountsUsage(t *testing.T) {
 }
 
 func TestEveryWaitIsARunLogLine(t *testing.T) {
+	t.Parallel()
 	t.Run("T-032 AC-5: a wait is a run log line naming its reason, start and end; the report keeps it apart from the sessions' seconds", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{HourlyUSD: 5})
 		p.r.record(Entry{Time: p.t0.Add(-10 * time.Minute), Item: "BUG-1", Step: "build", Attempt: 1, CostUSD: 5, Outcome: "stuck"})
 		if _, err := p.r.Run(context.Background(), 1, 0); err != nil {
@@ -435,6 +468,7 @@ func TestEveryWaitIsARunLogLine(t *testing.T) {
 	})
 
 	t.Run("T-032 AC-5: a run interrupted during a wait records the wait as interrupted and starts no session", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{HourlyUSD: 5})
 		p.r.record(Entry{Time: p.t0.Add(-10 * time.Minute), Item: "-", Step: "retro", Attempt: 1, CostUSD: 5, Outcome: "advanced"})
 		ctx, cancel := context.WithCancel(context.Background())
@@ -474,7 +508,9 @@ func TestParseReset(t *testing.T) {
 }
 
 func TestARunInterruptedBetweenSessions(t *testing.T) {
+	t.Parallel()
 	t.Run("a run whose context has ended starts no further session, budget or not", func(t *testing.T) {
+		t.Parallel()
 		p := newPaced(t, adapter.Budget{})
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()

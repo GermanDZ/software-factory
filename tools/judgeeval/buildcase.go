@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/tools/judgeeval/evalcase"
 )
@@ -140,7 +140,7 @@ func (ev *eval) runBuild(c evalcase.BuildCase, dir string, left float64, res *Ca
 			return
 		}
 	}
-	fixed, cost, err := gradeBuild(c, dir, patch, left, ev.stderr)
+	fixed, cost, err := gradeBuild(ev.procEnv, c, dir, patch, left, ev.stderr)
 	res.CostUSD += cost
 	if err != nil {
 		fail("grading: " + err.Error())
@@ -242,7 +242,7 @@ func notChecked(s string) []string {
 // gradeBuild asks a grading session whether the diff fixes the finding as
 // the answer key says, copying its grade.md beside the case. It returns yes
 // or no and what the session cost.
-func gradeBuild(c evalcase.BuildCase, dir, patch string, left float64, stderr io.Writer) (string, float64, error) {
+func gradeBuild(env []string, c evalcase.BuildCase, dir, patch string, left float64, stderr io.Writer) (string, float64, error) {
 	gdir := filepath.Join(dir, "grade")
 	if err := os.MkdirAll(gdir, 0o755); err != nil {
 		return "", 0, err
@@ -257,7 +257,7 @@ func gradeBuild(c evalcase.BuildCase, dir, patch string, left float64, stderr io
 	if left > 0 {
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(left, 'f', 2, 64))
 	}
-	cmd := exec.Command("claude", args...)
+	cmd := environ.Command(env, "claude", args...)
 	cmd.Dir = gdir
 	cmd.Stdin = strings.NewReader(strings.Replace(buildGraderPrompt, "{{ANSWER_KEY}}", c.AnswerKey, 1))
 	cmd.Stderr = stderr

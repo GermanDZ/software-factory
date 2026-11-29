@@ -313,6 +313,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	}
 
 	t.Run("T-041 AC-7: a build session writes its replies to a file and runs no gh; the runner's replies tool posts each on its thread", func(t *testing.T) {
+		t.Parallel()
 		r, gh, e := run(t, "1")
 		lines := strings.Split(strings.TrimSpace(gh), "\n")
 		if len(lines) != 2 || !strings.Contains(lines[0], "addPullRequestReviewThreadReply") || !strings.Contains(lines[0], "thread=PRRT_a") || !strings.Contains(lines[0], "body=factory: fixed in ") || !strings.Contains(lines[1], "thread=PRRT_b") || !strings.Contains(lines[1], "body=factory: no change: the criterion says here.") {
@@ -339,6 +340,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	}
 
 	t.Run("T-041 AC-7: a reply to a thread that is not one of the item's own review threads posts nothing and names the thread", func(t *testing.T) {
+		t.Parallel()
 		r, gh, e := run(t, "foreign")
 		if gh != "" {
 			t.Errorf("the fake forge got %q, want nothing", gh)
@@ -352,6 +354,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-7: when the second post fails, the file keeps only the reply not posted", func(t *testing.T) {
+		t.Parallel()
 		r, gh, e := run(t, "1", "GH_FAIL=PRRT_b")
 		if n := strings.Count(gh, "addPullRequestReviewThreadReply"); n != 2 {
 			t.Errorf("the fake forge got %d posts, want 2:\n%s", n, gh)
@@ -366,6 +369,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-7: a thread whose last comment is already an answer gets no second reply", func(t *testing.T) {
+		t.Parallel()
 		_, gh, e := run(t, "1", "FAKE_B_LAST=factory: no change: said before.")
 		if n := strings.Count(gh, "addPullRequestReviewThreadReply"); n != 1 || !strings.Contains(gh, "thread=PRRT_a") {
 			t.Errorf("the fake forge got %q, want PRRT_a's reply alone", gh)
@@ -376,6 +380,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-7: a replies file that is a symlink is refused and nothing is posted", func(t *testing.T) {
+		t.Parallel()
 		_, gh, e := run(t, "link")
 		if gh != "" {
 			t.Errorf("the fake forge got %q, want nothing", gh)
@@ -386,6 +391,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-7: with no replies file the tool posts nothing and the run log shows no failure", func(t *testing.T) {
+		t.Parallel()
 		_, gh, e := run(t, "")
 		if gh != "" {
 			t.Errorf("the fake forge got %q, want nothing", gh)

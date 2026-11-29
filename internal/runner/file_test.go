@@ -101,6 +101,7 @@ func TestFileReadsANewItem(t *testing.T) {
 	}
 
 	t.Run("T-003 AC-3: factory file runs the step in the main checkout and succeeds only when the engine afterwards reads a new item on the base or on a pushed branch named after it", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name, mode string
 			ok         bool
@@ -113,6 +114,7 @@ func TestFileReadsANewItem(t *testing.T) {
 			{"a session that files nothing is stuck", "nothing", false, "no new item"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				r, root := setup(t, tc.mode)
 				id, err := r.File("tea shops want a loyalty card")
 				dir, _ := filepath.EvalSymlinks(r.Root)
@@ -149,6 +151,7 @@ func TestFileReadsANewItem(t *testing.T) {
 	})
 
 	t.Run("T-081 AC-1: factory file given a sentence ending (finding 2026-12-01/F-3) files an item whose frontmatter holds finding: 2026-12-01/F-3", func(t *testing.T) {
+		t.Parallel()
 		r, root := setup(t, "branch")
 		id, err := r.File("tea shops want a loyalty card (finding 2026-12-01/F-3)")
 		if err != nil || id != "T-2" {
@@ -174,6 +177,7 @@ func TestFileReadsANewItem(t *testing.T) {
 	})
 
 	t.Run("an item another clone pushed before the session is known, not taken for the session's filing", func(t *testing.T) {
+		t.Parallel()
 		r, root := setup(t, "nothing")
 		other := filepath.Join(root, "other")
 		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
@@ -196,6 +200,7 @@ func TestFileReadsANewItem(t *testing.T) {
 	})
 
 	t.Run("BUG-020 AC-4: factory file pushes the session's docs/T-2-file filing, not another worktree's chore/T-9-x", func(t *testing.T) {
+		t.Parallel()
 		r, root := setup(t, "local")
 		r.Env = append(r.Env, "FAKE_OTHER=1")
 		var buf syncBuf
@@ -221,6 +226,7 @@ func TestFileReadsANewItem(t *testing.T) {
 	})
 
 	t.Run("a new item file that does not parse is stuck with the parse error", func(t *testing.T) {
+		t.Parallel()
 		r, root := setup(t, "branch")
 		bad := strings.Replace(fakeFile, "kind: feature", "kind: [", 1)
 		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(bad), 0o755); err != nil {

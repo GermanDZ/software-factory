@@ -297,13 +297,13 @@ func section(body, name string) string {
 }
 
 func (s *Server) burn(ctx context.Context, e *state.Engine, entries []runner.Entry, now time.Time) Burn {
-	b := runner.BudgetFor(e.Adapter)
+	b := runner.BudgetFor(e.Adapter, s.Runner.Environ)
 	out := Burn{Hour: runner.Spent(entries, now, time.Hour), Day: runner.Spent(entries, now, 24*time.Hour), HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}
 	if b.BlockUSD <= 0 && b.WeeklyUSD <= 0 {
 		out.Note = "account usage not read: block_usd and weekly_usd are unset (D-061)"
 		return out
 	}
-	blocks, err := runner.ReadUsage(ctx, b.UsageCommand)
+	blocks, err := runner.ReadUsage(ctx, s.Runner.Environ, b.UsageCommand)
 	if err != nil {
 		out.Note = "account usage not read: " + firstLine(err.Error())
 		return out

@@ -74,12 +74,14 @@ func calls(t *testing.T, root string) int {
 func TestASessionTheAPIRefused(t *testing.T) {
 	t.Parallel()
 	t.Run("BUG-012 AC-1: a session that exits non-zero with is_error and an api_error_status logs and prints the result's text and the status, not only exit status 1", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct{ name, status, result string }{
 			{"a rate limit", "429", "You've hit your 5-hour limit · resets 1:30pm (Europe/Madrid)"},
 			{"a refused login", "403", "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare"},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				r, _, _, out := refusedRunner(t, 3, c.status, c.result, "")
 				r.Step("BUG-1", "")
 				entries := readEntries(t, r)
@@ -98,9 +100,11 @@ func TestASessionTheAPIRefused(t *testing.T) {
 	})
 
 	t.Run("BUG-012 AC-2: a session that exits non-zero, prints a JSON result and writes to stderr logs stderr's last line as well", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct{ name, status string }{{"with an API error", "429"}, {"with none", ""}}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				r, _, _, out := refusedRunner(t, 0, c.status, "it went wrong", "error: the socket closed")
 				r.Step("BUG-1", "")
 				entries := readEntries(t, r)
@@ -124,6 +128,7 @@ func TestASessionTheAPIRefused(t *testing.T) {
 	})
 
 	t.Run("BUG-012 AC-4: factory run over two ready items stops after the first item's session ends in an API error, and says why", func(t *testing.T) {
+		t.Parallel()
 		// A 403: since T-032 a 429 waits for its reset instead (decision A).
 		r, root, dir, out := refusedRunner(t, 3, "403", "Failed to authenticate. API Error: 403", "")
 		if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-2.md"), []byte("---\nid: BUG-2\ntitle: another bug\nstatus: pending\nkind: bug\npriority: high\nacceptance: [\"AC-1 fixed\"]\n---\n"), 0o644); err != nil {
@@ -154,9 +159,11 @@ func TestASessionTheAPIRefused(t *testing.T) {
 	})
 
 	t.Run("BUG-012 AC-5: a session that exits non-zero with no api_error_status is still resumed up to retries times", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct{ name, status string }{{"the field null", "null"}, {"the field unset", ""}}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				r, root, _, _ := refusedRunner(t, 2, c.status, "ran out of budget", "")
 				if c.name == "the field unset" {
 					// A CLI that no longer prints the field: today's behaviour.

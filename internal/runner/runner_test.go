@@ -673,6 +673,7 @@ func TestAReviewRound(t *testing.T) {
 	}
 
 	t.Run("T-023 AC-7: a build started at commented counts done at built or shipped, and a ship started at verified counts done at shipped or commented; neither is retried", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			what          string
 			names, thread bool

@@ -114,13 +114,14 @@ func Spent(entries []Entry, now time.Time, span time.Duration) float64 {
 	return spent
 }
 
-// BudgetFor is the adapter's budget with the environment over it, as
-// factory run paces by it, with the process's environment (the dashboard's).
-func BudgetFor(a *adapter.Adapter) adapter.Budget { return budgetFor(a, nil) }
+// BudgetFor is the adapter's budget with env over it, as factory run paces
+// by it; a nil env is the process's. The dashboard passes its runner's.
+func BudgetFor(a *adapter.Adapter, env []string) adapter.Budget { return budgetFor(a, env) }
 
-// ReadUsage runs the usage command and reads its blocks (D-058, D-061).
-func ReadUsage(ctx context.Context, command string) ([]Block, error) {
-	return readUsage(ctx, nil, command)
+// ReadUsage runs the usage command with env and reads its blocks (D-058,
+// D-061); a nil env is the process's.
+func ReadUsage(ctx context.Context, env []string, command string) ([]Block, error) {
+	return readUsage(ctx, env, command)
 }
 
 // wait prints until when and why, sleeps until then and records the wait
