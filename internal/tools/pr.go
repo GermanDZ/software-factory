@@ -225,6 +225,13 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 	if !current {
 		text += " The record is stale: the branch changed since " + short + "."
 	}
+	// The hand-off is read by the engine's rule, so the body and status
+	// agree on when a push ends it (BUG-024).
+	_, _, handed := env.Engine.HandedOff(head, env.Vars.ID)
+	owner := ours && current && handed
+	if owner {
+		text += fmt.Sprintf(" Exit %d is the adapter's gate_owner_exit: the gate asks the owner to read the check files this branch changes, whose copy on %s it fails by construction, and to merge this draft by hand; the factory does not merge it, and a push runs the gate again (BUG-024).", rec.Exit, adapter.Short(env.Engine.Adapter.Base))
+	}
 	if tail, _ := splitGateBody(string(rest)); tail != "" {
 		text += "\n\n" + tail
 	}
@@ -242,6 +249,8 @@ func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 		st.Description = "stale: the branch changed since " + short
 	case rec.Result == "pass":
 		st.State, st.Description = "success", fmt.Sprintf("%s passed at %s", rec.Command, short)
+	case owner:
+		st.State, st.Description = "failure", fmt.Sprintf("%s exit %d at %s: the owner reads the changed check files", rec.Command, rec.Exit, short)
 	case rec.Result == "fail":
 		st.State, st.Description = "failure", fmt.Sprintf("%s failed (exit %d) at %s", rec.Command, rec.Exit, short)
 	default:

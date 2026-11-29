@@ -122,6 +122,11 @@ type State struct {
 	// when the gate ran at the base's tip or there is no usable record. A
 	// detail: it routes nothing (T-024).
 	GateBehind int `json:"gate_behind,omitempty"`
+	// OwnerReads: the open pull request is the draft the ship opened for a
+	// gate that exited the adapter's gate_owner_exit at the branch's head
+	// (BUG-024): shipped, next none, and the merge tool leaves it to the
+	// owner. A commit on the branch after the gate's record ends it.
+	OwnerReads bool `json:"owner_reads,omitempty"`
 	// Rounds are the failed rounds of the judge whose loop sent the item to
 	// needs-owner (or needs-person), each with its findings; empty under
 	// the limit (T-055).
@@ -853,6 +858,9 @@ func (e *Engine) Of(id string) (s State, err error) {
 			s.State = e.conflicted(&s, ref)
 		}
 		s.GateBehind = e.gateBehind(ref, id)
+		if s.State == Shipped && e.ownerReads(&s, ref, id) {
+			routedNext = "none"
+		}
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
 		s.State = e.tested(&s, ref, id)
 	case work:
@@ -1568,6 +1576,63 @@ func (e *Engine) gateBehind(ref, id string) int {
 		return 0
 	}
 	return n
+}
+
+// OwnerExit: a gate record's tool, command, result and exit are a run of
+// the adapter's gate command that exited its gate_owner_exit, the
+// repository's "the owner reads it" (BUG-024, D-151). The engine reads the
+// code; what it means is the repository's (D-001).
+func OwnerExit(a *adapter.Adapter, tool, command, result string, exit int) bool {
+	return a.GateOwnerExit != 0 && tool == "gate" && result == "fail" && exit == a.GateOwnerExit &&
+		command == strings.TrimSpace(a.Commands["gate"])
+}
+
+// ownerReads: the hand-off holds at ref (HandedOff); it says so in a
+// note and sets s.OwnerReads.
+func (e *Engine) ownerReads(s *State, ref, id string) bool {
+	exit, sha, ok := e.HandedOff(ref, id)
+	if !ok {
+		return false
+	}
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+	s.OwnerReads = true
+	s.Notes = append(s.Notes, fmt.Sprintf("the draft waits on the owner's reading of the gate: exit %d at %s is gate_owner_exit, so the factory does not merge it; a push runs the gate again", exit, sha))
+	return true
+}
+
+// HandedOff: the gate record at ref is an OwnerExit run, and the commit
+// that recorded it is ref's tip, so nothing was committed since the gate
+// handed the draft to the owner (BUG-024, D-151); with the record's exit
+// and sha. factory pr reads it as status does. A missing record, one that
+// does not parse, or a git error is false: the item reads as any open pull
+// request does.
+func (e *Engine) HandedOff(ref, id string) (exit int, sha string, ok bool) {
+	p := e.Adapter.ItemsDir + "/" + id + "/gate.md"
+	b, found := e.Show(ref, p)
+	if !found {
+		return 0, "", false
+	}
+	var rec struct {
+		Tool    string `yaml:"tool"`
+		Command string `yaml:"command"`
+		SHA     string `yaml:"sha"`
+		Result  string `yaml:"result"`
+		Exit    int    `yaml:"exit"`
+	}
+	if _, err := items.Frontmatter(b, &rec); err != nil || !OwnerExit(e.Adapter, rec.Tool, rec.Command, rec.Result, rec.Exit) {
+		return 0, "", false
+	}
+	tip, found := e.commit(ref)
+	if !found {
+		return 0, "", false
+	}
+	out, err := git(e.Root, "rev-list", "-1", tip, "--", p)
+	if err != nil || strings.TrimSpace(string(out)) != tip {
+		return 0, "", false
+	}
+	return rec.Exit, rec.SHA, true
 }
 
 const maxConflictPaths = 10 // conflicted paths named in the note; the rest are counted

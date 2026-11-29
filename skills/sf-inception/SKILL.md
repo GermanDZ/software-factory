@@ -66,6 +66,7 @@ write application code; the first work item does that.
    # verify: .claude/skills/verify   # a directory holding a SKILL.md that drives the running application as a user would; read from the base, the build and the tests judge run it and the pull request carries what it saw, never gated
    # product: {dir: docs/product}   # the product's personas and journeys, read from the base; factory journeys lists them and the walks a study would run (repeats 2, filings 0, observe, by default)
    # checks: [Makefile, "steps/judge-*.md"]   # the paths that judge a change (the gate's own machinery): a branch that changes one is reported in evidence, the pull request and the tests judge's brief, never gated
+   # gate_owner_exit: 3   # the gate's exit that hands the draft to the owner (D-151); needs a forge, refused under forge: none; unset: every non-zero exit fails
    ```
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,

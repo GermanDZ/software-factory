@@ -35,6 +35,13 @@ type Adapter struct {
 	// Commands are the repository's own tools, run by the skills, never
 	// by the engine's state function.
 	Commands map[string]string `yaml:"commands"`
+	// GateOwnerExit is the exit code of commands.gate that hands the pull
+	// request to the owner rather than failing (BUG-024, D-151): the gate
+	// tool records it and the ship opens a draft the factory never merges,
+	// which reads next none until the branch's head moves. Unset (0) means
+	// every non-zero exit is a failure. The code's meaning is the
+	// repository's (D-001).
+	GateOwnerExit int `yaml:"gate_owner_exit"`
 	// Tools overrides the engine's deterministic tools by name (D-007): a
 	// shell line in which {id}, {branch}, {base} and {items_dir} are
 	// expanded (internal/tools). Unlike Commands, the engine expands these.
@@ -471,7 +478,13 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	if a.JudgeRounds != nil && *a.JudgeRounds < 0 {
 		return nil, fmt.Errorf("%s: judge_rounds is %d: it must be 0 (no limit) or more", name, *a.JudgeRounds)
 	}
+	if a.GateOwnerExit < 0 || a.GateOwnerExit > 255 {
+		return nil, fmt.Errorf("%s: gate_owner_exit is %d: it must be an exit code, 1 to 255, or unset", name, a.GateOwnerExit)
+	}
 	a.defaults()
+	if a.GateOwnerExit != 0 && a.Forge == "none" {
+		return nil, fmt.Errorf("%s: gate_owner_exit needs a forge: with forge none there is no pull request to hand to the owner", name)
+	}
 	if err := a.checkObserve(name); err != nil {
 		return nil, err
 	}

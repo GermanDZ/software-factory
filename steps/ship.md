@@ -85,7 +85,13 @@ pull request's body is a finding to weigh here like any other.
    a finding an earlier round left under `## Not checked` with a reason,
    unless a commit since that round changed the file the finding names.
 3. Fix what the reviews and the gate found, and run {{if .Runner}}{{cmd "gate"}}{{else}}{{tool "gate"}}{{end}} again after
-   any fix. A fix outside `{{.Items}}` sends the branch back to the tests
+   any fix. A gate that exits the code the adapter names
+   `gate_owner_exit` is no red gate to fix: the owner reads the check files
+   the branch changes, and `pr` opens a draft the factory does not merge.
+   Never edit a check file, or anything else, to change which exit the gate
+   gives.{{if not .Runner}} The hand-off holds only while the gate's record is the
+   branch's last commit, so run {{tool "gate"}} again after your last commit
+   (`ship-notes.md`, `factory done`) and right before {{tool "pr"}}.{{end}} A fix outside `{{.Items}}` sends the branch back to the tests
    judge when one runs here: if the item read `verified` in step 2,
    commit the fix (and `ship-notes.md` with what the review found), don't
    push, and end the session{{if not .Runner}} before {{tool "evidence"}} and {{tool "pr"}}{{end}}.
