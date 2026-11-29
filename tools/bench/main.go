@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -71,7 +70,7 @@ func bench(args []string, env []string, stdout, stderr io.Writer) error {
 
 	repo, origin := filepath.Join(out, "repo"), filepath.Join(out, "origin.git")
 	logf("repository %s, origin %s", repo, origin)
-	if err := newRepo(origin, repo); err != nil {
+	if err := newRepo(env, origin, repo); err != nil {
 		return err
 	}
 	// Only the brief is copied; the holdout stays where it is (D-019 §4).
@@ -144,7 +143,7 @@ func bench(args []string, env []string, stdout, stderr io.Writer) error {
 	// The result is a fresh clone of what origin's main holds; the holdout
 	// reads it first, then its own tests run in it.
 	result := filepath.Join(out, "result")
-	if b, err := exec.Command("git", "clone", "-q", origin, result).CombinedOutput(); err != nil {
+	if b, err := environ.Command(env, "git", "clone", "-q", origin, result).CombinedOutput(); err != nil {
 		return finish(fmt.Errorf("git clone of the result: %v: %s", err, strings.TrimSpace(string(b))))
 	}
 	logf("holdout %s against %s", filepath.Join(dir, "holdout"), result)
@@ -160,7 +159,7 @@ func bench(args []string, env []string, stdout, stderr io.Writer) error {
 
 // newRepo makes the bare origin with one commit on main, so the clone
 // records origin/HEAD and inception reads its base from it, and the clone.
-func newRepo(origin, repo string) error {
+func newRepo(env []string, origin, repo string) error {
 	seed, err := os.MkdirTemp("", "bench-seed")
 	if err != nil {
 		return err
@@ -173,15 +172,15 @@ func newRepo(origin, repo string) error {
 		{"-C", seed, "push", "-q", origin, "main"},
 		{"clone", "-q", origin, repo},
 	} {
-		if out, err := exec.Command("git", c...).CombinedOutput(); err != nil {
+		if out, err := environ.Command(env, "git", c...).CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %v\n%s", strings.Join(c, " "), err, out)
 		}
 	}
 	// Sessions commit as whoever the operator's git says; with none set,
 	// as the benchmark.
 	for k, v := range map[string]string{"user.name": "bench", "user.email": "bench@localhost"} {
-		if b, _ := exec.Command("git", "-C", repo, "config", k).Output(); len(strings.TrimSpace(string(b))) == 0 {
-			if out, err := exec.Command("git", "-C", repo, "config", k, v).CombinedOutput(); err != nil {
+		if b, _ := environ.Command(env, "git", "-C", repo, "config", k).Output(); len(strings.TrimSpace(string(b))) == 0 {
+			if out, err := environ.Command(env, "git", "-C", repo, "config", k, v).CombinedOutput(); err != nil {
 				return fmt.Errorf("git config %s: %v\n%s", k, err, out)
 			}
 		}

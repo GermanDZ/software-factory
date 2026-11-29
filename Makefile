@@ -30,10 +30,12 @@ test-fast:
 
 # Each package's elapsed seconds, slowest first, then the wall clock (T-085,
 # D-152): the same packages and flags as make test, read from go test -json.
-# A person's and a try's command; make check does not run it. The pipeline's
-# exit is tools/testtimes', which fails naming each failed package.
+# A person's and a try's command; make check does not run it. sh has no
+# pipefail, so go test's own exit reaches tools/testtimes as its last line;
+# the tool fails naming each failed package, or that exit. The wall clock
+# starts with the pipeline, before go run builds the tool.
 test-times:
-	@$(GO) test -count=1 -json ./... | $(GO) run -C '$(HERE)' ./tools/testtimes
+	@{ $(GO) test -count=1 -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // root is the repository's root, two levels up.
@@ -90,6 +91,64 @@ func TestTestTimes(t *testing.T) {
 		}
 		if !strings.Contains(errOut, "broken on purpose") {
 			t.Fatalf("stderr does not carry the failing test's output:\n%s", errOut)
+		}
+	})
+	t.Run("T-085 AC-1: make test-times exits non-zero naming a package that does not build, with the compiler's error", func(t *testing.T) {
+		dir := fixture(t)
+		if err := os.Mkdir(filepath.Join(dir, "broken"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := "package broken\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { unusedVar := 1 }\n"
+		if err := os.WriteFile(filepath.Join(dir, "broken", "broken_test.go"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, errOut, err := testTimes(t, dir)
+		if err == nil || !strings.Contains(out, "FAIL example.com/testtimesfixture/broken") {
+			t.Fatalf("a package that does not build: err %v, output:\n%s", err, out)
+		}
+		if !strings.Contains(errOut, "unusedVar") {
+			t.Fatalf("stderr lacks the compiler's error:\n%s", errOut)
+		}
+	})
+	t.Run("T-085 AC-1: a failed package's output is printed for its tests that never ended, and the wall clock counts from -start", func(t *testing.T) {
+		in := `{"Action":"run","Package":"m/a","Test":"TestHang"}
+{"Action":"output","Package":"m/a","Test":"TestHang","Output":"still waiting on the server\n"}
+{"Action":"output","Package":"m/a","Output":"panic: test timed out\n"}
+{"Action":"fail","Package":"m/a","Elapsed":3.5}
+`
+		cmd := exec.Command("go", "run", ".", "-start", strconv.FormatInt(time.Now().Add(-100*time.Second).Unix(), 10))
+		cmd.Stdin = strings.NewReader(in)
+		var out, errb strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		if err == nil || !strings.Contains(out.String(), "FAIL m/a") {
+			t.Fatalf("err %v, output:\n%s", err, out.String())
+		}
+		if !strings.Contains(errb.String(), "still waiting on the server") || !strings.Contains(errb.String(), "panic: test timed out") {
+			t.Fatalf("stderr lacks the unfinished test's output:\n%s", errb.String())
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		var wall string
+		for _, l := range lines {
+			if strings.HasPrefix(l, "wall ") {
+				wall = strings.TrimSuffix(strings.TrimPrefix(l, "wall "), "s")
+			}
+		}
+		if w, err := strconv.ParseFloat(wall, 64); err != nil || w < 100 {
+			t.Fatalf("wall %q, want at least 100s from -start:\n%s", wall, out.String())
+		}
+	})
+	t.Run("T-085 AC-1: test-times exits non-zero when go test itself exited non-zero with every package it reported passing", func(t *testing.T) {
+		cmd := exec.Command("go", "run", ".")
+		cmd.Stdin = strings.NewReader(`{"Action":"pass","Package":"m/a","Elapsed":1.2}` + "\ngo-test-exit 2\n")
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "go test exited 2") || !strings.Contains(string(out), "1.2s  m/a") {
+			t.Fatalf("err %v, output:\n%s", err, out)
+		}
+		cmd = exec.Command("go", "run", ".")
+		cmd.Stdin = strings.NewReader(`{"Action":"pass","Package":"m/a","Elapsed":1.2}` + "\ngo-test-exit 0\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go test exit 0: err %v, output:\n%s", err, out)
 		}
 	})
 	t.Run("T-085 AC-1: test-times exits non-zero on input with no packages", func(t *testing.T) {

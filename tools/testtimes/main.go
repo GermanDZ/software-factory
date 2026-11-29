@@ -1,17 +1,23 @@
 // Command testtimes reads go test -json on stdin and prints each package's
-// elapsed seconds, slowest first, then the wall clock from its start to the
-// end of its input (T-085, make test-times). It exits 1, naming each package,
-// when a package's tests fail, and when it read no package at all. It is a
-// person's and a try's command, never a check (D-001).
+// elapsed seconds, slowest first, then the wall clock from -start (unix
+// seconds, the pipeline's start; else its own) to the end of its input
+// (T-085, make test-times, D-152). It exits 1, naming each package, when a
+// package's tests fail or do not build, when a last line `go-test-exit N`
+// says go test exited N, and when it read no package at all. A failed
+// test's output and a build's errors go to stderr. It is a person's and a
+// try's command, never a check (D-001).
 package main
 
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,18 +38,45 @@ type pkg struct {
 }
 
 func main() {
-	os.Exit(run(os.Stdin, os.Stdout, os.Stderr, time.Now()))
+	start := flag.Int64("start", 0, "the run's start in unix seconds (default: now)")
+	flag.Parse()
+	t0 := time.Now()
+	if *start > 0 {
+		t0 = time.Unix(*start, 0)
+	}
+	os.Exit(run(os.Stdin, os.Stdout, os.Stderr, t0))
 }
 
 func run(in io.Reader, stdout, stderr io.Writer, start time.Time) int {
 	final := map[string]pkg{}
-	// output holds each test's output lines until it ends, printed when it fails.
+	// output holds each test's output lines until it ends, printed when it
+	// fails, or when its package fails with it unfinished.
 	output := map[[2]string][]string{}
+	flush := func(key [2]string) {
+		for _, l := range output[key] {
+			fmt.Fprint(stderr, l)
+		}
+		delete(output, key)
+	}
+	goExit := 0
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1<<20), 1<<26)
 	for sc.Scan() {
+		if n, ok := strings.CutPrefix(sc.Text(), "go-test-exit "); ok {
+			goExit, _ = strconv.Atoi(strings.TrimSpace(n))
+			continue
+		}
 		var ev event
-		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Package == "" {
+		if json.Unmarshal(sc.Bytes(), &ev) != nil {
+			continue
+		}
+		// A compiler's errors (Go 1.24 on) are build-output events with an
+		// ImportPath and no Package.
+		if ev.Action == "build-output" {
+			fmt.Fprint(stderr, ev.Output)
+			continue
+		}
+		if ev.Package == "" {
 			continue
 		}
 		key := [2]string{ev.Package, ev.Test}
@@ -53,10 +86,20 @@ func run(in io.Reader, stdout, stderr io.Writer, start time.Time) int {
 		case "pass", "skip":
 			delete(output, key)
 		case "fail":
-			for _, l := range output[key] {
-				fmt.Fprint(stderr, l)
+			if ev.Test == "" {
+				// Tests that never ended (a timeout, a crash) hold the cause.
+				var open [][2]string
+				for k := range output {
+					if k[0] == ev.Package && k[1] != "" {
+						open = append(open, k)
+					}
+				}
+				sort.Slice(open, func(i, j int) bool { return open[i][1] < open[j][1] })
+				for _, k := range open {
+					flush(k)
+				}
 			}
-			delete(output, key)
+			flush(key)
 		}
 		if ev.Test == "" && (ev.Action == "pass" || ev.Action == "fail" || ev.Action == "skip") {
 			final[ev.Package] = pkg{ev.Package, ev.Action, ev.Elapsed}
@@ -89,13 +132,16 @@ func run(in io.Reader, stdout, stderr io.Writer, start time.Time) int {
 		}
 	}
 	fmt.Fprintf(stdout, "wall %.1fs\n", wall)
-	if failed == 0 {
+	if failed == 0 && goExit == 0 {
 		return 0
 	}
 	for _, p := range pkgs {
 		if p.action == "fail" {
 			fmt.Fprintf(stdout, "FAIL %s\n", p.name)
 		}
+	}
+	if goExit != 0 {
+		fmt.Fprintf(stdout, "go test exited %d\n", goExit)
 	}
 	return 1
 }
