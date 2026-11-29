@@ -87,33 +87,41 @@ echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":2,\"is_err
 
 // benchEnv puts the fake claude first on PATH and keeps the operator's
 // Claude Code configuration and plugin out (PlugEnv in cmd/factory/internal/factorytest).
-func benchEnv(t *testing.T, inceptionCost string) {
+func benchEnv(t *testing.T, inceptionCost string) []string {
 	t.Helper()
 	fakeDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(benchFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("FACTORY_PLUGIN_DIR", moduleRoot)
-	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_PLUGIN_DIRS"} {
-		t.Setenv(k, "")
-		os.Unsetenv(k)
+	// The process's environment is left alone, so the tests run side by
+	// side (T-085, D-153): bench gets this one.
+	var env []string
+	for _, kv := range os.Environ() {
+		switch k, _, _ := strings.Cut(kv, "="); k {
+		case "PATH", "HOME", "FACTORY_PLUGIN_DIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_PLUGIN_DIRS", "FAKE_INCEPTION_COST", "FAKE_HOLDOUT", "HOLDOUT_START_SECONDS":
+		default:
+			env = append(env, kv)
+		}
 	}
-	t.Setenv("FAKE_INCEPTION_COST", inceptionCost)
+	return append(env,
+		"PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"HOME="+t.TempDir(),
+		"FACTORY_PLUGIN_DIR="+moduleRoot,
+		"FAKE_INCEPTION_COST="+inceptionCost,
+	)
 }
 
-func runBench(t *testing.T, out string, extra ...string) (string, error) {
+func runBench(t *testing.T, env []string, out string, extra ...string) (string, error) {
 	t.Helper()
-	stdout, stderr, err := benchOut(t, out, extra...)
+	stdout, stderr, err := benchOut(t, env, out, extra...)
 	return stdout + stderr, err
 }
 
-func benchOut(t *testing.T, out string, extra ...string) (stdout, stderr string, err error) {
+func benchOut(t *testing.T, env []string, out string, extra ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	var so, se bytes.Buffer
 	args := append([]string{"-name", "tiny", "-benchmarks", "testdata", "-out", out, "-factory", factoryBin}, extra...)
-	err = bench(args, &so, &se)
+	err = bench(args, env, &so, &se)
 	return so.String(), se.String(), err
 }
 
@@ -177,8 +185,9 @@ func holding(t *testing.T, dir string, marker []byte) []string {
 }
 
 func TestBench(t *testing.T) {
+	t.Parallel()
 	t.Run("T-016 AC-1: make bench builds a fresh repository and bare origin from the brief, runs inception and factory run within the budget, and never copies the holdout", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		marker, err := os.ReadFile("testdata/tiny/holdout/secret.txt")
 		if err != nil {
 			t.Fatal(err)
@@ -188,7 +197,7 @@ func TestBench(t *testing.T) {
 			t.Fatal("the scan does not find the marker where it is")
 		}
 		out := filepath.Join(t.TempDir(), "run")
-		msgs, err := runBench(t, out, "-budget", "10")
+		msgs, err := runBench(t, env, out, "-budget", "10")
 		if err != nil {
 			t.Fatalf("bench: %v\n%s", err, msgs)
 		}
@@ -223,11 +232,11 @@ func TestBench(t *testing.T) {
 	})
 
 	t.Run("the run gets the budget inception left", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		// $0.70 less inception's $0.50 leaves $0.20: build ($0.25) runs, and
 		// then the run stops before ship. Given the whole $0.70, ship would run.
 		out := filepath.Join(t.TempDir(), "run")
-		if msgs, err := runBench(t, out, "-budget", "0.7"); err != nil {
+		if msgs, err := runBench(t, env, out, "-budget", "0.7"); err != nil {
 			t.Fatalf("bench: %v\n%s", err, msgs)
 		}
 		got := byStep(logOf(t, out))
@@ -244,9 +253,9 @@ func TestBench(t *testing.T) {
 	})
 
 	t.Run("a budget inception spends runs no step", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		out := filepath.Join(t.TempDir(), "run")
-		if msgs, err := runBench(t, out, "-budget", "0.4"); err != nil {
+		if msgs, err := runBench(t, env, out, "-budget", "0.4"); err != nil {
 			t.Fatalf("bench: %v\n%s", err, msgs)
 		}
 		got := byStep(logOf(t, out))
@@ -259,9 +268,9 @@ func TestBench(t *testing.T) {
 	})
 
 	t.Run("an output directory inside the factory checkout, or not empty, is refused and left alone", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		inside := filepath.Join(moduleRoot, "tools", "bench", "testdata", "out-refused")
-		msgs, err := runBench(t, inside)
+		msgs, err := runBench(t, env, inside)
 		if err == nil || !strings.Contains(err.Error(), "inside") {
 			t.Errorf("bench into the checkout returned %v\n%s", err, msgs)
 		}
@@ -275,7 +284,7 @@ func TestBench(t *testing.T) {
 		if err := os.WriteFile(keep, []byte("mine"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		msgs, err = runBench(t, full)
+		msgs, err = runBench(t, env, full)
 		if err == nil || !strings.Contains(err.Error(), "not empty") {
 			t.Errorf("bench into a full directory returned %v\n%s", err, msgs)
 		}
@@ -285,24 +294,24 @@ func TestBench(t *testing.T) {
 	})
 
 	t.Run("a benchmark with no brief is an error", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		var so, se bytes.Buffer
-		err := bench([]string{"-name", "none", "-benchmarks", "testdata", "-out", filepath.Join(t.TempDir(), "x"), "-factory", factoryBin}, &so, &se)
+		err := bench([]string{"-name", "none", "-benchmarks", "testdata", "-out", filepath.Join(t.TempDir(), "x"), "-factory", factoryBin}, env, &so, &se)
 		if err == nil || !strings.Contains(err.Error(), "brief.md") {
 			t.Errorf("bench of a missing benchmark returned %v", err)
 		}
 	})
 
 	t.Run("T-043 AC-5: make bench B=shareshed with a fake claude reaches the holdout and writes report.json with its total of 10 checks, and copies no holdout file into the repository, origin or worktrees", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		// The fake's result has no Makefile, so make serve dies at once;
 		// the holdout stops waiting and reports all ten as failed.
-		t.Setenv("HOLDOUT_START_SECONDS", "5")
+		env = append(env, "HOLDOUT_START_SECONDS=5")
 		holdout := filepath.Join(moduleRoot, "benchmarks", "shareshed", "holdout")
 		out := filepath.Join(t.TempDir(), "run")
 		var so, se bytes.Buffer
 		// The flags the Makefile's bench target passes.
-		err := bench([]string{"-name", "shareshed", "-benchmarks", filepath.Join(moduleRoot, "benchmarks"), "-out", out, "-budget", "10", "-max", "200", "-factory", factoryBin}, &so, &se)
+		err := bench([]string{"-name", "shareshed", "-benchmarks", filepath.Join(moduleRoot, "benchmarks"), "-out", out, "-budget", "10", "-max", "200", "-factory", factoryBin}, env, &so, &se)
 		if err != nil {
 			t.Fatalf("bench: %v\n%s%s", err, so.String(), se.String())
 		}
@@ -384,10 +393,11 @@ func lineWith(text string, want ...string) (string, bool) {
 }
 
 func TestBenchReport(t *testing.T) {
+	t.Parallel()
 	t.Run("T-016 AC-2: the run writes report.json and prints per item and in total steps, first-attempt steps, retries, cost and cycle time, the factory version, each step's model and the holdout's passed and total checks", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		out := filepath.Join(t.TempDir(), "run")
-		stdout, stderr, err := benchOut(t, out, "-budget", "10")
+		stdout, stderr, err := benchOut(t, env, out, "-budget", "10")
 		if err != nil {
 			t.Fatalf("bench: %v\n%s", err, stderr)
 		}
@@ -457,9 +467,9 @@ func TestBenchReport(t *testing.T) {
 	})
 
 	t.Run("T-016 AC-3: a result whose own tests pass and whose holdout has a failing check shows both numbers side by side and exits 0", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		out := filepath.Join(t.TempDir(), "run")
-		stdout, stderr, err := benchOut(t, out, "-budget", "10")
+		stdout, stderr, err := benchOut(t, env, out, "-budget", "10")
 		if err != nil {
 			t.Fatalf("bench returned %v, want nil with a failing holdout check\n%s", err, stderr)
 		}
@@ -476,10 +486,10 @@ func TestBenchReport(t *testing.T) {
 	})
 
 	t.Run("a check the holdout never reports counts as failed, with its exit status", func(t *testing.T) {
-		benchEnv(t, "0.5")
-		t.Setenv("FAKE_HOLDOUT", "short")
+		env := benchEnv(t, "0.5")
+		env = append(env, "FAKE_HOLDOUT=short")
 		out := filepath.Join(t.TempDir(), "run")
-		stdout, stderr, err := benchOut(t, out, "-budget", "10")
+		stdout, stderr, err := benchOut(t, env, out, "-budget", "10")
 		if err != nil {
 			t.Fatalf("bench: %v\n%s", err, stderr)
 		}
@@ -502,14 +512,14 @@ func TestBenchReport(t *testing.T) {
 	})
 
 	t.Run("an inception that fails still writes the report with its error and exits non-zero", func(t *testing.T) {
-		benchEnv(t, "0.5")
+		env := benchEnv(t, "0.5")
 		fakeDir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte("#!/bin/sh\ncat >/dev/null\necho '{\"session_id\":\"s\",\"total_cost_usd\":0.1,\"is_error\":false,\"result\":\"nothing\"}'\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		env = append(env, "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out := filepath.Join(t.TempDir(), "run")
-		_, stderr, err := benchOut(t, out, "-budget", "10")
+		_, stderr, err := benchOut(t, env, out, "-budget", "10")
 		if err == nil {
 			t.Fatalf("bench returned nil after a failed inception\n%s", stderr)
 		}

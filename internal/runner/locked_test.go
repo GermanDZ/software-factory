@@ -80,6 +80,7 @@ func checkLocked(t *testing.T, out string) {
 func TestASessionHoldsNoCredentials(t *testing.T) {
 	t.Parallel()
 	t.Run("T-041 AC-1: factory step and factory run start a session with git push and gh denied and no forge or SSH credential in its environment, though the adapter allows Bash(git:*) and the operator passes --allow-cmd gh", func(t *testing.T) {
+		t.Parallel()
 		r, _, out := lockedRunner(t)
 		if _, err := r.Step("BUG-1", "build"); err != nil {
 			t.Fatal(err)
@@ -94,6 +95,7 @@ func TestASessionHoldsNoCredentials(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-1: factory file's and factory retro's sessions hold none either", func(t *testing.T) {
+		t.Parallel()
 		r, _, out := lockedRunner(t)
 		_, _ = r.File("an idea") // the fake files nothing; the session is what is read
 		checkLocked(t, out)
@@ -103,6 +105,7 @@ func TestASessionHoldsNoCredentials(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-2: under factory step and factory run the session's pushes exit non-zero and leave every ref on origin as it was; its commit succeeds", func(t *testing.T) {
+		t.Parallel()
 		for _, how := range []string{"step", "run"} {
 			r, root, out := lockedRunner(t)
 			r.stepOverride = func(st *steps.Step) { st.After = nil }

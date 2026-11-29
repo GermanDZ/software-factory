@@ -165,6 +165,7 @@ func TestStudyDesign(t *testing.T) {
 	}
 
 	t.Run("T-078 AC-3: factory study-design succeeds only when origin's docs/study-design-<date> holds a new or changed persona or journey with no fault, and is stuck naming the file and the fault otherwise, with one run-log line", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []tc{
 			{name: "a new persona and journey pushed", mode: "new", want: []string{"docs/product/journeys/J-1.md", "docs/product/personas/owner.md"}},
 			{name: "committed on the local branch, pushed by the runner", mode: "local", want: []string{"docs/product/journeys/J-1.md", "docs/product/personas/owner.md"}},
@@ -180,6 +181,7 @@ func TestStudyDesign(t *testing.T) {
 	})
 
 	t.Run("T-078 AC-5: a second run the same day succeeds only on its own change", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []tc{
 			{name: "a session that rewrites the branch's journey to the bytes it held is stuck, though the branch differs from the base", mode: "same", earlier: true, stuck: []string{"no new or changed persona or journey"}},
 			{name: "a session that writes nothing is stuck", mode: "nothing", earlier: true, stuck: []string{"no new or changed persona or journey"}},
@@ -190,6 +192,7 @@ func TestStudyDesign(t *testing.T) {
 	})
 
 	t.Run("T-078 AC-4: with no product: StudyDesign starts no session and logs nothing", func(t *testing.T) {
+		t.Parallel()
 		r, root := setup(t, "new", false)
 		_, err := r.StudyDesign()
 		if !errors.Is(err, ErrNoProduct) {

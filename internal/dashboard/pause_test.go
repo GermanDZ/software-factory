@@ -27,8 +27,7 @@ echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"r
 `
 
 func TestDashboardPausesAndFiles(t *testing.T) {
-	t.Setenv("FACTORY_BLOCK_USD", "")
-	t.Setenv("FACTORY_WEEKLY_USD", "")
+	t.Parallel()
 	t.Run("T-033 AC-5: pause commits the paused state to the base and resume removes it; each twice in a row is 409", func(t *testing.T) {
 		root, dir := dashRepo(t)
 		s := dashServer(t, dir)

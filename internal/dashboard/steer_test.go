@@ -25,9 +25,6 @@ func steerRepo(t *testing.T) (root, dir, ghLog string) {
 	ghLog = filepath.Join(root, "gh.log")
 	write(t, bin, "gh", "#!/bin/sh\necho \"$*\" >> "+ghLog+"\ncase \"$1 $2\" in\n\"pr list\") echo '[]' ;;\n\"pr create\") echo https://github.com/o/r/pull/7 ;;\nesac\n")
 	os.Chmod(filepath.Join(bin, "gh"), 0o755)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("FACTORY_BLOCK_USD", "")
-	t.Setenv("FACTORY_WEEKLY_USD", "")
 	return root, dir, ghLog
 }
 
@@ -68,6 +65,7 @@ func merge(t *testing.T, dir, branch string) {
 }
 
 func TestDashboardSteers(t *testing.T) {
+	t.Parallel()
 	t.Run("T-033 AC-4: parking an item pushes a branch with its status: parked, opens a pull request the page links, and once merged status reads it parked, also after a restart", func(t *testing.T) {
 		_, dir, ghLog := steerRepo(t)
 		s := dashServer(t, dir)
@@ -166,6 +164,7 @@ func TestDashboardSteers(t *testing.T) {
 }
 
 func TestOverruleTitle(t *testing.T) {
+	t.Parallel()
 	t.Run("T-033 AC-4: an overrule's title cuts a long sentence at 80 characters, never inside one", func(t *testing.T) {
 		_, dir, _ := steerRepo(t)
 		s := dashServer(t, dir)
@@ -200,6 +199,7 @@ var writeRoutes = map[string]url.Values{
 }
 
 func TestDashboardGuard(t *testing.T) {
+	t.Parallel()
 	t.Run("T-033 AC-6: a write whose Host is not 127.0.0.1:<port>, or whose Origin is present and another, is 403 and pushes, commits and files nothing", func(t *testing.T) {
 		root, dir, ghLog := steerRepo(t)
 		s := dashServer(t, dir)

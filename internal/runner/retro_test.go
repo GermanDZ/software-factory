@@ -111,6 +111,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 	}
 
 	t.Run("T-026 AC-3: factory retro runs the step in the main checkout and succeeds only when the engine afterwards reads a new retrospective file on the docs/retro-<date> branch", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name, mode string
 			before     bool
@@ -127,6 +128,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 			{"a branch from a base with an older retrospective that adds only a gotcha is stuck", "gotchas", false, true, ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				r, root := setup(t, tc.mode)
 				if tc.old {
 					if err := os.MkdirAll(filepath.Join(r.Root, "docs/retros"), 0o755); err != nil {
@@ -176,6 +178,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 	})
 
 	t.Run("the prompt holds both reports verbatim and a line for each that is empty", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name      string
 			rep       Reports
@@ -191,6 +194,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 				[]string{"`````text\na ```` b\n`````\n"}, nil},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				r, root := setup(t, "nothing")
 				if _, err := r.Retro(tc.rep); err == nil {
 					t.Fatal("a session that writes nothing succeeded")

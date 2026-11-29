@@ -99,10 +99,10 @@ func PushSHA(dir, remote, sha, branch string) error {
 // OpenPR opens a pull request for a pushed branch no item claims: through
 // gh under forge github, where it answers the pull request's URL; under
 // forge none there is none, and it answers the branch.
-func OpenPR(dir, forge string, s Shipment) (string, error) {
+func OpenPR(dir string, env []string, forge string, s Shipment) (string, error) {
 	switch forge {
 	case "github", "":
-		return newGitHub(Env{}, dir).publishPR(s)
+		return newGitHub(Env{Environ: env}, dir).publishPR(s)
 	case "none":
 		return s.Branch, nil
 	default:

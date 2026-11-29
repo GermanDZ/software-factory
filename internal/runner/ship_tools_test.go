@@ -78,6 +78,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 	}
 
 	t.Run("T-041 AC-5: after a ship session that holds no credentials, the runner's gate, evidence and pr open the pull request with the evidence table and post factory/gate at the branch's head", func(t *testing.T) {
+		t.Parallel()
 		gh, body, e, root, _ := run(t, "success", true)
 		if !strings.Contains(gh, "pr create --head fix/BUG-1-thing") || !strings.Contains(body, "## Evidence") || !strings.Contains(body, "AC-1") {
 			t.Errorf("no pull request with the evidence table:\n%s\n%s", gh, body)
@@ -95,6 +96,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-6: under merge self the runner's merge tool merges a green shipped pull request and the run log lists it; a red factory/gate is not merged", func(t *testing.T) {
+		t.Parallel()
 		gh, _, e, _, _ := run(t, "success", true)
 		if !strings.Contains(gh, "pr merge 7 --merge") || !strings.Contains(strings.Join(toolNames(e), ","), "merge ok") {
 			t.Errorf("not merged by the runner: tools %v\n%s", toolNames(e), gh)
@@ -106,6 +108,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 	})
 
 	t.Run("T-041 AC-6: under merge self the runner's merge tool does not merge a green pull request whose item still reads in-progress on the pushed branch (BUG-019)", func(t *testing.T) {
+		t.Parallel()
 		gh, _, e, _, _ := run(t, "success", false)
 		if !strings.Contains(gh, "pr create --head fix/BUG-1-thing") {
 			t.Fatalf("no pull request opened:\n%s", gh)

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/runner"
 )
 
@@ -122,7 +124,7 @@ func parseTAP(out string) Holdout {
 
 // runHoldout runs <dir>/run <result> from dir, with BENCH_SCRATCH outside the
 // result, and kills its whole process group at the timeout.
-func runHoldout(dir, result, scratch string, timeout time.Duration, stderr io.Writer) *Holdout {
+func runHoldout(env []string, dir, result, scratch string, timeout time.Duration, stderr io.Writer) *Holdout {
 	run := filepath.Join(dir, "run")
 	if fi, err := os.Stat(run); err != nil || fi.Mode()&0o111 == 0 {
 		return &Holdout{Exit: -1, Error: "no executable " + run}
@@ -134,7 +136,7 @@ func runHoldout(dir, result, scratch string, timeout time.Duration, stderr io.Wr
 	defer cancel()
 	cmd := exec.CommandContext(ctx, run, result)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "BENCH_SCRATCH="+scratch)
+	cmd.Env = append(slices.Clone(environ.Of(env)), "BENCH_SCRATCH="+scratch)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
@@ -153,7 +155,7 @@ func runHoldout(dir, result, scratch string, timeout time.Duration, stderr io.Wr
 
 // ownTests runs the result's gate command, and counts go test -json's
 // results when the result is a Go module (D-031).
-func ownTests(result string) *OwnTests {
+func ownTests(env []string, result string) *OwnTests {
 	o := &OwnTests{Exit: -1}
 	b, err := os.ReadFile(filepath.Join(result, adapter.DefaultPath))
 	if err != nil {
@@ -169,12 +171,12 @@ func ownTests(result string) *OwnTests {
 		o.Tail = "no gate command in the result's adapter"
 		return o
 	}
-	cmd := exec.Command("sh", "-c", o.Command)
+	cmd := environ.Command(env, "sh", "-c", o.Command)
 	cmd.Dir = result
 	out, err := cmd.CombinedOutput()
 	o.Exit, o.Tail = exitCode(err), tail(string(out), 20)
 	if _, err := os.Stat(filepath.Join(result, "go.mod")); err == nil {
-		cmd := exec.Command("go", "test", "-json", "./...")
+		cmd := environ.Command(env, "go", "test", "-json", "./...")
 		cmd.Dir = result
 		js, _ := cmd.Output()
 		passed, total := 0, 0

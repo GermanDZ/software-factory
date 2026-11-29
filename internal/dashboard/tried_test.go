@@ -81,6 +81,7 @@ echo '{"session_id":"f1","total_cost_usd":0.25,"num_turns":2,"is_error":false,"r
 `
 
 func TestDashboardTries(t *testing.T) {
+	t.Parallel()
 	const line = "AC-2 [tried] drive it and say it feels right"
 
 	t.Run("T-037 AC-6: accepting a marked criterion pushes a branch with tried/AC-n.md accepted and opens its pull request; the queue keeps it until the merge, and evidence then reads accepted by a person", func(t *testing.T) {

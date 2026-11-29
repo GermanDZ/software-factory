@@ -164,6 +164,7 @@ const studyReport = "docs/product/studies/" + walkDay + "/report.md"
 func TestStudy(t *testing.T) {
 	t.Parallel()
 	t.Run("T-081 AC-1: the analyst's prompt tells it to end each finding's filing sentence with (finding <date>/F-n) and to file that sentence as written", func(t *testing.T) {
+		t.Parallel()
 		f := studyRepo(t, "")
 		if _, err := f.r.Study(context.Background(), StudyOptions{}); err != nil {
 			t.Fatal(err)
@@ -176,6 +177,7 @@ func TestStudy(t *testing.T) {
 		}
 	})
 	t.Run("T-080 AC-2: factory study runs one walk for each journey, persona and repeat factory journeys lists, then one analyst session whose prompt names every journey with its expectations, every record and data file the walks committed, the walks that left none, and the last study's report on the base (or says there is none)", func(t *testing.T) {
+		t.Parallel()
 		f := studyRepo(t, "", "STUDY_NORECORD=J-01.reviewer")
 		if _, err := f.r.Study(context.Background(), StudyOptions{}); err != nil {
 			t.Fatal(err)
@@ -249,6 +251,7 @@ func TestStudy(t *testing.T) {
 		}
 	})
 	t.Run("T-080 AC-3: factory study succeeds only when origin's docs/study-<date> holds <product.dir>/studies/<date>/report.md with a table row for every expectation of every journey and persona; an analyst that leaves none, or leaves a report missing a row, is stuck with one run-log line", func(t *testing.T) {
+		t.Parallel()
 		f := studyRepo(t, "")
 		path, err := f.r.Study(context.Background(), StudyOptions{})
 		if err != nil || path != studyReport {
@@ -271,6 +274,7 @@ func TestStudy(t *testing.T) {
 			{"report", "J-01.owner J-01.reviewer J-02.owner", "no walk left a record on origin/docs/study-" + walkDay},
 		} {
 			t.Run(c.mode+c.norecord, func(t *testing.T) {
+				t.Parallel()
 				f := studyRepo(t, "", "STUDY_MODE="+c.mode, "STUDY_NORECORD="+c.norecord)
 				_, err := f.r.Study(context.Background(), StudyOptions{})
 				if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -292,6 +296,7 @@ func TestStudy(t *testing.T) {
 	})
 
 	t.Run("T-080 AC-4: with product.filings unset or 0 the analyst's prompt tells it to file nothing and to write each finding with the sentence that would file it, and the session is started without factory among its allowed commands; with product.filings: 3 the prompt tells it to file at most three with factory file and to list the rest", func(t *testing.T) {
+		t.Parallel()
 		tools := "session:\n  allowed_tools: [\"Bash(factory:*)\", \"Bash(go:*)\"]\n"
 		// One journey, one repeat: the adapter's product line is replaced.
 		for _, c := range []struct {
@@ -303,6 +308,7 @@ func TestStudy(t *testing.T) {
 			{"filings 3", "product: {dir: docs/product, repeats: 1, filings: 3}\n", false},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				f := studyRepo(t, tools+c.product, "STUDY_FILE=1")
 				f.r.AllowCommands = []string{"factory"}
 				if _, err := f.r.Study(context.Background(), StudyOptions{Journey: "J-02"}); err != nil {
@@ -349,6 +355,7 @@ func TestStudy(t *testing.T) {
 	})
 
 	t.Run("T-080 AC-5: factory study --journey J-01 walks only that journey, and factory study --analyze <date> starts no walk and runs the analyst on the walks that date's branch already holds", func(t *testing.T) {
+		t.Parallel()
 		f := studyRepo(t, "")
 		if _, err := f.r.Study(context.Background(), StudyOptions{Journey: "J-01"}); err != nil {
 			t.Fatal(err)

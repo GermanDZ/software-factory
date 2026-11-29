@@ -3,13 +3,13 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/tools/judgeeval/evalcase"
 )
 
@@ -59,7 +59,7 @@ func pickArms(evals, judge, names string) ([]evalcase.Arm, error) {
 // <dir>/src with the arm's step overlaid and the skills regenerated from it,
 // built to <dir>/bin/factory stamped with the baseline's version (D-131).
 // It returns the binary and the plugin directory its sessions load.
-func prepareText(a evalcase.Arm, module, baseline, dir string) (bin, plugin string, err error) {
+func prepareText(env []string, a evalcase.Arm, module, baseline, dir string) (bin, plugin string, err error) {
 	src := filepath.Join(dir, "src")
 	ls, err := gitOut(module, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
@@ -97,7 +97,7 @@ func prepareText(a evalcase.Arm, module, baseline, dir string) (bin, plugin stri
 	if err := os.WriteFile(stepFile, b, 0o644); err != nil {
 		return "", "", err
 	}
-	ver, err := exec.Command(baseline, "version").Output()
+	ver, err := environ.Command(env, baseline, "version").Output()
 	if err != nil {
 		return "", "", fmt.Errorf("%s version: %v", baseline, err)
 	}
@@ -106,7 +106,7 @@ func prepareText(a evalcase.Arm, module, baseline, dir string) (bin, plugin stri
 		{"test", "-count=1", "-run", "TestSkillsInSync", "./steps", "-update"},
 		{"build", "-ldflags", "-X main.version=" + strings.TrimSpace(string(ver)), "-o", bin, "./cmd/factory"},
 	} {
-		cmd := exec.Command("go", args...)
+		cmd := environ.Command(env, "go", args...)
 		cmd.Dir = src
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", "", fmt.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, lastLines(string(out), 10))

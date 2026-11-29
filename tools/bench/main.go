@@ -20,12 +20,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/tools/internal/scratch"
 )
 
 func main() {
-	if err := bench(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+	if err := bench(os.Args[1:], nil, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "bench:", err)
 		os.Exit(1)
 	}
@@ -34,7 +35,7 @@ func main() {
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // bench is the command: progress goes to stderr, the report to stdout.
-func bench(args []string, stdout, stderr io.Writer) error {
+func bench(args []string, env []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("name", "", "the benchmark, a directory under -benchmarks")
@@ -84,13 +85,13 @@ func bench(args []string, stdout, stderr io.Writer) error {
 	}
 
 	factoryCmd := func(args ...string) error {
-		cmd := exec.Command(bin, append([]string{"--repo", repo}, args...)...)
+		cmd := environ.Command(env, bin, append([]string{"--repo", repo}, args...)...)
 		cmd.Dir = out
 		cmd.Stdout, cmd.Stderr = stderr, stderr
 		return cmd.Run()
 	}
 	rep := &Report{Benchmark: *name, BudgetUSD: *budget, Started: time.Now().UTC()}
-	if v, err := exec.Command(bin, "version").Output(); err == nil {
+	if v, err := environ.Command(env, bin, "version").Output(); err == nil {
 		rep.FactoryVersion = strings.TrimSpace(string(v))
 	}
 	// finish writes the report and prints the table whatever happened;
@@ -151,9 +152,9 @@ func bench(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return finish(err)
 	}
-	rep.Holdout = runHoldout(holdDir, result, filepath.Join(out, "holdout-scratch"), *holdoutTimeout, stderr)
+	rep.Holdout = runHoldout(env, holdDir, result, filepath.Join(out, "holdout-scratch"), *holdoutTimeout, stderr)
 	logf("own tests in %s", result)
-	rep.OwnTests = ownTests(result)
+	rep.OwnTests = ownTests(env, result)
 	return finish(nil)
 }
 

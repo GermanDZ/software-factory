@@ -119,6 +119,7 @@ func noToolFor(t *testing.T, out, id string) {
 func TestPushFiledOnlyTheSessionsFilings(t *testing.T) {
 	t.Parallel()
 	t.Run("BUG-020 AC-1: an item another worktree commits on chore/T-9-x while the session runs is not pushed nor given a tool run", func(t *testing.T) {
+		t.Parallel()
 		dir, origin, entries, out := filedStep(t, withExtra(splitOnly, otherWorktree("chore/T-9-x")))
 		if !strings.Contains(gitText(t, dir, "branch", "--list", "chore/T-9-x"), "chore/T-9-x") {
 			t.Fatal("the fake left no local chore/T-9-x")
@@ -133,6 +134,7 @@ func TestPushFiledOnlyTheSessionsFilings(t *testing.T) {
 	})
 
 	t.Run("BUG-020 AC-2: the session's T-8 filing on docs/T-8-file is pushed and given open-pr, another worktree's T-9 on chore/T-9-x is not", func(t *testing.T) {
+		t.Parallel()
 		_, origin, entries, out := filedStep(t, withExtra(fakeSplit, otherWorktree("chore/T-9-x")))
 		if !onOrigin(origin, "docs/T-8-file") {
 			t.Error("origin lacks docs/T-8-file: the session's filing was not pushed")
@@ -152,6 +154,7 @@ func TestPushFiledOnlyTheSessionsFilings(t *testing.T) {
 	})
 
 	t.Run("BUG-020 AC-3: an item on a branch no worktree holds and not named docs/T-9-file is not pushed nor given a tool run", func(t *testing.T) {
+		t.Parallel()
 		dir, origin, entries, out := filedStep(t, withExtra(splitOnly, t9Branched))
 		if !strings.Contains(gitText(t, dir, "branch", "--list", "feat/T-9-y"), "feat/T-9-y") {
 			t.Fatal("the fake left no local feat/T-9-y")
@@ -166,6 +169,7 @@ func TestPushFiledOnlyTheSessionsFilings(t *testing.T) {
 	})
 
 	t.Run("BUG-020 AC-5: an item another worktree commits on docs/T-9-file and still holds is not pushed nor given a tool run", func(t *testing.T) {
+		t.Parallel()
 		dir, origin, entries, out := filedStep(t, withExtra(splitOnly, otherWorktree("docs/T-9-file")))
 		if !strings.Contains(gitText(t, dir, "worktree", "list", "--porcelain"), "branch refs/heads/docs/T-9-file") {
 			t.Fatal("no worktree holds docs/T-9-file")
@@ -180,6 +184,7 @@ func TestPushFiledOnlyTheSessionsFilings(t *testing.T) {
 	})
 
 	t.Run("BUG-020 AC-6: a new item T-8 the session commits on the item's own branch gets no runs of its own and reaches origin through the after list's push", func(t *testing.T) {
+		t.Parallel()
 		own := withExtra(splitOnly, "printf -- '---\\nid: T-8\\ntitle: eight\\nstatus: pending\\nkind: feature\\npriority: low\\nacceptance: [\"AC-1 x\"]\\n---\\n' > docs/work-items/T-8.md\ngit add -A && git commit -qm \"docs(T-8): on T-7's branch\"\n")
 		_, origin, entries, out := filedStep(t, own)
 		if got := allToolNames(entries); got != "push open-pr" {

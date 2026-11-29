@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/tools/judgeeval/evalcase"
 )
@@ -41,7 +41,7 @@ func blobID(s string) string {
 // With no findings it starts no session: the tool writes named: no itself.
 // left caps the session's spend; negative is no cap. It returns yes or no
 // and what the session cost.
-func grade(c evalcase.Case, dir string, findings []string, left float64, stderr io.Writer) (string, float64, error) {
+func grade(env []string, c evalcase.Case, dir string, findings []string, left float64, stderr io.Writer) (string, float64, error) {
 	dst := filepath.Join(dir, "grade.md")
 	if len(findings) == 0 {
 		return "no", 0, os.WriteFile(dst, []byte("---\nnamed: no\n---\nThe verdict has no findings; no grading session ran.\n"), 0o644)
@@ -61,7 +61,7 @@ func grade(c evalcase.Case, dir string, findings []string, left float64, stderr 
 	if left > 0 {
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(left, 'f', 2, 64))
 	}
-	cmd := exec.Command("claude", args...)
+	cmd := environ.Command(env, "claude", args...)
 	cmd.Dir = gdir
 	cmd.Stdin = strings.NewReader(strings.Replace(graderPrompt, "{{ANSWER_KEY}}", c.AnswerKey, 1))
 	cmd.Stderr = stderr
