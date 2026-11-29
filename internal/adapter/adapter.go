@@ -482,6 +482,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, fmt.Errorf("%s: gate_owner_exit is %d: it must be an exit code, 1 to 255, or unset", name, a.GateOwnerExit)
 	}
 	a.defaults()
+	if a.GateOwnerExit != 0 && a.Forge == "none" {
+		return nil, fmt.Errorf("%s: gate_owner_exit needs a forge: with forge none there is no pull request to hand to the owner", name)
+	}
 	if err := a.checkObserve(name); err != nil {
 		return nil, err
 	}

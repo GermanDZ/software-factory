@@ -69,7 +69,9 @@ pull request's body is a finding to weigh here like any other.
    `gate_owner_exit` is no red gate to fix: the owner reads the check files
    the branch changes, and `pr` opens a draft the factory does not merge.
    Never edit a check file, or anything else, to change which exit the gate
-   gives. A fix outside `<items_dir>` sends the branch back to the tests
+   gives. The hand-off holds only while the gate's record is the
+   branch's last commit, so run `factory gate $0` again after your last commit
+   (`ship-notes.md`, `factory done`) and right before `factory pr $0`. A fix outside `<items_dir>` sends the branch back to the tests
    judge when one runs here: if the item read `verified` in step 2,
    commit the fix (and `ship-notes.md` with what the review found), don't
    push, and end the session before `factory evidence $0` and `factory pr $0`.
