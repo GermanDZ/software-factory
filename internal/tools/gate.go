@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,6 +27,8 @@ import (
 // command when one is declared and records it beside the gate (T-018).
 // It reports; it never decides: it exits 1 when the gate command failed,
 // with the record committed, whatever the smoke did, and pushes nothing.
+// An exit the adapter names gate_owner_exit is recorded the same way and
+// exits 0: the ship's pr then opens a draft for the owner (BUG-024).
 type gate struct{}
 
 func (gate) Name() string   { return "gate" }
@@ -226,10 +229,22 @@ func (gate) Run(env Env) error {
 		smokeSaid += " (" + rec.SmokeCommand + ")"
 	}
 	fmt.Fprintf(env.Stdout, "gate: %s at %s (%s); smoke: %s, recorded in %s; not pushed\n", rec.Result, sha[:7], command, smokeSaid, rel)
+	if OwnerReads(a, rec) {
+		// The repository's exit for "the owner reads it" (BUG-024): a
+		// hand-off, not a failure, so pr opens its draft.
+		fmt.Fprintf(env.Stdout, "gate: exit %d is gate_owner_exit: the owner reads the check files the branch changes; pr opens a draft the factory does not merge\n", rec.Exit)
+		return nil
+	}
 	if rec.Result != "pass" {
 		return fmt.Errorf("the gate %q failed with exit %d at %s; recorded in %s", command, rec.Exit, sha[:7], rel)
 	}
 	return nil
+}
+
+// OwnerReads: rec is a run of the adapter's gate command that exited its
+// gate_owner_exit (state.OwnerExit, BUG-024).
+func OwnerReads(a *adapter.Adapter, rec GateRecord) bool {
+	return state.OwnerExit(a, rec.Tool, rec.Command, rec.Result, rec.Exit)
 }
 
 // gateFile is gate.md: the record's frontmatter, the last gateTail lines

@@ -59,6 +59,9 @@ func (mergeTool) Run(env Env) error {
 		return say("%s reads %s, not shipped; not merged", id, s.State)
 	case !decision && s.GateBehind > 0:
 		return say("the gate ran %d commits behind the base; not merged", s.GateBehind)
+	case !decision && s.OwnerReads:
+		// The repository's gate handed it to the owner (BUG-024, D-151).
+		return say("the gate exited gate_owner_exit: the owner reads the changed check files and merges; not merged")
 	}
 	if e.Adapter.Forge == "none" {
 		return mergeNoForge(env, id, branch, say)

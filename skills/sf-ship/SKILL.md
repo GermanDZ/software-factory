@@ -65,7 +65,11 @@ pull request's body is a finding to weigh here like any other.
    a finding an earlier round left under `## Not checked` with a reason,
    unless a commit since that round changed the file the finding names.
 3. Fix what the reviews and the gate found, and run `factory gate $0` again after
-   any fix. A fix outside `<items_dir>` sends the branch back to the tests
+   any fix. A gate that exits the code the adapter names
+   `gate_owner_exit` is no red gate to fix: the owner reads the check files
+   the branch changes, and `pr` opens a draft the factory does not merge.
+   Never edit a check file, or anything else, to change which exit the gate
+   gives. A fix outside `<items_dir>` sends the branch back to the tests
    judge when one runs here: if the item read `verified` in step 2,
    commit the fix (and `ship-notes.md` with what the review found), don't
    push, and end the session before `factory evidence $0` and `factory pr $0`.
