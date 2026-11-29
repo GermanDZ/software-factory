@@ -26,6 +26,13 @@ No test lost, checked against the merge-base (e6ba345): `go test -list '.*' ./..
 - At `origin/main` (no `make test-times` there), from a worktree at it: `go test -count=1 -json ./... | go run -C <this branch's worktree> ./tools/testtimes`.
 - At the branch's tip: `time make test` and `make test-times`.
 
+## Ship review
+
+- The base merged clean (origin/main already in the branch). The item read `verified`: the tests judge's pass at e093eb9 holds for this head, and no commit outside `docs/work-items` came after it, so `/code-review` and the acceptance reviewer did not run. The verdict has no findings; its earlier-round marks are the three lines under Not checked, left.
+- Test plan: `make check` at this head, green (lint, every test, build; 3m36s, load not quiet).
+- Owed checks: AC-2 `[tried]` ships open (D-085): a person runs it on a quiet 8-core Mac. This tip is not expected to meet under 60 s (stages 3 and 4 not built).
+- Gotchas: a timing target is a person's try, not a test; under `go test ./...` a package's elapsed time includes waiting on the others.
+
 ## Not checked
 
 - Nit: the `--- PASS` count comparison of `go test -count=1 -v ./...` at the merge-base and the tip (the plan's Verification) was not run. It is two more full runs. Only `t.Parallel()` lines and environment plumbing changed in test bodies, and the `-list` comparison above found no top-level test lost.
