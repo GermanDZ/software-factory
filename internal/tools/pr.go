@@ -28,7 +28,7 @@ func (pr) Source() Source { return BuiltIn }
 
 // templatePaths are where GitHub looks for a pull request template, in
 // order.
-var templatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}
+var templatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}
 
 func (pr) Run(env Env) error {
 	id, a := env.Vars.ID, env.Engine.Adapter

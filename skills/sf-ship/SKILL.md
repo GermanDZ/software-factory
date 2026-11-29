@@ -98,7 +98,8 @@ pull request's body is a finding to weigh here like any other.
    something here would trip the next session. Then read the repository's
    pull request template from the branch's head, the first of
    `.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE.md`,
-   `docs/pull_request_template.md`, `pull_request_template.md` and
+   `docs/pull_request_template.md`, `docs/PULL_REQUEST_TEMPLATE.md`,
+   `pull_request_template.md` and
    `PULL_REQUEST_TEMPLATE.md` there (`git show HEAD:<path>`), and, when there
    is one, write it into `<items_dir>/$0/ship-notes.md` filled, above
    `## Not checked`: every section it has, under its `## ` heading as the
