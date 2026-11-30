@@ -33,7 +33,9 @@ func codeLines(lines []string) []bool {
 				fence = ""
 			}
 		case strings.HasPrefix(t, "```"), strings.HasPrefix(t, "~~~"):
-			code[i], fence = true, t[:3]
+			// The whole run opens the fence; only a run as long closes it.
+			n := len(t) - len(strings.TrimLeft(t, t[:1]))
+			code[i], fence = true, t[:n]
 		case strings.HasPrefix(t, "<!--"):
 			code[i], comment = true, !strings.Contains(t, "-->")
 		}
@@ -41,10 +43,22 @@ func codeLines(lines []string) []bool {
 	return code
 }
 
+// readsBox: a folded label names the folded box, whole or followed by a
+// separator (a dash, a colon, a parenthesis), not by more words: "low risk
+// — additive" reads "low risk", "low risk paths covered" does not.
+func readsBox(label, box string) bool {
+	rest, ok := strings.CutPrefix(label, box)
+	if !ok {
+		return false
+	}
+	rest = strings.TrimSpace(rest)
+	return rest == "" || strings.ContainsRune("-—–:(", []rune(rest)[0])
+}
+
 // retick ticks box alone in the body's risk section under a current merge
 // verdict that names one (T-087, D-155 §7): the first top-level checkbox,
-// outside fences and HTML comments, whose folded label starts with the
-// folded box; every other top-level checkbox of that line's ## section is
+// outside fences and HTML comments, whose folded label reads the folded
+// box (readsBox); every other top-level checkbox of that line's ## section is
 // unticked. When that changed a tick, one line naming the verdict file
 // and the judge's reason follows the section's last checkbox and its
 // indented sub-bullets. found is false when no checkbox reads the box;
@@ -58,7 +72,7 @@ func retick(body, box, reason, verdictPath string) (out string, found bool) {
 	code := codeLines(lines)
 	at := -1
 	for i, l := range lines {
-		if m := checkboxRe.FindStringSubmatch(l); m != nil && !code[i] && strings.HasPrefix(foldLabel(m[4]), fbox) {
+		if m := checkboxRe.FindStringSubmatch(l); m != nil && !code[i] && readsBox(foldLabel(m[4]), fbox) {
 			at = i
 			break
 		}

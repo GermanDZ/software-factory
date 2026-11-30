@@ -55,18 +55,21 @@ func branchDiff(b *strings.Builder, e *state.Engine, ref string) {
 	cut := ""
 	if len(patch) > MaxPatch {
 		i := strings.LastIndexByte(patch[:MaxPatch], '\n')
+		if i < 0 {
+			i = MaxPatch - 1 // one line longer than the cut: cut inside it
+		}
 		cut = fmt.Sprintf("\nThe patch is cut at %d of its %d bytes: run the command above for the rest.\n", i+1, len(patch))
 		patch = patch[:i+1]
 	}
 	fmt.Fprintf(b, "%s\n%s\n%s", Fence([]byte(stat)), Fence([]byte(patch)), cut)
 }
 
-// quoteSpec quotes the pathspec entries a shell would read.
+// quoteSpec quotes each pathspec entry for a shell, "--" aside.
 func quoteSpec(spec []string) []string {
 	out := make([]string, len(spec))
 	for i, s := range spec {
-		if strings.ContainsAny(s, ":()* ") {
-			s = "'" + s + "'"
+		if s != "--" {
+			s = "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 		}
 		out[i] = s
 	}
