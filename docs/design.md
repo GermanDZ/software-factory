@@ -62,7 +62,7 @@ pending ────┤
 | commented | an open PR, judged and named, with a review thread whose last comment is not a session's answer; the threads are its notes | `sf-build` |
 | conflicted | an open PR that would read shipped, whose branch no longer merges into the base's tip (git merge-tree, no forge call); the conflicted paths are its notes | `sf-ship` |
 | filing | an open PR that only files or plans the item | merge |
-| shipped | an open PR with the work, its head judged and named in it (with the tests judge running) | merge; `sf-ship` under `merge: self` with a forge, which merges it (T-035, D-071) |
+| shipped | an open PR with the work, its head judged and named in it (with the tests judge running) | merge; `sf-ship` under `merge: self` with a forge, which merges it (T-035, D-071); under a `merge_rubric`, `sf-judge-merge` first, whose `hold` reads next none and leaves the PR to the owner (T-087, D-155) |
 | done | status done and no open PR carries it; with a forge, a branch with no PR at all, or whose PR the forge was not asked about or failed to answer, must have the base say done too (D-048, D-137) | |
 | parked | status parked | |
 

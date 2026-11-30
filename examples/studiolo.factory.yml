@@ -16,6 +16,7 @@ commands:
   acceptance_needed: make acceptance-needed
   acceptance: make acceptance
 merge: self   # Claude merges its own green PR (studiolo D-186)
+# merge_rubric: docs/merge-rubric.md  # a merge judge passes or holds each shipped PR by it (T-087)
 # gate_owner_exit: 3   # the gate's exit that hands the draft to the owner (D-151); unset: every non-zero exit fails
 decisions: docs/decisions        # one file per decision (studiolo D-181)
 read_first: [CLAUDE.md, docs/process.md, docs/gotchas.md]
