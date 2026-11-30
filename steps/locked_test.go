@@ -14,7 +14,7 @@ func TestARunnerBriefRunsNoForgeCommand(t *testing.T) {
 			for _, merge := range []string{"self", "owner"} {
 				c := Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions", BaseBranch: "main",
 					Cmd: func(n string) string { return "`make " + n + "`" }, Merge: "", Forge: forge, MergeBy: merge, Input: "brief.md", Runner: true}
-				for _, name := range []string{"plan", "build", "ship", "judge-spec", "revise-item", "judge-questions", "judge-tests", "judge-owner", "merge", "item", "retro", "study", "inception"} {
+				for _, name := range []string{"plan", "build", "ship", "judge-spec", "revise-item", "judge-questions", "judge-tests", "judge-owner", "judge-merge", "merge", "item", "retro", "study", "inception"} {
 					st, err := Get(name)
 					if err != nil {
 						t.Fatal(err)
@@ -26,7 +26,7 @@ func TestARunnerBriefRunsNoForgeCommand(t *testing.T) {
 					if m := bad.FindString(text); m != "" && !(name == "inception" && m == "factory gate") { // inception describes the adapter the gate tool reads
 						t.Errorf("%s (forge %s, merge %s) tells the session %q:\n%s", name, forge, merge, m, text)
 					}
-					if slicesHas([]string{"plan", "revise-item", "judge-spec", "judge-questions", "judge-owner", "item", "retro", "study", "inception"}, name) && !strings.Contains(text, "the runner push") {
+					if slicesHas([]string{"plan", "revise-item", "judge-spec", "judge-questions", "judge-owner", "judge-merge", "item", "retro", "study", "inception"}, name) && !strings.Contains(text, "the runner push") {
 						t.Errorf("%s does not say the runner pushes", name)
 					}
 				}

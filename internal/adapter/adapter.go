@@ -56,6 +56,13 @@ type Adapter struct {
 	ReadFirst ReadList `yaml:"read_first"`
 	// Merge is who merges a green pull request: self (Claude) or owner.
 	Merge string `yaml:"merge"`
+	// MergeRubric is a repository-relative markdown file of the rules a
+	// merge judge reads each shipped pull request against (T-087, D-155).
+	// It is read at Base, never from the branch or the checkout (D-010).
+	// Unset is none: merge: self merges every green pull request. Parse
+	// refuses a path that is blank, absolute or holds "..", and the field
+	// under merge: owner or forge: none.
+	MergeRubric string `yaml:"merge_rubric"`
 	// Forge is where pull requests live: github (default), or none for a
 	// repository whose only remote is a plain git one. With none, the ship
 	// step fast-forwards the base itself and an item is done only once the
@@ -221,6 +228,36 @@ func (a *Adapter) checkReview(name string) error {
 	}
 	a.Review = path.Clean(r)
 	return nil
+}
+
+// checkMergeRubric refuses a merge rubric that would reach past the
+// repository, or that no merge judge would read (merge: owner, forge:
+// none), and cleans the rest (T-087, D-155 §1).
+func (a *Adapter) checkMergeRubric(name string) error {
+	r := a.MergeRubric
+	if r == "" {
+		return nil
+	}
+	switch {
+	case strings.TrimSpace(r) != r || path.Clean(r) == ".":
+		return fmt.Errorf("%s: merge_rubric %q must name a file inside the repository", name, r)
+	case path.IsAbs(r) || filepath.IsAbs(r):
+		return fmt.Errorf("%s: merge_rubric %q is absolute: it must be relative to the repository", name, r)
+	case slices.Contains(strings.Split(r, "/"), ".."):
+		return fmt.Errorf("%s: merge_rubric %q holds ..: it must stay inside the repository", name, r)
+	case a.Merge != "self":
+		return fmt.Errorf("%s: merge_rubric needs merge: self: under merge: %s the owner merges every pull request", name, a.Merge)
+	case a.Forge == "none":
+		return fmt.Errorf("%s: merge_rubric needs a forge: with forge none there is no pull request to judge", name)
+	}
+	a.MergeRubric = path.Clean(r)
+	return nil
+}
+
+// MergeJudged says whether a merge judge reads each shipped pull request:
+// merge: self, a forge, and a merge rubric named (T-087, D-155 §3).
+func (a *Adapter) MergeJudged() bool {
+	return a.Merge == "self" && a.Forge != "none" && a.MergeRubric != ""
 }
 
 // checkVerify refuses a verify path that would reach past the repository,
@@ -498,6 +535,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, err
 	}
 	if err := a.checkVerify(name); err != nil {
+		return nil, err
+	}
+	if err := a.checkMergeRubric(name); err != nil {
 		return nil, err
 	}
 	if err := a.checkProduct(name); err != nil {

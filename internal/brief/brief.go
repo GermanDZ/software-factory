@@ -314,6 +314,23 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		}
 	}
 	mark("plan")
+	if wants(st, "rubric") {
+		notes = append(notes, mergeRubric(&b, e)...)
+	}
+	mark("rubric")
+	if wants(st, "diff") {
+		branchDiff(&b, e, ref)
+	}
+	mark("diff")
+	if wants(st, "notes") {
+		p := a.ItemsDir + "/" + id + "/ship-notes.md"
+		if t, ok := e.Show(ref, p); ok {
+			fmt.Fprintf(&b, "\n## The ship notes (`%s` at `%s`)\n\n%s\n", p, adapter.Short(ref), Fence(t))
+		} else {
+			fmt.Fprintf(&b, "\n## The ship notes (`%s`)\n\nThere is none.\n", p)
+		}
+	}
+	mark("notes")
 
 	cited := string(itemText) + "\n" + string(planText)
 	if wants(st, "items") {
