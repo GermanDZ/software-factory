@@ -14,14 +14,16 @@ import (
 const MaxPatch = 100000
 
 // mergeRubric writes the merge rubric, read at the base, never the branch
-// or the checkout (D-155 §1, as D-118 §2), and returns a note when there is
-// none to read.
+// or the checkout (D-155 §1, as D-118 §2), and returns a note when the
+// file it names is not at the base.
 func mergeRubric(b *strings.Builder, e *state.Engine) []string {
 	a := e.Adapter
 	base := adapter.Short(a.Base)
 	if a.MergeRubric == "" {
+		// Said in the section only: a brief asked for by hand on an adapter
+		// with no rubric is no fault of the base's (D-155 §6).
 		b.WriteString("\n## The merge rubric\n\nThe adapter names no `merge_rubric`: there is no rubric to judge by.\n")
-		return []string{"merge rubric: the adapter names none"}
+		return nil
 	}
 	t, ok := e.Show(a.Base, a.MergeRubric)
 	if !ok {
