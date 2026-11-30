@@ -32,6 +32,12 @@ This machine was not quiet: 31 users and load averages of 118 to 190 from other 
 
 The tip is far from the target: under 60s for `make test`, under 30s for `internal/runner`, and no `cmd/factory/...` package over 30s. A quiet run on an 8-core Mac (the item's AC-3) is still owed. The same run can try T-085 AC-2, T-060 AC-5, T-061 AC-5 and T-064 AC-5.
 
+## Ship review
+
+The base (origin/main) was already merged into the branch; `git fetch` could not run here (no forge credentials), so the merge is against the last fetched origin/main. `make check` passes at the head. The tests judge passed this head (7afbe40; verdict at a1e68f4) and the branch has no commit of its own outside `docs/work-items` since, so no `/code-review` or acceptance reviewer ran. The judge's Nit (development-view test-layer rows not naming the new tests) is left: a docs fix outside `docs/work-items` would send the branch back to the judge for a documentation line.
+
+Gotchas: `make check` on a loaded machine takes about 3 minutes; AC-3 (`[tried]`) stays open for a quiet-machine run.
+
 ## Not checked
 
 - Important: stage 3 moved only `factorytest.ShipPRRepoFiles` (and `ShipPRRepo` and `ShipPRRepoGate` with it) onto `gitfixture.Built`. The session's budget ran short, so the plan's other builders were not moved: `ClaimRepo`, `ReviewRepo`, `OwnerRepo`, `NewMergeJudge`, `internal/state`'s `newRepo` and `internal/runner`'s fixture builders. D-158's Consequences name them as the next to move. Each is one builder function wrapped as `ShipPRRepoFiles` is now.
