@@ -178,3 +178,36 @@ func TestGitCalls(t *testing.T) {
 		})
 	}
 }
+
+// t086Baseline holds how many git processes factory status and factory
+// next started on gcRepo at 9d4a66f, measured with gcExec (T-086). T-062's
+// gcBaseline above keeps what it held.
+var t086Baseline = map[string]int{
+	"status": 17,
+	"next":   10,
+}
+
+func TestGitStartsHalved(t *testing.T) {
+	t.Parallel()
+	dir := gcRepo(t)
+	for _, name := range []string{"status", "next"} {
+		t.Run("T-086 AC-1: factory "+name+" starts at most half the git processes it started at 9d4a66f on the same fixture", func(t *testing.T) {
+			r := gcExec(t, dir, name)
+			if r.err != nil {
+				t.Fatalf("factory %s: %v\n%s", name, r.err, r.stderr)
+			}
+			n, was := len(r.calls), t086Baseline[name]
+			t.Logf("factory %s: %d git processes (%d at 9d4a66f):\n%s", name, n, was, strings.Join(r.calls, "\n"))
+			if n > was/2 {
+				t.Errorf("factory %s: %d git processes, want at most %d (half of %d at 9d4a66f)", name, n, was/2, was)
+			}
+			want, err := os.ReadFile(filepath.Join("testdata", "gitcalls", name+".golden"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.stdout != string(want) {
+				t.Errorf("factory %s printed:\n%s\nwant what it printed before:\n%s", name, r.stdout, want)
+			}
+		})
+	}
+}

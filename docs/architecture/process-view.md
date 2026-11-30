@@ -36,35 +36,32 @@ sequenceDiagram
     participant E as state.Engine
     participant G as git
     participant F as gh (forge)
-    CLI->>A: FromBase
-    A->>G: symbolic-ref refs/remotes/origin/HEAD (else origin/main)
-    A->>G: show --end-of-options <default>^{commit}:.claude/factory.yml (rev-parse --verify and cat-file -e only when it fails)
-    opt its base names another ref
-        A->>G: rev-parse --symbolic-full-name <base> <base>^{commit}; show --end-of-options <base>^{commit}:.claude/factory.yml (once)
-    end
+    CLI->>G: for-each-ref every ref with sha, type, symref, upstream and track (adapter.ListRefs, once per command, T-086, D-156)
+    CLI->>A: FromBaseIn(refs, the engine's cat-file)
+    Note over A: origin's default branch from refs/remotes/origin/HEAD's symref, the base's full name by git's rules from the listing (rev-parse only where it cannot say)
+    A->>G: cat-file --batch-command: <default>^{commit}:.claude/factory.yml, and the base's once when it names another ref
     A-->>CLI: adapter (else the checkout's file)
-    opt --fetch
+    opt --fetch (before the listing)
         CLI->>G: git fetch --prune origin
     end
-    CLI->>E: state.New(repo, adapter, lookup)
-    E->>G: rev-parse --symbolic-full-name base base^{commit} (adapter.ResolveBase)
-    Note over E,G: from here every blob, tree and ref^{commit} the engine reads goes through one git cat-file --batch-command, started on the first read and stopped after 2 s with none, on Engine.Close, or at the process's exit (internal/gitcat, T-062)
+    CLI->>E: state.NewIn(repo, adapter, lookup, refs, cat)
+    Note over E,G: from here every blob, tree and ref^{commit} the engine reads goes through the same git cat-file --batch-command, started on the first read and stopped after 2 s with none, on Engine.Close, or at the process's exit (internal/gitcat, T-062)
     E->>G: cat-file --batch-command: base:items_dir's tree, then each item's blob (items.LoadCat)
-    E->>G: for-each-ref with each ref's sha and type, refs/heads refs/remotes/origin
+    Note over E: branch tips and upstream tracks come from the command's listing
     loop each branch not at the base's tip
         E->>G: cat-file --batch-command info: branch: and base:<items_dir>/<ID>.md for each id its name carries (T-067, D-106)
         opt one of those blobs differs from the base's
-            E->>G: diff --name-only base...branch -- items_dir
-            E->>G: cat-file --batch-command: branch:<its own item> (overlay)
+            E->>G: rev-parse base...tip for every listed tip, once (merge-bases, T-086)
+            E->>G: cat-file --batch-command: <merge-base>:<its own item> and branch:<its own item> (overlay)
         end
     end
     opt decisions is a directory (T-031)
         E->>G: cat-file --batch-command: base:<decisions>'s tree and each D-NNN.md (Engine.loadDecisions)
     end
     CLI->>E: Of(id) / All / NextReady
-    E->>G: for-each-ref --merged=base once (merged), rev-list --left-right --count (ahead, memoised), diff base...branch (hasWork)
+    E->>G: merged from the merge-bases (a branch whose one merge-base is its tip), ahead from the listing's upstream track (rev-list --left-right --count only for another upstream or none), diff base...branch (hasWork)
     E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
-    E->>G: cat-file --batch-command: plan.md and verdicts; grep <ID> AC-n in test_globs, one per criterion
+    E->>G: cat-file --batch-command: plan.md and verdicts; one grep -F ' AC-' over the base and every unmerged branch in test_globs, matched in Go as CriterionPattern does (T-086)
     opt a decision's id (T-031)
         E->>G: cat-file --batch-command: base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, base:<decisions>/D-NNN.md (Engine.decisionOf)
     end
@@ -236,7 +233,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 
 ### Invariants a change must not break
 
-- **An engine is a snapshot.** Its items, branch tips and memoised answers (`merged`, `ahead`, `stale`) hold for the one command that built it; its `git cat-file --batch-command` resolves each name when it reads it and stops when idle, so no engine holds a process for long. A command that commits, fetches or pushes builds a new engine before it reads again (`claim` does, the runner takes a fresh one after each tool), and nothing is cached across commands (T-062).
+- **An engine is a snapshot.** Its items, branch tips and memoised answers (`merged`, `ahead`, `stale`, the merge-bases and the criteria grep) hold for the one command that built it, and so does the refs listing the command read its adapter from (T-086, D-156); its `git cat-file --batch-command` resolves each name when it reads it and stops when idle, so no engine holds a process for long. A command that commits, fetches or pushes builds a new engine before it reads again (`claim` does, the runner takes a fresh one after each tool), and nothing is cached across commands (T-062).
 - **Stateless processes.** Killing any `factory` process at any point loses nothing; the next run re-derives everything. New features keep their memory in the repository or the forge, not in a process.
 - **Judge after, by state.** The runner decides whether a step worked only by reading a fresh engine after the session (D-003): its `State`, and its `Next`, since a step whose own skill is still next has not advanced even at a `to` state (D-037).
 - **The engine runs no repository command.** The state function never runs a test, linter or gate; sessions and (planned) tools do, and the engine reads what they leave (D-001, D-007).

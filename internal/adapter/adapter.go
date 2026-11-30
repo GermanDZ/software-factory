@@ -679,6 +679,54 @@ func FromBase(repo string) (*Adapter, error) {
 		}
 		return nil, err // present but unreadable: never fall back to the checkout's
 	}
+	return fromDefault(b, def, func(base string) (string, error) { return remoteRef(repo, base) },
+		func(full string) ([]byte, bool) {
+			hb, err := show(repo, full)
+			return hb, err == nil
+		})
+}
+
+// ReadFunc reads an object by a name git cat-file takes (ref:path), with
+// its type; false when there is none. A state.Engine's git cat-file
+// --batch-command is one (T-086).
+type ReadFunc func(name string) (body []byte, typ string, ok bool, err error)
+
+// FromBaseIn is FromBase with no git process of its own: origin's default
+// branch and the base come from refs, the adapter's bytes from read (T-086,
+// D-156). It refuses what FromBase refuses and returns ErrNone where it
+// does.
+func FromBaseIn(repo string, refs *Refs, read ReadFunc) (*Adapter, error) {
+	def := "origin/" + refs.DefaultBranch()
+	defFull := "refs/remotes/" + def
+	at := func(full string) ([]byte, bool, error) {
+		b, typ, ok, err := read(full + "^{commit}:" + DefaultPath)
+		if err != nil {
+			return nil, false, err
+		}
+		if ok && typ != "blob" {
+			return nil, false, fmt.Errorf("%s:%s is a %s, not a file", Short(full), DefaultPath, typ)
+		}
+		return b, ok, nil
+	}
+	b, ok, err := at(defFull)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrNone
+	}
+	return fromDefault(b, def, func(base string) (string, error) { return refs.RemoteRef(repo, base) },
+		func(full string) ([]byte, bool) {
+			hb, ok, err := at(full)
+			return hb, ok && err == nil
+		})
+}
+
+// fromDefault is FromBase's reading of the default branch's adapter b:
+// its base, then one hop to the base's own adapter when it names another
+// ref.
+func fromDefault(b []byte, def string, resolve func(string) (string, error), at func(full string) ([]byte, bool)) (*Adapter, error) {
+	defFull := "refs/remotes/" + def
 	a, err := Parse(b, def+":"+DefaultPath)
 	if err != nil {
 		return nil, err
@@ -693,12 +741,12 @@ func FromBase(repo string) (*Adapter, error) {
 		a.Base = defFull
 		return a, nil
 	}
-	full, err := remoteRef(repo, a.Base)
+	full, err := resolve(a.Base)
 	if err != nil {
 		return nil, fmt.Errorf("%s:%s: %w", def, DefaultPath, err)
 	}
-	hb, err := show(repo, full)
-	if err != nil {
+	hb, ok := at(full)
+	if !ok {
 		return a, nil // the base holds no adapter of its own; the trusted copy stands
 	}
 	h, err := Parse(hb, a.Base+":"+DefaultPath)
