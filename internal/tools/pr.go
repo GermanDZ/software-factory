@@ -119,6 +119,18 @@ func (pr) Run(env Env) error {
 	if lacking != "" {
 		body += lacking + "\n\n"
 	}
+	// Under a current merge verdict that names a box, the risk section
+	// ticks it alone, with the judge's reason (T-087, D-155 §7).
+	if a.MergeJudged() {
+		if v, current, _ := env.Engine.MergeVerdict(head, id); current && v.Verdict == state.MergeVerdictMerge && v.Box != "" {
+			vp := path.Join(a.ItemsDir, id, "judgments", "merge.md")
+			var found bool
+			if body, found = retick(body, v.Box, v.Reason, vp); !found {
+				line := fmt.Sprintf("- The merge judge's box %q: no checkbox in the body reads it", v.Box)
+				notChecked = append(notChecked, line)
+			}
+		}
+	}
 	notChecked = carryFindings(notChecked, findings)
 	var mine []string
 	for _, r := range ev.Rows {

@@ -649,6 +649,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 		},
 		Review:        a.Review,
 		MergeBy:       a.Merge,
+		MergeRubric:   mergeRubricIf(a),
 		Runner:        true,
 		ObservedTests: a.Observes("tests"),
 		Merge:         mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
@@ -666,6 +667,14 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 func judgedBy(c steps.Ctx, st steps.Step) steps.Ctx {
 	c.StepHash, c.Release, c.Model, c.Effort = st.Hash, release.String(), st.Model, st.Effort
 	return c
+}
+
+// mergeRubricIf is the adapter's merge rubric when a merge judge runs.
+func mergeRubricIf(a *adapter.Adapter) string {
+	if a.MergeJudged() {
+		return a.MergeRubric
+	}
+	return ""
 }
 
 func mergeRule(merge, forge, baseBranch, id string) string {

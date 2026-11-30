@@ -28,7 +28,19 @@ gate and the smoke, and records them), `pr` (it runs the evidence, pushes the
 branch, opens or updates the pull request with the evidence table and posts
 `factory/gate`) and `merge`.{{end}} {{forgeRule}} A review thread, a check's output or the
 pull request's body is a finding to weigh here like any other.
-
+{{if .MergeRubric}}
+A merge judge reads each shipped pull request against this repository's merge
+rubric, `{{.MergeRubric}}` (D-155), and writes
+`{{.Items}}/{{.ID}}/judgments/merge.md`: never write or edit it. When
+`factory state {{.ID}}` says the merge judge passed it (a current verdict that
+says `merge`), {{if .Runner}}change nothing and end: the runner's `gate` finds
+its record a current pass at the base's tip and does not run again, `pr` ticks
+the verdict's box in the body with the judge's reason, and `merge` merges it.{{else}}run {{tool "pr"}}, which ticks the verdict's box in the body with the
+judge's reason, then merge it: the gate need not run again while its record is
+a current pass at the base's tip ({{tool "gate"}} says so and records nothing),
+and a base that moved runs it.{{end}} When it says the merge judge holds it,
+the pull request is the owner's: never merge it.
+{{end}}
 {{if .Runner}}1. Merge the base into the branch, `git merge {{.Base}}` (regenerate generated
    files rather than hand-merging them), commit, and run {{cmd "gate"}} to check
    it. If the item read `conflicted`, its branch no longer merges into
