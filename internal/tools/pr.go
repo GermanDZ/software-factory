@@ -71,7 +71,7 @@ func (pr) Run(env Env) error {
 	}
 	body, notChecked := "", []string{}
 	shipNotes := ""
-	if b, err := git(wt, "show", head+":"+path.Join(a.ItemsDir, id, "ship-notes.md")); err == nil {
+	if b, err := showAt(env, wt, head, path.Join(a.ItemsDir, id, "ship-notes.md")); err == nil {
 		shipNotes = string(b)
 	}
 	// The ship session fills the template in ship-notes.md (BUG-023): notes
@@ -82,7 +82,7 @@ func (pr) Run(env Env) error {
 	// Presence only, never the answers (D-001).
 	templateLine, lacking := "", ""
 	for _, p := range templatePaths {
-		if b, err := git(wt, "show", head+":"+p); err == nil {
+		if b, err := showAt(env, wt, head, p); err == nil {
 			heads := templateHeadings(string(b))
 			missing := missingHeadings(heads, shipNotes)
 			switch {
@@ -226,7 +226,7 @@ func gateSection(env Env, wt, head string) (string, bool, GateStatus) {
 
 func gateRead(env Env, wt, head string) (string, bool, GateStatus) {
 	rel := path.Join(env.Engine.Adapter.ItemsDir, env.Vars.ID, "gate.md")
-	b, err := git(wt, "show", head+":"+rel)
+	b, err := showAt(env, wt, head, rel)
 	if err != nil {
 		return "No gate record (" + rel + "): run factory gate " + env.Vars.ID + ".\n", false,
 			GateStatus{State: "pending", Description: "no gate record: run factory gate " + env.Vars.ID}
@@ -339,7 +339,7 @@ func smokeSection(env Env, wt, head string) (text string, ok bool, line string) 
 	a := env.Engine.Adapter
 	rel := path.Join(a.ItemsDir, env.Vars.ID, "gate.md")
 	declared := strings.TrimSpace(a.Commands["smoke"])
-	b, err := git(wt, "show", head+":"+rel)
+	b, err := showAt(env, wt, head, rel)
 	if err != nil {
 		if declared == "" {
 			return "No smoke command is declared (commands.smoke).\n", true, "- The running application: no smoke command is declared"
@@ -860,7 +860,7 @@ func decisionsSection(env Env, wt, head string) string {
 	var proposed, rest, unread []string
 	for _, p := range paths {
 		title, status, known := "", "no status line", false
-		if b, err := git(wt, "show", head+":"+p); err == nil {
+		if b, err := showAt(env, wt, head, p); err == nil {
 			first, _, _ := strings.Cut(string(b), "\n")
 			title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(first), "# "))
 			if m := state.DecisionStatus.FindStringSubmatch(string(b)); m != nil && m[1] != "" {

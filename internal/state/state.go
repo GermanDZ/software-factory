@@ -470,6 +470,22 @@ func (e *Engine) mergeBase(branch string) ([]string, bool) {
 	return mbs, ok
 }
 
+// MergeBaseOf is the base's one merge-base with sha when sha is the tip of
+// a branch the engine listed, as git merge-base <sha> <base> prints it;
+// false when no listed branch is at sha, or it has none or several, and
+// the caller asks git (T-086).
+func (e *Engine) MergeBaseOf(sha string) (string, bool) {
+	for _, b := range e.branches {
+		if e.tips[b] != sha {
+			continue
+		}
+		if mbs, ok := e.mergeBase(b); ok && len(mbs) == 1 {
+			return mbs[0], true
+		}
+	}
+	return "", false
+}
+
 // listMergeBases runs one git rev-parse with base...<tip> for each branch
 // for-each-ref listed. git prints each argument's right side, its left
 // side, then one ^<sha> line per merge-base (none for unrelated
@@ -871,6 +887,21 @@ func (e *Engine) FileSize(ref, path string) (int64, bool) {
 		return 0, false
 	}
 	return obj.Size, true
+}
+
+// Known is nil when id is an item, a broken item or a decision the engine
+// holds, and Of's error otherwise, with none of Of's reads (T-086).
+func (e *Engine) Known(id string) error {
+	if _, ok := e.Decisions[id]; ok {
+		return nil
+	}
+	if _, ok := e.Broken[id]; ok {
+		return nil
+	}
+	if _, ok := e.Items[id]; ok {
+		return nil
+	}
+	return fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
 }
 
 // Of derives one item's state.

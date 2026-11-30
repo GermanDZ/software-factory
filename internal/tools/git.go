@@ -78,6 +78,68 @@ func worktrees(dir string) ([]string, error) {
 	return paths, nil
 }
 
+// worktreeEntry is one entry of git worktree list --porcelain.
+type worktreeEntry struct {
+	Path string
+	// Branch is the full ref it is on, "" when detached.
+	Branch string
+	Bare   bool
+}
+
+// listWorktrees is every entry of git worktree list --porcelain for the
+// repository dir is in, the main worktree first, bare ones included.
+func listWorktrees(dir string) ([]worktreeEntry, error) {
+	out, err := git(dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var list []worktreeEntry
+	for _, block := range strings.Split(strings.TrimSpace(string(out)), "\n\n") {
+		var w worktreeEntry
+		for _, l := range strings.Split(block, "\n") {
+			switch {
+			case strings.HasPrefix(l, "worktree "):
+				w.Path = strings.TrimPrefix(l, "worktree ")
+			case strings.HasPrefix(l, "branch "):
+				w.Branch = strings.TrimPrefix(l, "branch ")
+			case l == "bare":
+				w.Bare = true
+			}
+		}
+		if w.Path != "" {
+			list = append(list, w)
+		}
+	}
+	return list, nil
+}
+
+// hereIn is the worktree of list that holds dir, the deepest when they
+// nest, as git rev-parse --show-toplevel in dir says; "" when none does.
+func hereIn(list []worktreeEntry, dir string) string {
+	d, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return ""
+	}
+	best, depth := "", -1
+	for _, w := range list {
+		if w.Bare {
+			continue
+		}
+		p, err := filepath.EvalSymlinks(w.Path)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(p, d)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			continue
+		}
+		if n := len(p); n > depth {
+			best, depth = w.Path, n
+		}
+	}
+	return best
+}
+
 // mainWorktree is the repository's main worktree, whichever of its
 // worktrees dir is in: the first entry of git worktree list.
 func mainWorktree(dir string) (string, error) {
@@ -91,6 +153,24 @@ func mainWorktree(dir string) (string, error) {
 		return "", fmt.Errorf("git worktree list in %s names no worktree", dir)
 	}
 	return path, nil
+}
+
+// shaRe is a full object name: what it names never changes.
+var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
+
+// showAt is git show <sha>:<rel> in wt. A full sha's file is read through
+// the engine's git cat-file, which needs no process of its own, since an
+// object named by its sha is the same whenever it is read (T-086); any
+// other name, or a Env with no engine, asks git show.
+func showAt(env Env, wt, sha, rel string) ([]byte, error) {
+	if env.Engine == nil || !shaRe.MatchString(sha) {
+		return git(wt, "show", sha+":"+rel)
+	}
+	b, ok := env.Engine.Show(sha, rel)
+	if !ok {
+		return nil, fmt.Errorf("git show %s:%s: no such path at %s", sha, rel, sha[:7])
+	}
+	return b, nil
 }
 
 // toplevel is the root of the checkout dir is in.

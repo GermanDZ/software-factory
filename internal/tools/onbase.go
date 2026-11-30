@@ -66,13 +66,21 @@ func fillBase(env Env, wt, sha string, ev *Evidence, files [][]string) {
 		set("not run (no merge base)")
 		return
 	}
-	out, err := git(wt, "merge-base", "HEAD", base)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "factory: evidence: on base: %v\n", err)
-		set("not run (no merge base)")
-		return
+	// The engine's merge-base when sha is a branch tip it listed against
+	// this base, read before anything wrote; else git's.
+	mb, ok := "", false
+	if env.Engine != nil && base == env.Engine.Adapter.Base {
+		mb, ok = env.Engine.MergeBaseOf(sha)
 	}
-	mb := strings.TrimSpace(string(out))
+	if !ok {
+		out, err := git(wt, "merge-base", "HEAD", base)
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "factory: evidence: on base: %v\n", err)
+			set("not run (no merge base)")
+			return
+		}
+		mb = strings.TrimSpace(string(out))
+	}
 	dir, cleanup, err := scratchTree(env, wt, sha, mb)
 	defer cleanup()
 	if err != nil {
@@ -142,11 +150,15 @@ func scratchTree(env Env, wt, sha, mb string) (dir string, cleanup func(), err e
 		return "", cleanup, err
 	}
 	cleanup = func() {
-		if _, err := git(wt, "worktree", "remove", "--force", dir); err != nil {
+		_, err := git(wt, "worktree", "remove", "--force", dir)
+		if err != nil {
 			fmt.Fprintf(env.Stderr, "factory: evidence: on base: %v\n", err)
 		}
 		_ = os.RemoveAll(dir)
-		_, _ = git(wt, "worktree", "prune")
+		if err != nil {
+			// Only a remove that failed leaves git's record behind.
+			_, _ = git(wt, "worktree", "prune")
+		}
 	}
 	if _, err := git(wt, "worktree", "add", "--detach", "--quiet", dir, mb); err != nil {
 		return dir, cleanup, err
