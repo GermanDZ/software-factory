@@ -50,3 +50,35 @@ func TestTheShipStepFillsTheTemplate(t *testing.T) {
 		}
 	})
 }
+
+// TestTheShipStepCarriesEverySection: the ship step tells the session to
+// carry every section of the template, one that does not apply written as
+// not applying (BUG-025, D-154).
+func TestTheShipStepCarriesEverySection(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-025 AC-2: the ship skill and its briefs tell the session to carry every section of the template into ship-notes.md, one applying only to a choice the branch did not make written as not applying, with the reason and without its unticked boxes", func(t *testing.T) {
+		wants := []string{
+			"Carry every `## ` section of the template into `<items>/<id>/ship-notes.md`",
+			"including a section that applies only to a choice the branch did not make (a high-risk-only section on a low-risk change)",
+			"written as not applying, with the reason and without the template's unticked boxes",
+		}
+		for _, runner := range []bool{true, false} {
+			texts := stepTexts(t, "sf-ship", Ctx{ID: "T-7", Base: "origin/main", Items: "docs/work-items", Decisions: "docs/decisions",
+				Forge: "github", BaseBranch: "main", Runner: runner, MergeBy: "self", Merge: "Merge it.",
+				Cmd:  func(n string) string { return "`make " + n + "`" },
+				Tool: func(n string, args ...string) string { return factoryTool(n, "T-7", args) }})
+			for name, text := range texts {
+				items, id := "docs/work-items", "T-7"
+				if name != "brief" {
+					items, id = "<items_dir>", "$0"
+				}
+				for _, w := range wants {
+					w = strings.ReplaceAll(strings.ReplaceAll(w, "<items>", items), "<id>", id)
+					if !strings.Contains(text, w) {
+						t.Errorf("%s (runner %v) lacks %q", name, runner, w)
+					}
+				}
+			}
+		}
+	})
+}
