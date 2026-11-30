@@ -137,10 +137,17 @@ pull request's body is a finding to weigh here like any other.
    a section about checks a person owes after the merge (the template's own,
    or `## Owed checks` when it has none) listing each criterion that changes
    what a user sees (an `AC-n [tried]` criterion is one), or `None` with the
-   reason. {{if .Runner}}The runner's `pr`{{else}}{{tool "pr"}}{{end}} puts the notes in the template's place when
+   reason. Carry every `## ` section of the template but those pr writes
+   itself into `{{.Items}}/{{.ID}}/ship-notes.md`, including a section that applies only
+   to a choice the branch did not make (a high-risk-only section on a
+   low-risk change), written as not applying, with the reason and without
+   the template's unticked boxes. {{if .Runner}}The runner's `pr`{{else}}{{tool "pr"}}{{end}} puts the notes in the template's place when
    they hold every `## ` heading of it (but the sections it writes itself,
-   such as `## Verify` and `## Not checked`, which stay its own), and otherwise keeps the template
-   unfilled and says so under Not checked (D-149); a template with no `## `
+   such as `## Verify` and `## Not checked`, which stay its own); a section
+   the notes leave out, when they hold some of its headings, reaches the body
+   unfilled, boxes and all, after them, and notes holding none of them leave
+   the whole template unfilled before them; Not checked names what is missing
+   (D-149, D-154). A template with no `## `
    heading stays as written, so answer its questions in the summary. Commit it.
 {{if .Runner}}4. The item's status tells the truth: done needs every criterion not marked
    `[tried]` to be met, and an open `[tried]` criterion ships open (D-085): it

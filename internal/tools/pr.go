@@ -75,15 +75,21 @@ func (pr) Run(env Env) error {
 		shipNotes = string(b)
 	}
 	// The ship session fills the template in ship-notes.md (BUG-023): notes
-	// holding every ## heading of it take its place; otherwise it stays as
-	// written and Not checked says so. Presence only, never the answers (D-001).
-	templateLine := ""
+	// holding every ## heading of it take its place; notes holding some get
+	// only the sections they lack, after their own, so no heading is there
+	// twice (BUG-025, D-154); notes holding none, or none at all, leave it as
+	// written before them. Short of every heading, Not checked says so.
+	// Presence only, never the answers (D-001).
+	templateLine, lacking := "", ""
 	for _, p := range templatePaths {
 		if b, err := git(wt, "show", head+":"+p); err == nil {
 			heads := templateHeadings(string(b))
 			missing := missingHeadings(heads, shipNotes)
-			if len(heads) == 0 || len(missing) > 0 {
+			switch {
+			case len(heads) == 0 || len(missing) == len(heads):
 				body = strings.TrimRight(string(b), "\n") + "\n\n"
+			case len(missing) > 0:
+				lacking = templateSections(string(b), missing)
 			}
 			if len(missing) > 0 {
 				templateLine = fmt.Sprintf("- The pull request template (`%s`): not filled in by the ship session; ship-notes.md lacks `%s`", p, strings.Join(missing, "`, `"))
@@ -109,6 +115,9 @@ func (pr) Run(env Env) error {
 			body += strings.TrimSpace(notes) + "\n\n"
 		}
 		notChecked = append(notChecked, bullets...)
+	}
+	if lacking != "" {
+		body += lacking + "\n\n"
 	}
 	notChecked = carryFindings(notChecked, findings)
 	var mine []string
@@ -622,32 +631,73 @@ func TemplatePaths() []string { return append([]string(nil), templatePaths...) }
 // headingKey.
 func headingLines(md string) (heads []string, keys map[string]bool) {
 	keys = map[string]bool{}
+	lines := strings.Split(md, "\n")
+	for i, k := range headingKeys(lines) {
+		if k != "" && !keys[k] {
+			keys[k] = true
+			heads = append(heads, strings.TrimRight(lines[i], " \t\r"))
+		}
+	}
+	return heads, keys
+}
+
+// headingKeys is, for each of lines, its headingKey, or "" for a line that
+// is not a ## heading or sits in a fenced block (``` or ~~~) or a
+// multi-line HTML comment.
+func headingKeys(lines []string) []string {
+	keys := make([]string, len(lines))
 	fence, comment := "", false
-	for _, l := range strings.Split(md, "\n") {
+	for i, l := range lines {
 		l = strings.TrimRight(l, " \t\r")
 		t := strings.TrimLeft(l, " ")
 		switch {
 		case comment:
 			comment = !strings.Contains(l, "-->")
-			continue
 		case fence != "":
 			if strings.HasPrefix(t, fence) {
 				fence = ""
 			}
-			continue
 		case strings.HasPrefix(t, "```"), strings.HasPrefix(t, "~~~"):
 			fence = t[:3]
-			continue
 		case strings.HasPrefix(t, "<!--") && !strings.Contains(t, "-->"):
 			comment = true
-			continue
-		}
-		if k := headingKey(l); k != "" && !keys[k] {
-			keys[k] = true
-			heads = append(heads, l)
+		default:
+			keys[i] = headingKey(l)
 		}
 	}
-	return heads, keys
+	return keys
+}
+
+// templateSections are the sections of tmpl under the given ## headings,
+// each as the template writes it, from its heading to the next ## heading
+// (headingKeys), in the template's order, trimmed (BUG-025, D-154). A
+// heading the template holds twice gives its first section.
+func templateSections(tmpl string, heads []string) string {
+	want := map[string]bool{}
+	for _, h := range heads {
+		want[headingKey(h)] = true
+	}
+	lines := strings.Split(tmpl, "\n")
+	var sections []string
+	start := -1
+	flush := func(end int) {
+		if start >= 0 {
+			sections = append(sections, strings.TrimRight(strings.Join(lines[start:end], "\n"), " \t\r\n"))
+		}
+		start = -1
+	}
+	for i, k := range headingKeys(lines) {
+		if k == "" {
+			continue
+		}
+		flush(i)
+		if want[k] {
+			delete(want, k)
+			start = i
+		}
+	}
+	flush(len(lines))
+	return strings.Join(sections, "\n\n")
 }
 
 // headingKey is a ## heading line folded for comparison (case, and the

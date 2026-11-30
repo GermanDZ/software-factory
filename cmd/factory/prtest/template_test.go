@@ -5,10 +5,11 @@ import (
 	"testing"
 )
 
-// factory pr and the repository's pull request template (BUG-023): the ship
-// session fills the template in ship-notes.md, and pr puts the notes in its
-// place when they hold every ## heading of it; otherwise the template stays
-// and Not checked says it was not filled.
+// factory pr and the repository's pull request template (BUG-023, BUG-025):
+// the ship session fills the template in ship-notes.md, and pr puts the notes
+// in its place when they hold every ## heading of it; notes holding some of
+// them get the sections they lack, and notes holding none get the template
+// before them; either way Not checked says it was not filled.
 
 const riskTemplate = `## Summary
 
@@ -117,13 +118,16 @@ func TestPRTemplateUnfilled(t *testing.T) {
 			name, notes     string
 			remove          []string
 			missing, presnt []string
+			whole           bool // the whole template, else only the sections the notes lack (BUG-025)
 		}{
 			{"notes lacking one heading", strings.Replace(filledNotes, "## Owed checks\n\n- OWED-MARKER: the sign-in screen at phone width\n\n", "", 1), nil,
-				[]string{"`## Owed checks`"}, []string{"`## Summary`", "`## Risk classification`"}},
+				[]string{"`## Owed checks`"}, []string{"`## Summary`", "`## Risk classification`"}, false},
 			{"notes lacking two headings", "## Summary\n\nNOTES-MARKER\n\n## Not checked\n\n- the colour of the button\n", nil,
-				[]string{"`## Risk classification`", "`## Owed checks`"}, []string{"`## Summary`"}},
+				[]string{"`## Risk classification`", "`## Owed checks`"}, []string{"`## Summary`"}, false},
+			{"notes holding none of its headings", "## Overview\n\nNOTES-MARKER\n\n## Not checked\n\n- the colour of the button\n", nil,
+				[]string{"`## Summary`", "`## Risk classification`", "`## Owed checks`"}, nil, true},
 			{"no ship-notes", filledNotes, []string{"docs/work-items/T-1/ship-notes.md"},
-				[]string{"`## Summary`", "`## Risk classification`", "`## Owed checks`"}, nil},
+				[]string{"`## Summary`", "`## Risk classification`", "`## Owed checks`"}, nil, true},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				w, wt, _ := shipPRRepoFiles(t, "true", "", nil, map[string]string{".github/pull_request_template.md": riskTemplate, "docs/work-items/T-1/ship-notes.md": c.notes})
@@ -136,8 +140,18 @@ func TestPRTemplateUnfilled(t *testing.T) {
 					t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
 				}
 				body := shipRead(t, bodyFile)
-				if !strings.Contains(body, "<!-- The checks a person owes after the merge, one bullet each. -->") || countLines(body, "- [ ] High risk") < 1 {
-					t.Errorf("the body does not carry the template:\n%s", body)
+				if !strings.Contains(body, "<!-- The checks a person owes after the merge, one bullet each. -->") {
+					t.Errorf("the body does not carry the template's unfilled section:\n%s", body)
+				}
+				if c.whole != strings.Contains(body, strings.TrimRight(riskTemplate, "\n")) {
+					t.Errorf("the body carries the whole template: %v, want %v:\n%s", !c.whole, c.whole, body)
+				}
+				if !c.whole {
+					for _, h := range templateHeadings {
+						if n := countLines(body, h); n != 1 {
+							t.Errorf("the body holds %q %d times, want once:\n%s", h, n, body)
+						}
+					}
 				}
 				var got string
 				for _, l := range strings.Split(notCheckedOf(t, body), "\n") {
@@ -210,5 +224,85 @@ func TestPRTemplateOwnSections(t *testing.T) {
 				t.Errorf("the body holds %q %d times, want once:\n%s", h, n, body)
 			}
 		}
+	})
+}
+
+const partialTemplate = `## Risk classification
+
+- [ ] Low risk
+- [ ] High risk
+
+## Special requirement for high-risk PRs
+
+SPECIAL-MARKER: deploy to staging first.
+
+- [ ] Staging checked
+
+## Owed checks
+
+<!-- The checks a person owes after the merge, one bullet each. -->
+`
+
+const partialNotes = `Summary of the change.
+
+## Risk classification
+
+- [x] Low risk
+- [ ] High risk
+
+## Owed checks
+
+- OWED-MARKER: the sign-in screen at phone width
+
+## Not checked
+
+- the colour of the button
+`
+
+func TestPRTemplatePartlyFilled(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-025 AC-1: factory pr adds only the template's sections ship-notes lacks, each heading once, and names the missing heading under Not checked, to the forge and to shipped.md", func(t *testing.T) {
+		const special = "## Special requirement for high-risk PRs\n\nSPECIAL-MARKER: deploy to staging first.\n\n- [ ] Staging checked\n"
+		check := func(t *testing.T, where, body string) {
+			t.Helper()
+			for _, h := range []string{"## Risk classification", "## Special requirement for high-risk PRs", "## Owed checks"} {
+				if n := countLines(body, h); n != 1 {
+					t.Errorf("%s holds %q %d times, want once:\n%s", where, h, n, body)
+				}
+			}
+			if countLines(body, "- [x] Low risk") != 1 || countLines(body, "- [ ] Low risk") != 0 {
+				t.Errorf("%s does not hold the ticked Low risk box alone:\n%s", where, body)
+			}
+			if strings.Count(body, special) != 1 {
+				t.Errorf("%s does not hold the template's missing section once as written:\n%s", where, body)
+			}
+			if strings.Contains(body, "<!-- The checks a person owes") {
+				t.Errorf("%s carries the template's unfilled Owed checks:\n%s", where, body)
+			}
+			if i, j := strings.Index(body, "OWED-MARKER"), strings.Index(body, "SPECIAL-MARKER"); i < 0 || j < i || j > strings.Index(body, "\n## Decisions\n") {
+				t.Errorf("%s does not put the missing section after the notes and before Decisions:\n%s", where, body)
+			}
+			nc := notCheckedOf(t, body)
+			if !strings.Contains(nc, "- The pull request template (`.github/pull_request_template.md`): not filled in by the ship session; ship-notes.md lacks `## Special requirement for high-risk PRs`") {
+				t.Errorf("%s's Not checked does not name the missing heading:\n%s", where, nc)
+			}
+			if strings.Contains(nc, "`## Risk classification`") || strings.Contains(nc, "`## Owed checks`") || !strings.Contains(nc, "the colour of the button") {
+				t.Errorf("%s's Not checked is wrong:\n%s", where, nc)
+			}
+		}
+		files := map[string]string{".github/pull_request_template.md": partialTemplate, "docs/work-items/T-1/ship-notes.md": partialNotes}
+
+		w, _, _ := shipPRRepoFiles(t, "true", "", nil, files)
+		env, _, bodyFile := shipGH(t)
+		if out, errs, code := shipRun(t, w, env, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr exited %d:\n%s%s", code, out, errs)
+		}
+		check(t, "the forge's body", shipRead(t, bodyFile))
+
+		w, _, branch := shipPRRepoFiles(t, "true", "forge: none\n", nil, files)
+		if out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1"); code != 0 {
+			t.Fatalf("factory pr (forge none) exited %d:\n%s%s", code, out, errs)
+		}
+		check(t, "shipped.md", claimGit(w, "show", branch+":docs/work-items/T-1/shipped.md"))
 	})
 }
