@@ -69,7 +69,7 @@ func Cleanup() {
 	if root != "" {
 		_ = os.RemoveAll(root)
 	}
-	root, bases = "", map[string]*base{}
+	root, bases, builts = "", map[string]*base{}, map[string]*built{}
 }
 
 var urlLine = regexp.MustCompile(`(?m)^(\s*url = ).*$`)

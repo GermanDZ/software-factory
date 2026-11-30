@@ -1,0 +1,144 @@
+package gitfixture
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// built is one fixture Built made for a key: the snapshot's directory and
+// whether its builder finished.
+type built struct {
+	once sync.Once
+	dir  string
+	ok   bool
+	err  error
+}
+
+var builts = map[string]*built{}
+
+// Built is a copy, in a fresh directory of t's, of the fixture build makes
+// for key (T-086, D-158). build runs once per key per test process, with
+// the first caller's t, and returns the directory it built the fixture in;
+// Built snapshots that directory at once, so build may make it under its
+// own t.TempDir. Every caller of the key, the first included, gets its own
+// copy with every absolute path to the build's directory rewritten to the
+// copy's, with no process: remote URLs in each git config, and each linked
+// worktree's .git file and gitdir record. Copies share their commits'
+// shas; what a test then does to its copy is its own. A key must name
+// everything that shapes the fixture. A build that fails fails its own
+// test, and every later caller of the key with it.
+func Built(t testing.TB, key string, build func(t testing.TB) string) string {
+	t.Helper()
+	mu.Lock()
+	b, ok := builts[key]
+	if !ok {
+		b = &built{}
+		builts[key] = b
+	}
+	mu.Unlock()
+	b.once.Do(func() {
+		src := build(t) // t.Fatal here ends the Do with ok false
+		dir, err := snapshotDir(key)
+		if err == nil {
+			err = copyTree(src, dir)
+		}
+		b.dir, b.err, b.ok = dir, err, err == nil
+	})
+	if !b.ok {
+		t.Fatalf("gitfixture: the fixture %q did not build: %v", key, b.err)
+	}
+	dst := t.TempDir()
+	if err := copyTree(b.dir, dst); err != nil {
+		t.Fatalf("gitfixture: copy %q: %v", key, err)
+	}
+	return dst
+}
+
+// snapshotDir is a new directory for key's snapshot under the process's
+// fixture root, which Cleanup removes.
+func snapshotDir(key string) (string, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if root == "" {
+		r, err := os.MkdirTemp("", "gitfixture-")
+		if err != nil {
+			return "", err
+		}
+		root = r
+	}
+	sum := sha256.Sum256([]byte(key))
+	return filepath.Join(root, "built-"+hex.EncodeToString(sum[:8])), nil
+}
+
+// copyTree copies src into dst, a directory that is empty or absent, and
+// rewrites src's absolute path, as written and with symlinks resolved, to
+// dst's in every git config, .git file and gitdir record under dst.
+func copyTree(src, dst string) error {
+	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+		return err
+	}
+	pairs := [][2]string{{src, dst}}
+	if rs, err := filepath.EvalSymlinks(src); err == nil && rs != src {
+		rd, err := filepath.EvalSymlinks(dst)
+		if err != nil {
+			rd = dst
+		}
+		pairs = append([][2]string{{rs, rd}}, pairs...)
+	}
+	return filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		switch name := d.Name(); {
+		case name == ".git", name == "gitdir", name == "config" && strings.Contains(p, ".git"):
+		default:
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		s := rewrite(string(b), pairs, d.Name() == "config")
+		if s == string(b) {
+			return nil
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			return fmt.Errorf("rewrite %s: %w", p, err)
+		}
+		return nil
+	})
+}
+
+// rewrite replaces each pair's old path with its new one. In a git config
+// a rewritten line's value is written quoted, since the new path may hold
+// a # or ; (a test's name does), which git reads as a comment.
+func rewrite(s string, pairs [][2]string, config bool) string {
+	lines := strings.SplitAfter(s, "\n")
+	for i, l := range lines {
+		n := l
+		for _, pr := range pairs {
+			n = strings.ReplaceAll(n, pr[0], pr[1])
+		}
+		if n == l {
+			continue
+		}
+		if key, val, ok := strings.Cut(n, "="); config && ok {
+			val = strings.TrimSpace(val)
+			val = strings.TrimSuffix(strings.TrimPrefix(val, `"`), `"`)
+			val = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(val)
+			n = key + `= "` + val + "\"\n"
+		}
+		lines[i] = n
+	}
+	return strings.Join(lines, "")
+}

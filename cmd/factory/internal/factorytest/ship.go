@@ -1,11 +1,15 @@
 package factorytest
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // ShipRun runs factory in-process (Run, T-064) in dir with the extra
@@ -61,7 +65,38 @@ func ShipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
 // main before the claim (onMain), and files the branch's work commit
 // writes, or deletes where the content is "" (onBranch), all before the
 // verdict and the gate.
+//
+// The fixture is built once per test process for each set of arguments and
+// copied into each caller's directory (gitfixture.Built, T-086, D-158).
 func ShipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[string]string) (w, wt, branch string) {
+	t.Helper()
+	root := gitfixture.Built(t, shipKey(gate, extra, onMain, onBranch), func(tb testing.TB) string {
+		w, _, _ := shipPRRepoFiles(tb.(*testing.T), gate, extra, onMain, onBranch)
+		return filepath.Dir(w)
+	})
+	return filepath.Join(root, "w"), filepath.Join(root, "w-worktrees", "T-1"), "feat/T-1-ship-it"
+}
+
+// shipKey names every argument that shapes ShipPRRepoFiles' fixture.
+func shipKey(gate, extra string, onMain, onBranch map[string]string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ShipPRRepoFiles\x00%q\x00%q", gate, extra)
+	for _, m := range []map[string]string{onMain, onBranch} {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		b.WriteString("\x00|")
+		for _, k := range keys {
+			fmt.Fprintf(&b, "%q=%q;", k, m[k])
+		}
+	}
+	return b.String()
+}
+
+// shipPRRepoFiles builds ShipPRRepoFiles' fixture in a directory of t's.
+func shipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[string]string) (w, wt, branch string) {
 	t.Helper()
 	w, _ = ClaimRepo(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": ClaimItem("T-1", "Ship it", "pending", "feature")})
 	if len(onMain) > 0 {
