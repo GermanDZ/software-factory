@@ -77,6 +77,7 @@ write application code; the first work item does that.
    # product: {dir: docs/product}   # the product's personas and journeys, read from the base; factory journeys lists them and the walks a study would run (repeats 2, filings 0, observe, by default)
    # checks: [Makefile, "steps/judge-*.md"]   # the paths that judge a change (the gate's own machinery): a branch that changes one is reported in evidence, the pull request and the tests judge's brief, never gated
    # gate_owner_exit: 3   # the gate's exit that hands the draft to the owner (D-151); needs a forge, refused under forge: none; unset: every non-zero exit fails
+   # merge_rubric: docs/merge-rubric.md   # under merge: self with a forge, a merge judge passes or holds each shipped PR by it, read from the base (D-155); refused under merge: owner or forge: none; unset: merge: self merges every green PR
    ```
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,

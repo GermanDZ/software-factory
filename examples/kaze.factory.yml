@@ -13,6 +13,7 @@ commands:
   inbox: bin/inbox
   worktree: bin/worktree {id} {branch}
 merge: owner  # the owner merges (kaze D-076)
+# merge_rubric: docs/merge-rubric.md  # under merge: self, a merge judge reads each shipped PR against it (T-087)
 # gate_owner_exit: 3   # the gate's exit that hands the draft to the owner (D-151); unset: every non-zero exit fails
 # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before needs-owner; 0 for no limit (D-078)
 # observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)

@@ -149,6 +149,10 @@ func (gate) Run(env Env) error {
 	if _, err := git(wt, "fetch", "--quiet", remote); err != nil {
 		return err
 	}
+	if sha, ok := mergeJudgedPass(env, wt); ok {
+		_, err := fmt.Fprintf(env.Stdout, "gate: the record at %s passes at %s's tip and the merge judge passed the branch; not run again\n", shortSHA(sha), adapter.Short(a.Base))
+		return err
+	}
 	if _, err := git(wt, "merge", "--quiet", "--no-edit", a.Base); err != nil {
 		out, _ := git(wt, "diff", "--name-only", "--diff-filter=U")
 		conflicts := strings.Fields(string(out))
@@ -341,4 +345,45 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
+}
+
+// mergeJudgedPass: under a merge rubric, the worktree's head carries a
+// current merge verdict that says merge and a gate record that is a
+// current pass at a sha the base's tip (fetched) has no commit past, so
+// running the gate again would test what it already tested (T-087, D-155
+// §7). It returns the record's sha.
+func mergeJudgedPass(env Env, wt string) (string, bool) {
+	e, id := env.Engine, env.Vars.ID
+	if !e.Adapter.MergeJudged() {
+		return "", false
+	}
+	out, err := git(wt, "rev-parse", "HEAD")
+	if err != nil {
+		return "", false
+	}
+	head := strings.TrimSpace(string(out))
+	if v, current, _ := e.MergeVerdict(head, id); !current || v.Verdict != state.MergeVerdictMerge {
+		return "", false
+	}
+	rec, ok := e.Show(head, path.Join(e.Adapter.ItemsDir, id, "gate.md"))
+	if !ok {
+		return "", false
+	}
+	g, pass := GatePass(e, rec, head)
+	if !pass {
+		return "", false
+	}
+	behind, err := git(wt, "rev-list", "--count", "--end-of-options", strings.TrimSpace(g.SHA)+".."+e.Adapter.Base)
+	if err != nil || strings.TrimSpace(string(behind)) != "0" {
+		return "", false
+	}
+	return g.SHA, true
+}
+
+func shortSHA(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
 }

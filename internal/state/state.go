@@ -79,8 +79,8 @@ var nextStep = map[Name]string{
 
 // routed are the skills only Engine.next returns, not nextStep: the spec
 // judge's route from ready and claimed, and its fail route from unready
-// (T-008). Skills lists them so every one has a step (TestStepsMatchTheGraph).
-var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner"}
+// (T-008), and the merge judge's from shipped (T-087). Skills lists them so every one has a step (TestStepsMatchTheGraph).
+var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner", "sf-judge-merge"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
@@ -127,6 +127,11 @@ type State struct {
 	// (BUG-024): shipped, next none, and the merge tool leaves it to the
 	// owner. A commit on the branch after the gate's record ends it.
 	OwnerReads bool `json:"owner_reads,omitempty"`
+	// MergeHeld: the merge judge's current verdict holds the open pull
+	// request for the owner (T-087, D-155 §4): shipped, next none, and the
+	// merge tool leaves it. A commit of the branch's own after the verdict
+	// ends it.
+	MergeHeld bool `json:"merge_held,omitempty"`
 	// Rounds are the failed rounds of the judge whose loop sent the item to
 	// needs-owner (or needs-person), each with its findings; empty under
 	// the limit (T-055).
@@ -860,6 +865,8 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.GateBehind = e.gateBehind(ref, id)
 		if s.State == Shipped && e.ownerReads(&s, ref, id) {
 			routedNext = "none"
+		} else if s.State == Shipped && e.Adapter.MergeJudged() {
+			routedNext = e.mergeRoute(&s, ref, id)
 		}
 	case work && len(s.Missing) == 0 && (len(criteria) > 0 || it.Kind == "chore"):
 		s.State = e.tested(&s, ref, id)
@@ -930,8 +937,13 @@ type Verdict struct {
 	Release  string `yaml:"release" json:"release,omitempty"`
 	Model    string `yaml:"model" json:"model,omitempty"`
 	Effort   string `yaml:"effort" json:"effort,omitempty"`
-	Body     string `yaml:"-" json:"-"` // the findings
-	Note     string `yaml:"-" json:"-"` // why a file that exists was not read
+	// Box and Reason are the merge judge's (T-087, D-155 §2): the risk box
+	// the rubric gives, a checkbox label of the pull request template, and
+	// the verdict's one-line reason. Empty in every other judge's verdict.
+	Box    string `yaml:"box" json:"box,omitempty"`
+	Reason string `yaml:"reason" json:"reason,omitempty"`
+	Body   string `yaml:"-" json:"-"` // the findings
+	Note   string `yaml:"-" json:"-"` // why a file that exists was not read
 }
 
 // judged records v as a verdict found current: State.Verdicts reports it,

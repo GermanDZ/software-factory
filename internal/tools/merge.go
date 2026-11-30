@@ -47,7 +47,7 @@ func (mergeTool) Run(env Env) error {
 	if err != nil {
 		return err
 	}
-	_, branch := e.Ref(id)
+	ref, branch := e.Ref(id)
 	if branch == "" {
 		return say("no branch holds %s", id)
 	}
@@ -62,6 +62,20 @@ func (mergeTool) Run(env Env) error {
 	case !decision && s.OwnerReads:
 		// The repository's gate handed it to the owner (BUG-024, D-151).
 		return say("the gate exited gate_owner_exit: the owner reads the changed check files and merges; not merged")
+	case !decision && e.Adapter.MergeJudged():
+		// The repository's merge rubric, read by the merge judge, decides
+		// (T-087, D-155 §7); the body's box is never read.
+		v, current, _ := e.MergeVerdict(ref, id)
+		switch {
+		case !current:
+			return say("no current merge verdict at %s; not merged: the merge judge reads it, or the owner merges it", shortRef(e, ref))
+		case v.Verdict == state.MergeVerdictHold:
+			reason := v.Reason
+			if reason == "" {
+				reason = "no reason given"
+			}
+			return say("the merge judge holds it: %s; not merged: the owner merges it", reason)
+		}
 	}
 	if e.Adapter.Forge == "none" {
 		return mergeNoForge(env, id, branch, say)
@@ -173,4 +187,14 @@ func pushedDone(e *state.Engine, id, branch string) bool {
 	ref := "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
 	item, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md")
 	return strings.Contains(string(item), "\nstatus: done\n")
+}
+
+// shortRef is ref's commit, seven digits, or ref itself when git cannot
+// resolve it.
+func shortRef(e *state.Engine, ref string) string {
+	out, err := git(e.Root, "rev-parse", "--short=7", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return ref
+	}
+	return strings.TrimSpace(string(out))
 }

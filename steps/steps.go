@@ -153,6 +153,9 @@ type Ctx struct {
 	Forge string
 	// MergeBy is the adapter's merge: self or owner (T-035).
 	MergeBy string
+	// MergeRubric is the adapter's merge_rubric when a merge judge runs
+	// (merge: self, a forge, a rubric named); empty otherwise (T-087).
+	MergeRubric string
 	// BaseBranch is the base's branch on origin: main for origin/main.
 	BaseBranch string
 	// Input is a project step's input file (the stakeholder brief).

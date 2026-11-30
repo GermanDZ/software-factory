@@ -314,6 +314,23 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		}
 	}
 	mark("plan")
+	if wants(st, "rubric") {
+		notes = append(notes, mergeRubric(&b, e)...)
+	}
+	mark("rubric")
+	if wants(st, "diff") {
+		branchDiff(&b, e, ref)
+	}
+	mark("diff")
+	if wants(st, "notes") {
+		p := a.ItemsDir + "/" + id + "/ship-notes.md"
+		if t, ok := e.Show(ref, p); ok {
+			fmt.Fprintf(&b, "\n## The ship notes (`%s` at `%s`)\n\n%s\n", p, adapter.Short(ref), Fence(t))
+		} else {
+			fmt.Fprintf(&b, "\n## The ship notes (`%s`)\n\nThere is none.\n", p)
+		}
+	}
+	mark("notes")
 
 	cited := string(itemText) + "\n" + string(planText)
 	if wants(st, "items") {
@@ -632,6 +649,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 		},
 		Review:        a.Review,
 		MergeBy:       a.Merge,
+		MergeRubric:   mergeRubricIf(a),
 		Runner:        true,
 		ObservedTests: a.Observes("tests"),
 		Merge:         mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
@@ -649,6 +667,14 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 func judgedBy(c steps.Ctx, st steps.Step) steps.Ctx {
 	c.StepHash, c.Release, c.Model, c.Effort = st.Hash, release.String(), st.Model, st.Effort
 	return c
+}
+
+// mergeRubricIf is the adapter's merge rubric when a merge judge runs.
+func mergeRubricIf(a *adapter.Adapter) string {
+	if a.MergeJudged() {
+		return a.MergeRubric
+	}
+	return ""
 }
 
 func mergeRule(merge, forge, baseBranch, id string) string {

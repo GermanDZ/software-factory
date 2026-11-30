@@ -705,3 +705,21 @@ func TestAKindWithNoPlanFitsOneBuild(t *testing.T) {
 		}
 	})
 }
+
+// R-5 (docs/review.md): a new adapter field has a commented line among the
+// adapter fields the inception step writes, so a new repository is offered it.
+func TestTheInceptionStepOffersTheMergeRubric(t *testing.T) {
+	t.Parallel()
+	s, err := Get("inception")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Render(Ctx{ID: "", Base: "origin/main", Items: "docs/work-items",
+		Cmd: func(n string) string { return "`" + n + "`" }, BaseBranch: "main", Input: "brief.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\n   # merge_rubric: docs/merge-rubric.md   #") {
+		t.Errorf("the rendered inception step offers no commented merge_rubric line:\n%s", out)
+	}
+}
