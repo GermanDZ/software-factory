@@ -205,6 +205,25 @@ func TestBatchedReads(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a test path holding a newline cannot name a criterion on another ref", func(t *testing.T) {
+		t.Parallel()
+		r := newRepo(t)
+		r.write("docs/work-items/T-1.md", item("T-1", "pending", "feature", "", "AC-1"))
+		r.write("docs/work-items/T-2.md", item("T-2", "pending", "feature", "", "AC-1"))
+		r.commit("items")
+		r.git("push", "-q", "origin", "main")
+		r.git("switch", "-q", "-c", "feat/T-2-y")
+		r.write("y.go", "package y\n")
+		r.commit("t2")
+		r.git("switch", "-q", "-c", "feat/T-1-x", "main")
+		r.write("a\nfeat/T-2-y:b_test.go", "// T-2 AC-1\n")
+		r.commit("forged")
+		r.git("switch", "-q", "main")
+		e := r.engine(nil)
+		if got := e.missing("feat/T-2-y", "T-2", []string{"AC-1"}); !reflect.DeepEqual(got, []string{"AC-1"}) {
+			t.Errorf("T-2 on feat/T-2-y misses %v, want AC-1: no test file there names it", got)
+		}
+	})
 }
 
 // TestCriteriaInMatchesThePattern: criteriaIn finds "<ID> AC-n" in a line

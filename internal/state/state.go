@@ -2075,11 +2075,17 @@ func (e *Engine) grepCriteria() (map[string]map[string]bool, bool) {
 	for _, r := range refs {
 		named[r] = map[string]bool{}
 	}
-	// Each line is <ref>:<path>\0<text>\n; a ref name holds no colon.
+	// Each line is <ref>:<path>\0<text>\n; a ref name holds no colon, and
+	// a text no newline. A piece with no NUL comes from a path holding a
+	// newline, which could pass its text off as another ref's: then the
+	// batched answer is refused, and missing greps per criterion.
 	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" {
+			continue
+		}
 		where, text, ok := strings.Cut(line, "\x00")
 		if !ok {
-			continue
+			return nil, false
 		}
 		r, _, _ := strings.Cut(where, ":")
 		set, ok := named[r]
