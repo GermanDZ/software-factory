@@ -38,6 +38,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/dashboard"
 	"github.com/GermanDZ/software-factory/internal/environ"
+	"github.com/GermanDZ/software-factory/internal/gitcat"
 	"github.com/GermanDZ/software-factory/internal/outcome"
 	"github.com/GermanDZ/software-factory/internal/release"
 	"github.com/GermanDZ/software-factory/internal/runner"
@@ -188,10 +189,14 @@ func (p *proc) run(args []string) error {
 	}
 	var a *adapter.Adapter
 	var err error
+	// One refs listing and one git cat-file serve the adapter and the
+	// engine (T-086, D-156); the engine owns the reader once built.
+	sn := newSnapshot(*repo)
+	defer sn.close()
 	if statusBase != "" {
 		a, err = adapter.AtRef(*repo, statusBase)
 	} else {
-		a, err = p.loadAdapter(*repo, *config)
+		a, err = p.loadAdapter(*repo, *config, sn)
 	}
 	if err != nil {
 		return err
@@ -220,7 +225,7 @@ func (p *proc) run(args []string) error {
 		}
 		return p.journeysCmd(*repo, a, *asJSON || *j)
 	}
-	e, err := p.newEngine(*repo, a, *offline)
+	e, err := p.newEngine(*repo, a, *offline, sn)
 	if err != nil {
 		return err
 	}
@@ -229,11 +234,18 @@ func (p *proc) run(args []string) error {
 	defer e.Close()
 
 	r.Engine = func() (*state.Engine, error) {
-		a, err := p.loadAdapter(*repo, *config)
+		// After a tool or a session wrote: a new listing and reader.
+		sn := newSnapshot(*repo)
+		a, err := p.loadAdapter(*repo, *config, sn)
 		if err != nil {
+			sn.close()
 			return nil, err
 		}
-		return p.newEngine(*repo, a, *offline)
+		e, err := p.newEngine(*repo, a, *offline, sn)
+		if err != nil {
+			sn.close()
+		}
+		return e, err
 	}
 
 	switch rest[0] {
@@ -599,11 +611,17 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 // (adapter.FromBase: origin's default branch, then the base it names), so
 // an item that changes it takes effect when it merges, else the file in the
 // checkout. The checkout never chooses where the adapter is read from.
-func (p *proc) loadAdapter(repo, config string) (*adapter.Adapter, error) {
+func (p *proc) loadAdapter(repo, config string, sn *snapshot) (*adapter.Adapter, error) {
 	if config != "" {
 		return adapter.Load(config)
 	}
-	a, err := adapter.FromBase(repo)
+	var a *adapter.Adapter
+	var err error
+	if sn != nil {
+		a, err = adapter.FromBaseIn(repo, sn.refs, sn.read)
+	} else {
+		a, err = adapter.FromBase(repo)
+	}
 	if errors.Is(err, adapter.ErrNone) {
 		return adapter.Resolve(repo, "")
 	}
@@ -1031,12 +1049,18 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 // newEngine reads the repository with the forge's lookups: the pull
 // request of each branch unless offline, whatever forge says, and the
 // review threads of an open one only online with forge github (T-023).
-func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool) (*state.Engine, error) {
+func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool, sn *snapshot) (*state.Engine, error) {
 	var lookup state.PRLookup
 	if !offline {
 		lookup = state.GitHubPR(repo, p.env)
 	}
-	e, err := state.New(repo, a, lookup)
+	var e *state.Engine
+	var err error
+	if sn != nil {
+		e, err = state.NewIn(repo, a, lookup, sn.refs, sn.cat)
+	} else {
+		e, err = state.New(repo, a, lookup)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1044,6 +1068,36 @@ func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool) (*state.
 		e.LookupThreads = state.GitHubThreads(repo, p.env)
 	}
 	return e, nil
+}
+
+// snapshot is one command's refs listing and git cat-file, read before
+// the adapter and handed to the engine (T-086, D-156). nil when the listing
+// fails: the adapter and the engine then read git as before.
+type snapshot struct {
+	refs *adapter.Refs
+	cat  *gitcat.Reader
+}
+
+func newSnapshot(repo string) *snapshot {
+	refs, err := adapter.ListRefs(repo)
+	if err != nil {
+		return nil
+	}
+	return &snapshot{refs: refs, cat: gitcat.New(repo)}
+}
+
+// read is adapter.ReadFunc over the snapshot's cat-file.
+func (s *snapshot) read(name string) ([]byte, string, bool, error) {
+	obj, ok, err := s.cat.Read(name)
+	return obj.Body, obj.Type, ok, err
+}
+
+// close ends the reader when no engine took it; an engine's Close ends it
+// too, and a second Close does nothing.
+func (s *snapshot) close() {
+	if s != nil {
+		s.cat.Close()
+	}
 }
 
 // outcomeForge is where log --outcomes and retro read merged pull requests:

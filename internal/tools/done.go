@@ -56,6 +56,21 @@ func itemWorktree(env Env) (string, error) {
 	if !isDir(wt) {
 		return "", fmt.Errorf("%s has no worktree at %s; it commits only in the item's own worktree", id, wt)
 	}
+	if env.wts != nil {
+		// The run's one worktree list: its registration and its branch.
+		w, ok := registeredIn(env.wts, env.Root, wt)
+		if !ok {
+			return "", fmt.Errorf("%s is not a worktree of %s; it commits only in the item's own worktree", wt, env.Root)
+		}
+		on, isBranch := strings.CutPrefix(w.Branch, "refs/heads/")
+		if !isBranch {
+			return "", fmt.Errorf("the worktree %s is not on a branch, and %s is on %s", wt, id, branch)
+		}
+		if on != branch {
+			return "", fmt.Errorf("the worktree %s is on %s, and %s is on %s", wt, on, id, branch)
+		}
+		return wt, nil
+	}
 	if ok, err := registered(env.Root, wt); err != nil {
 		return "", err
 	} else if !ok {

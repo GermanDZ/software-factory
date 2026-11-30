@@ -5,7 +5,6 @@
 package state
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -218,6 +217,19 @@ type Engine struct {
 	aheadCache map[string]bool
 	// staleCache memoises stale, by branch and item.
 	staleCache map[string]staleBranch
+	// upstreams are the local branches as the refs listing had them, with
+	// their upstream and its track, by short name (T-086).
+	upstreams map[string]adapter.Ref
+	// bases memoises mergeBases: each listed branch's merge-bases with the
+	// base, from one git rev-parse (T-086); basesOK is false when it failed.
+	bases     map[string][]string
+	basesDone bool
+	basesOK   bool
+	// named memoises criteria: per ref, the "<ID> AC-n" its test files
+	// name, from one git grep over every ref (T-086); namedOK as bases.
+	named     map[string]map[string]bool
+	namedDone bool
+	namedOK   bool
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -226,15 +238,28 @@ type Engine struct {
 // in-progress on its own branch is seen before it merges, and an
 // uncommitted edit in some checkout changes nothing.
 func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
-	// From here Base is a full refs/remotes/ name, so no tag or local branch
-	// called origin/<branch> can stand in for it in any later git call.
-	full, err := adapter.ResolveBase(root, a.Base)
+	refs, err := adapter.ListRefs(root)
 	if err != nil {
 		return nil, err
 	}
+	return NewIn(root, a, lookup, refs, gitcat.New(root))
+}
+
+// NewIn is New on a refs listing and a git cat-file the caller made, which
+// the engine then owns and Close ends: a command that read its adapter
+// through them (adapter.FromBaseIn) starts no second listing or cat-file
+// for the engine (T-086, D-156). Both must be taken after the command's
+// last write, as an engine is.
+func NewIn(root string, a *adapter.Adapter, lookup PRLookup, refs *adapter.Refs, cat *gitcat.Reader) (*Engine, error) {
+	// From here Base is a full refs/remotes/ name, so no tag or local branch
+	// called origin/<branch> can stand in for it in any later git call.
+	full, err := refs.RemoteRef(root, a.Base)
+	if err != nil {
+		cat.Close()
+		return nil, err
+	}
 	a.Base = full
-	cat := gitcat.New(root)
-	e, err := load(root, a, lookup, cat)
+	e, err := load(root, a, lookup, cat, refs)
 	if err != nil {
 		cat.Close()
 		return nil, err
@@ -245,27 +270,19 @@ func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
 	return e, nil
 }
 
-func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) (*Engine, error) {
+func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader, refs *adapter.Refs) (*Engine, error) {
 	its, broken, err := items.LoadCat(cat, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err
 	}
 	// Full names, so a local branch called origin/x can't pass for a remote.
 	// Tags are listed only to tell a branch name git would read as a tag.
-	out, err := git(root, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", "refs/heads", "refs/remotes/origin", "refs/tags")
-	if err != nil {
-		return nil, err
-	}
 	var brs []string
 	tips, seen := map[string]string{}, map[string]int{}
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		f := strings.SplitN(strings.TrimSpace(sc.Text()), " ", 3)
-		if len(f) != 3 {
-			continue
-		}
+	upstreams := map[string]adapter.Ref{}
+	for _, r := range refs.List {
 		var name string
-		switch ref := f[2]; {
+		switch ref := r.Name; {
 		case ref == "refs/remotes/origin/HEAD":
 			continue
 		case strings.HasPrefix(ref, "refs/tags/"):
@@ -273,15 +290,16 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) 
 			continue
 		case strings.HasPrefix(ref, "refs/heads/"):
 			name = strings.TrimPrefix(ref, "refs/heads/")
-		case strings.HasPrefix(ref, "refs/remotes/"):
+			upstreams[name] = r
+		case strings.HasPrefix(ref, "refs/remotes/origin/"):
 			name = strings.TrimPrefix(ref, "refs/remotes/")
 		default:
 			continue
 		}
 		brs = append(brs, name)
 		seen[name]++
-		if f[1] == "commit" {
-			tips[name] = f[0]
+		if r.Type == "commit" {
+			tips[name] = r.SHA
 		}
 	}
 	// A name two refs share (a local branch called origin/x, a tag called
@@ -295,7 +313,7 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader) 
 	for k, v := range its {
 		base[k] = v
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs, cat: cat, tips: tips}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs, cat: cat, tips: tips, upstreams: upstreams}
 	e.overlayBranches()
 	if err := e.loadDecisions(); err != nil {
 		return nil, err
@@ -372,14 +390,7 @@ func (e *Engine) overlayBranches() {
 		if e.sameItems(b, short, dir, baseBlobs) {
 			continue // its items are the base's: it changes nothing
 		}
-		out, err := git(e.Root, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
-		if err != nil {
-			continue // unrelated history, or a branch git can't compare
-		}
-		for _, f := range strings.Fields(string(out)) {
-			if path.Dir(f) != dir {
-				continue // under an item's directory: not an item (D-106)
-			}
+		for _, f := range e.changedItems(b, short, dir) {
 			m := itemFileRe.FindStringSubmatch(path.Base(f))
 			if m == nil || !regexp.MustCompile(`(^|/)`+regexp.QuoteMeta(m[1])+`(-|$)`).MatchString(short) {
 				continue // only the item the branch is named after
@@ -406,6 +417,139 @@ func (e *Engine) overlayBranches() {
 			e.Items[it.ID] = it
 		}
 	}
+}
+
+// changedItems are the <dir>/<ID>.md files branch b changed since it left
+// the base, as git diff --name-only base...b -- items_dir lists them, for
+// each id b's name carries (the only items the overlay reads). It compares
+// each file's blob at the merge-base git diff uses, the first, with b's,
+// through the engine's cat-file (T-086); with no merge-base listed it asks
+// git diff as before, and unrelated histories change nothing.
+func (e *Engine) changedItems(b, short, dir string) []string {
+	mbs, ok := e.mergeBase(b)
+	if !ok {
+		out, err := git(e.Root, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
+		if err != nil {
+			return nil // unrelated history, or a branch git can't compare
+		}
+		var fs []string
+		for _, f := range strings.Fields(string(out)) {
+			if path.Dir(f) == dir {
+				fs = append(fs, f) // under an item's directory: not an item (D-106)
+			}
+		}
+		return fs
+	}
+	if len(mbs) == 0 {
+		return nil // unrelated history: git diff fails, and the branch is not read
+	}
+	var fs []string
+	for _, m := range branchIDRe.FindAllStringSubmatch(short, -1) {
+		f := dir + "/" + m[1] + ".md"
+		was, err1 := e.blob(mbs[0] + ":" + f)
+		now, err2 := e.blob(b + ":" + f)
+		if err1 != nil || err2 != nil || was != now {
+			fs = append(fs, f)
+		}
+	}
+	return fs
+}
+
+// mergeBase is branch's merge-bases with the base, as one git rev-parse
+// base...<tip> for every listed branch printed them; false when the branch
+// was not listed or git failed, and the caller asks git as before.
+func (e *Engine) mergeBase(branch string) ([]string, bool) {
+	if !e.basesDone {
+		e.basesDone = true
+		e.bases, e.basesOK = e.listMergeBases()
+	}
+	if !e.basesOK {
+		return nil, false
+	}
+	mbs, ok := e.bases[branch]
+	return mbs, ok
+}
+
+// MergeBaseOf is the base's one merge-base with sha when sha is the tip of
+// a branch the engine listed, as git merge-base <sha> <base> prints it;
+// false when no listed branch is at sha, or it has none or several, and
+// the caller asks git (T-086).
+func (e *Engine) MergeBaseOf(sha string) (string, bool) {
+	for _, b := range e.branches {
+		if e.tips[b] != sha {
+			continue
+		}
+		if mbs, ok := e.mergeBase(b); ok && len(mbs) == 1 {
+			return mbs[0], true
+		}
+	}
+	return "", false
+}
+
+// listMergeBases runs one git rev-parse with base...<tip> for each branch
+// for-each-ref listed. git prints each argument's right side, its left
+// side, then one ^<sha> line per merge-base (none for unrelated
+// histories); tips are shas, so the positive lines are checked against
+// what was asked.
+func (e *Engine) listMergeBases() (map[string][]string, bool) {
+	baseTip, ok := e.commit(e.Adapter.Base)
+	if !ok {
+		return nil, false
+	}
+	// One argument per tip: branches at one commit share their answer, and
+	// a branch at the base's tip has the base as its merge-base.
+	out := map[string][]string{}
+	var asked []string
+	for _, b := range e.branches {
+		t, ok := e.tips[b]
+		switch {
+		case !ok:
+		case t == baseTip:
+			out[b] = []string{baseTip}
+		case !slices.Contains(asked, t):
+			asked = append(asked, t)
+		}
+	}
+	if len(asked) == 0 {
+		return out, true
+	}
+	args := []string{"rev-parse"}
+	for _, t := range asked {
+		args = append(args, baseTip+"..."+t)
+	}
+	raw, err := git(e.Root, args...)
+	if err != nil {
+		return nil, false
+	}
+	var lines []string
+	for _, l := range strings.Fields(string(raw)) {
+		if l != "--end-of-options" {
+			lines = append(lines, l)
+		}
+	}
+	byTip := map[string][]string{}
+	i := 0
+	for _, t := range asked {
+		if i+1 >= len(lines) || lines[i] != t || lines[i+1] != baseTip {
+			return nil, false
+		}
+		i += 2
+		mbs := []string{}
+		for i < len(lines) && strings.HasPrefix(lines[i], "^") {
+			mbs = append(mbs, lines[i][1:])
+			i++
+		}
+		byTip[t] = mbs
+	}
+	if i != len(lines) {
+		return nil, false
+	}
+	for _, b := range e.branches {
+		if t, ok := e.tips[b]; ok && t != baseTip {
+			out[b] = byTip[t]
+		}
+	}
+	return out, true
 }
 
 // sameItems: for every id branch b's name carries, b's <dir>/<ID>.md is
@@ -520,7 +664,10 @@ func (e *Engine) merged(branch string) bool {
 	tip, ok := e.tip(branch)
 	base, okBase := e.commit(e.Adapter.Base)
 	if ok && okBase && tip != base {
-		if set, listed := e.mergedBranches(); listed && e.tips[branch] == tip {
+		if mbs, listed := e.mergeBase(branch); listed && e.tips[branch] == tip {
+			// The base holds tip exactly when tip is their one merge-base.
+			m = len(mbs) == 1 && mbs[0] == tip
+		} else if set, listed := e.mergedBranches(); listed && e.tips[branch] == tip {
 			m = set[branch]
 		} else {
 			_, err := git(e.Root, "merge-base", "--is-ancestor", tip, base)
@@ -660,7 +807,9 @@ func (e *Engine) ahead(local, remote string) bool {
 		return a
 	}
 	a := false
-	if out, err := git(e.Root, "rev-list", "--left-right", "--count", remote+"..."+local); err == nil {
+	if n, ok := e.aheadByTrack(local, remote); ok {
+		a = n
+	} else if out, err := git(e.Root, "rev-list", "--left-right", "--count", remote+"..."+local); err == nil {
 		// The commits only remote has, then the ones only local has.
 		if f := strings.Fields(string(out)); len(f) == 2 && f[0] == "0" && f[1] != "0" {
 			a = true
@@ -671,6 +820,32 @@ func (e *Engine) ahead(local, remote string) bool {
 	}
 	e.aheadCache[key] = a
 	return a
+}
+
+// aheadByTrack answers ahead from the refs listing's upstream track when
+// local's upstream is remote and git counted it (T-086): "ahead N" alone is
+// ahead; in sync or behind is not. false when the listing cannot say (no
+// such upstream, gone, a name two refs share), and ahead asks git.
+func (e *Engine) aheadByTrack(local, remote string) (bool, bool) {
+	r, ok := e.upstreams[local]
+	if !ok || r.Upstream != "refs/remotes/"+remote {
+		return false, false
+	}
+	if _, ok := e.tips[local]; !ok {
+		return false, false
+	}
+	if _, ok := e.tips[remote]; !ok {
+		return false, false
+	}
+	switch t := r.Track; {
+	case t == "":
+		return false, true
+	case strings.HasPrefix(t, "ahead ") && !strings.Contains(t, ","):
+		return true, true
+	case strings.HasPrefix(t, "behind ") || strings.HasPrefix(t, "ahead "):
+		return false, true
+	}
+	return false, false
 }
 
 // Ref is the git ref the item's state is read from: its branch, or the
@@ -712,6 +887,21 @@ func (e *Engine) FileSize(ref, path string) (int64, bool) {
 		return 0, false
 	}
 	return obj.Size, true
+}
+
+// Known is nil when id is an item, a broken item or a decision the engine
+// holds, and Of's error otherwise, with none of Of's reads (T-086).
+func (e *Engine) Known(id string) error {
+	if _, ok := e.Decisions[id]; ok {
+		return nil
+	}
+	if _, ok := e.Broken[id]; ok {
+		return nil
+	}
+	if _, ok := e.Items[id]; ok {
+		return nil
+	}
+	return fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
 }
 
 // Of derives one item's state.
@@ -1830,6 +2020,15 @@ func CriterionPattern(id, ac string) string {
 // Like the repositories' own conformance tests, the id and criterion must
 // appear together; a word boundary keeps AC-1 from matching AC-10.
 func (e *Engine) missing(ref, id string, criteria []string) []string {
+	if names, ok := e.criteriaNamed(ref, id, criteria); ok {
+		var out []string
+		for _, ac := range criteria {
+			if !names[id+" "+ac] {
+				out = append(out, ac)
+			}
+		}
+		return out
+	}
 	var out []string
 	for _, ac := range criteria {
 		args := []string{"grep", "-q", "-E", CriterionPattern(id, ac), ref, "--"}
@@ -1839,6 +2038,132 @@ func (e *Engine) missing(ref, id string, criteria []string) []string {
 		}
 	}
 	return out
+}
+
+var (
+	plainIDRe = regexp.MustCompile(`^[A-Z]+-\d+$`)
+	plainACRe = regexp.MustCompile(`^AC-\d+$`)
+)
+
+// criteriaNamed is every "<ID> AC-n" the test files on ref name, as
+// CriterionPattern matches them, from one git grep the engine runs over
+// the base and every branch the first time it is asked (T-086, D-156).
+// false when it cannot say as the per-criterion grep would: an id or
+// criterion of another shape, a ref the grep did not cover, or a grep
+// that failed; missing then greps as before.
+func (e *Engine) criteriaNamed(ref, id string, criteria []string) (map[string]bool, bool) {
+	if !plainIDRe.MatchString(id) {
+		return nil, false
+	}
+	for _, ac := range criteria {
+		if !plainACRe.MatchString(ac) {
+			return nil, false
+		}
+	}
+	if !e.namedDone {
+		e.namedDone = true
+		e.named, e.namedOK = e.grepCriteria()
+	}
+	if !e.namedOK {
+		return nil, false
+	}
+	names, ok := e.named[ref]
+	return names, ok
+}
+
+// grepCriteria runs one git grep for " AC-" over the base and every
+// listed branch not at the base's tip and not merged, in the adapter's
+// test_globs, and reads each "<ID> AC-n" off the lines it prints: an id is
+// any item id the line holds right before " AC-n" (so "XT-4 AC-1" names
+// T-4, as the pattern's grep finds it), and AC-n takes every digit, so
+// AC-1 is not AC-10.
+func (e *Engine) grepCriteria() (map[string]map[string]bool, bool) {
+	ids := map[string]bool{}
+	for id := range e.Items {
+		ids[id] = true
+	}
+	for id := range e.BaseItems {
+		ids[id] = true
+	}
+	refs := []string{e.Adapter.Base}
+	baseTip, _ := e.commit(e.Adapter.Base)
+	for _, b := range e.branches {
+		if t, ok := e.tips[b]; !ok || t == baseTip || e.merged(b) {
+			continue
+		}
+		refs = append(refs, b)
+	}
+	args := append([]string{"grep", "--no-color", "--no-line-number", "--no-column", "-z", "-a", "-F", "-e", " AC-"}, refs...)
+	args = append(append(args, "--"), e.Adapter.TestGlobs...)
+	cmd := exec.Command("git", args...)
+	cmd.Dir = e.Root
+	raw, err := cmd.Output()
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		return nil, false // 1 is no line at all; more is an error
+	}
+	named := map[string]map[string]bool{}
+	for _, r := range refs {
+		named[r] = map[string]bool{}
+	}
+	// Each line is <ref>:<path>\0<text>\n; a ref name holds no colon, and
+	// a text no newline. A piece with no NUL comes from a path holding a
+	// newline, which could pass its text off as another ref's: then the
+	// batched answer is refused, and missing greps per criterion.
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" {
+			continue
+		}
+		where, text, ok := strings.Cut(line, "\x00")
+		if !ok {
+			return nil, false
+		}
+		r, _, _ := strings.Cut(where, ":")
+		set, ok := named[r]
+		if !ok {
+			continue
+		}
+		for name := range criteriaIn(text, ids) {
+			set[name] = true
+		}
+	}
+	return named, true
+}
+
+// criteriaIn is every "<ID> AC-n" text holds for an id in ids: each
+// " AC-<digits>" with the longest digit run, and each id that ends right
+// before it.
+func criteriaIn(text string, ids map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for i := 0; ; {
+		j := strings.Index(text[i:], " AC-")
+		if j < 0 {
+			return out
+		}
+		at := i + j
+		k := at + 4
+		for k < len(text) && text[k] >= '0' && text[k] <= '9' {
+			k++
+		}
+		i = at + 1
+		if k == at+4 {
+			continue
+		}
+		ac := text[at+1 : k]
+		// The ids ending at at: [A-Z]+-digits, read back from at.
+		d := at
+		for d > 0 && text[d-1] >= '0' && text[d-1] <= '9' {
+			d--
+		}
+		if d == at || d == 0 || text[d-1] != '-' {
+			continue
+		}
+		for l := d - 1; l > 0 && text[l-1] >= 'A' && text[l-1] <= 'Z'; l-- {
+			if id := text[l-1 : at]; ids[id] {
+				out[id+" "+ac] = true
+			}
+		}
+	}
 }
 
 var questionsRe = regexp.MustCompile(`(?ims)^##+\s*owner questions\s*$(.*?)(^##\s|\z)`)

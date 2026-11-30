@@ -33,7 +33,7 @@ type newFile struct{}
 func (newFile) Name() string   { return "new" }
 func (newFile) Source() Source { return BuiltIn }
 func (newFile) Args() Args {
-	return Args{Check: checkNew, Usage: "item|plan|decision <ID> [<title>]"}
+	return Args{Check: checkNew, Usage: "item|plan|decision <ID> [<title>]", State: true}
 }
 
 // decisionRe is what a decision id looks like.

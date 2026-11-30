@@ -28,8 +28,9 @@ type Env struct {
 	// with it (childEnv), so two commands run in one process each keep
 	// their own (T-064). Nil is the process's.
 	Environ []string
-	// State is the item's state when the tool starts; zero when the
-	// arguments name no item the engine knows.
+	// State is the item's state when the tool starts, for a tool whose Args
+	// say it reads it (State); zero otherwise, and when the arguments name
+	// no item the engine knows (T-086, D-157).
 	State state.State
 	Vars  Vars
 	// Args are the tool's arguments as given, after its Args check.
@@ -44,6 +45,9 @@ type Env struct {
 	// the checkout factory runs in (the toplevel of --repo). Dir is where the
 	// tool runs: the item's worktree when it exists, else Root.
 	Root, Here, Dir string
+	// wts is the git worktree list Run read once for this run (T-086); nil
+	// when Run did not fill the Env, and the tool asks git.
+	wts []worktreeEntry
 }
 
 // Args is what a tool takes after its name: one work item the engine
@@ -59,6 +63,10 @@ type Args struct {
 	Known bool
 	// Usage is what follows "factory <name> " in the usage line.
 	Usage string
+	// State says the tool reads Env.State: only then does Run derive the
+	// item's state (Engine.Of), which costs git processes no other tool
+	// needs; the rest get the id checked as known alone (T-086, D-157).
+	State bool
 }
 
 // ItemArgs is the default: exactly one argument, a known item.
@@ -220,11 +228,10 @@ func run(r *Registry, env Env, name string, args []string) error {
 		}
 		// A Check may name an item yet to be filed: no state, no branch.
 		if id != "" {
-			s, err := env.Engine.Of(id)
-			switch {
-			case err == nil:
-				env.State, known = s, true
-			case spec.Known:
+			var err error
+			if env.State, err = itemState(env.Engine, id, spec.State); err == nil {
+				known = true
+			} else if spec.Known {
 				return err
 			}
 		}
@@ -235,11 +242,11 @@ func run(r *Registry, env Env, name string, args []string) error {
 		if !IDRe.MatchString(id) {
 			return fmt.Errorf("%q is not a work item id (want e.g. T-12)", id)
 		}
-		s, err := env.Engine.Of(id)
-		if err != nil {
+		var err error
+		if env.State, err = itemState(env.Engine, id, spec.State); err != nil {
 			return err
 		}
-		env.State, known = s, true
+		known = true
 	}
 	a := env.Engine.Adapter
 	env.Args = args
@@ -251,12 +258,20 @@ func run(r *Registry, env Env, name string, args []string) error {
 			env.ClaimBranch, _ = ClaimBranch(it)
 		}
 	}
+	// One git worktree list gives the main worktree, the checkout factory
+	// runs in and, for itemWorktree, the item's worktree and its branch.
 	var err error
-	if env.Here, err = toplevel(env.Engine.Root); err != nil {
+	if env.wts, err = listWorktrees(env.Engine.Root); err != nil {
 		return err
 	}
-	if env.Root, err = mainWorktree(env.Engine.Root); err != nil {
-		return err
+	if len(env.wts) == 0 || env.wts[0].Path == "" {
+		return fmt.Errorf("git worktree list in %s names no worktree", env.Engine.Root)
+	}
+	env.Root = env.wts[0].Path
+	if env.Here = hereIn(env.wts, env.Engine.Root); env.Here == "" {
+		if env.Here, err = toplevel(env.Engine.Root); err != nil {
+			return err
+		}
 	}
 	env.Dir = env.Root
 	if id != "" {
@@ -265,6 +280,16 @@ func run(r *Registry, env Env, name string, args []string) error {
 		}
 	}
 	return t.Run(env)
+}
+
+// itemState is the item's state when the tool reads it (Engine.Of), else a
+// zero state once the engine knows the id, with Of's error when it does
+// not (Engine.Known).
+func itemState(e *state.Engine, id string, reads bool) (state.State, error) {
+	if reads {
+		return e.Of(id)
+	}
+	return state.State{}, e.Known(id)
 }
 
 func isDir(p string) bool {

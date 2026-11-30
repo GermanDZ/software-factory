@@ -164,16 +164,16 @@ func (gate) Run(env Env) error {
 		}
 		return err
 	}
-	out, err := git(wt, "rev-parse", "HEAD")
+	// HEAD's commit and its tree from one rev-parse, read after the merge.
+	out, err := git(wt, "rev-parse", "HEAD", "HEAD^{tree}")
 	if err != nil {
 		return err
 	}
-	sha := strings.TrimSpace(string(out))
-	out, err = git(wt, "rev-parse", sha+"^{tree}")
-	if err != nil {
-		return err
+	f := strings.Fields(string(out))
+	if len(f) != 2 {
+		return fmt.Errorf("git rev-parse HEAD HEAD^{tree} in %s printed %q", wt, out)
 	}
-	tree := strings.TrimSpace(string(out))
+	sha, tree := f[0], f[1]
 
 	rec := GateRecord{Tool: "gate", Command: command, SHA: sha, Tree: tree, Host: hostName(), Log: gateLog, SmokeResult: "none"}
 	output, result, exit, err := runShell(env, wt, command)

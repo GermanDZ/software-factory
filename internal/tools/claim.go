@@ -222,6 +222,29 @@ func registered(root, wt string) (bool, error) {
 	return false, nil
 }
 
+// registeredIn is registered read from a worktree list already taken: the
+// linked worktree of list at wt, not a symlink, and not the main one.
+func registeredIn(list []worktreeEntry, root, wt string) (worktreeEntry, bool) {
+	if fi, err := os.Lstat(wt); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return worktreeEntry{}, false
+	}
+	var paths []worktreeEntry // as worktrees lists them: bare ones left out
+	for _, w := range list {
+		if !w.Bare {
+			paths = append(paths, w)
+		}
+	}
+	if len(paths) == 0 || samePath(paths[0].Path, wt) || samePath(root, wt) {
+		return worktreeEntry{}, false
+	}
+	for _, w := range paths[1:] {
+		if samePath(w.Path, wt) {
+			return w, true
+		}
+	}
+	return worktreeEntry{}, false
+}
+
 // samePath reports whether a and b are the same directory, symlinks
 // resolved (macOS's /var is /private/var).
 func samePath(a, b string) bool {
