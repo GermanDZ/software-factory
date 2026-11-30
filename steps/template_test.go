@@ -58,7 +58,8 @@ func TestTheShipStepCarriesEverySection(t *testing.T) {
 	t.Parallel()
 	t.Run("BUG-025 AC-2: the ship skill and its briefs tell the session to carry every section of the template into ship-notes.md, one applying only to a choice the branch did not make written as not applying, with the reason and without its unticked boxes", func(t *testing.T) {
 		wants := []string{
-			"Carry every `## ` section of the template into `<items>/<id>/ship-notes.md`",
+			"Carry every `## ` section of the template but those pr writes itself into `<items>/<id>/ship-notes.md`",
+			"a section the notes leave out, when they hold some of its headings, reaches the body unfilled",
 			"including a section that applies only to a choice the branch did not make (a high-risk-only section on a low-risk change)",
 			"written as not applying, with the reason and without the template's unticked boxes",
 		}
