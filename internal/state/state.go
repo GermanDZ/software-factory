@@ -940,10 +940,10 @@ type Verdict struct {
 	// Box and Reason are the merge judge's (T-087, D-155 §2): the risk box
 	// the rubric gives, a checkbox label of the pull request template, and
 	// the verdict's one-line reason. Empty in every other judge's verdict.
-	Box      string `yaml:"box" json:"box,omitempty"`
-	Reason   string `yaml:"reason" json:"reason,omitempty"`
-	Body     string `yaml:"-" json:"-"` // the findings
-	Note     string `yaml:"-" json:"-"` // why a file that exists was not read
+	Box    string `yaml:"box" json:"box,omitempty"`
+	Reason string `yaml:"reason" json:"reason,omitempty"`
+	Body   string `yaml:"-" json:"-"` // the findings
+	Note   string `yaml:"-" json:"-"` // why a file that exists was not read
 }
 
 // judged records v as a verdict found current: State.Verdicts reports it,
