@@ -670,6 +670,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	fetchNoted := false          // a fetch that failed is noted once per run
 	inboxNoted := false          // issues that could not be read are noted once per run
 	skipIssues := map[int]bool{} // issues whose filing was stuck this run
+	sweepSeen := map[string]bool{} // the sweep's lines printed, and its failure noted, once per run
 	for steps < max {
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -686,6 +687,10 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			if err := r.checkModels(e.Adapter); err != nil {
 				return out, err
 			}
+		}
+		// The adapter's sweep, every pass, the last one included (T-088).
+		if e, err = r.sweep(e, sweepSeen); err != nil {
+			return out, err
 		}
 		if again == "" && e.Adapter.InboxOff() == "" {
 			// The inbox before each pick: at most one issue filed per

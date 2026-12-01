@@ -74,6 +74,9 @@ commands:
   # and a seeded bare origin and clone, no source; see process.md, Seeds.
   stage: make stage
   product_data: make product-data
+  # factory run sweeps merged items' worktrees and branches at the start of
+  # each round (T-088, D-159).
+  sweep: bin/factory sweep
 # factory run waits for room in these over the run log instead of stopping
 # (T-032, D-054 §5). The account-usage limits (block_usd, weekly_usd) are
 # not set here: they are each machine's to turn on (FACTORY_BLOCK_USD).
