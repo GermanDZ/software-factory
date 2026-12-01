@@ -288,3 +288,7 @@ func dirtyTracked(dir string) error {
 	}
 	return nil
 }
+
+// MainWorktree is the repository's main worktree, whichever of its
+// worktrees dir is in (the runner's sweep runs there, T-088).
+func MainWorktree(dir string) (string, error) { return mainWorktree(dir) }

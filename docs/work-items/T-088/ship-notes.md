@@ -9,3 +9,4 @@ After the merge, rebuild `bin/factory` in the main checkout (build to a temporar
 ## Not checked
 
 - Nit: the race between the sweep's ancestor check and its origin push is not reached from outside; `TestSweepDeleteArgs` checks the push carries `--force-with-lease` on the sha the check read, so a commit pushed in between is never deleted.
+- Nit: a done item's worktree is clean for the sweep when `git status --porcelain --untracked-files=all` is empty, so gitignored files there (a `.env` that `commands.worktree` copied, a build output) are removed with it; `git worktree remove` without `--force` removes them too. Left so: those files are copies or outputs, and keeping every worktree that holds one would keep nearly all of them.

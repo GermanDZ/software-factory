@@ -667,10 +667,10 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	backoff := time.Duration(0)
 	usageNoted := false // a usage command that failed is noted once per run
 	var blockEnd time.Time
-	fetchNoted := false          // a fetch that failed is noted once per run
-	inboxNoted := false          // issues that could not be read are noted once per run
-	skipIssues := map[int]bool{} // issues whose filing was stuck this run
-	sweepSeen := map[string]bool{} // the sweep's lines printed, and its failure noted, once per run
+	fetchNoted := false                           // a fetch that failed is noted once per run
+	inboxNoted := false                           // issues that could not be read are noted once per run
+	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
+	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
 	for steps < max {
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -689,7 +689,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 		}
 		// The adapter's sweep, every pass, the last one included (T-088).
-		if e, err = r.sweep(e, sweepSeen); err != nil {
+		if e, err = r.sweep(e, sweep); err != nil {
 			return out, err
 		}
 		if again == "" && e.Adapter.InboxOff() == "" {

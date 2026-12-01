@@ -188,7 +188,7 @@ func sweepCheck(env Env, wt worktreeEntry, hasWT bool, refs []sweepRef, base str
 		if samePath(wt.Path, env.Here) {
 			return "factory runs in it"
 		}
-		st, err := git(wt.Path, "status", "--porcelain")
+		st, err := git(wt.Path, "status", "--porcelain", "--untracked-files=all")
 		if err != nil {
 			return "status not read: " + firstLine(err.Error())
 		}

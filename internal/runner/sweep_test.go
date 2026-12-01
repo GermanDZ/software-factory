@@ -87,6 +87,25 @@ func TestRunSweeps(t *testing.T) {
 		}
 	})
 
+	t.Run("T-088 AC-3: started from a linked worktree, the run sweeps from the main worktree", func(t *testing.T) {
+		t.Parallel()
+		p, log := sweepPaced(t, `pwd -P >> "$SWEEP_LOG"`)
+		park(t, p.dir)
+		linked := filepath.Join(p.root, "linked")
+		sh(t, p.dir, "git", "worktree", "add", "-q", "--detach", linked, "origin/main")
+		p.r.Root = linked
+		if _, err := p.r.Run(context.Background(), 2, 0); err != nil {
+			t.Fatal(err)
+		}
+		want, err := filepath.EvalSymlinks(p.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := sweepLines(t, log); len(lines) != 1 || lines[0] != want {
+			t.Errorf("the sweep ran in %q, want %s once", lines, want)
+		}
+	})
+
 	t.Run("T-088 AC-3: two steps then nothing to do sweep three times, the last round included", func(t *testing.T) {
 		t.Parallel()
 		p, log := sweepPaced(t, `echo x >> "$SWEEP_LOG"`)
