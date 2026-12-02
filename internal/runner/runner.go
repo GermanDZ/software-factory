@@ -677,7 +677,8 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// The limit ends the run as before (D-059); one more pick, with
 			// the same skips and nothing run, says whether it cut work
 			// short, so every end of a run prints a line (BUG-026).
-			return out, r.endAtMax(max, skip)
+			r.endAtMax(ctx, max, skip, &fetchNoted)
+			return out, nil
 		}
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
@@ -825,27 +826,44 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 }
 
 // endAtMax prints the line of a run that reached max steps: the item the
-// next pick takes and its next step, or that none needs a session. It
-// reads items only, never the inbox or the forge (BUG-026).
-func (r *Runner) endAtMax(max int, skip map[string]bool) error {
+// next pick takes, with the run's skips, and its next step, or that none
+// needs a session (BUG-026). It fetches first, as each pass does, runs no
+// sweep and no inbox, and starts nothing; its pick asks the forge as any
+// pick does. The limit is a normal end: a read that fails is printed, not
+// returned, and after a signal it prints nothing, as before.
+func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fetchNoted *bool) {
+	if ctx.Err() != nil {
+		return
+	}
+	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil && !*fetchNoted {
+		r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
+		*fetchNoted = true
+	}
+	id, next, err := r.nextPick(skip)
+	switch {
+	case err != nil:
+		r.logf("--max %d steps run; the next item not read (%s): run again to go on", max, firstLine(err.Error()))
+	case id == "":
+		r.logf("no item needs a session")
+	default:
+		r.logf("--max %d steps run; %s next %s: run again to go on", max, id, next)
+	}
+}
+
+// nextPick is the item pick takes with skip, and its next step.
+func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
 	e, err := r.Engine()
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	id, err := pick(e, skip)
+	if id, err = pick(e, skip); err != nil || id == "" {
+		return "", "", err
+	}
+	s, err := e.Of(id)
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	if id == "" {
-		r.logf("no item needs a session")
-		return nil
-	}
-	next := "its next step"
-	if s, err := e.Of(id); err == nil && s.Next != "" {
-		next = s.Next
-	}
-	r.logf("--max %d steps run; %s next %s: run again to go on", max, id, next)
-	return nil
+	return id, s.Next, nil
 }
 
 // readLog reads this clone's run log; none is an empty log.

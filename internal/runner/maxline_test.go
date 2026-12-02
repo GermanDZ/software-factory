@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,40 @@ func TestRunNamesTheMaxThatEndedIt(t *testing.T) {
 			if strings.Contains(o, "--max") {
 				t.Errorf("max %d: names a --max limit:\n%s", max, o)
 			}
+		}
+	})
+
+	t.Run("BUG-026 AC-1: a run at --max whose last read fails still returns its steps and no error, and says the next item was not read", func(t *testing.T) {
+		t.Parallel()
+		// The control counts the engine's reads of a run of two steps;
+		// the same run then fails its last read, the one after the limit.
+		count := func(p *paced) *int {
+			n := new(int)
+			engine := p.r.Engine
+			p.r.Engine = func() (*state.Engine, error) { *n++; return engine() }
+			return n
+		}
+		control := newPaced(t, adapter.Budget{})
+		reads := count(control)
+		if _, err := control.r.Run(context.Background(), 2, 0); err != nil {
+			t.Fatal(err)
+		}
+		p := newPaced(t, adapter.Budget{})
+		engine := p.r.Engine
+		n := 0
+		p.r.Engine = func() (*state.Engine, error) {
+			if n++; n == *reads {
+				return nil, errors.New("engine unreadable")
+			}
+			return engine()
+		}
+		res, err := p.r.Run(context.Background(), 2, 0)
+		if err != nil || len(res) != 2 {
+			t.Fatalf("%d steps, error %v; want 2 and none:\n%s", len(res), err, p.out)
+		}
+		lines := strings.Split(strings.TrimRight(p.out.String(), "\n"), "\n")
+		if last := lines[len(lines)-1]; !strings.Contains(last, "--max 2") || !strings.Contains(last, "engine unreadable") {
+			t.Errorf("last line %q names neither --max 2 nor the error:\n%s", last, p.out)
 		}
 	})
 }
