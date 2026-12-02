@@ -652,6 +652,7 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 // Run steps items until none needs a session, max steps have run, or the
 // budget is spent: in-flight items first, in the adapter's order, then the
 // next ready one. An item that sticks is skipped for the rest of the run.
+// Each of those ends prints one line; at max, the item it left (BUG-026).
 // Before each session it paces itself (T-032): it waits for room in the
 // adapter's hourly and daily budgets over the run log, and for the
 // account's usage limits when the adapter or the environment sets them; a
@@ -671,7 +672,14 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	inboxNoted := false                           // issues that could not be read are noted once per run
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
-	for steps < max {
+	for {
+		if steps >= max {
+			// The limit ends the run as before (D-059); one more pick, with
+			// the same skips and nothing run, says whether it cut work
+			// short, so every end of a run prints a line (BUG-026).
+			r.endAtMax(ctx, max, skip, &fetchNoted)
+			return out, nil
+		}
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
 		}
@@ -815,6 +823,47 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 	}
 	return out, nil
+}
+
+// endAtMax prints the line of a run that reached max steps: the item the
+// next pick takes, with the run's skips, and its next step, or that none
+// needs a session (BUG-026). It fetches first, as each pass does, runs no
+// sweep and no inbox, and starts nothing; its pick asks the forge as any
+// pick does. The limit is a normal end: a read that fails is printed, not
+// returned, and after a signal it prints nothing, as before.
+func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fetchNoted *bool) {
+	if ctx.Err() != nil {
+		return
+	}
+	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil && !*fetchNoted {
+		r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
+		*fetchNoted = true
+	}
+	id, next, err := r.nextPick(skip)
+	switch {
+	case err != nil:
+		r.logf("--max %d steps run; the next item not read (%s): run again to go on", max, firstLine(err.Error()))
+	case id == "":
+		r.logf("no item needs a session")
+	default:
+		r.logf("--max %d steps run; %s next %s: run again to go on", max, id, next)
+	}
+}
+
+// nextPick is the item pick takes with skip, and its next step.
+func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
+	e, err := r.Engine()
+	if err != nil {
+		return "", "", err
+	}
+	if id, err = pick(e, skip); err != nil || id == "" {
+		return "", "", err
+	}
+	s, err := e.Of(id)
+	if err != nil {
+		return "", "", err
+	}
+	return id, s.Next, nil
 }
 
 // readLog reads this clone's run log; none is an empty log.
