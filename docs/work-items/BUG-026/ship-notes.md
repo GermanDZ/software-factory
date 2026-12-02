@@ -1,3 +1,13 @@
+## Summary
+
+`factory run` now prints one line when it ends at `--max`, naming the limit, the next item and its next step (or `no item needs a session`). Verified head: the tests judge passed 523a163; no commits outside `docs/work-items` since its verdict, so `/code-review` was not run and the acceptance reviewer was not started. The base merge was already up to date (the fetch failed offline, so origin/main is the local ref).
+
+## Test plan
+
+`make check` green at this head (lint, every test, build).
+
+Gotchas: the line at `--max` uses the run's skip set, so stuck items are not named (see Not checked).
+
 ## Not checked
 
 - Important: the line at `--max` picks with the run's skip set, as the item's Scope says, so an item that stuck in this run is not named and a run whose only work left is stuck items prints `no item needs a session`, though a new run (empty skips) would retry them. AC-2 requires that output for two stuck items; changing it is a revision of the item, not this build.
