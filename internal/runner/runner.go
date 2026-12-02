@@ -652,6 +652,7 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 // Run steps items until none needs a session, max steps have run, or the
 // budget is spent: in-flight items first, in the adapter's order, then the
 // next ready one. An item that sticks is skipped for the rest of the run.
+// Each of those ends prints one line; at max, the item it left (BUG-026).
 // Before each session it paces itself (T-032): it waits for room in the
 // adapter's hourly and daily budgets over the run log, and for the
 // account's usage limits when the adapter or the environment sets them; a
@@ -671,7 +672,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	inboxNoted := false                           // issues that could not be read are noted once per run
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
-	for steps < max {
+	for {
+		if steps >= max {
+			// The limit ends the run as before (D-059); one more pick, with
+			// the same skips and nothing run, says whether it cut work
+			// short, so every end of a run prints a line (BUG-026).
+			return out, r.endAtMax(max, skip)
+		}
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
 			return out, fmt.Errorf("interrupted: %w", ctx.Err())
 		}
@@ -815,6 +822,30 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 	}
 	return out, nil
+}
+
+// endAtMax prints the line of a run that reached max steps: the item the
+// next pick takes and its next step, or that none needs a session. It
+// reads items only, never the inbox or the forge (BUG-026).
+func (r *Runner) endAtMax(max int, skip map[string]bool) error {
+	e, err := r.Engine()
+	if err != nil {
+		return err
+	}
+	id, err := pick(e, skip)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		r.logf("no item needs a session")
+		return nil
+	}
+	next := "its next step"
+	if s, err := e.Of(id); err == nil && s.Next != "" {
+		next = s.Next
+	}
+	r.logf("--max %d steps run; %s next %s: run again to go on", max, id, next)
+	return nil
 }
 
 // readLog reads this clone's run log; none is an empty log.
