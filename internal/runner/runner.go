@@ -725,7 +725,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 			for _, h := range p.held {
 				if !waitNoted[h] { // once per run, however many passes hold it
-					r.logf("%s waits: %d rows wait on a person, limit %d", h, p.queue, p.limit)
+					r.logf("%s", p.waits(h))
 					waitNoted[h] = true
 				}
 			}
@@ -915,19 +915,38 @@ func kindOf(e *state.Engine, id string) string {
 
 // picked is what pick took: the id, none when nothing needs a session; the
 // ready items it passed over because the person's queue is at the
-// adapter's person_queue (T-090, D-164), in order; and that queue's length
-// and limit, read when the limit is set.
+// adapter's person_queue (T-090, D-164), in order; and, read when the
+// limit is set, the rows waiting on a person, the open [tried] criteria of
+// the items in flight (each a try row once its item merges), and the limit.
 type picked struct {
-	id           string
-	held         []string
-	queue, limit int
+	id                     string
+	held                   []string
+	queue, inFlight, limit int
+}
+
+// waits is the line a held item prints once per run.
+func (p picked) waits(id string) string {
+	rows := "rows wait"
+	if p.queue == 1 {
+		rows = "row waits"
+	}
+	line := fmt.Sprintf("%s waits: %d %s on a person", id, p.queue, rows)
+	switch {
+	case p.inFlight == 1:
+		line += " and 1 tried criterion is in flight"
+	case p.inFlight > 1:
+		line += fmt.Sprintf(" and %d tried criteria are in flight", p.inFlight)
+	}
+	return fmt.Sprintf("%s, limit %d", line, p.limit)
 }
 
 // pick: the first in-flight item whose next step is a session's, then the
 // first proposed decision or ready item, in All's order: proposed and judged decisions first
 // (D-055 §4). With person_queue set and at least that many rows waiting on
-// a person, a ready item with an AC-n [tried] criterion is passed over,
-// since it would add a try row, and the pick goes on (T-090, D-164).
+// a person, counting the [tried] criteria of the items in flight, which
+// add their rows once merged, a ready item with an AC-n [tried] criterion
+// is passed over, since it would add a try row, and the pick goes on
+// (T-090, D-164).
 // Pacing, not a gate: the engine still reads the item ready.
 func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	all, err := e.All(false)
@@ -943,15 +962,18 @@ func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	full := false
 	if p.limit = e.Adapter.PersonQueue; p.limit > 0 {
 		for _, s := range all { // the whole list: personLast moved them to its end
-			if state.WaitsOnPerson(s) {
+			switch it, ok := e.Items[s.ID]; {
+			case state.WaitsOnPerson(s):
 				p.queue++
+			case s.Branch != "" && ok:
+				p.inFlight += len(it.Tried())
 			}
 		}
-		full = p.queue >= p.limit
+		full = p.queue+p.inFlight >= p.limit
 	}
 	for _, s := range all {
 		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "" || s.State == state.Judged && e.MergesSelf()) && !skip[s.ID] {
-			if it, ok := e.BaseItems[s.ID]; full && s.State == state.Ready && ok && len(it.Tried()) > 0 {
+			if it, ok := e.Items[s.ID]; full && s.State == state.Ready && ok && len(it.Tried()) > 0 {
 				p.held = append(p.held, s.ID)
 				continue
 			}

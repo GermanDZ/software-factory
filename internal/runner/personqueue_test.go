@@ -37,6 +37,12 @@ func queueItem(id, status string, tried bool) string {
 // adapter's person_queue is limit. It returns the runner, its output and
 // the fake's log of prompts.
 func queueRun(t *testing.T, limit int, t2Tried bool) (*Runner, *strings.Builder, string) {
+	return queueRunIn(t, limit, t2Tried, false)
+}
+
+// queueRunIn is queueRun; with inFlight, the base holds T-4 too, a feature
+// with an AC-2 [tried] criterion that a pushed branch claims.
+func queueRunIn(t *testing.T, limit int, t2Tried, inFlight bool) (*Runner, *strings.Builder, string) {
 	t.Helper()
 	root := t.TempDir()
 	_, dir := gitfixture.Copy(t, root, "main", "o.git", "repo")
@@ -65,6 +71,18 @@ func queueRun(t *testing.T, limit int, t2Tried bool) (*Runner, *strings.Builder,
 	sh(t, dir, "git", "add", "-A")
 	sh(t, dir, "git", "commit", "-qm", "D-001 person")
 	sh(t, dir, "git", "push", "-q", "origin", "main")
+	if inFlight {
+		write("docs/work-items/T-4.md", queueItem("T-4", "pending", true))
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "T-4")
+		sh(t, dir, "git", "push", "-q", "origin", "main")
+		sh(t, dir, "git", "switch", "-q", "-c", "feat/T-4-t-4-title")
+		write("docs/work-items/T-4.md", queueItem("T-4", "in-progress", true))
+		sh(t, dir, "git", "add", "-A")
+		sh(t, dir, "git", "commit", "-qm", "docs(T-4): claim")
+		sh(t, dir, "git", "push", "-q", "origin", "feat/T-4-t-4-title")
+		sh(t, dir, "git", "switch", "-q", "main")
+	}
 
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Decisions: "docs/decisions", PersonQueue: limit}
 	a.Defaults()
@@ -165,6 +183,21 @@ func TestRunPacesOnThePersonsQueue(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("T-090 AC-2: a tried item in flight counts toward the queue, so with person_queue 3, two rows waiting and T-4 in flight, T-1 waits and T-2 runs", func(t *testing.T) {
+		t.Parallel()
+		r, out, log := queueRunIn(t, 3, false, true)
+		if _, err := r.Run(context.Background(), 10, 0); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		p := prompts(t, log)
+		if len(p) != 2 || !strings.Contains(p[0], "T-4") || !strings.Contains(p[1], "T-2") {
+			t.Fatalf("prompts %q, want T-4's (in flight), then T-2's\n%s", p, out)
+		}
+		if w := "T-1 waits: 2 rows wait on a person and 1 tried criterion is in flight, limit 3"; strings.Count(out.String(), "T-1 waits:") != 1 || !strings.Contains(out.String(), w) {
+			t.Errorf("want one %q:\n%s", w, out)
+		}
+	})
 
 	t.Run("T-090 AC-3: with the limit reached and every ready item tried, the run prints the waits lines, then no item needs a session, returns no error and starts no session", func(t *testing.T) {
 		t.Parallel()
