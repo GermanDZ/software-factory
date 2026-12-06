@@ -93,6 +93,13 @@ type Adapter struct {
 	// the budget has no room for (T-032, D-054 §5). Zero or absent means
 	// no limit.
 	Budget Budget `yaml:"budget"`
+	// PersonQueue is how many rows may wait on a person (try and
+	// needs-person together, as factory status lists them) before factory
+	// run starts no ready item with an AC-n [tried] criterion; it picks
+	// the next one with none (T-090, D-164). Pacing in the runner, not a
+	// gate: the engine reads it never. 0 or absent is no limit; Parse
+	// refuses a negative value.
+	PersonQueue int `yaml:"person_queue"`
 	// Inbox files the repository's open GitHub issues as items (T-034,
 	// D-054 §3). nil, a bare `inbox:` included, is off; `inbox: {}` is on.
 	Inbox *Inbox `yaml:"inbox"`
@@ -514,6 +521,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	}
 	if a.JudgeRounds != nil && *a.JudgeRounds < 0 {
 		return nil, fmt.Errorf("%s: judge_rounds is %d: it must be 0 (no limit) or more", name, *a.JudgeRounds)
+	}
+	if a.PersonQueue < 0 {
+		return nil, fmt.Errorf("%s: person_queue is %d: it must be 0 (no limit) or more", name, a.PersonQueue)
 	}
 	if a.GateOwnerExit < 0 || a.GateOwnerExit > 255 {
 		return nil, fmt.Errorf("%s: gate_owner_exit is %d: it must be an exit code, 1 to 255, or unset", name, a.GateOwnerExit)

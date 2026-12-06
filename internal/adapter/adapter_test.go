@@ -232,3 +232,27 @@ func TestObserve(t *testing.T) {
 		}
 	})
 }
+
+func TestPersonQueue(t *testing.T) {
+	t.Parallel()
+	t.Run("T-090 AC-1: person_queue: 3 reads a limit of 3; absent or 0 reads no limit; a negative value is refused naming person_queue", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			yml  string
+			want int
+		}{{"", 0}, {"person_queue: 0\n", 0}, {"person_queue: 3\n", 3}} {
+			a, err := Parse([]byte("base: origin/main\n"+c.yml), "factory.yml")
+			if err != nil {
+				t.Fatalf("%q: %v", c.yml, err)
+			}
+			if a.PersonQueue != c.want {
+				t.Errorf("%q: PersonQueue = %d, want %d", c.yml, a.PersonQueue, c.want)
+			}
+		}
+		for _, yml := range []string{"person_queue: -1\n", "person_queue: -3\nbudget: {hourly_usd: 5}\n"} {
+			if _, err := Parse([]byte(yml), "factory.yml"); err == nil || !strings.Contains(err.Error(), "person_queue") {
+				t.Errorf("%q was not refused by name: %v", yml, err)
+			}
+		}
+	})
+}

@@ -239,8 +239,8 @@ func TestMergeSelfPicksAJudgedDecision(t *testing.T) {
 				t.Fatalf("D-1 reads %s, want judged", s.State)
 			}
 			skip := map[string]bool{"BUG-1": true}
-			if got, err := pick(e, skip); err != nil || got != want {
-				t.Errorf("merge %s: pick %q (%v), want %q", merge, got, err, want)
+			if got, err := pick(e, skip); err != nil || got.id != want {
+				t.Errorf("merge %s: pick %q (%v), want %q", merge, got.id, err, want)
 			}
 		}
 	})

@@ -81,6 +81,10 @@ commands:
 # (T-032, D-054 §5). The account-usage limits (block_usd, weekly_usd) are
 # not set here: they are each machine's to turn on (FACTORY_BLOCK_USD).
 budget: {hourly_usd: 15, daily_usd: 120}
+# With three rows waiting on a person (try and needs-person), factory run
+# starts no ready item with an AC-n [tried] criterion and goes on with the
+# items that have none (T-090, D-164).
+person_queue: 3
 # factory inbox, and factory run before each pick, file open issues by the
 # owner, members and collaborators as items (T-034, D-054 §3, D-066, D-069).
 inbox: {}
