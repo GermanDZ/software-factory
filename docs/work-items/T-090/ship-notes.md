@@ -1,5 +1,19 @@
 # T-090 ship notes
 
+## Summary
+
+`person_queue` in the adapter; `factory run` passes over a ready item with an `AC-n [tried]` criterion while the rows waiting on a person are at the limit, printing one waits line per item per run. This repository sets 3. The tests judge passed at aec439c; no commits of the branch's own outside `docs/work-items` since, so `/code-review` did not run. The base merged cleanly (only items and D-163 came in).
+
+## Test plan
+
+`make check` green after the base merge.
+
+Gotchas: `origin` was unreachable for fetch here, so the merge used the local `origin/main`.
+
+## Owed checks
+
+AC-4 `[tried]`: with at least three `try` or `needs-person` rows, `factory run` starts no tried ready item and prints the waits line.
+
 ## Not checked
 
 - Nit: an item with several `[tried]` criteria started just below the limit can push the queue past it by its own count (`runner.pick` holds only at `queue >= limit`). Holding on `queue + len(Tried()) > limit` would hold an item at 2 of 3, which AC-3 ("below the limit the run picks as today") rules out; D-164 §3 records the overshoot.
