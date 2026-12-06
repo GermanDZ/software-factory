@@ -1,7 +1,7 @@
 ---
 judge: spec
-verdict: fail
-sha: ef27554ba0198c41bb93bf9e3f160bde2aa4066c
+verdict: pass
+sha: c26ae1e8efbbf7789d947b14d19136ac1d57417d
 step_hash: 39a04210de02
 release: v0.2.1-0.20261206131317-2080dfd5f890
 model: opus
@@ -10,13 +10,10 @@ effort: medium
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | yes | AC-1 to AC-4 each name a command's output or a page or JSON response |
-| 2 one session's worth | yes | one reader, one command, one dashboard change; a plan can stage it |
-| 3 scope in and out | yes | Scope's in and out lists |
-| 4 no open call | no | AC-1, AC-4 |
-| 5 within the vision | yes | read-only over git; the dashboard stays local and stateless (D-064) |
+| 1 testable from outside | yes | AC-1 to AC-3 are `factory decisions` output and exit codes on fixture repositories with dated verdict commits; AC-4 is the page and `/api/state` (`internal/dashboard/dashboard.go:51`) answered with and without `?since=` |
+| 2 one session's worth | yes | one shared reader, one read-only command, one dashboard change; a plan can stage reader+command, then dashboard |
+| 3 scope in and out | yes | Scope's in and out lists; item verdicts, remembering the last look and the verdict format are out |
+| 4 no open call | yes | Notes draft the date source and its fallback, `--since` exclusive, `person` listed, item verdicts kept unchanged, the reader leaving `internal/dashboard`; the last verdict's two findings are answered in AC-1, AC-4 and Notes |
+| 5 within the vision | yes | read-only over git; the dashboard stays local and stateless (D-064, vision.md Out of scope) |
 
-## Findings
-
-- 4 no open call, AC-1: the owner judge's decision verdict can be `accept`, `supersede` or `person` (`steps/judge-owner.md:89`), but AC-1 names only `accept` or `supersede` and nothing says whether a decision the owner judge passed to a person is listed (it was not decided in the owner's place, yet it is waiting on them); the smallest rewrite: say in AC-1 and the Scope whether `person` verdicts are listed (e.g. "its verdict as the file holds it: `accept`, `supersede` or `person`") or left out, and draft that call in Notes.
-- 4 no open call, AC-4: the dashboard's verdict list today also holds the item owner verdicts (`docs/work-items/<ID>/judgments/owner.md`, `internal/dashboard/view.go:219-266`), which have no decision title and which Scope leaves out of the command; the item does not say whether the dashboard drops them, keeps them unsorted, or dates and sorts them with the decisions (with which title), and whether `?since=` filters them; that leaves the "one reader, so the two cannot disagree" line open. The smallest rewrite: AC-4 says "the decisions' owner verdicts" and states what happens to the item verdicts on the page (e.g. kept, below the decisions, in their current order and unfiltered, or listed with the item's title and dated the same way), with the call drafted in Notes.
+The last verdict's findings (`person` verdicts, the item owner verdicts on the page) are both closed: AC-1 names `accept`, `supersede` or `person`, and AC-4 keeps the item verdicts below the decisions, unsorted and unfiltered, with both calls drafted in Notes.
