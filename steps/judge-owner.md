@@ -18,6 +18,7 @@ judgment:
   - An accept changes only the decision's status and Accepted by lines; nothing outside the decisions directory changes, and for an item nothing outside its plan, item file and verdicts, but a split's new items, each on its own filing branch.
   - The sha is the decision's blob before any edit (on the base; after the last edit on an item's branch), or for an item the subject's blob after the last edit.
   - The judge reads only what this brief names, opening another file only when a citation calls for it, and says so in the verdict.
+  - A person verdict carries Doing, Options, Recommendation and Blocked beside Reasons, the pick and the main block each on its first line, so the person can answer without opening another file.
 ---
 
 Decide for {{.ID}} in the owner's place (D-054 §1): a proposed decision in
@@ -40,6 +41,17 @@ but this list.
 A criterion marked `AC-n [tried]`, which a person accepts by trying the
 merged work, is none of these cases and never makes `person`: the try waits
 in the person's queue after the merge, not before it (D-085).
+
+**What a `person` verdict asks** (T-091). A `person` verdict, a decision's
+or an item's, is a ticket the person answers without opening another file.
+Beside `## Reasons` it carries four sections: `## Doing`, what the work was
+doing when it stopped, in a line or two; `## Options`, the answers open to
+the person, one line each as `- ` lines; `## Recommendation`, the option you
+would pick and why, the pick on its first line; and `## Blocked`, what stays
+blocked until a person answers, the main thing on its first line.
+`factory status` shows the first line of Recommendation and of Blocked on
+the row; the dashboard shows all four. The engine never requires them: a
+verdict without them reads as before.
 
 ## A decision
 
@@ -69,6 +81,8 @@ Write `{{.Decisions}}/judgments/{{.ID}}.md`.
 
 The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
 
+Doing, Options, Recommendation and Blocked go only in a `person` verdict.
+
 ```
 ---
 judge: owner
@@ -83,6 +97,22 @@ effort: {{.Effort}}
 ## Reasons
 
 - one line per reason, citing the decision's lines and the files
+
+## Doing
+
+what the work was doing when it stopped
+
+## Options
+
+- one line each
+
+## Recommendation
+
+the option you would pick, then why
+
+## Blocked
+
+what stays blocked until a person answers
 
 ## Read
 
@@ -118,6 +148,45 @@ questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
 judge's. Commit as `docs({{.ID}}): owner judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Then
 `factory state {{.ID}}` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
+
+The verdict, for this case and for the two below; Doing, Options,
+Recommendation and Blocked go only in a `person` verdict:
+
+```
+---
+judge: owner
+verdict: answered | person
+sha: <the blob after your last edit>
+step_hash: {{.StepHash}}
+release: {{.Release}}
+model: {{.Model}}
+effort: {{.Effort}}
+---
+
+## Reasons
+
+- one line per reason, citing the files
+
+## Doing
+
+what the work was doing when it stopped
+
+## Options
+
+- one line each
+
+## Recommendation
+
+the option you would pick, then why
+
+## Blocked
+
+what stays blocked until a person answers
+
+## Read
+
+- every file you read
+```
 
 ### An item a judge failed `judge_rounds` times
 
@@ -225,7 +294,7 @@ the person edits the item file, which makes the stop stale.
    trying the work, rewrite it as `AC-n [tried] <how to try it>` (D-085)
    instead, which is option 2.
 
-Write {{.Items}}/{{.ID}}/judgments/owner.md as above, `verdict: answered`
+Write {{.Items}}/{{.ID}}/judgments/owner.md as above (its template, with the four sections of a `person`), `verdict: answered`
 (or `person`), with `sha` `git hash-object {{.Items}}/{{.ID}}.md` after your
 last edit. The engine counts the stops again from your verdict's commit, so
 the build gets the full number of stops before the item comes back. Commit
