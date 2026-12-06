@@ -24,9 +24,20 @@ func (v Verdict) Ask() Ask {
 		Recommendation: section(v.Body, "Recommendation"),
 		Blocked:        section(v.Body, "Blocked"),
 	}
+	// A line with a list marker starts an option; a line without one
+	// continues the marked option above it, or is an option of its own.
+	marked := false
 	for _, l := range strings.Split(section(v.Body, "Options"), "\n") {
-		if l = unmark(l); l != "" {
-			a.Options = append(a.Options, l)
+		t := strings.TrimSpace(l)
+		switch {
+		case t == "":
+			marked = false
+		case markerRe.MatchString(t):
+			a.Options, marked = append(a.Options, unmark(t)), true
+		case marked:
+			a.Options[len(a.Options)-1] += " " + t
+		default:
+			a.Options = append(a.Options, t)
 		}
 	}
 	return a

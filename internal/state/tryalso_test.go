@@ -2,6 +2,7 @@ package state
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -76,5 +77,34 @@ func TestTryAlso(t *testing.T) {
 				t.Errorf("the record's own note is lost: %v", x.own)
 			}
 		})
+	}
+}
+
+func TestTryAlsoRecords(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.write("docs/work-items/T-1.md", item("T-1", "done", "feature", "", "AC-1", "AC-2 [tried]"))
+	r.write("docs/work-items/T-2.md", item("T-2", "done", "feature", "", "AC-1 [tried]"))
+	r.write("docs/work-items/T-3.md", item("T-3", "pending", "feature", "", "AC-1 [tried]"))
+	r.write("docs/work-items/T-4.md", item("T-4", "done", "feature", "", "AC-1 [tried]"))
+	// A scalar also is one entry, not a record that does not parse.
+	r.write("docs/work-items/T-1/tried/AC-2.md", "---\nverdict: accepted\nalso: T-2/AC-1\n---\n")
+	// A record of an item the base does not hold done is still read.
+	r.write("docs/work-items/T-3/tried/AC-1.md", "---\nverdict: accepted\n---\n")
+	// A mapping is no entry: the record still closes its own, with a note.
+	r.write("docs/work-items/T-4/tried/AC-1.md", "---\nverdict: accepted\nalso: {T-2: AC-1}\n---\n")
+	r.commit("records")
+	r.git("push", "-q", "origin", "main")
+	e := r.engine(nil)
+	for _, k := range [][2]string{{"T-1", "AC-2"}, {"T-2", "AC-1"}, {"T-3", "AC-1"}, {"T-4", "AC-1"}} {
+		if by, ok := e.TriedFor(k[0], k[1]); !ok || by.Record.Verdict != "accepted" {
+			t.Errorf("%s %s is not closed: %+v %v", k[0], k[1], by, ok)
+		}
+	}
+	if by, _ := e.TriedFor("T-2", "AC-1"); by.Path != "docs/work-items/T-1/tried/AC-2.md" {
+		t.Errorf("T-2 AC-1 closed by %q, want T-1's record", by.Path)
+	}
+	if n := e.TriedNotes("T-4"); len(n) != 1 || !strings.Contains(n[0], "also names (not a list)") {
+		t.Errorf("T-4's notes %v, want one naming the mapping", n)
 	}
 }

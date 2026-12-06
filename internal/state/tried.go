@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/GermanDZ/software-factory/internal/items"
 )
 
@@ -25,8 +27,35 @@ type TriedRecord struct {
 	// Also are other items' criteria the same try answers, each
 	// <ID>/<AC-n>: the record closes each that is an open [tried] criterion
 	// of an item done on the base, with the same verdict (T-091, D-167).
-	Also []string `yaml:"also"`
+	Also AlsoList `yaml:"also"`
 	Body string   `yaml:"-"` // the person's sentence
+}
+
+// AlsoList is a record's also: a list of <ID>/<AC-n>, or one written as a
+// scalar. Anything else is one entry, "(not a list)", which closes nothing
+// and is a note, so a bad also never stops the record closing its own
+// criterion (T-091).
+type AlsoList []string
+
+// UnmarshalYAML reads a scalar or a sequence of scalars.
+func (l *AlsoList) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if n.Tag != "!!null" && strings.TrimSpace(n.Value) != "" {
+			*l = AlsoList{n.Value}
+		}
+	case yaml.SequenceNode:
+		for _, c := range n.Content {
+			if c.Kind == yaml.ScalarNode {
+				*l = append(*l, c.Value)
+			} else {
+				*l = append(*l, "(not a list)")
+			}
+		}
+	default:
+		*l = AlsoList{"(not a list)"}
+	}
+	return nil
 }
 
 // TriedPath is where the record of id's criterion ac lives.
@@ -140,11 +169,18 @@ func (e *Engine) tryIndex() *tryIndex {
 }
 
 // TriedFor is the record that closes id's criterion ac at the base: its
-// own, or another's whose also names it (T-091, D-167). ok is false when
-// none does.
+// own, or another's whose also names it (T-091, D-167). A criterion the
+// index does not hold (its item not done on the base, or not marked there)
+// is answered by its own record alone, as Tried reads it. ok is false when
+// none closes it.
 func (e *Engine) TriedFor(id, ac string) (TriedBy, bool) {
-	by, ok := e.tryIndex().closer[id+"/"+ac]
-	return by, ok
+	if by, ok := e.tryIndex().closer[id+"/"+ac]; ok {
+		return by, true
+	}
+	if r, ok, _ := e.Tried(id, ac); ok {
+		return TriedBy{r, e.TriedPath(id, ac)}, true
+	}
+	return TriedBy{}, false
 }
 
 // TriedNotes are the notes for id's records' also entries that close
