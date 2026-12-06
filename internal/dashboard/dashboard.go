@@ -49,7 +49,10 @@ func (s *Server) now() time.Time {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.view(r.Context())
+		v, err := s.viewFor(w, r)
+		if v == nil && err == nil {
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -60,7 +63,10 @@ func (s *Server) Handler() http.Handler {
 		enc.Encode(v)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.view(r.Context())
+		v, err := s.viewFor(w, r)
+		if v == nil && err == nil {
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -72,6 +78,17 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.steer(mux)
 	return s.guard(mux)
+}
+
+// viewFor is the view for a GET: its ?since= checked first (D-171), a bad
+// one answered 400 here, with a nil view and no error.
+func (s *Server) viewFor(w http.ResponseWriter, r *http.Request) (*View, error) {
+	since := r.URL.Query().Get("since")
+	if since != "" && state.ParseSince(since) != nil {
+		http.Error(w, "since takes a date YYYY-MM-DD", http.StatusBadRequest)
+		return nil, nil
+	}
+	return s.view(r.Context(), since)
 }
 
 // Serve listens on 127.0.0.1:port (0 picks a free port), prints the URL
