@@ -10,6 +10,7 @@
 //	factory ... inception <stakeholder-brief.md>
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
 //	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025), then every first-parent commit of the base and how it was verified (T-049)
+//	factory ... decisions [--since YYYY-MM-DD] [--json]   the decisions the owner judge judged, newest first (T-092)
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
@@ -95,7 +96,7 @@ func (p *proc) absolute(path string) (string, error) {
 
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study"}
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study", "decisions"}
 
 func (p *proc) run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -249,6 +250,20 @@ func (p *proc) run(args []string) error {
 	}
 
 	switch rest[0] {
+	case "decisions":
+		df := flag.NewFlagSet("decisions", flag.ContinueOnError)
+		since := df.String("since", "", "only the decisions judged after this date (YYYY-MM-DD)")
+		j := df.Bool("json", false, "print JSON")
+		if err := p.parseFlags(df, rest[1:]); err != nil {
+			return err
+		}
+		if df.NArg() != 0 {
+			return errors.New(Usages["decisions"])
+		}
+		if *since != "" && state.ParseSince(*since) != nil {
+			return fmt.Errorf("--since takes a date YYYY-MM-DD\n%s", Usages["decisions"])
+		}
+		return p.decisionsCmd(state.OwnerCallsSince(e.OwnerCalls(), *since), *asJSON || *j)
 	case "log":
 		return p.outcomesCmd(e, p.outcomeForge(a, *repo, *offline), lo.json)
 	case "retro":
@@ -558,7 +573,7 @@ func (p *proc) run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
-	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version",
+	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID>",
 	"next":         "usage: factory next",
@@ -577,6 +592,7 @@ var Usages = map[string]string{
 	"study":        "usage: factory study [--journey J-NN | --analyze YYYY-MM-DD]",
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"inbox":        "usage: factory inbox [--max N]",
+	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
 }
 
 // errHelp is returned once a usage asked for has been printed: main exits 0.
@@ -1189,4 +1205,24 @@ func (p *proc) adoptCmd(r *runner.Runner, args []string, offline bool) error {
 		fmt.Fprintf(p.stdout, "pull request %s\n", res.PR)
 	}
 	return nil
+}
+
+// decisionsCmd prints the owner judge's calls on decisions, one line each:
+// id, date (- when undated), verdict, title; or a JSON array (T-092).
+func (p *proc) decisionsCmd(calls []state.OwnerCall, asJSON bool) error {
+	if asJSON {
+		if calls == nil {
+			calls = []state.OwnerCall{}
+		}
+		return json.NewEncoder(p.stdout).Encode(calls)
+	}
+	w := tabwriter.NewWriter(p.stdout, 0, 4, 2, ' ', 0)
+	for _, c := range calls {
+		d := c.Date
+		if d == "" {
+			d = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.ID, d, c.Verdict, c.Title)
+	}
+	return w.Flush()
 }
