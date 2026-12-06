@@ -242,6 +242,8 @@ type Engine struct {
 	named     map[string]map[string]bool
 	namedDone bool
 	namedOK   bool
+	// tries is the base's try records, read once (Engine.tryIndex, T-091).
+	tries *tryIndex
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -1947,6 +1949,9 @@ func (e *Engine) All(all bool) ([]State, error) {
 			return nil, err
 		}
 		if all || s.State != Done {
+			if s.State == Done {
+				s.Notes = append(s.Notes, e.TriedNotes(it.ID)...)
+			}
 			out = append(out, s)
 		}
 	}

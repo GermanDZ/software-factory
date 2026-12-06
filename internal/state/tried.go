@@ -1,7 +1,9 @@
 package state
 
 import (
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -20,7 +22,11 @@ type TriedRecord struct {
 	By      string `yaml:"by"`
 	Date    string `yaml:"date"`
 	Bug     string `yaml:"bug"` // the bug a rejection filed
-	Body    string `yaml:"-"`   // the person's sentence
+	// Also are other items' criteria the same try answers, each
+	// <ID>/<AC-n>: the record closes each that is an open [tried] criterion
+	// of an item done on the base, with the same verdict (T-091, D-167).
+	Also []string `yaml:"also"`
+	Body string   `yaml:"-"` // the person's sentence
 }
 
 // TriedPath is where the record of id's criterion ac lives.
@@ -48,6 +54,105 @@ func (e *Engine) Tried(id, ac string) (r TriedRecord, ok bool, note string) {
 	return r, true, ""
 }
 
+// TriedBy is the record that closes a marked criterion: its own, or
+// another item's whose also names it (T-091).
+type TriedBy struct {
+	Record TriedRecord
+	Path   string
+}
+
+// tryIndex is every marked criterion of the items done on the base, read
+// once per engine: which record closes each (keyed <ID>/<AC-n>), each
+// criterion's own record's note when it closes nothing, and the notes for a
+// record's also entries that close nothing, keyed by the record's item.
+type tryIndex struct {
+	closer map[string]TriedBy
+	own    map[string]string
+	notes  map[string][]string
+}
+
+var alsoRe = regexp.MustCompile(`^(\S+)/(AC-\d+)$`)
+
+// buildTryIndex reads each marked criterion's own record with read, then
+// lets each record that closes its own close the also entries that name an
+// open [tried] criterion: one of an item done in base, marked, not the
+// record's own, with no record of its own. A record earlier in id, then
+// criterion, order wins a criterion two records name. Any other entry
+// closes nothing and is a note on the record's item (D-167).
+func buildTryIndex(base map[string]items.Item, read func(id, ac string) (TriedRecord, bool, string), path func(id, ac string) string) tryIndex {
+	x := tryIndex{closer: map[string]TriedBy{}, own: map[string]string{}}
+	marked := map[string]bool{}
+	var keys []string
+	ids := make([]string, 0, len(base))
+	for id, it := range base {
+		if it.Status == "done" && len(it.Tried()) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		for _, ac := range base[id].Tried() {
+			k := id + "/" + ac
+			marked[k] = true
+			keys = append(keys, k)
+			r, ok, note := read(id, ac)
+			if ok {
+				x.closer[k] = TriedBy{r, path(id, ac)}
+			} else if note != "" {
+				x.own[k] = note
+			}
+		}
+	}
+	owned := map[string]bool{}
+	for k := range x.closer {
+		owned[k] = true
+	}
+	for _, k := range keys {
+		if !owned[k] {
+			continue
+		}
+		by := x.closer[k]
+		for _, entry := range by.Record.Also {
+			entry = strings.TrimSpace(entry)
+			if !alsoRe.MatchString(entry) || !marked[entry] || entry == k || owned[entry] {
+				id, _, _ := strings.Cut(k, "/")
+				if x.notes == nil {
+					x.notes = map[string][]string{}
+				}
+				x.notes[id] = append(x.notes[id], by.Path+" also names "+entry+", which is not an open [tried] criterion, so it closes nothing there")
+				continue
+			}
+			if _, done := x.closer[entry]; !done {
+				x.closer[entry] = by
+			}
+		}
+	}
+	return x
+}
+
+// tryIndex reads the base's try records once per engine (T-091).
+func (e *Engine) tryIndex() *tryIndex {
+	if e.tries == nil {
+		x := buildTryIndex(e.BaseItems, e.Tried, e.TriedPath)
+		e.tries = &x
+	}
+	return e.tries
+}
+
+// TriedFor is the record that closes id's criterion ac at the base: its
+// own, or another's whose also names it (T-091, D-167). ok is false when
+// none does.
+func (e *Engine) TriedFor(id, ac string) (TriedBy, bool) {
+	by, ok := e.tryIndex().closer[id+"/"+ac]
+	return by, ok
+}
+
+// TriedNotes are the notes for id's records' also entries that close
+// nothing, for its done row (T-091).
+func (e *Engine) TriedNotes(id string) []string {
+	return e.tryIndex().notes[id]
+}
+
 // tryRows is one Try row per marked criterion of each item done on the
 // base that no record at the base closes, in id order then the criteria's.
 func (e *Engine) tryRows() []State {
@@ -68,10 +173,10 @@ func (e *Engine) tryRows() []State {
 			if m == nil {
 				continue
 			}
-			_, closed, note := e.Tried(id, m[1])
-			if closed {
+			if _, closed := e.TriedFor(id, m[1]); closed {
 				continue
 			}
+			note := e.tryIndex().own[id+"/"+m[1]]
 			if !dated {
 				since, dated = e.doneSince(id), true
 			}

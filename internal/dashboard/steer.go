@@ -355,9 +355,10 @@ func tryAtBase(e *state.Engine, id, ac string) (line string, err error) {
 		return "", fail(http.StatusConflict, "%s %s is not marked [tried]", id, ac)
 	}
 	// A record that closes nothing (it does not parse, or names another
-	// verdict) is replaced: the row is still open.
-	if _, closed, _ := e.Tried(id, ac); closed {
-		return "", fail(http.StatusConflict, "%s already holds a record of %s %s", e.Adapter.Base, id, ac)
+	// verdict) is replaced: the row is still open. One closed by another
+	// item's record through also is closed too (T-091, D-167).
+	if by, closed := e.TriedFor(id, ac); closed {
+		return "", fail(http.StatusConflict, "%s already holds a record of %s %s: %s", e.Adapter.Base, id, ac, by.Path)
 	}
 	return line, nil
 }
