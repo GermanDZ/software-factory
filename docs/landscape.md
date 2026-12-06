@@ -226,6 +226,35 @@ Calvin Grunewald, *A Look Inside the Factory* (thebuildingmachine.com, 2026-11).
 - **A daemon that owns the change after the push**, keeping the pull request mergeable: here the route does that from git. An open review thread reads `commented` (D-043), a branch that no longer merges reads `conflicted` (D-044), and the ship merges once the gate is green on the base's tip (D-071).
 - **Lint and tests that fail open into the review step**: a red gate already routes back to the build. It is the same idea in a different place.
 
+## Seventh read, 2026-12-06: a factory its owner closed
+
+Tejas Kumar, *AI Software Factories Were a Mistake: We're Not There Yet* (tej.as, 2026-12-04), written four weeks after his own guide to building one. A `pm` agent ran a Linear board for his product from 2026-10-13 and handed tickets to as many coding agents as his quota allowed. In 8 weeks the board reached 1,149 tickets. On the day he wrote, 70 were "In Progress": 65 untouched for 10 days or more, 43 of those for nearly three weeks. He says the agents write good code and the factory fails where the work comes back to a person. Questions reached him days after he had forgotten the work ("should we go with option B?"). The `pm`'s status report used four phrases for work that was not finished ("accepted and waiting for the next release", "in review", "built but held", "pushed but not verified") and he could not tell which meant done. Agents stopped for decisions they could have taken. The factory built faster than he could check, so he trusted none of it. He went back to one agent and one feature at a time, with five rules: build one thing and test it yourself before the next starts; cap what is in progress at 3; let the agent take every decision that can be undone and say so in one line; make every question answerable without opening anything; done means the person used it.
+
+### What it confirms
+
+- **State is read, not set.** His "In Progress" was a column an agent set once, so it came to mean "somebody started this". Here an item's state is derived from git and the forge on every read (D-001), from a closed list of states that each name a next step, and no session writes one.
+- **A decision that can be undone is the agent's.** He cites Bezos's one-way and two-way doors; his factory treated most two-way doors as one-way and stopped. D-005 §3 and D-054 §2 are the same split: a session decides and records it, the owner judge accepts or supersedes, and only the five cases that cannot be undone or reach outside the repository wait on a person.
+- **A question with options and a recommendation gets answered.** His "Owner decision" label asked for the options, a recommendation and what the answer blocked, and 19 of its 21 tickets were closed, most within days. The newest is from 2026-10-14: the board grew by more than 700 tickets after it and none carried the label. A convention the agents may follow lapses. Here the recommendation is in the judgment of `item.md` and `judge-questions.md`, and a judge reads the question before it reaches anyone.
+- **A closed ticket is a claim.** His words. Here a criterion is named by a test that reaches the system, the tests judge reads the tests against the criteria, and what only a person can accept is marked `[tried]` and waits for the try after the merge (D-085).
+- **The person is the bottleneck, and the queue for the person is where a factory dies.** He quotes Dex Horthy's *Why Software Factories Fail* ("review is now the bottleneck") and Steve Yegge ("the more agents I deploy, the more humans I need"). The vision already measures items and decisions waiting on a person; what it does not have is below.
+
+### Filed
+
+- **The age of each row that waits on a person.** His chart of tickets by the week each was last touched is what showed him the graveyard, and nothing here prints one: on 2026-12-06 four `try` rows had waited 6 to 13 days, `factory status` and the dashboard's queue showed no age, and the vision's measure for tries has no target. This is also the sixth read's "work that waits with no reason" (T-089).
+- **A limit on the person's queue.** His board had no limit on work in progress and reached 70. The line here is bounded by money and not by the person's time: `factory run` ships an item with a `[tried]` criterion however many tries already wait. A run paces itself on that queue as it does on its budgets, which is pacing in the runner and not a gate in the engine (T-090).
+- **A row for a person that reads as his decision ticket.** A `person` verdict names only which of D-054 §2's cases holds, less than an owner question that never reaches a person. It gets what the work was doing, the options, the judge's pick and what stays blocked; and one recorded try can close the same try asked by two items (T-091).
+- **One line per decision made in the owner's place.** His rule 3 ends "and tells me in 1 line". Of 160 decisions on 2026-12-06, 122 were accepted by the owner judge and 30 by the owner, and the only list of the judge's calls is the dashboard's, with no title, no date and no order. A command and the dashboard list them newest first, since a date the owner gives (T-092).
+
+### Not yet, worth doing
+
+- **Where each item came from.** "A factory makes new features feel free", and Peter Piekarczyk's *Personal software factories are a waste of time* says the factory is more comfortable to work on than the product. The vision names the same risk ("the factory mostly works on itself"). An item already records an `issue` or a `finding` when it was filed from one, so `factory log --outcomes` could report, per release, the share of items filed from use (an issue, a study finding) beside those filed from a sentence.
+
+### Not taken
+
+- **One agent, one feature, tested by the person before the next starts.** His factory had no check between an agent's claim and his own hands, so he became the only verifier and the queue grew past him. Here tests that name the criteria, the gate and the judges stand between a session's claim and `done`, and the person tries only what no test reaches. The limit he sets on agents is taken for the person's queue alone (T-090).
+- **"Done means I used it" for every item.** It holds for `[tried]` criteria only; a mark on a criterion a test could reach from outside is a judge's finding (D-085).
+- **A manager between the agents and the person.** He and a friend conclude the factory lacks "middle agent management": knowing what is really done, deciding the small things, and bringing one clear question. Those are the engine's derived state, the owner judge and T-091, each a file in the repository and none a role that holds state.
+
 ## Rejected, and why
 
 - **State held by an orchestrator** (Factory Missions, InterCode's planner agent): state here is derived from git on every read, so stopping the engine loses nothing.
