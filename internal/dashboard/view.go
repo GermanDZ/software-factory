@@ -75,9 +75,10 @@ type Verdict struct {
 }
 
 // Refresh is the page's refresh attribute: every 30 seconds, to the same
-// ?since= (D-171). Since is a date viewFor checked, so nothing to escape.
+// ?since= (D-171). Only a date is carried, so nothing needs escaping;
+// any other value refreshes to the plain page.
 func (v *View) Refresh() template.HTMLAttr {
-	if v.Since == "" {
+	if v.Since == "" || state.ParseSince(v.Since) != nil {
 		return `content="30"`
 	}
 	return template.HTMLAttr(`content="30;url=/?since=` + v.Since + `"`)
