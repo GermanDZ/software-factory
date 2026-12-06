@@ -1,0 +1,103 @@
+## factory --json status --all
+[
+  {
+    "id": "D-1",
+    "title": "The greeting is printed on stdout with a newline, and nothing else",
+    "state": "proposed",
+    "next": "sf-judge-owner"
+  },
+  {
+    "id": "T-1",
+    "title": "greet prints the time of day",
+    "state": "ready",
+    "next": "sf-judge-spec",
+    "notes": [
+      "no spec verdict at the item's sha"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-2",
+    "title": "greet reads a name from GREET_NAME",
+    "state": "planned",
+    "next": "sf-build",
+    "branch": "feat/T-2-greet-name",
+    "missing": [
+      "AC-1"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-3",
+    "title": "greet can shout",
+    "state": "building",
+    "next": "sf-build",
+    "branch": "feat/T-3-greet-shout",
+    "missing": [
+      "AC-1"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-4",
+    "title": "greet greets several names",
+    "state": "built",
+    "next": "sf-judge-tests",
+    "branch": "feat/T-4-greet-many",
+    "notes": [
+      "no tests verdict at the branch's head"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-5",
+    "title": "greet speaks Spanish",
+    "state": "needs-owner",
+    "next": "sf-judge-owner",
+    "branch": "feat/T-5-greet-spanish",
+    "missing": [
+      "AC-1"
+    ],
+    "notes": [
+      "the questions judge kept questions for the owner"
+    ],
+    "priority": "medium",
+    "verdicts": [
+      {
+        "judge": "questions",
+        "verdict": "owner",
+        "sha": "a4c6be9dc7890cde589811072922abfc83e135de"
+      }
+    ]
+  },
+  {
+    "id": "T-6",
+    "title": "greet greets the world",
+    "state": "done",
+    "priority": "medium"
+  }
+]
+
+## Branches of origin
+refs/heads/feat/T-2-greet-name 22937f0 docs(T-2): plan
+refs/heads/feat/T-3-greet-shout 307326a feat(T-3): greet --shout, first cut
+refs/heads/feat/T-4-greet-many b0f32b8 feat(T-4): greet several names
+refs/heads/feat/T-5-greet-spanish 8d26901 docs(T-5): questions judged
+refs/heads/main c2f3dfa greeter: the first items
+
+## Last commits of origin
+22937f0 2026-12-06T15:50:37+01:00 docs(T-2): plan
+307326a 2026-12-06T15:50:37+01:00 feat(T-3): greet --shout, first cut
+b0f32b8 2026-12-06T15:50:37+01:00 feat(T-4): greet several names
+8d26901 2026-12-06T15:50:37+01:00 docs(T-5): questions judged
+f431375 2026-12-06T15:50:37+01:00 docs(T-2): claim
+e96f321 2026-12-06T15:50:37+01:00 docs(T-3): plan
+8bcbf68 2026-12-06T15:50:37+01:00 docs(T-4): plan
+ca1ef09 2026-12-06T15:50:37+01:00 docs(T-5): plan
+e462ffd 2026-12-06T15:50:37+01:00 docs(T-3): claim
+a88cf2a 2026-12-06T15:50:37+01:00 docs(T-4): claim
+561a963 2026-12-06T15:50:37+01:00 docs(T-5): claim
+c2f3dfa 2026-12-06T15:50:36+01:00 greeter: the first items
+
+## Run log
+no run log
