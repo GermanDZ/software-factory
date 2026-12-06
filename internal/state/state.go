@@ -151,6 +151,11 @@ type State struct {
 	// from the commit that wrote the verdict it read (T-089).
 	// Informational: nothing routes on it. Nil on every other row.
 	WaitingSince *time.Time `json:"waiting_since,omitempty"`
+	// Ask is what a needs-person row's current person verdict asks: its
+	// Doing, Options, Recommendation and Blocked sections, flattened onto
+	// the row in JSON (T-091). Informational: nothing routes on it. Empty
+	// on every other row and for a verdict without the sections.
+	Ask
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -2376,6 +2381,7 @@ func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Nam
 		s.Notes = append(s.Notes, "the owner verdict is stale: "+subject+" changed since it was judged")
 	case verdict == "person":
 		s.judged(v)
+		s.asked(v)
 		s.WaitingSince = e.lastWrite(verdictRef, path)
 		s.Notes = append(s.Notes, "the owner judge passed it to a person; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
