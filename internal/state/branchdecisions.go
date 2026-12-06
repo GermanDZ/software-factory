@@ -85,6 +85,7 @@ func (e *Engine) branchDecided(s *State, ref string, n Name) (Name, bool) {
 	for _, d := range list {
 		if d.Person() {
 			vpath := e.DecisionsDir() + "/judgments/" + d.ID + ".md"
+			s.WaitingSince = e.lastWrite(ref, vpath)
 			s.Notes = append(s.Notes, d.ID+", added on the branch: the owner judge passed it to a person; its findings:")
 			s.Notes = append(s.Notes, findingNotes(d.Verdict.Findings(), vpath)...)
 			return NeedsPerson, false

@@ -218,6 +218,7 @@ func (e *Engine) loopRoute(s *State, ref, id string, limit int, rs []Round, pers
 	// says person: a person who deletes or edits it puts the item back.
 	if cur, ok := e.Verdict(ref, id, "owner"); person != nil && ok && e.Adapter.Runs("owner") && strings.EqualFold(strings.TrimSpace(cur.Verdict), "person") {
 		person = &cur
+		s.WaitingSince = e.lastWrite(ref, e.Adapter.ItemsDir+"/"+id+"/judgments/owner.md")
 		s.Notes = append(s.Notes, "the owner judge passed it to a person; its findings:")
 		s.Notes = append(s.Notes, findingNotes(person.Findings(), e.Adapter.ItemsDir+"/"+id+"/judgments/owner.md")...)
 		return NeedsPerson, true

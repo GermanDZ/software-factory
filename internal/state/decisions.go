@@ -183,6 +183,7 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 		s.State = Decided
 		if v == "person" {
 			s.State = NeedsPerson
+			s.WaitingSince = e.lastWrite(e.Adapter.Base, e.DecisionsDir()+"/judgments/"+d.ID+".md")
 		}
 		return s
 	}
@@ -191,6 +192,7 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 			s.State = Judged
 			if v == "person" {
 				s.State = NeedsPerson
+				s.WaitingSince = e.lastWrite(ref, e.DecisionsDir()+"/judgments/"+d.ID+".md")
 			}
 			// Under merge: self a judged branch that no longer merges goes
 			// back to the owner judge, which merges the base and judges
