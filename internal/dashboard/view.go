@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html/template"
 	"os/exec"
 	"path"
 	"regexp"
@@ -29,6 +30,9 @@ type View struct {
 	Queue    []Queued       `json:"queue"`
 	Paused   *Paused        `json:"paused"`
 	Notes    []string       `json:"notes,omitempty"`
+	// Since is the request's ?since=: the decisions' verdicts listed are
+	// those judged after it (T-092, D-169).
+	Since string `json:"since,omitempty"`
 }
 
 // Item is a row of factory status --all --json and its cost so far.
@@ -64,7 +68,23 @@ type Verdict struct {
 	Read    []string `json:"read"`
 	Path    string   `json:"path"`
 	Ref     string   `json:"ref"`
+	// Title and Date are a decision's (T-092): its heading's title and
+	// the day its verdict was last written; an item's verdict has neither.
+	Title string `json:"title,omitempty"`
+	Date  string `json:"date,omitempty"`
 }
+
+// Refresh is the page's refresh attribute: every 30 seconds, to the same
+// ?since= (D-171). Since is a date viewFor checked, so nothing to escape.
+func (v *View) Refresh() template.HTMLAttr {
+	if v.Since == "" {
+		return `content="30"`
+	}
+	return template.HTMLAttr(`content="30;url=/?since=` + v.Since + `"`)
+}
+
+// IsDecision says the verdict is a decision's, for the page's two tables.
+func (v Verdict) IsDecision() bool { return strings.HasPrefix(v.ID, "D-") }
 
 // Burn is the factory's spend and, when a limit asks for it, the account's.
 type Burn struct {
@@ -116,8 +136,8 @@ type Paused struct {
 var mergeSubject = regexp.MustCompile(`^Merge pull request #(\d+) from (\S+)`)
 
 // view reads everything again: the engine, the run log, git, the usage.
-func (s *Server) view(ctx context.Context) (*View, error) {
-	v := &View{}
+func (s *Server) view(ctx context.Context, since string) (*View, error) {
+	v := &View{Since: since}
 	if s.Fetch != nil {
 		if err := s.Fetch(); err != nil {
 			v.Notes = append(v.Notes, "fetch failed, reading the last fetched base: "+err.Error())
@@ -155,7 +175,8 @@ func (s *Server) view(ctx context.Context) (*View, error) {
 	running, orphans := runner.Running(entries)
 	v.Running = append([]runner.Entry{}, running...)
 	v.Timeline = timeline(entries, orphans, merges(e))
-	v.Verdicts = verdicts(e, list)
+	calls := e.OwnerCalls()
+	v.Verdicts = verdicts(e, list, calls)
 	v.Burn = s.burn(ctx, e, entries, now)
 	v.Queue = []Queued{}
 	for _, st := range list {
@@ -181,6 +202,21 @@ func (s *Server) view(ctx context.Context) (*View, error) {
 		if w := v.Queue[i].WaitingSince; w != nil {
 			v.Queue[i].Age = state.Age(*w, now)
 		}
+	}
+	// The queue above read every verdict; only now is the list cut, so a
+	// person decision judged before since keeps its reasons there (D-171).
+	if since != "" {
+		keep := map[string]bool{}
+		for _, c := range state.OwnerCallsSince(calls, since) {
+			keep[c.ID] = true
+		}
+		cut := []Verdict{}
+		for _, vd := range v.Verdicts {
+			if !vd.IsDecision() || keep[vd.ID] {
+				cut = append(cut, vd)
+			}
+		}
+		v.Verdicts = cut
 	}
 	v.Paused = paused(e)
 	return v, nil
@@ -231,9 +267,17 @@ func merges(e *state.Engine) []Event {
 	return out
 }
 
-// verdicts are the owner verdict files on the base and on each row's
-// branch; a file on both is listed once, from the branch.
-func verdicts(e *state.Engine, list []state.State) []Verdict {
+// verdicts are the decisions' owner calls, as state.Engine.OwnerCalls
+// lists them (newest first, titled and dated, T-092), then the items'
+// owner verdict files on the base and on each row's branch, a file on both
+// listed once, from the branch, in the order they are found.
+func verdicts(e *state.Engine, list []state.State, calls []state.OwnerCall) []Verdict {
+	out := []Verdict{}
+	for _, c := range calls {
+		v := verdictBody(c.Body)
+		v.ID, v.Verdict, v.Path, v.Ref, v.Title, v.Date = c.ID, c.Verdict, c.Path, c.Ref, c.Title, c.Date
+		out = append(out, v)
+	}
 	type src struct{ ref, path, id string }
 	var srcs []src
 	add := func(ref, dir string) {
@@ -242,27 +286,21 @@ func verdicts(e *state.Engine, list []state.State) []Verdict {
 			return
 		}
 		for _, p := range strings.Fields(string(b)) {
-			switch {
-			case e.Adapter.Decisions != "" && path.Dir(p) == e.Adapter.Decisions+"/judgments" && strings.HasPrefix(path.Base(p), "D-"):
-				srcs = append(srcs, src{ref, p, strings.TrimSuffix(path.Base(p), ".md")})
-			case strings.HasPrefix(p, e.Adapter.ItemsDir+"/") && strings.HasSuffix(p, "/judgments/owner.md"):
+			if strings.HasPrefix(p, e.Adapter.ItemsDir+"/") && strings.HasSuffix(p, "/judgments/owner.md") {
 				srcs = append(srcs, src{ref, p, path.Base(path.Dir(path.Dir(p)))})
 			}
 		}
 	}
 	for _, st := range list {
+		if e.IsDecision(st.ID) {
+			continue
+		}
 		if ref, _ := e.Ref(st.ID); ref != "" && ref != e.Adapter.Base {
-			if strings.HasPrefix(st.ID, "D-") {
-				add(ref, e.Adapter.Decisions+"/judgments/"+st.ID+".md")
-			} else {
-				add(ref, e.Adapter.ItemsDir+"/"+st.ID+"/judgments/owner.md")
-			}
+			add(ref, e.Adapter.ItemsDir+"/"+st.ID+"/judgments/owner.md")
 		}
 	}
-	add(e.Adapter.Base, e.Adapter.Decisions+"/judgments")
 	add(e.Adapter.Base, e.Adapter.ItemsDir)
 	seen := map[string]bool{}
-	out := []Verdict{}
 	for _, s := range srcs {
 		if seen[s.path] {
 			continue
@@ -292,14 +330,21 @@ func parseVerdict(b []byte) (Verdict, bool) {
 	if yaml.Unmarshal([]byte(parts[1]), &fm) != nil || fm.Judge != "owner" {
 		return Verdict{}, false
 	}
-	v := Verdict{Verdict: fm.Verdict, Read: []string{}}
-	v.Reasons = strings.TrimSpace(section(parts[2], "Reasons"))
-	for _, l := range strings.Split(section(parts[2], "Read"), "\n") {
+	v := verdictBody(parts[2])
+	v.Verdict = fm.Verdict
+	return v, true
+}
+
+// verdictBody reads a verdict body's Reasons and Read sections.
+func verdictBody(body string) Verdict {
+	v := Verdict{Read: []string{}}
+	v.Reasons = strings.TrimSpace(section(body, "Reasons"))
+	for _, l := range strings.Split(section(body, "Read"), "\n") {
 		if p, ok := strings.CutPrefix(strings.TrimSpace(l), "- "); ok {
 			v.Read = append(v.Read, p)
 		}
 	}
-	return v, true
+	return v
 }
 
 func section(body, name string) string {
