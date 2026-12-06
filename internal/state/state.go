@@ -1922,7 +1922,8 @@ func (e *Engine) MergesSelf() bool {
 }
 
 // All derives every item's state, open items only unless all is set,
-// ordered as the adapter says.
+// ordered as the adapter says, with the person's rows (needs-person and
+// try) last, oldest first (T-089).
 func (e *Engine) All(all bool) ([]State, error) {
 	list := make([]items.Item, 0, len(e.Items)+len(e.Broken))
 	for _, it := range e.Items {
@@ -1932,7 +1933,8 @@ func (e *Engine) All(all bool) ([]State, error) {
 		list = append(list, items.Item{ID: id}) // no milestone or priority: sorts last
 	}
 	items.Sort(list, e.Adapter.Order)
-	// Decisions come first, lowest id first (D-055 §4).
+	// Decisions come first, lowest id first (D-055 §4), but for a
+	// needs-person one, which personLast moves to the person's rows.
 	out := e.decisionRows()
 	for _, it := range list {
 		s, err := e.Of(it.ID)

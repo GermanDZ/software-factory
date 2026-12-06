@@ -81,7 +81,11 @@ func TestDashboardWaiting(t *testing.T) {
 			t.Fatalf("no queue on the page:\n%s", page)
 		}
 		queue := page[i:]
-		queue = queue[:strings.Index(queue, "</table>")]
+		j := strings.Index(queue, "</table>")
+		if j < 0 {
+			t.Fatalf("no queue table on the page:\n%s", queue)
+		}
+		queue = queue[:j]
 		ages := regexp.MustCompile(`<td class="age">([^<]*)</td>`).FindAllStringSubmatch(queue, -1)
 		if len(ages) != 2 || ages[0][1] != "9d" || ages[1][1] != "2d" {
 			t.Errorf("the queue's ages are %v, want 9d then 2d:\n%s", ages, queue)

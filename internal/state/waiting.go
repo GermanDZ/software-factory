@@ -1,10 +1,13 @@
 package state
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/items"
 )
 
 // A person's queue row (needs-person or try) carries the moment it began
@@ -13,7 +16,7 @@ import (
 // lastWrite is the committer date of the last commit at ref that wrote
 // path; nil when git names none or fails.
 func (e *Engine) lastWrite(ref, path string) *time.Time {
-	out, err := git(e.Root, "log", "-1", "--format=%cI", "--end-of-options", ref, "--", path)
+	out, err := git(e.Root, "log", "-1", "--no-show-signature", "--format=%cI", "--end-of-options", ref, "--", path)
 	if err != nil {
 		return nil
 	}
@@ -34,7 +37,7 @@ func parseWhen(s string) *time.Time {
 // git fails.
 func (e *Engine) doneSince(id string) *time.Time {
 	path := e.Adapter.ItemsDir + "/" + id + ".md"
-	out, err := git(e.Root, "log", "--first-parent", "--format=%H %cI", "--end-of-options", e.Adapter.Base, "--", path)
+	out, err := git(e.Root, "log", "--first-parent", "--no-show-signature", "--format=%H %cI", "--end-of-options", e.Adapter.Base, "--", path)
 	if err != nil {
 		return nil
 	}
@@ -45,7 +48,11 @@ func (e *Engine) doneSince(id string) *time.Time {
 			break
 		}
 		b, ok := e.Show(c, path)
-		if !ok || !doneStatusRe.Match(frontOf(b)) {
+		if !ok {
+			break
+		}
+		// Done as tryRows reads it: the parsed status, not a line match.
+		if it, err := items.Parse(b); err != nil || it.Status != "done" {
 			break
 		}
 		since = parseWhen(when)
@@ -72,6 +79,9 @@ func waitsOnPerson(s State) bool {
 // oldest first, rows with no moment after the dated ones; every other row
 // and every tie keeps its order.
 func personLast(list []State) []State {
+	if !slices.ContainsFunc(list, waitsOnPerson) {
+		return list // nil stays nil: status --json prints null, as before
+	}
 	out := make([]State, 0, len(list))
 	var person []State
 	for _, s := range list {
