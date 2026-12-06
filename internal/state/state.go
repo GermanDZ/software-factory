@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -144,6 +145,12 @@ type State struct {
 	// current, in the order it read them, each with what it records it was
 	// judged by (T-039, D-112). Informational: nothing routes on them.
 	Verdicts []Verdict `json:"verdicts,omitempty"`
+	// WaitingSince is when a person's queue row (needs-person or try)
+	// began to wait, read from git: a try row's from the first-parent
+	// commit on the base that made its item done, a needs-person row's
+	// from the commit that wrote the verdict it read (T-089).
+	// Informational: nothing routes on it. Nil on every other row.
+	WaitingSince *time.Time `json:"waiting_since,omitempty"`
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -1915,7 +1922,8 @@ func (e *Engine) MergesSelf() bool {
 }
 
 // All derives every item's state, open items only unless all is set,
-// ordered as the adapter says.
+// ordered as the adapter says, with the person's rows (needs-person and
+// try) last, oldest first (T-089).
 func (e *Engine) All(all bool) ([]State, error) {
 	list := make([]items.Item, 0, len(e.Items)+len(e.Broken))
 	for _, it := range e.Items {
@@ -1925,7 +1933,8 @@ func (e *Engine) All(all bool) ([]State, error) {
 		list = append(list, items.Item{ID: id}) // no milestone or priority: sorts last
 	}
 	items.Sort(list, e.Adapter.Order)
-	// Decisions come first, lowest id first (D-055 §4).
+	// Decisions come first, lowest id first (D-055 §4), but for a
+	// needs-person one, which personLast moves to the person's rows.
 	out := e.decisionRows()
 	for _, it := range list {
 		s, err := e.Of(it.ID)
@@ -1936,8 +1945,9 @@ func (e *Engine) All(all bool) ([]State, error) {
 			out = append(out, s)
 		}
 	}
-	// A person's tries come after the items (T-037, D-088).
-	return append(out, e.tryRows()...), nil
+	// A person's tries come after the items (T-037, D-088); the person's
+	// rows, needs-person and try, come last, oldest first (T-089).
+	return personLast(append(out, e.tryRows()...)), nil
 }
 
 // NextReady is the first item, in the adapter's order, that is ready to
@@ -2366,6 +2376,7 @@ func (e *Engine) owner(s *State, verdictRef, subjectRef, id, subject string) Nam
 		s.Notes = append(s.Notes, "the owner verdict is stale: "+subject+" changed since it was judged")
 	case verdict == "person":
 		s.judged(v)
+		s.WaitingSince = e.lastWrite(verdictRef, path)
 		s.Notes = append(s.Notes, "the owner judge passed it to a person; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
 		return NeedsPerson

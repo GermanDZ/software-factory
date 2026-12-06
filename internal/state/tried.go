@@ -2,6 +2,7 @@ package state
 
 import (
 	"sort"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/items"
 )
@@ -60,6 +61,8 @@ func (e *Engine) tryRows() []State {
 	var out []State
 	for _, id := range ids {
 		it := e.BaseItems[id]
+		var since *time.Time
+		dated := false
 		for _, line := range it.Acceptance {
 			m := items.TriedRe.FindStringSubmatch(line)
 			if m == nil {
@@ -69,7 +72,10 @@ func (e *Engine) tryRows() []State {
 			if closed {
 				continue
 			}
-			s := State{ID: id, Title: it.Title, State: Try, Next: nextStep[Try], Tried: []string{m[1]}, Criterion: line, Priority: it.Priority}
+			if !dated {
+				since, dated = e.doneSince(id), true
+			}
+			s := State{ID: id, Title: it.Title, State: Try, Next: nextStep[Try], Tried: []string{m[1]}, Criterion: line, Priority: it.Priority, WaitingSince: since}
 			if note != "" {
 				s.Notes = append(s.Notes, note)
 			}

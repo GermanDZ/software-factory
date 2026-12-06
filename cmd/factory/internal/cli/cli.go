@@ -1021,6 +1021,9 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 				}
 			}
 		}
+		if s.WaitingSince != nil {
+			detail = append(detail, "waiting: "+state.Age(*s.WaitingSince, time.Now()))
+		}
 		if s.Criterion != "" {
 			detail = append(detail, "try: "+s.Criterion)
 		}

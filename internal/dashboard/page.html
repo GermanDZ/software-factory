@@ -32,8 +32,8 @@
 {{with .Burn.Block}}<tr><td>active block</td><td>{{usd .Cost}}</td><td>{{usd .Limit}}</td><td>{{usd .Factory}}</td><td>{{usd .Interactive}}</td><td>{{when .Start}}</td></tr>{{end}}
 {{with .Burn.Week}}<tr><td>last 7 days</td><td>{{usd .Cost}}</td><td>{{usd .Limit}}</td><td>{{usd .Factory}}</td><td>{{usd .Interactive}}</td><td>{{when .Start}}</td></tr>{{end}}</table>{{end}}
 <h2>The person's queue</h2>
-{{if .Queue}}<table><tr><th>id</th><th>title</th><th>reasons</th></tr>
-{{range .Queue}}<tr><td>{{.ID}}</td><td>{{.Title}}</td>{{if eq .Kind "try"}}<td>try {{.Criterion}}{{with .Reasons}}<pre>{{.}}</pre>{{end}}
+{{if .Queue}}<table><tr><th>id</th><th>title</th><th>waiting</th><th>reasons</th></tr>
+{{range .Queue}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td class="age">{{or .Age "-"}}</td>{{if eq .Kind "try"}}<td>try {{.Criterion}}{{with .Reasons}}<pre>{{.}}</pre>{{end}}
 <form method="post" action="/items/{{.ID}}/tried/{{.AC}}/accept"><input name="sentence" placeholder="how it went (optional)"><button>accept</button></form>
 <form method="post" action="/items/{{.ID}}/tried/{{.AC}}/reject"><input name="sentence" required placeholder="what is wrong"><button>reject</button></form></td>{{else}}<td><pre>{{.Reasons}}</pre></td>{{end}}</tr>{{end}}</table>
 {{else}}<p>Nothing waits on a person.</p>{{end}}

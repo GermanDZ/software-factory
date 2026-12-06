@@ -97,6 +97,11 @@ type Queued struct {
 	Kind      string `json:"kind"`
 	AC        string `json:"ac,omitempty"`
 	Criterion string `json:"criterion,omitempty"`
+	// WaitingSince is when the row began to wait, as the engine read it
+	// from git (T-089); Age is it in whole days at the view's clock, for
+	// the page.
+	WaitingSince *time.Time `json:"waiting_since,omitempty"`
+	Age          string     `json:"-"`
 }
 
 // Paused is the run's paused state on the base (stage 3).
@@ -151,19 +156,27 @@ func (s *Server) view(ctx context.Context) (*View, error) {
 	v.Queue = []Queued{}
 	for _, st := range list {
 		if st.State == state.Try {
-			v.Queue = append(v.Queue, Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "try", AC: st.Tried[0], Criterion: st.Criterion})
+			v.Queue = append(v.Queue, Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "try", AC: st.Tried[0], Criterion: st.Criterion, WaitingSince: st.WaitingSince})
 			continue
 		}
 		if st.State != state.NeedsPerson {
 			continue
 		}
-		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "person"}
+		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "person", WaitingSince: st.WaitingSince}
 		for _, vd := range v.Verdicts {
 			if vd.ID == st.ID && vd.Verdict == "person" {
 				q.Reasons = vd.Reasons
 			}
 		}
 		v.Queue = append(v.Queue, q)
+	}
+	// Oldest first, one list: the order is the queue's own, whatever
+	// All's becomes (T-089).
+	state.SortWaiting(v.Queue, func(q Queued) *time.Time { return q.WaitingSince })
+	for i := range v.Queue {
+		if w := v.Queue[i].WaitingSince; w != nil {
+			v.Queue[i].Age = state.Age(*w, now)
+		}
 	}
 	v.Paused = paused(e)
 	return v, nil

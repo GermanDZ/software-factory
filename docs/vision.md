@@ -55,7 +55,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 | Time from a pull request opening to its merge | reported per item; no target; on a `merge: owner` repository it is owner time | `factory log --outcomes` (T-019), from the forge |
 | Held-out scenarios the pinned benchmark's result passes, beside the share of its own tests | reported per release; the gap between the two falling | the `make bench` report (T-016) |
 | Items and decisions waiting on a person | at most 1 in 5 items, and each for a case D-054 §2 lists | `needs-person` rows in `factory status` and the owner judge's verdicts |
-| Criteria waiting for a person's try | reported per release; no target; the share of `[tried]` criteria among a release's criteria reported beside it | `try` rows in `factory status` (T-037, D-088) |
+| Criteria waiting for a person's try | each try row under 7 days from its item's merge (D-162); reported per release, the share of `[tried]` criteria among a release's criteria reported beside it | the `waiting: <N>d` age of `try` rows in `factory status` (T-089) and `try` rows there (T-037, D-088) |
 | Proposed decisions no judge has read | none older than a day | `proposed` rows in `factory status` |
 | Study findings the owner takes | reported per study; no target while a study is observed; beside it, of the items filed from findings, how many are done, parked and reworked | `factory log --outcomes` (T-081), from the reports and the items on the base |
 | Cost per shipped feature item | known, and falling release over release | `cost_usd` summed per item in the run log, on the pinned benchmark (T-016) |

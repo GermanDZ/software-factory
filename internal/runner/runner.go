@@ -903,7 +903,7 @@ func kindOf(e *state.Engine, id string) string {
 }
 
 // pick: the first in-flight item whose next step is a session's, then the
-// first proposed decision or ready item, in All's order: decisions first
+// first proposed decision or ready item, in All's order: proposed and judged decisions first
 // (D-055 §4).
 func pick(e *state.Engine, skip map[string]bool) (string, error) {
 	all, err := e.All(false)
