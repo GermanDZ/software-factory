@@ -70,8 +70,9 @@ func Age(since, now time.Time) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 }
 
-// waitsOnPerson is a row of the person's queue.
-func waitsOnPerson(s State) bool {
+// WaitsOnPerson is a row of the person's queue: a needs-person or a try
+// row. factory run counts them against person_queue (T-090).
+func WaitsOnPerson(s State) bool {
 	return s.State == NeedsPerson || s.State == Try
 }
 
@@ -79,13 +80,13 @@ func waitsOnPerson(s State) bool {
 // oldest first, rows with no moment after the dated ones; every other row
 // and every tie keeps its order.
 func personLast(list []State) []State {
-	if !slices.ContainsFunc(list, waitsOnPerson) {
+	if !slices.ContainsFunc(list, WaitsOnPerson) {
 		return list // nil stays nil: status --json prints null, as before
 	}
 	out := make([]State, 0, len(list))
 	var person []State
 	for _, s := range list {
-		if waitsOnPerson(s) {
+		if WaitsOnPerson(s) {
 			person = append(person, s)
 		} else {
 			out = append(out, s)

@@ -30,4 +30,5 @@ bookkeeping: [docs/progress.md]   # the status block studiolo's done tool regene
 # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before needs-owner; 0 for no limit (D-078)
 # models: {plan: {model: sonnet, effort: low}}   # a step's model and effort, by step name; unset keeps the step's (D-006, D-040)
 # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these, over the run log; block_usd, weekly_usd and usage_command pace to the account's usage (T-032)
+# person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait (T-090, D-164); unset or 0: no limit
 # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; a bare `inbox:` is off (T-034)

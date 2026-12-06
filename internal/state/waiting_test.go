@@ -35,7 +35,7 @@ func TestPersonLast(t *testing.T) {
 		var in []State
 		for i, k := range kinds {
 			s := State{ID: string(rune('a' + i%26)), State: []Name{Done, Try, NeedsPerson, Ready}[k%4]}
-			if waitsOnPerson(s) && i < len(ages) && ages[i]%5 != 0 {
+			if WaitsOnPerson(s) && i < len(ages) && ages[i]%5 != 0 {
 				w := base.Add(time.Duration(ages[i]%7) * 24 * time.Hour)
 				s.WaitingSince = &w
 			}
@@ -48,7 +48,7 @@ func TestPersonLast(t *testing.T) {
 		}
 		var others []State
 		for _, s := range in {
-			if !waitsOnPerson(s) {
+			if !WaitsOnPerson(s) {
 				others = append(others, s)
 			}
 		}
@@ -60,7 +60,7 @@ func TestPersonLast(t *testing.T) {
 		person := out[len(others):]
 		for i := 1; i < len(person); i++ {
 			a, b := person[i-1], person[i]
-			if !waitsOnPerson(a) || !waitsOnPerson(b) {
+			if !WaitsOnPerson(a) || !WaitsOnPerson(b) {
 				return false
 			}
 			switch {

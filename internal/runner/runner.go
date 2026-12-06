@@ -662,6 +662,7 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, error) {
 	var out []Result
 	skip := map[string]bool{}
+	waitNoted := map[string]bool{} // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 refused, run again after the wait
@@ -718,9 +719,17 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		id := again
 		if id == "" {
-			if id, err = pick(e, skip); err != nil {
+			p, err := pick(e, skip)
+			if err != nil {
 				return out, err
 			}
+			for _, h := range p.held {
+				if !waitNoted[h] { // once per run, however many passes hold it
+					r.logf("%s", p.waits(h))
+					waitNoted[h] = true
+				}
+			}
+			id = p.id
 		}
 		if id == "" {
 			r.logf("no item needs a session")
@@ -856,9 +865,11 @@ func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	if id, err = pick(e, skip); err != nil || id == "" {
+	p, err := pick(e, skip)
+	if err != nil || p.id == "" {
 		return "", "", err
 	}
+	id = p.id
 	s, err := e.Of(id)
 	if err != nil {
 		return "", "", err
@@ -902,25 +913,75 @@ func kindOf(e *state.Engine, id string) string {
 	return k
 }
 
+// picked is what pick took: the id, none when nothing needs a session; the
+// ready items it passed over because the person's queue is at the
+// adapter's person_queue (T-090, D-164), in order; and, read when the
+// limit is set, the rows waiting on a person, the open [tried] criteria of
+// the items in flight (each a try row once its item merges), and the limit.
+type picked struct {
+	id                     string
+	held                   []string
+	queue, inFlight, limit int
+}
+
+// waits is the line a held item prints once per run.
+func (p picked) waits(id string) string {
+	rows := "rows wait"
+	if p.queue == 1 {
+		rows = "row waits"
+	}
+	line := fmt.Sprintf("%s waits: %d %s on a person", id, p.queue, rows)
+	switch {
+	case p.inFlight == 1:
+		line += " and 1 tried criterion is in flight"
+	case p.inFlight > 1:
+		line += fmt.Sprintf(" and %d tried criteria are in flight", p.inFlight)
+	}
+	return fmt.Sprintf("%s, limit %d", line, p.limit)
+}
+
 // pick: the first in-flight item whose next step is a session's, then the
 // first proposed decision or ready item, in All's order: proposed and judged decisions first
-// (D-055 §4).
-func pick(e *state.Engine, skip map[string]bool) (string, error) {
+// (D-055 §4). With person_queue set and at least that many rows waiting on
+// a person, counting the [tried] criteria of the items in flight, which
+// add their rows once merged, a ready item with an AC-n [tried] criterion
+// is passed over, since it would add a try row, and the pick goes on
+// (T-090, D-164).
+// Pacing, not a gate: the engine still reads the item ready.
+func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	all, err := e.All(false)
 	if err != nil {
-		return "", err
+		return picked{}, err
 	}
 	for _, s := range all {
 		if s.Branch != "" && strings.HasPrefix(s.Next, "sf-") && !skip[s.ID] {
-			return s.ID, nil
+			return picked{id: s.ID}, nil
 		}
+	}
+	var p picked
+	full := false
+	if p.limit = e.Adapter.PersonQueue; p.limit > 0 {
+		for _, s := range all { // the whole list: personLast moved them to its end
+			switch it, ok := e.Items[s.ID]; {
+			case state.WaitsOnPerson(s):
+				p.queue++
+			case s.Branch != "" && ok:
+				p.inFlight += len(it.Tried())
+			}
+		}
+		full = p.queue+p.inFlight >= p.limit
 	}
 	for _, s := range all {
 		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "" || s.State == state.Judged && e.MergesSelf()) && !skip[s.ID] {
-			return s.ID, nil
+			if it, ok := e.Items[s.ID]; full && s.State == state.Ready && ok && len(it.Tried()) > 0 {
+				p.held = append(p.held, s.ID)
+				continue
+			}
+			p.id = s.ID
+			return p, nil
 		}
 	}
-	return "", nil
+	return p, nil
 }
 
 // Inception runs the project step in the main checkout, with the

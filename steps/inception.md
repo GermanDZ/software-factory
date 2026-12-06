@@ -68,6 +68,7 @@ write application code; the first work item does that.
      max_budget_usd: 10
    # models: {build: {model: sonnet, effort: low}}   # a step's model and effort; unset keeps the step's
    # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
+   # person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait; unset or 0: no limit
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
    # observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)
