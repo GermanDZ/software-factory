@@ -179,19 +179,21 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 		judged(e.Adapter.Base)
 		return s
 	}
-	if _, v, ok := judged(e.Adapter.Base); ok {
+	if jv, v, ok := judged(e.Adapter.Base); ok {
 		s.State = Decided
 		if v == "person" {
 			s.State = NeedsPerson
+			s.asked(jv)
 			s.WaitingSince = e.lastWrite(e.Adapter.Base, e.DecisionsDir()+"/judgments/"+d.ID+".md")
 		}
 		return s
 	}
 	if ref != "" {
-		if _, v, ok := judged(ref); ok {
+		if jv, v, ok := judged(ref); ok {
 			s.State = Judged
 			if v == "person" {
 				s.State = NeedsPerson
+				s.asked(jv)
 				s.WaitingSince = e.lastWrite(ref, e.DecisionsDir()+"/judgments/"+d.ID+".md")
 			}
 			// Under merge: self a judged branch that no longer merges goes

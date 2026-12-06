@@ -1027,6 +1027,12 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 		if s.Criterion != "" {
 			detail = append(detail, "try: "+s.Criterion)
 		}
+		if r := state.FirstLine(s.Recommendation); r != "" {
+			detail = append(detail, "pick: "+r)
+		}
+		if b := state.FirstLine(s.Blocked); b != "" {
+			detail = append(detail, "blocks: "+b)
+		}
 		if len(s.Missing) > 0 {
 			detail = append(detail, "unnamed: "+strings.Join(s.Missing, ","))
 		}

@@ -269,9 +269,11 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 var acRe = items.ACRe
 
 // triedResult is a marked criterion's word: waiting for a try until a
-// record at the base accepts or rejects it (T-037).
+// record at the base accepts or rejects it (T-037): its own, or another's
+// whose also names it (T-091, D-167).
 func triedResult(env Env, id, ac string) string {
-	r, ok, _ := env.Engine.Tried(id, ac)
+	by, ok := env.Engine.TriedFor(id, ac)
+	r := by.Record
 	switch {
 	case !ok:
 		return WaitingForATry
