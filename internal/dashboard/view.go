@@ -102,6 +102,10 @@ type Queued struct {
 	// the page.
 	WaitingSince *time.Time `json:"waiting_since,omitempty"`
 	Age          string     `json:"-"`
+	// Ask is a person entry's Doing, Options, Recommendation and Blocked,
+	// copied from the engine's row so status and the dashboard cannot
+	// disagree (T-091, D-166); empty for a verdict without them.
+	state.Ask
 }
 
 // Paused is the run's paused state on the base (stage 3).
@@ -162,7 +166,7 @@ func (s *Server) view(ctx context.Context) (*View, error) {
 		if st.State != state.NeedsPerson {
 			continue
 		}
-		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "person", WaitingSince: st.WaitingSince}
+		q := Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "person", WaitingSince: st.WaitingSince, Ask: st.Ask}
 		for _, vd := range v.Verdicts {
 			if vd.ID == st.ID && vd.Verdict == "person" {
 				q.Reasons = vd.Reasons
