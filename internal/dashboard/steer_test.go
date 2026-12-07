@@ -129,7 +129,7 @@ func TestDashboardSteers(t *testing.T) {
 		}
 	})
 
-	t.Run("T-033 AC-4: overruling writes the next D id (D-003, from next-id) accepted by the owner via the dashboard, superseding the decision, which reads superseded once merged", func(t *testing.T) {
+	t.Run("T-033 AC-4: overruling writes the next D id (D-3, from next-id) accepted by the owner via the dashboard, superseding the decision, which reads superseded once merged", func(t *testing.T) {
 		_, dir, _ := steerRepo(t)
 		s := dashServer(t, dir)
 		if code, _ := post(t, s.Handler(), "/decisions/D-2/overrule", url.Values{"sentence": {"  "}}, nil); code != http.StatusBadRequest {
@@ -139,10 +139,10 @@ func TestDashboardSteers(t *testing.T) {
 		if code != 200 || !strings.Contains(body, "pull/7") {
 			t.Fatalf("overrule: %d %s", code, body)
 		}
-		steered(t, dir, "docs/D-003-overrule-D-2")
-		merge(t, dir, "docs/D-003-overrule-D-2")
-		d3 := sh(t, dir, "git", "show", "origin/main:docs/decisions/D-003.md")
-		for _, want := range []string{"# D-003 — overrules D-2: Keep the old scope instead.", "**status**: accepted", "**Accepted by**: Pat Owner (owner), ", ", via factory dashboard", "**Decision**: Keep the old scope instead.", "**Supersedes**: D-2."} {
+		steered(t, dir, "docs/D-3-overrule-D-2")
+		merge(t, dir, "docs/D-3-overrule-D-2")
+		d3 := sh(t, dir, "git", "show", "origin/main:docs/decisions/D-3.md")
+		for _, want := range []string{"# D-3 — overrules D-2: Keep the old scope instead.", "**status**: accepted", "**Accepted by**: Pat Owner (owner), ", ", via factory dashboard", "**Decision**: Keep the old scope instead.", "**Supersedes**: D-2."} {
 			if !strings.Contains(d3, want) {
 				t.Errorf("D-3 lacks %q:\n%s", want, d3)
 			}
@@ -172,8 +172,8 @@ func TestOverruleTitle(t *testing.T) {
 		if code, body := post(t, s.Handler(), "/decisions/D-2/overrule", url.Values{"sentence": {sentence}}, nil); code != 200 {
 			t.Fatalf("overrule: %d %s", code, body)
 		}
-		title, _, _ := strings.Cut(sh(t, dir, "git", "show", "origin/docs/D-003-overrule-D-2:docs/decisions/D-003.md"), "\n")
-		if want := "# D-003 — overrules D-2: " + strings.Repeat("é", 80); title != want || !utf8.ValidString(title) {
+		title, _, _ := strings.Cut(sh(t, dir, "git", "show", "origin/docs/D-3-overrule-D-2:docs/decisions/D-3.md"), "\n")
+		if want := "# D-3 — overrules D-2: " + strings.Repeat("é", 80); title != want || !utf8.ValidString(title) {
 			t.Errorf("title %q, want %q", title, want)
 		}
 	})

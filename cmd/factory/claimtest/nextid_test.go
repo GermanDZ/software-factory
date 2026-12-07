@@ -165,3 +165,57 @@ func TestNextID(t *testing.T) {
 		}
 	})
 }
+
+// nextidBase makes an origin whose main holds the given files under
+// docs/work-items and docs/decisions, and a clone of it with no other branch
+// or worktree; it returns the clone.
+func nextidBase(t *testing.T, files ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	origin, a := filepath.Join(root, "o.git"), filepath.Join(root, "a")
+	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	nextidClone(t, origin, a)
+	toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\n", 0o644)
+	for _, f := range files {
+		id := strings.TrimSuffix(f, ".md")
+		if strings.HasPrefix(f, "D-") {
+			toolsWrite(t, a, "docs/decisions/"+f, "# "+id+" — x\n", 0o644)
+		} else {
+			toolsWrite(t, a, "docs/work-items/"+f, nextidItem(id), 0o644)
+		}
+	}
+	toolsGit(t, a, "add", "-A")
+	toolsGit(t, a, "commit", "-qm", "base")
+	toolsGit(t, a, "push", "-q", "origin", "HEAD")
+	return a
+}
+
+func TestNextIDWidth(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		files  []string
+		prefix string
+		want   string
+	}{
+		{"BUG-031 AC-1: beside unpadded T-1 to T-6 next-id T prints T-7", []string{"T-1.md", "T-2.md", "T-3.md", "T-4.md", "T-5.md", "T-6.md"}, "T", "T-7\n"},
+		{"BUG-031 AC-1: beside only D-1 next-id D prints D-2", []string{"D-1.md", "T-001.md"}, "D", "D-2\n"},
+		{"BUG-031 AC-2: beside T-9 and T-12 next-id T prints T-13", []string{"T-9.md", "T-12.md"}, "T", "T-13\n"},
+		{"BUG-031 AC-2: beside T-99 next-id T prints T-100", []string{"T-99.md"}, "T", "T-100\n"},
+		{"BUG-031 AC-2: beside T-9 next-id T prints T-10", []string{"T-9.md"}, "T", "T-10\n"},
+		{"BUG-031 AC-3: beside T-001 to T-006 next-id T prints T-007", []string{"T-001.md", "T-002.md", "T-003.md", "T-004.md", "T-005.md", "T-006.md"}, "T", "T-007\n"},
+		{"BUG-031 AC-3: beside T-0012 next-id T prints T-0013", []string{"T-0012.md"}, "T", "T-0013\n"},
+		{"BUG-031 AC-3: a prefix with no id taken prints BUG-001", []string{"T-1.md", "D-1.md"}, "BUG", "BUG-001\n"},
+		{"BUG-031 AC-3: mixed widths take the widest, T-008 beside T-1 and T-007", []string{"T-1.md", "T-007.md"}, "T", "T-008\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a := nextidBase(t, c.files...)
+			out, errs, err := nextidRun(a, c.prefix)
+			if err != nil || out != c.want {
+				t.Errorf("factory next-id %s beside %v printed %q (%v), want %q\n%s", c.prefix, c.files, out, err, c.want, errs)
+			}
+		})
+	}
+}
