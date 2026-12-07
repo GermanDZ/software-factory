@@ -165,3 +165,73 @@ func TestNextID(t *testing.T) {
 		}
 	})
 }
+
+// nextidBase makes an origin whose main holds the given files under
+// docs/work-items and docs/decisions, and a clone of it with no other branch
+// or worktree; it returns the clone.
+func nextidBase(t *testing.T, files ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	origin, a := filepath.Join(root, "o.git"), filepath.Join(root, "a")
+	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	nextidClone(t, origin, a)
+	toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\n", 0o644)
+	for _, f := range files {
+		id := strings.TrimSuffix(f, ".md")
+		if strings.HasPrefix(f, "D-") {
+			toolsWrite(t, a, "docs/decisions/"+f, "# "+id+" — x\n", 0o644)
+		} else {
+			toolsWrite(t, a, "docs/work-items/"+f, nextidItem(id), 0o644)
+		}
+	}
+	toolsGit(t, a, "add", "-A")
+	toolsGit(t, a, "commit", "-qm", "base")
+	toolsGit(t, a, "push", "-q", "origin", "HEAD")
+	return a
+}
+
+// nextidWant runs factory next-id prefix in a clone whose base holds files,
+// and no other branch or worktree, and fails unless it prints want alone.
+func nextidWant(t *testing.T, prefix, want string, files ...string) {
+	t.Helper()
+	t.Parallel()
+	a := nextidBase(t, files...)
+	out, errs, err := nextidRun(a, prefix)
+	if err != nil || out != want {
+		t.Errorf("factory next-id %s beside %v printed %q (%v), want %q\n%s", prefix, files, out, err, want, errs)
+	}
+}
+
+func TestNextIDWidth(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-031 AC-1: beside unpadded T-1 to T-6 next-id T prints T-7", func(t *testing.T) {
+		nextidWant(t, "T", "T-7\n", "T-1.md", "T-2.md", "T-3.md", "T-4.md", "T-5.md", "T-6.md")
+	})
+	t.Run("BUG-031 AC-1: beside only D-1 next-id D prints D-2", func(t *testing.T) { nextidWant(t, "D", "D-2\n", "D-1.md", "T-001.md") })
+	t.Run("BUG-031 AC-2: beside T-9 and T-12 next-id T prints T-13", func(t *testing.T) { nextidWant(t, "T", "T-13\n", "T-9.md", "T-12.md") })
+	t.Run("BUG-031 AC-2: beside T-99 next-id T prints T-100", func(t *testing.T) { nextidWant(t, "T", "T-100\n", "T-99.md") })
+	t.Run("BUG-031 AC-2: beside T-9 next-id T prints T-10", func(t *testing.T) { nextidWant(t, "T", "T-10\n", "T-9.md") })
+	t.Run("BUG-031 AC-3: beside T-001 to T-006 next-id T prints T-007", func(t *testing.T) {
+		nextidWant(t, "T", "T-007\n", "T-001.md", "T-002.md", "T-003.md", "T-004.md", "T-005.md", "T-006.md")
+	})
+	t.Run("BUG-031 AC-3: beside T-0012 next-id T prints T-0013", func(t *testing.T) { nextidWant(t, "T", "T-0013\n", "T-0012.md") })
+	t.Run("BUG-031 AC-3: a prefix with no id taken prints BUG-001", func(t *testing.T) { nextidWant(t, "BUG", "BUG-001\n", "T-1.md", "D-1.md") })
+	t.Run("BUG-031 AC-3: mixed widths take the widest, T-008 beside T-1 and T-007", func(t *testing.T) { nextidWant(t, "T", "T-008\n", "T-1.md", "T-007.md") })
+	t.Run("BUG-031 AC-3: a branch segment or a one-file decisions log's heading sets the width as a file does", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		origin, a := filepath.Join(root, "o.git"), filepath.Join(root, "a")
+		toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+		nextidClone(t, origin, a)
+		toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions.md\n", 0o644)
+		toolsWrite(t, a, "docs/decisions.md", "# Decisions\n\n## D-1 — x\n", 0o644)
+		toolsGit(t, a, "add", "-A")
+		nextidCommit(t, a, "docs/work-items/T-1.md", nextidItem("T-1"), true)
+		toolsGit(t, a, "branch", "feat/T-007-x")
+		for prefix, want := range map[string]string{"T": "T-008\n", "D": "D-2\n"} {
+			if out, errs, err := nextidRun(a, prefix); err != nil || out != want {
+				t.Errorf("factory next-id %s printed %q (%v), want %q\n%s", prefix, out, err, want, errs)
+			}
+		}
+	})
+}

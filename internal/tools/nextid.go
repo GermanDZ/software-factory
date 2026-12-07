@@ -45,7 +45,9 @@ func checkPrefix(args []string) (string, error) {
 //   - every worktree of the clone, on disk, committed or not.
 //
 // It prints PREFIX-<the highest taken + 1>, padded to the widest number
-// seen for the prefix, at least three digits.
+// seen for the prefix (T-7 beside T-1..T-6, T-007 beside T-006); three
+// digits when the prefix has no id taken anywhere (D-176 amends D-018
+// §3).
 func (nextID) Run(env Env) error {
 	prefix := env.Args[0]
 	a := env.Engine.Adapter
@@ -155,5 +157,9 @@ func (c *idCount) headings(body []byte) {
 }
 
 func (c *idCount) next() string {
-	return fmt.Sprintf("%s-%0*d", c.prefix, max(c.width, 3), c.max+1)
+	width := c.width
+	if width == 0 {
+		width = 3 // no id of the prefix yet
+	}
+	return fmt.Sprintf("%s-%0*d", c.prefix, width, c.max+1)
 }

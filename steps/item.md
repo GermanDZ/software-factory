@@ -47,7 +47,8 @@ don't write code. The item is the whole job.
    when it names none, from {{tool "next-id" "<PREFIX>"}}, which takes
    the highest id in `{{.Items}}` plus one across `{{.Base}}`, every branch and every worktree
    (without `factory`, count them yourself the same way: `git fetch`, then
-   every ref's `{{.Items}}`, every branch name and every worktree). Take it
+   every ref's `{{.Items}}`, every branch name and every worktree, and pad the
+   number to the widest id seen for the prefix, three digits when it has none). Take it
    right before writing.
 3. **A worktree of its own.** `git fetch`, then
    `git worktree add --no-track -b docs/<ID>-file <a directory outside this checkout> {{.Base}}`.
