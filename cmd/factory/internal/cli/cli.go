@@ -474,7 +474,12 @@ func (p *proc) run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return p.print(*asJSON, e.Adapter.Base, []state.State{s}, nil)
+		e.Explain(&s)
+		if err := p.print(*asJSON, e.Adapter.Base, []state.State{s}, nil); err != nil || *asJSON {
+			return err
+		}
+		p.explain(s)
+		return nil
 	case "status":
 		// Ready and blocked items are the roadmap's business; status shows
 		// what is in flight, and what waits on the owner (an item that does
@@ -995,6 +1000,30 @@ func (p *proc) estimates(r *runner.Runner, e *state.Engine, open []state.State) 
 		return map[string]*runner.ItemEstimate{}, err
 	}
 	return runner.StatusEstimates(entries, e, open, time.Now())
+}
+
+// explain prints, after factory state's row, what Engine.Explain filled:
+// a decision's title line, then each part under its heading line, its
+// text two spaces in (T-096).
+func (p *proc) explain(s state.State) {
+	if s.Decision != "" {
+		fmt.Fprintf(p.stdout, "\n%s — %s\n", s.ID, s.Title)
+	} else if s.OwnerQuestions != "" {
+		fmt.Fprintln(p.stdout)
+	}
+	for _, part := range []struct{ head, text string }{
+		{"owner questions:", s.OwnerQuestions},
+		{"decision:", s.Decision},
+		{"decided by:", s.DecidedBy},
+	} {
+		if part.text == "" {
+			continue
+		}
+		fmt.Fprintln(p.stdout, part.head)
+		for _, l := range strings.Split(part.text, "\n") {
+			fmt.Fprintln(p.stdout, strings.TrimRight("  "+l, " \t"))
+		}
+	}
 }
 
 // print prints the states, as a table or JSON. est, when not nil, adds

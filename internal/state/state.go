@@ -156,6 +156,17 @@ type State struct {
 	// the row in JSON (T-091). Informational: nothing routes on it. Empty
 	// on every other row and for a verdict without the sections.
 	Ask
+	// OwnerQuestions, Decision and DecidedBy are what a wait on the owner
+	// is for, filled by Engine.Explain, which only factory state calls
+	// (T-096): a needs-owner item's kept plan questions; a proposed
+	// decision's decision text and who decides it. Informational: nothing
+	// routes on them. Empty on every other row and in every list.
+	OwnerQuestions string `json:"owner_questions,omitempty"`
+	Decision       string `json:"decision,omitempty"`
+	DecidedBy      string `json:"decided_by,omitempty"`
+	// questionsAt is the ref planned read the plan's open questions at,
+	// set only when it sent the item to the owner; Explain reads it.
+	questionsAt string
 }
 
 // PR is what the forge says about a branch's pull request.
@@ -1101,7 +1112,7 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 	plan := e.Adapter.ItemsDir + "/" + id + "/plan.md"
 	if !e.Adapter.Runs("questions") {
 		s.Notes = append(s.Notes, "plan.md has open owner questions")
-		return e.owner(s, verdictRef, ref, id, plan)
+		return e.ownerQuestions(s, verdictRef, ref, id, plan)
 	}
 	v, ok := e.Verdict(verdictRef, id, "questions")
 	v.Verdict = strings.ToLower(strings.TrimSpace(v.Verdict))
@@ -1118,7 +1129,7 @@ func (e *Engine) planned(s *State, verdictRef, ref, id string) Name {
 	case v.Verdict == "owner":
 		s.judged(v)
 		s.Notes = append(s.Notes, "the questions judge kept questions for the owner")
-		return e.owner(s, verdictRef, ref, id, plan)
+		return e.ownerQuestions(s, verdictRef, ref, id, plan)
 	case v.Verdict == "pass":
 		s.judged(v)
 		s.Notes = append(s.Notes, "plan.md has open owner questions after a pass: the questions judge did not finish")
@@ -2191,20 +2202,31 @@ var questionsRe = regexp.MustCompile(`(?ims)^##+\s*owner questions\s*$(.*?)(^##\
 // openQuestions: plan.md's "Owner questions" section says something other
 // than none. Answered questions move to "Answers taken" (kaze's sf-plan).
 func (e *Engine) openQuestions(ref, id string) bool {
+	text, ok := e.questionsSection(ref, id)
+	if !ok {
+		return false
+	}
+	body := strings.ToLower(strings.TrimSpace(text))
+	body = strings.Trim(body, "-* .")
+	return body != "" && body != "none"
+}
+
+// questionsSection is plan.md's "Owner questions" section as the plan
+// words it, read at ref, else at the base; false when there is no plan or
+// no such section.
+func (e *Engine) questionsSection(ref, id string) (string, bool) {
 	path := e.Adapter.ItemsDir + "/" + id + "/plan.md"
 	b, ok := e.Show(ref, path)
 	if !ok {
 		if b, ok = e.Show(e.Adapter.Base, path); !ok {
-			return false
+			return "", false
 		}
 	}
 	m := questionsRe.FindSubmatch(b)
 	if m == nil {
-		return false
+		return "", false
 	}
-	body := strings.ToLower(strings.TrimSpace(string(m[1])))
-	body = strings.Trim(body, "-* .")
-	return body != "" && body != "none"
+	return string(m[1]), true
 }
 
 func git(dir string, args ...string) ([]byte, error) {
