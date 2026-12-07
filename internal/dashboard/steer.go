@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -110,7 +111,6 @@ var (
 	idRe       = regexp.MustCompile(`^[A-Z]+-\d+$`)
 	statusLine = regexp.MustCompile(`(?m)^status:.*$`)
 	prioLine   = regexp.MustCompile(`(?m)^priority:.*$`)
-	decStatus  = regexp.MustCompile(`(?m)^\*\*status\*\*:.*$`)
 )
 
 func stamp(t time.Time) string { return t.UTC().Format("20060102150405") }
@@ -213,49 +213,24 @@ func (s *Server) priority(e *state.Engine, r *http.Request) (string, error) {
 }
 
 // overrule writes the next D id, accepted, superseding the decision, and
-// marks the decision superseded, in one commit and pull request (D-065 §4).
+// marks the decision superseded, in one commit and pull request (D-065 §4),
+// through the overrule factory overrule also calls (T-097, D-178).
 func (s *Server) overrule(e *state.Engine, r *http.Request) (string, error) {
-	id, sentence := r.PathValue("id"), strings.TrimSpace(r.FormValue("sentence"))
-	if sentence == "" {
+	_, where, err := tools.Overrule(e, tools.OverruleReq{
+		ID: r.PathValue("id"), Sentence: r.FormValue("sentence"), Now: s.now(),
+		Via: "factory dashboard", From: "from the dashboard",
+		Footer: "Opened from `factory dashboard` (T-033, D-065).",
+		PR:     true, Environ: s.Runner.Environ,
+	})
+	switch {
+	case errors.Is(err, tools.ErrNoSentence):
 		return "", fail(http.StatusBadRequest, "overruling takes a sentence")
+	case errors.Is(err, tools.ErrNoDecision):
+		return "", fail(http.StatusNotFound, "%v", err)
+	case errors.Is(err, tools.ErrSuperseded), errors.Is(err, tools.ErrNoStatusLine):
+		return "", fail(http.StatusConflict, "%v", err)
 	}
-	d, ok := e.Decisions[id]
-	if !ok {
-		return "", fail(http.StatusNotFound, "no decision %s on %s", id, e.Adapter.Base)
-	}
-	if d.Status == "superseded" {
-		return "", fail(http.StatusConflict, "%s is already superseded", id)
-	}
-	old, ok := e.Show(e.Adapter.Base, d.Path)
-	if !ok || !decStatus.Match(old) {
-		return "", fail(http.StatusConflict, "%s has no **status** line", d.Path)
-	}
-	newID, err := tools.NextID(e, "D")
-	if err != nil {
-		return "", err
-	}
-	first := titleOf(sentence)
-	now := s.now()
-	date := now.Format("2006-01-02")
-	who := "the owner"
-	if out, err := exec.Command("git", "-C", e.Root, "config", "user.name").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
-		who = strings.TrimSpace(string(out))
-	}
-	text := "# " + newID + " — overrules " + id + ": " + first + "\n\n" +
-		"**Date**: " + date + "\n\n" +
-		"**status**: accepted\n\n" +
-		"**Accepted by**: " + who + " (owner), " + date + ", via factory dashboard\n\n" +
-		"**Context**: Overruled from the dashboard: " + id + ", \"" + d.Title + "\".\n\n" +
-		"**Decision**: " + sentence + "\n\n" +
-		"**Consequences**: " + id + " is superseded.\n\n" +
-		"**Supersedes**: " + id + ".\n"
-	dir := e.DecisionsDir()
-	edits := []tools.FileEdit{
-		{Path: dir + "/" + newID + ".md", Body: []byte(text)},
-		{Path: d.Path, Body: decStatus.ReplaceAll(old, []byte("**status**: superseded"))},
-	}
-	title := "docs(" + newID + "): overrule " + id + " from the dashboard"
-	return s.publish(e, "docs/"+newID+"-overrule-"+id, title, newID+" overrules "+id+": "+sentence, edits)
+	return where, err
 }
 
 func (s *Server) pause(e *state.Engine, r *http.Request) (string, error) {
@@ -301,16 +276,6 @@ func (s *Server) toBase(e *state.Engine, msg string, edit tools.FileEdit) (strin
 	}
 }
 
-// titleOf is a sentence's first line cut to 80 characters, by character,
-// never inside one.
-func titleOf(sentence string) string {
-	first, _, _ := strings.Cut(sentence, "\n")
-	if r := []rune(first); len(r) > 80 {
-		first = string(r[:80])
-	}
-	return first
-}
-
 // request opens a GitHub issue with the sentence when the inbox is on, for
 // the inbox to file (D-070); otherwise it files the sentence as factory
 // file does (D-035) and waits for the session (D-065 §7).
@@ -320,7 +285,7 @@ func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
 		return "", fail(http.StatusBadRequest, "a request takes a sentence")
 	}
 	if e.Adapter.InboxOff() == "" {
-		u, err := tools.OpenIssue(e.Root, s.Runner.Environ, titleOf(sentence), sentence, e.Adapter.Inbox.Label)
+		u, err := tools.OpenIssue(e.Root, s.Runner.Environ, tools.TitleOf(sentence), sentence, e.Adapter.Inbox.Label)
 		if err != nil {
 			return "", fail(http.StatusBadGateway, "gh issue create: %v", err)
 		}

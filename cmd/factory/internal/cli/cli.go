@@ -96,7 +96,7 @@ func (p *proc) absolute(path string) (string, error) {
 
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study", "decisions"}
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study", "decisions", "overrule"}
 
 func (p *proc) run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -250,6 +250,8 @@ func (p *proc) run(args []string) error {
 	}
 
 	switch rest[0] {
+	case "overrule":
+		return p.overrule(r, *repo, rest[1:], *offline)
 	case "decisions":
 		df := flag.NewFlagSet("decisions", flag.ContinueOnError)
 		since := df.String("since", "", "only the decisions judged after this date (YYYY-MM-DD)")
@@ -587,7 +589,7 @@ func (p *proc) run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
-	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version",
+	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | overrule <D-n> \"<the owner's call>\" | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version\n  overrule records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID> [--json]",
 	"next":         "usage: factory next",
@@ -607,6 +609,7 @@ var Usages = map[string]string{
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"inbox":        "usage: factory inbox [--max N]",
 	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
+	"overrule":     `usage: factory overrule <D-n> "<the owner's call>"`,
 }
 
 // errHelp is returned once a usage asked for has been printed: main exits 0.

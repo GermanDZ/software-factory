@@ -140,9 +140,12 @@ func TestDashboardSteers(t *testing.T) {
 			t.Fatalf("overrule: %d %s", code, body)
 		}
 		steered(t, dir, "docs/D-3-overrule-D-2")
+		if subject := strings.TrimSpace(sh(t, dir, "git", "log", "-1", "--format=%s", "origin/docs/D-3-overrule-D-2")); subject != "docs(D-3): overrule D-2 from the dashboard" {
+			t.Errorf("the commit's subject %q", subject)
+		}
 		merge(t, dir, "docs/D-3-overrule-D-2")
 		d3 := sh(t, dir, "git", "show", "origin/main:docs/decisions/D-3.md")
-		for _, want := range []string{"# D-3 — overrules D-2: Keep the old scope instead.", "**status**: accepted", "**Accepted by**: Pat Owner (owner), ", ", via factory dashboard", "**Decision**: Keep the old scope instead.", "**Supersedes**: D-2."} {
+		for _, want := range []string{"# D-3 — overrules D-2: Keep the old scope instead.", "**status**: accepted", "**Accepted by**: Pat Owner (owner), ", ", via factory dashboard", "**Context**: Overruled from the dashboard: D-2, \"", "**Decision**: Keep the old scope instead.", "**Consequences**: D-2 is superseded.", "**Supersedes**: D-2."} {
 			if !strings.Contains(d3, want) {
 				t.Errorf("D-3 lacks %q:\n%s", want, d3)
 			}
