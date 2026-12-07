@@ -1,0 +1,829 @@
+go vet ./...
+go test -count=1 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	62.050s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	306.481s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	475.677s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	478.162s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	498.401s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	384.307s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	439.048s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.113s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.031s
+ok  	github.com/GermanDZ/software-factory/internal/brief	55.756s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	192.065s
+?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	7.081s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	37.216s
+ok  	github.com/GermanDZ/software-factory/internal/items	13.030s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.405s
+ok  	github.com/GermanDZ/software-factory/internal/product	5.774s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+panic: test timed out after 10m0s
+	running tests:
+		TestFactoryRunPacesToTheAccountsUsage/T-032_AC-3:_with_block_usd_and_weekly_usd,_factory_run_reads_the_usage_command_before_each_session_and_waits_for_the_active_block's_end,_or_for_the_oldest_counted_block_to_leave_the_7_days/a_command_not_installed_is_noted_once_over_two_sessions_and_the_run_paces_on_the_run_log_alone (10s)
+		TestFactoryRunPacesToTheAccountsUsage/T-032_AC-3:_with_block_usd_and_weekly_usd,_factory_run_reads_the_usage_command_before_each_session_and_waits_for_the_active_block's_end,_or_for_the_oldest_counted_block_to_leave_the_7_days/both_under:_no_wait,_and_the_command_is_read_before_each_session (5s)
+		TestFactoryRunPacesToTheAccountsUsage/T-032_AC-3:_with_block_usd_and_weekly_usd,_factory_run_reads_the_usage_command_before_each_session_and_waits_for_the_active_block's_end,_or_for_the_oldest_counted_block_to_leave_the_7_days/output_that_does_not_parse_is_noted_once_over_two_sessions_and_the_run_paces_on_the_run_log_alone (10s)
+		TestFactoryRunPacesToTheAccountsUsage/T-032_AC-3:_with_block_usd_and_weekly_usd,_factory_run_reads_the_usage_command_before_each_session_and_waits_for_the_active_block's_end,_or_for_the_oldest_counted_block_to_leave_the_7_days/output_with_no_blocks_is_noted_once_over_two_sessions_and_the_run_paces_on_the_run_log_alone (10s)
+		TestFactoryRunPacesToTheAccountsUsage/T-032_AC-3:_with_block_usd_and_weekly_usd,_factory_run_reads_the_usage_command_before_each_session_and_waits_for_the_active_block's_end,_or_for_the_oldest_counted_block_to_leave_the_7_days/the_environment's_limits_override_the_adapter's (5s)
+		TestFactoryRunPacesToTheAccountsUsage/T-032_AC-3:_with_block_usd_and_weekly_usd,_factory_run_reads_the_usage_command_before_each_session_and_waits_for_the_active_block's_end,_or_for_the_oldest_counted_block_to_leave_the_7_days/the_week_is_over_weekly_usd;_a_gap_block_does_not_count (4s)
+		TestStudy/T-080_AC-3:_factory_study_succeeds_only_when_origin's_docs/study-<date>_holds_<product.dir>/studies/<date>/report.md_with_a_table_row_for_every_expectation_of_every_journey_and_persona;_an_analyst_that_leaves_none,_or_leaves_a_report_missing_a_row,_is_stuck_with_one_run-log_line/none (11s)
+		TestStudy/T-080_AC-3:_factory_study_succeeds_only_when_origin's_docs/study-<date>_holds_<product.dir>/studies/<date>/report.md_with_a_table_row_for_every_expectation_of_every_journey_and_persona;_an_analyst_that_leaves_none,_or_leaves_a_report_missing_a_row,_is_stuck_with_one_run-log_line/norow (11s)
+
+goroutine 24411 [running]:
+testing.(*M).startAlarm.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2802 +0x2cc
+created by time.goFunc
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/time/sleep.go:215 +0x38
+
+goroutine 1 [chan receive]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3df20248, 0xd7d3df1fbe8)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+testing.runTests({0x104a0f9a5, 0x24}, {0x104a19a01, 0x34}, 0xd7d3dee6060, {0x104e268a0, 0x43, 0x43}, {0xd7d3dede258?, 0xf?, ...})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2583 +0x3f0
+testing.(*M).Run(0xd7d3de43400)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2443 +0x578
+github.com/GermanDZ/software-factory/internal/testgit.Main(0xd7d3de43400)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/testgit/testgit.go:94 +0x48
+github.com/GermanDZ/software-factory/internal/runner.TestMain(0x104df7698?)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/fixture_test.go:55 +0x1c
+main.main()
+	_testmain.go:180 +0x88
+
+goroutine 24351 [IO wait]:
+internal/poll.runtime_pollWait(0x12ddc6800, 0x72)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/netpoll.go:351 +0xa0
+internal/poll.(*pollDesc).wait(0xd7d3dcf8120?, 0xd7d3e030600?, 0x1)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xd7d3dcf8120, {0xd7d3e030600, 0x200, 0x200})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:165 +0x234
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0xd7d3dd900d8, {0xd7d3e030600?, 0x1047934c0?, 0x0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bytes.(*Buffer).ReadFrom(0xd7d3e052a20, {0x104df20d8, 0xd7d3dd900d8})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bytes/buffer.go:229 +0x90
+io.copyBuffer({0x104df22c0, 0xd7d3e052a20}, {0x104df20d8, 0xd7d3dd900d8}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:415 +0x14c
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os.genericWriteTo(0xd7d3dfd8e98?, {0x104df22c0?, 0xd7d3e052a20?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
+os.(*File).WriteTo(0xd7d3dfd8e98?, {0x104df22c0?, 0xd7d3e052a20?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
+io.copyBuffer({0x104df22c0, 0xd7d3e052a20}, {0x104df21c0, 0xd7d3dd900d8}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
+os/exec.(*Cmd).Start.func2(0xd7d3dd81c20?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
+created by os/exec.(*Cmd).Start in goroutine 12588
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 16039 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e112b48)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunWaitsOnA429.func1.1(0xd7d3e112b48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:218 +0x38
+testing.tRunner(0xd7d3e112b48, 0xd7d3de1b490)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3474
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 3474 [chan receive]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3df20488, 0xd7d3dcd82a0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 673
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 14541 [chan receive, 1 minutes]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e112908)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunWaitsOnA429.func1.2(0xd7d3e112908)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:224 +0x3c
+testing.tRunner(0xd7d3e112908, 0xd7d3de20d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3473
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12589 [syscall]:
+syscall.syscalln(0x1047933c0, {0xd7d3df67888, 0x6, 0x6})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall6(0x13de083d8?, 0x12dd446d0?, 0x106f1a4e8?, 0x90?, 0xd7d3dd40008?, 0xd7d3e170480?, 0xd7d3df67928?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:407 +0x28
+syscall.wait4(0xd7d3df67958?, 0x1047b971c?, 0x90?, 0x104de1580?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:44 +0x4c
+syscall.Wait4(0xd7d3decae70?, 0xd7d3df67994, 0xd7d3de083d8?, 0xd7d3decad90?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_bsd.go:144 +0x28
+os.(*Process).pidWait.func1(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:64
+os.ignoringEINTR2[...](...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:273
+os.(*Process).pidWait(0xd7d3e32a140)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:63 +0x9c
+os.(*Process).wait(0x106f1a4e8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:28 +0x24
+os.(*Process).Wait(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec.go:346
+os/exec.(*Cmd).Wait(0xd7d3e2a04e0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:930 +0x38
+os/exec.(*Cmd).Run(0xd7d3e2a04e0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:632 +0x38
+os/exec.(*Cmd).Output(0xd7d3e2a04e0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:1026 +0xb4
+github.com/GermanDZ/software-factory/internal/tools.gitInput({0xd7d3dc894d0, 0x81}, {0x0, 0x0, 0x0}, {0xd7d3df67c28, 0x4, 0x4})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/tools/git.go:28 +0x140
+github.com/GermanDZ/software-factory/internal/tools.git(...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/tools/git.go:18
+github.com/GermanDZ/software-factory/internal/tools.PushSHA({0xd7d3dc894d0, 0x81}, {0xd7d3dc841a5, 0x6}, {0xd7d3e122000, 0x28}, {0xd7d3dede0a8, 0x15})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/tools/steer.go:92 +0x134
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).commitWalk.func1({0x104df23e0, 0x104e50f00})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/walk.go:283 +0x4c
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).toolFunc(0xd7d3df5a0c0, 0xd7d3df68970, {0x1049fb7e4, 0x4}, 0xd7d3df68030)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:1255 +0x78
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).commitWalk(0xd7d3df5a0c0, 0xd7d3df68970, 0xd7d3e03c000, {0xd7d3dc84198?, 0x0?}, {0xd7d3dd720b0, 0xc}, {0xd7d3ded86c0, 0xa}, {{0xd7d3ded8654, ...}, ...}, ...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/walk.go:282 +0x6dc
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).walk(0xd7d3df5a0c0, {0xd7d3ded8654, 0x4}, {0xd7d3ded8678, 0x5}, {{0xd7d3ded86c0?, 0x18?}, {0xd7d3e03e7b0?, 0x808080808018?}})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/walk.go:233 +0x1c38
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Study(0xd7d3df5a0c0, {0x104df4648, 0x104e50f00}, {{0x0?, 0x2?}, {0x0?, 0xd7d3df9c101?}})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/study.go:124 +0x1db0
+github.com/GermanDZ/software-factory/internal/runner.TestStudy.func3.1(0xd7d3e112488)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/study_test.go:279 +0xf0
+testing.tRunner(0xd7d3e112488, 0xd7d3e282100)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 753
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12799 [runnable]:
+sync.runtime_Semrelease(0xd7d3e1b9208?, 0x5c?, 0xd7d3e1b9288?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sema.go:90 +0x1c
+sync.(*RWMutex).Unlock(0x104e513b0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/sync/rwmutex.go:216 +0x98
+syscall.releaseForkLock(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/forkpipe.go:29
+syscall.forkExec({0xd7d3de08180?, 0x82?}, {0xd7d3deba500, 0x4, 0x4}, 0xd7d3e1b9388?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/exec_unix.go:215 +0x280
+syscall.StartProcess(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/exec_unix.go:258
+os.startProcess({0xd7d3de08180, 0x15}, {0xd7d3deba500, 0x4, 0x4}, 0xd7d3e1b9518)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_posix.go:55 +0x1ec
+os.StartProcess({0xd7d3de08180, 0x15}, {0xd7d3deba500, 0x4, 0x4}, 0xd7d3e1b9518)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec.go:272 +0x50
+os/exec.(*Cmd).Start(0xd7d3ddb4820)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:733 +0x40c
+os/exec.(*Cmd).Run(0xd7d3ddb4820)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:629 +0x20
+os/exec.(*Cmd).Output(0xd7d3ddb4820)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:1026 +0xb4
+github.com/GermanDZ/software-factory/internal/runner.gitOut({0xd7d3e212ab0, 0x82}, {0xd7d3e1b97a8, 0x3, 0x3})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:1623 +0xb8
+github.com/GermanDZ/software-factory/internal/runner.heldBranches({0xd7d3e212ab0?, 0x0?})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:1224 +0x60
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).pushFiled(0xd7d3e374240, 0xd7d3e1ba530, 0xd7d3e1bab20, 0x1)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:1171 +0x50
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Step(0xd7d3e374240, {0xd7d3dc6e272, 0x5}, {0x0, 0x0})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:439 +0x1628
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Run(0xd7d3e374240, {0x104df4648, 0x104e50f00}, 0x1, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:777 +0xdf4
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunPacesToTheAccountsUsage.func1.4(0xd7d3e113448)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:394 +0x1c0
+testing.tRunner(0xd7d3e113448, 0x104dee470)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3360
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12588 [syscall]:
+syscall.syscalln(0x1047933c0, {0xd7d3dc91b68, 0x6, 0x6})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall6(0x13e5a3440?, 0x12dd45fd0?, 0x106f19bf0?, 0x90?, 0xd7d3e034008?, 0xd7d3e2122d0?, 0xd7d3dc91c08?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:407 +0x28
+syscall.wait4(0xd7d3dc91c38?, 0x1047b971c?, 0x90?, 0x104de1580?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:44 +0x4c
+syscall.Wait4(0xd7d3de44540?, 0xd7d3dc91c74, 0xd7d3e5a3440?, 0xd7d3de444d0?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_bsd.go:144 +0x28
+os.(*Process).pidWait.func1(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:64
+os.ignoringEINTR2[...](...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:273
+os.(*Process).pidWait(0xd7d3dd1c040)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:63 +0x9c
+os.(*Process).wait(0x38?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:28 +0x24
+os.(*Process).Wait(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec.go:346
+os/exec.(*Cmd).Wait(0xd7d3dee4820)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:930 +0x38
+os/exec.(*Cmd).Run(0xd7d3dee4820)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:632 +0x38
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).claudeWith(_, _, {_, _}, {{0xd7d3df8818c, 0x4}, {0xd7d3df882f0, 0x7}, {0xd7d3dea01c0, 0xd9}, ...}, ...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:1425 +0xb54
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).claude(...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:1332
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).walk(0xd7d3e3740c0, {0xd7d3deab354, 0x4}, {0xd7d3deab3e8, 0x5}, {{0xd7d3deab470?, 0x18?}, {0xd7d3df6a210?, 0x808080808018?}})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/walk.go:194 +0x115c
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Study(0xd7d3e3740c0, {0x104df4648, 0x104e50f00}, {{0x0?, 0x2?}, {0x0?, 0xd7d3e044e01?}})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/study.go:124 +0x1db0
+github.com/GermanDZ/software-factory/internal/runner.TestStudy.func3.1(0xd7d3e112248)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/study_test.go:279 +0xf0
+testing.tRunner(0xd7d3e112248, 0xd7d3e2820c0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 753
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 659 [chan receive, 5 minutes]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3df20fc8, 0x104dee0b0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 663 [chan receive]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3df218c8, 0x104dee0c0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18187 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5ac248)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestGateOwnerExit.func2.1(0xd7d3e5ac248)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/gateowner_test.go:137 +0x2c
+testing.tRunner(0xd7d3e5ac248, 0xd7d3e2ce9f0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3685
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 673 [chan receive, 5 minutes]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3dff8fc8, 0x104dee0a8)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 674 [chan receive, 5 minutes]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3dff9208, 0x104dee090)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12798 [IO wait]:
+internal/poll.runtime_pollWait(0x12df00a00, 0x72)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/netpoll.go:351 +0xa0
+internal/poll.(*pollDesc).wait(0xd7d3dcf8600?, 0xd7d3e389000?, 0x1)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xd7d3dcf8600, {0xd7d3e389000, 0x1000, 0x1000})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:165 +0x234
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0xd7d3e1a2048, {0xd7d3e389000?, 0x38?, 0x2a?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bufio.(*Reader).fill(0xd7d3dcf8720)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bufio/bufio.go:113 +0xe0
+bufio.(*Reader).ReadSlice(0xd7d3dcf8720, 0xa)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bufio/bufio.go:377 +0x30
+bufio.(*Reader).collectFragments(0xd7d3dcf8720, 0xa)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bufio/bufio.go:452 +0x78
+bufio.(*Reader).ReadString(0x104df2138?, 0x28?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bufio/bufio.go:499 +0x20
+github.com/GermanDZ/software-factory/internal/gitcat.(*Reader).query(0xd7d3dcf83c0, {0x1049fb804, 0x4}, {0xd7d3e202180, 0x34})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/gitcat/gitcat.go:102 +0x258
+github.com/GermanDZ/software-factory/internal/gitcat.(*Reader).Info(...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/gitcat/gitcat.go:87
+github.com/GermanDZ/software-factory/internal/state.(*Engine).info(0xd7d3df5a480, {0xd7d3e202180, 0x34})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:367 +0x5c
+github.com/GermanDZ/software-factory/internal/state.(*Engine).exists(...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:2015
+github.com/GermanDZ/software-factory/internal/state.(*Engine).Of(_, {_, _})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:1052 +0x14c8
+github.com/GermanDZ/software-factory/internal/state.(*Engine).All(0xd7d3df5a480, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:1958 +0x3e8
+github.com/GermanDZ/software-factory/internal/runner.pick(0xd7d3df5a480, 0xd7d3e275bf8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:952 +0x44
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Run(0xd7d3e374180, {0x104df4648, 0x104e50f00}, 0x2, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:722 +0x4a4
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunPacesToTheAccountsUsage.func1.3(0xd7d3e113208)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:380 +0x130
+testing.tRunner(0xd7d3e113208, 0x104dee468)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3360
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 24375 [IO wait]:
+internal/poll.runtime_pollWait(0x12dc86a00, 0x72)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/netpoll.go:351 +0xa0
+internal/poll.(*pollDesc).wait(0xd7d3e128600?, 0xd7d3df00800?, 0x1)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xd7d3e128600, {0xd7d3df00800, 0x200, 0x200})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:165 +0x234
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0xd7d3dd90178, {0xd7d3df00800?, 0x1047934c0?, 0x0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bytes.(*Buffer).ReadFrom(0xd7d3e2ce720, {0x104df20d8, 0xd7d3dd90178})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bytes/buffer.go:229 +0x90
+io.copyBuffer({0x104df22c0, 0xd7d3e2ce720}, {0x104df20d8, 0xd7d3dd90178}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:415 +0x14c
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os.genericWriteTo(0xd7d3e24ae98?, {0x104df22c0?, 0xd7d3e2ce720?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
+os.(*File).WriteTo(0xd7d3e24ae98?, {0x104df22c0?, 0xd7d3e2ce720?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
+io.copyBuffer({0x104df22c0, 0xd7d3e2ce720}, {0x104df21c0, 0xd7d3dd90178}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
+os/exec.(*Cmd).Start.func2(0xd7d3dee8000?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
+created by os/exec.(*Cmd).Start in goroutine 12589
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 702 [chan receive, 1 minutes]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3de57208, 0x104dee180)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 3360 [chan receive]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3e179b08, 0x104dee450)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 674
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 3473 [chan receive, 1 minutes]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3e179d48, 0xd7d3dcd8240)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 673
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 24374 [IO wait]:
+internal/poll.runtime_pollWait(0x12dd48800, 0x72)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/netpoll.go:351 +0xa0
+internal/poll.(*pollDesc).wait(0xd7d3e128420?, 0xd7d3df00600?, 0x1)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xd7d3e128420, {0xd7d3df00600, 0x200, 0x200})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:165 +0x234
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0xd7d3dd90168, {0xd7d3df00600?, 0xd7d3e046cf8?, 0x0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bytes.(*Buffer).ReadFrom(0xd7d3e2ce750, {0x104df20d8, 0xd7d3dd90168})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bytes/buffer.go:229 +0x90
+io.copyBuffer({0x104df22c0, 0xd7d3e2ce750}, {0x104df20d8, 0xd7d3dd90168}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:415 +0x14c
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os.genericWriteTo(0xd7d3e046e98?, {0x104df22c0?, 0xd7d3e2ce750?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
+os.(*File).WriteTo(0xd7d3e046e98?, {0x104df22c0?, 0xd7d3e2ce750?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
+io.copyBuffer({0x104df22c0, 0xd7d3e2ce750}, {0x104df21c0, 0xd7d3dd90168}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
+os/exec.(*Cmd).Start.func2(0xd7d3dee8000?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
+created by os/exec.(*Cmd).Start in goroutine 12589
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 753 [chan receive, 1 minutes]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3ddf4fc8, 0x104dee678)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 702
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18519 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5acfc8)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFileReadsANewItem.func4.1(0xd7d3e5acfc8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/file_test.go:117 +0x40
+testing.tRunner(0xd7d3e5acfc8, 0xd7d3dcd9380)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3834
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12797 [runnable]:
+syscall.syscalln(0x1047933c0, {0xd7d3e154e58, 0x6, 0x6})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall6(0x13de08030?, 0x12dc54580?, 0x106f1b6d8?, 0x90?, 0x104e2b620?, 0xd7d3e6e0b40?, 0xd7d3e154ef8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:407 +0x28
+syscall.wait4(0xd7d3e154f28?, 0x1047b971c?, 0x90?, 0x104de1580?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:44 +0x4c
+syscall.Wait4(0xd7d3de35260?, 0xd7d3e154f64, 0xd7d3de08030?, 0xd7d3de35180?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_bsd.go:144 +0x28
+os.(*Process).pidWait.func1(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:64
+os.ignoringEINTR2[...](...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:273
+os.(*Process).pidWait(0xd7d3deba2c0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:63 +0x9c
+os.(*Process).wait(0x106f1b6d8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec_unix.go:28 +0x24
+os.(*Process).Wait(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec.go:346
+os/exec.(*Cmd).Wait(0xd7d3ddb4680)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:930 +0x38
+os/exec.(*Cmd).Run(0xd7d3ddb4680)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:632 +0x38
+os/exec.(*Cmd).Output(0xd7d3ddb4680)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:1026 +0xb4
+github.com/GermanDZ/software-factory/internal/adapter.git({0xd7d3e5a2870, 0x81}, {0xd7d3e155188, 0x2, 0x2})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/adapter/adapter.go:840 +0xb8
+github.com/GermanDZ/software-factory/internal/adapter.ListRefs({0xd7d3e5a2870?, 0xd7d3ddac120?})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/adapter/refs.go:40 +0x4c
+github.com/GermanDZ/software-factory/internal/state.New({0xd7d3e5a2870, 0x81}, 0xd7d3e290000, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:266 +0x2c
+github.com/GermanDZ/software-factory/internal/runner.newPaced.func1()
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:74 +0x28
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).runTools.func1(...)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:550
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).runTools(0xd7d3df02000, {0xd7d3e06e08a, 0x5}, {0xd7d3e402bc0?, 0x1, 0x9d?})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:560 +0x144
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Step(0xd7d3df02000, {0xd7d3e06e08a, 0x5}, {0x0, 0x0})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:428 +0x14a4
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Run(0xd7d3df02000, {0x104df4648, 0x104e50f00}, 0x1, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:777 +0xdf4
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunPacesToTheAccountsUsage.func1.2(0xd7d3e112fc8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:365 +0x270
+testing.tRunner(0xd7d3e112fc8, 0x104dee460)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3360
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12866 [runnable]:
+syscall.syscalln(0x104793710, {0xd7d3e1f9700, 0x3, 0x3})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall(0xd7d3ded81bc?, 0x4?, 0xd7d3e1f9768?, 0x0?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:384 +0x24
+syscall.unlinkat(0x3c, {0xd7d3ded81bc?, 0x26?}, 0x0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:1842 +0x74
+internal/syscall/unix.Unlinkat(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/syscall/unix/at_libc2.go:15
+os.removeAllFrom.removefileat.func1(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/root_unix.go:238
+os.ignoringEINTR(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:263
+os.removefileat(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/root_unix.go:237
+os.removeAllFrom(0x3c, {0xd7d3ded81bc, 0x4})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:68 +0x50
+os.removeAllFrom(0x6, {0xd7d3ded8110, 0x7})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x4, {0xd7d3ded801c, 0x4})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x19, {0xd7d3e06e07c, 0x4})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x12, {0xd7d3e06e040, 0x3})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0xe, {0xd7d3e1dc831, 0x47})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAll({0xd7d3e1dc800, 0x78})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:56 +0x1bc
+os.RemoveAll(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/path.go:74
+testing.removeAll({0xd7d3e1dc800?, 0x104e04200?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1503 +0x24
+testing.(*common).makeTempDir.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1463 +0x28
+testing.(*common).Cleanup.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1317 +0xdc
+testing.(*common).runCleanup(0xd7d3e113b08, 0x1048219e8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1667 +0xd4
+testing.tRunner.func2()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2030 +0x2c
+testing.tRunner(0xd7d3e113b08, 0xd7d3e052c90)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0xf0
+created by testing.(*T).Run in goroutine 3360
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18516 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5ac908)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFileReadsANewItem.func4.1(0xd7d3e5ac908)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/file_test.go:117 +0x40
+testing.tRunner(0xd7d3e5ac908, 0xd7d3dcd9260)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3834
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 3834 [chan receive]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3deafd48, 0xd7d3e284600)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 659
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 16082 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3dfb66c8)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunWaitsOnA429.func1.2(0xd7d3dfb66c8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:224 +0x3c
+testing.tRunner(0xd7d3dfb66c8, 0xd7d3df258f0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3474
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18515 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5ac008)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFileReadsANewItem.func4.1(0xd7d3e5ac008)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/file_test.go:117 +0x40
+testing.tRunner(0xd7d3e5ac008, 0xd7d3dcd9200)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3834
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18188 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5ac488)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestGateOwnerExit.func2.1(0xd7d3e5ac488)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/gateowner_test.go:137 +0x2c
+testing.tRunner(0xd7d3e5ac488, 0xd7d3e2cea80)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3685
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 3685 [chan receive]:
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1993 +0x3c8
+testing.tRunner(0xd7d3dd38d88, 0x104dee4f0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0x100
+created by testing.(*T).Run in goroutine 663
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 24352 [runnable]:
+os/exec.(*Cmd).Start.gowrap1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756
+runtime.goexit({})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/asm_arm64.s:1447 +0x4
+created by os/exec.(*Cmd).Start in goroutine 12588
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 18517 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5acb48)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFileReadsANewItem.func4.1(0xd7d3e5acb48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/file_test.go:117 +0x40
+testing.tRunner(0xd7d3e5acb48, 0xd7d3dcd92c0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3834
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18189 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5ac6c8)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestGateOwnerExit.func2.1(0xd7d3e5ac6c8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/gateowner_test.go:137 +0x2c
+testing.tRunner(0xd7d3e5ac6c8, 0xd7d3e2ceb10)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3685
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 24409 [runnable]:
+syscall.syscalln(0x1047935c0, {0xd7d3df18b90, 0x3, 0x3})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall(0xd7d3df18be8?, 0x1047b1854?, 0x12ddc7200?, 0x72?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:384 +0x24
+syscall.read(0xd7d3e03c240?, {0xd7d3e06c9d3?, 0x401?, 0xd7d3e06c800?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:1245 +0x48
+syscall.Read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_unix.go:183
+internal/poll.ignoringEINTRIO(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:738
+internal/poll.(*FD).Read(0xd7d3e03c240, {0xd7d3e06c9d3, 0x22d, 0x22d})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:161 +0x1a0
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0xd7d3dd02058, {0xd7d3e06c9d3?, 0xd7d3df18cf8?, 0x1d3?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bytes.(*Buffer).ReadFrom(0xd7d3dfa8510, {0x104df20d8, 0xd7d3dd02058})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bytes/buffer.go:229 +0x90
+io.copyBuffer({0x104df22c0, 0xd7d3dfa8510}, {0x104df20d8, 0xd7d3dd02058}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:415 +0x14c
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os.genericWriteTo(0xd7d3df18e98?, {0x104df22c0?, 0xd7d3dfa8510?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
+os.(*File).WriteTo(0xd7d3df18e98?, {0x104df22c0?, 0xd7d3dfa8510?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
+io.copyBuffer({0x104df22c0, 0xd7d3dfa8510}, {0x104df21c0, 0xd7d3dd02058}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
+os/exec.(*Cmd).Start.func2(0x0?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
+created by os/exec.(*Cmd).Start in goroutine 12797
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 14540 [chan receive, 1 minutes]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3dd31d48)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunWaitsOnA429.func1.1(0xd7d3dd31d48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:218 +0x38
+testing.tRunner(0xd7d3dd31d48, 0xd7d3de20cb0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3473
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 24410 [runnable]:
+internal/poll.runtime_pollWait(0x12df5f400, 0x72)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/netpoll.go:351 +0xa0
+internal/poll.(*pollDesc).wait(0xd7d3e03c360?, 0xd7d3e36e800?, 0x1)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xd7d3e03c360, {0xd7d3e36e800, 0x200, 0x200})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/internal/poll/fd_unix.go:165 +0x234
+os.(*File).read(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:30
+os.(*File).Read(0xd7d3dd02080, {0xd7d3e36e800?, 0xd7d3de4ecf8?, 0x0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:144 +0x68
+bytes.(*Buffer).ReadFrom(0xd7d3dfa84e0, {0x104df20d8, 0xd7d3dd02080})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/bytes/buffer.go:229 +0x90
+io.copyBuffer({0x104df22c0, 0xd7d3dfa84e0}, {0x104df20d8, 0xd7d3dd02080}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:415 +0x14c
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os.genericWriteTo(0xd7d3de4ee98?, {0x104df22c0?, 0xd7d3dfa84e0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
+os.(*File).WriteTo(0xd7d3de4ee98?, {0x104df22c0?, 0xd7d3dfa84e0?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
+io.copyBuffer({0x104df22c0, 0xd7d3dfa84e0}, {0x104df21c0, 0xd7d3dd02080}, {0x0, 0x0, 0x0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
+io.Copy(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
+os/exec.(*Cmd).Start.func2(0xd7d3e284180?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
+created by os/exec.(*Cmd).Start in goroutine 12797
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
+
+goroutine 12867 [sync.RWMutex.RLock]:
+sync.runtime_SemacquireRWMutexR(0x8?, 0xc0?, 0xd7d3ddff008?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sema.go:100 +0x28
+sync.(*RWMutex).RLock(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/sync/rwmutex.go:74
+os.Pipe()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/pipe_unix.go:17 +0x78
+os/exec.(*Cmd).writerDescriptor(0xd7d3dfa21a0, {0x104df22c0, 0xd7d3debfbf0})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:594 +0x5c
+os/exec.(*Cmd).childStderr(0xd7d3dfa21a0?, 0xd7d3e3061a8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:573 +0x70
+os/exec.(*Cmd).Start(0xd7d3dfa21a0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:721 +0x2ac
+os/exec.(*Cmd).Run(0xd7d3dfa21a0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:629 +0x20
+os/exec.(*Cmd).Output(0xd7d3dfa21a0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:1026 +0xb4
+github.com/GermanDZ/software-factory/internal/state.git({0xd7d3de9cd80, 0x82}, {0xd7d3de312c0, 0x8, 0xa})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:2237 +0xb8
+github.com/GermanDZ/software-factory/internal/state.(*Engine).hasWork(0xd7d3e186c00, {0xd7d3e3281ba, 0x16})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:2027 +0x154
+github.com/GermanDZ/software-factory/internal/state.(*Engine).Of(_, {_, _})
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:1056 +0x1534
+github.com/GermanDZ/software-factory/internal/state.(*Engine).All(0xd7d3e186c00, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/state/state.go:1958 +0x3e8
+github.com/GermanDZ/software-factory/internal/runner.pick(0xd7d3e186c00, 0xd7d3e2bf9e8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:952 +0x44
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).nextPick(0xd7d3de9cd80?, 0xd7d3df659e8)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:868 +0x40
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).endAtMax(0xd7d3e374000, {0x104df4648?, 0x104e50f00?}, 0x2, 0xd7d3df659e8, 0xd7d3df64eb7)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:851 +0x144
+github.com/GermanDZ/software-factory/internal/runner.(*Runner).Run(0xd7d3e374000, {0x104df4648, 0x104e50f00}, 0x2, 0x0)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/runner.go:681 +0xc50
+github.com/GermanDZ/software-factory/internal/runner.TestFactoryRunPacesToTheAccountsUsage.func1.6(0xd7d3e113d48)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/pace_test.go:424 +0x1f8
+testing.tRunner(0xd7d3e113d48, 0xd7d3e052d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3360
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 12865 [runnable]:
+syscall.syscalln(0x1047934d0, {0xd7d3e2656c0, 0x3, 0x3})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall(0xd7d3e265728?, 0xd7d3e06e2c8?, 0x0?, 0x0?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/syscall_darwin.go:384 +0x24
+syscall.closedir(0xd7d3e182228?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/syscall/zsyscall_darwin_arm64.go:559 +0x34
+os.(*dirInfo).close(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/dir_darwin.go:23
+os.(*file).close(0xd7d3e1821e0)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_unix.go:312 +0x48
+os.(*File).Close(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file_posix.go:24
+os.removeAllFrom(0x20, {0xd7d3e06e240, 0x2})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:147 +0x3c0
+os.removeAllFrom(0x21, {0xd7d3e06e1b0, 0x7})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x10, {0xd7d3e06e02c, 0x4})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x3a, {0xd7d3df882dc, 0x4})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x38, {0xd7d3e3b68c0, 0x3})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAllFrom(0x37, {0xd7d3ded1231, 0x48})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:123 +0x300
+os.removeAll({0xd7d3ded1200, 0x79})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/removeall_at.go:56 +0x1bc
+os.RemoveAll(...)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/path.go:74
+testing.removeAll({0xd7d3ded1200?, 0x104e04200?})
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1503 +0x24
+testing.(*common).makeTempDir.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1463 +0x28
+testing.(*common).Cleanup.func1()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1317 +0xdc
+testing.(*common).runCleanup(0xd7d3e1138c8, 0x1048219e8?)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1667 +0xd4
+testing.tRunner.func2()
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2030 +0x2c
+testing.tRunner(0xd7d3e1138c8, 0xd7d3e052b70)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2042 +0xf0
+created by testing.(*T).Run in goroutine 3360
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+
+goroutine 18518 [chan receive]:
+testing.(*testState).waitParallel(0xd7d3dec0d20)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2220 +0x158
+testing.(*T).Parallel(0xd7d3e5acd88)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:1804 +0x1a0
+github.com/GermanDZ/software-factory/internal/runner.TestFileReadsANewItem.func4.1(0xd7d3e5acd88)
+	/Users/germandz/personal-code/software-factory-worktrees/T-097/internal/runner/file_test.go:117 +0x40
+testing.tRunner(0xd7d3e5acd88, 0xd7d3dcd9320)
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 3834
+	/opt/homebrew/Cellar/go/1.26.7/libexec/src/testing/testing.go:2101 +0x3a8
+FAIL	github.com/GermanDZ/software-factory/internal/runner	600.207s
+ok  	github.com/GermanDZ/software-factory/internal/state	363.537s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	15.237s
+ok  	github.com/GermanDZ/software-factory/internal/tools	28.777s
+ok  	github.com/GermanDZ/software-factory/steps	4.462s
+ok  	github.com/GermanDZ/software-factory/tools/bench	191.726s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	227.362s
+?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/process	231.744s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	52.981s
+ok  	github.com/GermanDZ/software-factory/tools/stage	98.743s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	35.345s
+FAIL
+make: *** [test] Error 1
