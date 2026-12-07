@@ -19,9 +19,14 @@ import (
 // receive-pack starts gc --auto without reading maintenance.auto); no test
 // needs one, and they were 9% of the git processes make test started. The
 // ignore and attributes files git reads under XDG_CONFIG_HOME whatever
-// GIT_CONFIG_GLOBAL says are turned off. Nothing else is in it: the
-// operator's signing, hooks and identity stay out (D-022).
-const Config = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n"
+// GIT_CONFIG_GLOBAL says are turned off. user.useConfigOnly makes git
+// refuse the identity it would derive from the host (the login's name and
+// user@host), so a repository a test makes commits only with the
+// user.name and user.email it sets itself, on every machine: a Mac's
+// .local host name no longer hides a fixture an Ubuntu runner refuses
+// (BUG-027). Nothing else is in it: the operator's signing, hooks and
+// identity stay out (D-022).
+const Config = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n[user]\n\tuseConfigOnly = true\n"
 
 var (
 	once sync.Once

@@ -51,6 +51,11 @@ func PlugRepo(t *testing.T) string {
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
 	PlugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
 	PlugGit(t, root, "clone", "-q", up, dir)
+	// The factory binary commits in this clone (claim, a walk's record):
+	// it needs an identity of its own, since testgit's config refuses the
+	// host's (BUG-027).
+	PlugGit(t, dir, "config", "user.name", "t")
+	PlugGit(t, dir, "config", "user.email", "t@example.com")
 	PlugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n")
 	PlugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), "---\nid: T-1\ntitle: a feature\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	PlugGit(t, dir, "add", "-A")
