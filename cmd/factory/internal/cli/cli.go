@@ -1072,11 +1072,12 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 }
 
 // newEngine reads the repository with the forge's lookups: the pull
-// request of each branch unless offline, whatever forge says, and the
-// review threads of an open one only online with forge github (T-023).
+// request of each branch unless offline or the forge is none, which has
+// no pull requests to ask about (BUG-028), and the review threads of an
+// open one only online with forge github (T-023).
 func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool, sn *snapshot) (*state.Engine, error) {
 	var lookup state.PRLookup
-	if !offline {
+	if !offline && a.Forge != "none" {
 		lookup = state.GitHubPR(repo, p.env)
 	}
 	var e *state.Engine

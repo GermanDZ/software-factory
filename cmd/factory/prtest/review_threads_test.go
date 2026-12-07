@@ -97,13 +97,15 @@ func TestReviewThreadsOnTheBinary(t *testing.T) {
 			t.Errorf("--offline called gh:\n%s", shipRead(t, logFile))
 		}
 
+		// Forge none has no pull requests: neither they nor their threads
+		// are asked about, so the branch reads as offline (BUG-028, D-174).
 		w, body = reviewRepo(t, "forge: none\n")
 		env, logFile = reviewGH(t, body, reviewThreads)
-		if out, _, _ := shipRun(t, w, env, "state", "T-1"); !strings.Contains(out, "shipped") || strings.Contains(out, "commented") {
+		if out, _, _ := shipRun(t, w, env, "state", "T-1"); strings.Contains(out, "commented") || !strings.Contains(out, "verified") {
 			t.Errorf("forge none: %s", out)
 		}
-		if log := shipRead(t, logFile); strings.Contains(log, "api graphql") {
-			t.Errorf("forge none asked for threads:\n%s", log)
+		if _, err := os.Stat(logFile); err == nil {
+			t.Errorf("forge none called gh:\n%s", shipRead(t, logFile))
 		}
 	})
 
