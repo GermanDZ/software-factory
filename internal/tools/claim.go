@@ -16,7 +16,9 @@ import (
 // claim is the built-in claim <ID> (D-018 §4): the item's branch, made from
 // the base, pushed with status: in-progress, in the item's worktree. The
 // push is the lock: the branch's name follows from the item, so a second
-// clone claiming the same item pushes the same name and is refused.
+// clone claiming the same item pushes the same name and is refused; a push
+// can fail for other reasons too (a bad push URL, a hook), which pushFailed
+// tells apart by asking the origin.
 type claim struct{}
 
 func (claim) Name() string   { return "claim" }
@@ -55,8 +57,8 @@ func ClaimBranch(it items.Item) (string, error) {
 // worktree (adding the worktree, or switching the runner's detached one
 // onto it), sets status: in-progress, commits that one file as
 // docs(<ID>): claim (an empty commit when the status already says so), and
-// pushes with -u; a refused push (another clone
-// claimed first) removes the branch and worktree this run made. Only fetch,
+// pushes with -u; a failed push removes the branch and worktree this run
+// made, and names another clone only when the origin holds the branch. Only fetch,
 // worktree add and remove, and branch -D of the branch it made run in the
 // main worktree; it is never switched, reset or committed in.
 func (claim) Run(env Env) error {
@@ -117,7 +119,7 @@ func (claim) Run(env Env) error {
 	}
 
 	rel := path.Join(a.ItemsDir, id+".md")
-	// undo puts back what this run made, so a claim that fails, a refused
+	// undo puts back what this run made, so a claim that fails, a failed
 	// push above all, leaves no branch or worktree that looks like a claim.
 	var undo func()
 	if isDir(wt) {
@@ -172,7 +174,7 @@ func (claim) Run(env Env) error {
 	}
 	if _, err := git(wt, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 		undo()
-		return fmt.Errorf("pushing %s was refused, so this clone's branch and worktree for it were removed; another clone may have claimed %s first (run factory claim %s again to see who): %w", branch, id, id, err)
+		return pushFailed(env.Root, remote, branch, id, err)
 	}
 
 	now := "unknown"
@@ -183,6 +185,18 @@ func (claim) Run(env Env) error {
 	}
 	_, err = fmt.Fprintf(env.Stdout, "claimed %s on %s, worktree %s; state %s\n", id, branch, wt, now)
 	return err
+}
+
+// pushFailed is claim's error when its push of the item's branch fails,
+// after undo. It blames another clone only when the origin, asked through
+// its fetch URL, already holds the branch; git's wording of a rejection
+// differs between versions and locales, and a hook's refusal reads
+// "[remote rejected]" too (BUG-030). Every message carries git's reason.
+func pushFailed(root, remote, branch, id string, err error) error {
+	if out, lerr := git(root, "ls-remote", remote, "refs/heads/"+branch); lerr == nil && strings.TrimSpace(string(out)) != "" {
+		return fmt.Errorf("pushing %s to %s failed: %s already holds %s, so another clone claimed %s first; this clone's branch and worktree for it were removed (run factory claim %s again to see who holds it): %w", branch, remote, remote, branch, id, id, err)
+	}
+	return fmt.Errorf("pushing %s to %s failed, so this clone's branch and worktree for it were removed: %w", branch, remote, err)
 }
 
 // detachedWorktree checks that wt is a worktree git has registered for the

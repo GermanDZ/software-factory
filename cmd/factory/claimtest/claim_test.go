@@ -290,15 +290,20 @@ func TestClaim(t *testing.T) {
 		}
 	})
 
-	t.Run("a clone that loses the claim race keeps no branch or worktree, and is told who holds the claim", func(t *testing.T) {
+	t.Run("BUG-030 AC-3: a clone that loses the claim race keeps no branch or worktree, and is told the origin already holds the item's branch and to claim again to see who", func(t *testing.T) {
 		w, v := claimRepo(t, "", map[string]string{"T-2": claimItem("T-2", "Raced", "pending", "feature")})
 		const b = "feat/T-2-raced"
 		// v's push runs w's claim first, as if w had pushed a moment earlier.
 		hook := "#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\ncd '" + w + "' && '" + bin + "' --offline claim T-2 >/dev/null 2>&1\nexit 0\n"
 		toolsWrite(t, v, ".git/hooks/pre-push", hook, 0o755)
 		_, errs, err := toolsRun(bin, v, "--offline", "claim", "T-2")
-		if err == nil || !strings.Contains(errs, "refused") {
-			t.Fatalf("v's claim after w's: %v %q, want the push refused", err, errs)
+		if err == nil {
+			t.Fatalf("v's claim after w's succeeded: %q", errs)
+		}
+		for _, want := range []string{"origin already holds " + b, "another clone", "run factory claim T-2 again to see who holds it"} {
+			if !strings.Contains(errs, want) {
+				t.Errorf("v's claim after w's lacks %q:\n%s", want, errs)
+			}
 		}
 		if os.Remove(filepath.Join(v, ".git/hooks/pre-push")) != nil {
 			t.Fatal("removing the hook")
