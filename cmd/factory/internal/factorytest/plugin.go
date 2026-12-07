@@ -22,8 +22,10 @@ func PlugBuild(t *testing.T) string {
 	return bin
 }
 
-// PlugGit runs git in dir with a local identity, since the child's HOME has
-// no global config.
+// PlugGit runs git in dir with an identity for that one command, since
+// testgit's config holds none and refuses the host's (user.useConfigOnly,
+// BUG-027). The -c reaches only this command: a clone the factory binary
+// commits in later sets user.name and user.email in its own config.
 func PlugGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
@@ -50,12 +52,10 @@ func PlugRepo(t *testing.T) string {
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
 	PlugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	PlugGit(t, root, "clone", "-q", up, dir)
 	// The factory binary commits in this clone (claim, a walk's record):
-	// it needs an identity of its own, since testgit's config refuses the
+	// it needs an identity in its config, since testgit's refuses the
 	// host's (BUG-027).
-	PlugGit(t, dir, "config", "user.name", "t")
-	PlugGit(t, dir, "config", "user.email", "t@example.com")
+	PlugGit(t, root, "clone", "-q", "--config", "user.name=t", "--config", "user.email=t@example.com", up, dir)
 	PlugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n")
 	PlugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), "---\nid: T-1\ntitle: a feature\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	PlugGit(t, dir, "add", "-A")

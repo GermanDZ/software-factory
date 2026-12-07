@@ -18,12 +18,9 @@ func modelsRepo(t *testing.T) string {
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
 	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	plugGit(t, root, "clone", "-q", up, dir)
-	// The factory binary commits in this clone (claim, a walk's record):
-	// it needs an identity of its own, since testgit's config refuses the
-	// host's (BUG-027).
-	plugGit(t, dir, "config", "user.name", "t")
-	plugGit(t, dir, "config", "user.email", "t@example.com")
+	// factory claim commits in this clone: it needs an identity in its
+	// config, since testgit's refuses the host's (BUG-027).
+	plugGit(t, root, "clone", "-q", "--config", "user.name=t", "--config", "user.email=t@example.com", up, dir)
 	plugWrite(t, filepath.Join(dir, ".claude/factory.yml"), modelsBase)
 	plugWrite(t, filepath.Join(dir, "docs/work-items/BUG-1.md"), "---\nid: BUG-1\ntitle: a bug\nstatus: pending\nkind: bug\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	plugGit(t, dir, "add", "-A")
