@@ -77,10 +77,10 @@ commands:
   # factory run sweeps merged items' worktrees and branches at the start of
   # each round (T-088, D-159).
   sweep: bin/factory sweep
-# factory run waits for room in these over the run log instead of stopping
-# (T-032, D-054 §5). The account-usage limits (block_usd, weekly_usd) are
-# not set here: they are each machine's to turn on (FACTORY_BLOCK_USD).
-budget: {hourly_usd: 15, daily_usd: 120}
+# No hourly or daily budget: the owner asked on 2026-12-07 to run the factory
+# without a budget limit (it was {hourly_usd: 15, daily_usd: 120}; T-032,
+# D-054 §5). The account-usage limits (block_usd, weekly_usd) are not set
+# here: they are each machine's to turn on (FACTORY_BLOCK_USD).
 # With three rows waiting on a person (try and needs-person), factory run
 # starts no ready item with an AC-n [tried] criterion and goes on with the
 # items that have none (T-090, D-164).
