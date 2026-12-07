@@ -1,5 +1,13 @@
 # BUG-029 ship notes
 
+## Summary
+
+`factory decisions` with an empty list now prints a no-decision line (with the `--since` date when given) and one line per decision still proposed; `--json` is unchanged. The tests judge passed this head (1c8dadb); no commit outside `docs/work-items` since its verdict, so `/code-review` and the acceptance reviewer did not run again. The merge of origin/main was a no-op.
+
+Test plan: `make check` green after the merge.
+
+Gotchas: none.
+
 ## Not checked
 
 - Pre-existing: `OwnerCalls` (`internal/state/judged.go`) keeps only verdict files with `judge: owner`, while `DecisionVerdict` reads any verdict file at the path, so a proposed decision whose verdict file lacks `judge: owner` reads needs-person yet `factory decisions` says none was judged and does not list it. The two readers' rule predates this item; aligning them is its own change.
