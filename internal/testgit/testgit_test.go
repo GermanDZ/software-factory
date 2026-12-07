@@ -168,3 +168,45 @@ func TestSetup(t *testing.T) {
 		}
 	})
 }
+
+func TestNoHostIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-027 AC-1: under the helper's environment a git init repository with no user.name or user.email of its own cannot commit, and git says the identity is unknown, whatever the host name", func(t *testing.T) {
+		dir := t.TempDir()
+		// Drop every variable that hands git an identity, so the only
+		// source left is the one git would derive from the host.
+		var env []string
+		for _, kv := range os.Environ() {
+			k, _, _ := strings.Cut(kv, "=")
+			switch k {
+			case "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL":
+				continue
+			}
+			env = append(env, kv)
+		}
+		env = append(env, Env()...)
+		git := func(args ...string) (string, error) {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = dir
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			return string(out), err
+		}
+		if out, err := git("init", "-q", "-b", "main"); err != nil {
+			t.Fatalf("git init: %v\n%s", err, out)
+		}
+		out, err := git("commit", "-q", "--allow-empty", "-m", "no identity")
+		if err == nil {
+			log, _ := git("log", "-1", "--format=%an <%ae>")
+			t.Fatalf("git commit with no identity succeeded as %q; want it refused", strings.TrimSpace(log))
+		}
+		if !strings.Contains(out, "Author identity unknown") && !strings.Contains(out, "Committer identity unknown") {
+			t.Errorf("git commit failed without saying the identity is unknown:\n%s", out)
+		}
+		// The same repository commits once it names an identity, so the
+		// failure above is the identity's and nothing else's.
+		if out, err := git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "named"); err != nil {
+			t.Errorf("git commit with an identity of its own failed: %v\n%s", err, out)
+		}
+	})
+}
