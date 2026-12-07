@@ -226,14 +226,6 @@ func (p *proc) run(args []string) error {
 		}
 		return p.journeysCmd(*repo, a, *asJSON || *j)
 	}
-	e, err := p.newEngine(*repo, a, *offline, sn)
-	if err != nil {
-		return err
-	}
-	// Its git cat-file ends with the command, not 2 s later: in-process,
-	// no exit ends it (T-064).
-	defer e.Close()
-
 	r.Engine = func() (*state.Engine, error) {
 		// After a tool or a session wrote: a new listing and reader.
 		sn := newSnapshot(*repo)
@@ -249,9 +241,20 @@ func (p *proc) run(args []string) error {
 		return e, err
 	}
 
+	if rest[0] == "overrule" {
+		// It fetches, then reads its own engine (r.Engine): one read before
+		// the fetch would be thrown away.
+		return p.overrule(r, *repo, a.Base, rest[1:], *offline)
+	}
+	e, err := p.newEngine(*repo, a, *offline, sn)
+	if err != nil {
+		return err
+	}
+	// Its git cat-file ends with the command, not 2 s later: in-process,
+	// no exit ends it (T-064).
+	defer e.Close()
+
 	switch rest[0] {
-	case "overrule":
-		return p.overrule(r, *repo, rest[1:], *offline)
 	case "decisions":
 		df := flag.NewFlagSet("decisions", flag.ContinueOnError)
 		since := df.String("since", "", "only the decisions judged after this date (YYYY-MM-DD)")

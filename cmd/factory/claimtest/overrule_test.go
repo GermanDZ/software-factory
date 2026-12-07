@@ -211,4 +211,33 @@ func TestOverrule(t *testing.T) {
 			t.Errorf("gh was called:\n%s", gh)
 		}
 	})
+	t.Run("T-097: when gh fails after the push, factory overrule still prints the branch it pushed and exits non-zero", func(t *testing.T) {
+		t.Parallel()
+		w, _ := overruleRepo(t, "proposed")
+		toolsWrite(t, w, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\nforge: github\ntest_globs: [\"*_test.go\"]\n", 0o644)
+		toolsGit(t, w, "commit", "-qam", "forge github")
+		toolsGit(t, w, "push", "-q", "origin", "main")
+		fake := toolsPathDir(t, map[string]string{"gh": "#!/bin/sh\necho 'gh: not logged in' >&2\nexit 1\n"})
+		out, errs, code := factorytest.Run(context.Background(), w, []string{"PATH=" + fake + string(os.PathListSeparator) + os.Getenv("PATH")}, "--repo", w, "overrule", "D-1", call)
+		if code == 0 || out != branch+"\n" || !strings.Contains(errs, "pushed "+branch) {
+			t.Errorf("overrule with a failing gh: exit %d, stdout %q, stderr %q; want the branch printed and named", code, out, errs)
+		}
+	})
+
+	t.Run("T-097: a decision with CRLF line endings keeps its carriage return on the superseded status line", func(t *testing.T) {
+		t.Parallel()
+		w, _ := overruleRepo(t, "proposed")
+		crlf := strings.ReplaceAll(overruleDecision("D-1", "proposed"), "\n", "\r\n")
+		toolsWrite(t, w, "docs/decisions/D-1.md", crlf, 0o644)
+		toolsGit(t, w, "commit", "-qam", "crlf")
+		toolsGit(t, w, "push", "-q", "origin", "main")
+		if _, errs, err := overruleRun(w, "D-1", call); err != nil {
+			t.Fatalf("overrule: %v\n%s", err, errs)
+		}
+		toolsGit(t, w, "fetch", "-q", "origin")
+		out, _, _ := toolsRun("git", w, "show", "origin/"+branch+":docs/decisions/D-1.md")
+		if want := strings.Replace(crlf, "**status**: proposed\r\n", "**status**: superseded\r\n", 1); out != want {
+			t.Errorf("D-1 on the branch:\n%q\nwant\n%q", out, want)
+		}
+	})
 }

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -56,7 +57,8 @@ type OverruleReq struct {
 // **status** line, the one the engine reads, to superseded, in one commit
 // on the base's tip pushed to docs/<new>-overrule-<id>, then opens its
 // pull request when asked (D-065 §2, §4; T-097, D-178). It answers the
-// branch and where the pull request is (the branch when none was opened).
+// branch and where the pull request is (the branch when none was opened);
+// a failure after the push still answers the branch.
 func Overrule(e *state.Engine, o OverruleReq) (branch, where string, err error) {
 	sentence := strings.TrimSpace(o.Sentence)
 	if sentence == "" {
@@ -93,7 +95,11 @@ func Overrule(e *state.Engine, o OverruleReq) (branch, where string, err error) 
 		"**Supersedes**: " + o.ID + ".\n"
 	// Only the first status line, the one state.DecisionStatus reads: a
 	// later one (a quoted template) is the decision's text (D-178 §3).
-	superseded := string(old[:loc[0]]) + "**status**: superseded" + string(old[loc[1]:])
+	line := "**status**: superseded"
+	if bytes.HasSuffix(old[loc[0]:loc[1]], []byte("\r")) {
+		line += "\r" // a CRLF file keeps its line ending
+	}
+	superseded := string(old[:loc[0]]) + line + string(old[loc[1]:])
 	edits := []FileEdit{
 		{Path: e.DecisionsDir() + "/" + newID + ".md", Body: []byte(text)},
 		{Path: d.Path, Body: []byte(superseded)},
@@ -114,6 +120,8 @@ func Overrule(e *state.Engine, o OverruleReq) (branch, where string, err error) 
 	if !o.PR {
 		return branch, branch, nil
 	}
+	// The branch is pushed: an error from here on still answers it, so the
+	// owner opens the pull request by hand rather than overrule again.
 	where, err = OpenPR(e.Root, o.Environ, e.Adapter.Forge, Shipment{Branch: branch, Base: baseBranch, Title: title,
 		Body: newID + " overrules " + o.ID + ": " + sentence + "\n\n" + o.Footer + "\n"})
 	return branch, where, err
