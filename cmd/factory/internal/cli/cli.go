@@ -263,7 +263,7 @@ func (p *proc) run(args []string) error {
 		if *since != "" && state.ParseSince(*since) != nil {
 			return fmt.Errorf("--since takes a date YYYY-MM-DD\n%s", Usages["decisions"])
 		}
-		return p.decisionsCmd(state.OwnerCallsSince(e.OwnerCalls(), *since), *asJSON || *j)
+		return p.decisionsCmd(e, state.OwnerCallsSince(e.OwnerCalls(), *since), *since, *asJSON || *j)
 	case "log":
 		return p.outcomesCmd(e, p.outcomeForge(a, *repo, *offline), lo.json)
 	case "retro":
@@ -1209,8 +1209,11 @@ func (p *proc) adoptCmd(r *runner.Runner, args []string, offline bool) error {
 }
 
 // decisionsCmd prints the owner judge's calls on decisions, one line each:
-// id, date (- when undated), verdict, title; or a JSON array (T-092).
-func (p *proc) decisionsCmd(calls []state.OwnerCall, asJSON bool) error {
+// id, date (- when undated), verdict, title; or a JSON array (T-092). With
+// no call to print it says so (after since, when given), then names each
+// decision still proposed: id, proposed, title (BUG-029). JSON stays a
+// bare list.
+func (p *proc) decisionsCmd(e *state.Engine, calls []state.OwnerCall, since string, asJSON bool) error {
 	if asJSON {
 		if calls == nil {
 			calls = []state.OwnerCall{}
@@ -1218,6 +1221,17 @@ func (p *proc) decisionsCmd(calls []state.OwnerCall, asJSON bool) error {
 		return json.NewEncoder(p.stdout).Encode(calls)
 	}
 	w := tabwriter.NewWriter(p.stdout, 0, 4, 2, ' ', 0)
+	if len(calls) == 0 {
+		line := "no decision judged in the owner's place"
+		if since != "" {
+			line += " after " + since
+		}
+		fmt.Fprintln(p.stdout, line)
+		for _, d := range e.ProposedDecisions() {
+			fmt.Fprintf(w, "%s\t%s\t%s\n", d.ID, state.Proposed, d.Title)
+		}
+		return w.Flush()
+	}
 	for _, c := range calls {
 		d := c.Date
 		if d == "" {

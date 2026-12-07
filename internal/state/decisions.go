@@ -218,6 +218,19 @@ func (e *Engine) decisionRows() []State {
 	if !e.Adapter.Runs("owner") {
 		return nil
 	}
+	return e.decisionsIn(Proposed, Judged, NeedsPerson)
+}
+
+// ProposedDecisions are the decisions whose derived state is proposed,
+// lowest id first, whatever judges the adapter runs: factory decisions
+// names them when no decision was judged in the owner's place (BUG-029).
+func (e *Engine) ProposedDecisions() []State {
+	return e.decisionsIn(Proposed)
+}
+
+// decisionsIn derives every decision of the base, lowest id first, and
+// keeps those in one of the states.
+func (e *Engine) decisionsIn(states ...Name) []State {
 	ids := make([]string, 0, len(e.Decisions))
 	for id := range e.Decisions {
 		ids = append(ids, id)
@@ -230,7 +243,7 @@ func (e *Engine) decisionRows() []State {
 	var out []State
 	for _, id := range ids {
 		s := e.decisionOf(e.Decisions[id])
-		if s.State == Proposed || s.State == Judged || s.State == NeedsPerson {
+		if slices.Contains(states, s.State) {
 			out = append(out, s)
 		}
 	}

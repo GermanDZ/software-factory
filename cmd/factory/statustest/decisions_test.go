@@ -125,7 +125,8 @@ func TestDecisions(t *testing.T) {
 			t.Fatalf("--since 2026-11-18 printed\n%s\nwant rows %v", out, want[:2])
 		}
 		out, stderr, code := factorytest.ShipRun(t, "", nil, "--repo", dir, "--offline", "decisions", "--since", "2026-11-30")
-		if code != 0 || strings.TrimSpace(out) != "" {
+		// No row: only the line saying so (BUG-029).
+		if code != 0 || out != "no decision judged in the owner's place after 2026-11-30\n" {
 			t.Fatalf("--since after every judgment: exit %d, stdout %q, stderr %s", code, out, stderr)
 		}
 		for _, bad := range []string{"20-11-2026", "yesterday", "2026-11-31"} {
