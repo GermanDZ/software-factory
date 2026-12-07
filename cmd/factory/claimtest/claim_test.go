@@ -300,7 +300,7 @@ func TestClaim(t *testing.T) {
 		if err == nil {
 			t.Fatalf("v's claim after w's succeeded: %q", errs)
 		}
-		for _, want := range []string{"origin already holds " + b, "another clone", "run factory claim T-2 again to see who holds it"} {
+		for _, want := range []string{"origin already holds " + b, "another clone", "run factory claim T-2 again to see who holds it", "git push"} {
 			if !strings.Contains(errs, want) {
 				t.Errorf("v's claim after w's lacks %q:\n%s", want, errs)
 			}
