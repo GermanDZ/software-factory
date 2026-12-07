@@ -87,6 +87,10 @@ func TestDecisionsNoneJudged(t *testing.T) {
 			if strings.Contains(out, "D-2") {
 				t.Errorf("%q: accepted D-2 is listed:\n%s", yml, out)
 			}
+			// With --since the dated line comes first, then the same rows.
+			if got := decisionsRun(t, dir, "--since", "2026-11-20"); got != strings.Replace(out, noneLine, noneLine+" after 2026-11-20", 1) {
+				t.Errorf("%q: --since 2026-11-20 printed\n%s\nwant the dated line and the same proposed lines as\n%s", yml, got, out)
+			}
 			if got := strings.TrimSpace(decisionsRun(t, dir, "--json")); got != "[]" {
 				t.Errorf("%q: --json printed %q, want []", yml, got)
 			}
