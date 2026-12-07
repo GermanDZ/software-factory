@@ -16,7 +16,9 @@ import (
 // claim is the built-in claim <ID> (D-018 §4): the item's branch, made from
 // the base, pushed with status: in-progress, in the item's worktree. The
 // push is the lock: the branch's name follows from the item, so a second
-// clone claiming the same item pushes the same name and is refused.
+// clone claiming the same item pushes the same name and is refused; a push
+// can fail for other reasons too (a bad push URL, a hook), which pushFailed
+// tells apart by asking the origin.
 type claim struct{}
 
 func (claim) Name() string   { return "claim" }
@@ -55,8 +57,8 @@ func ClaimBranch(it items.Item) (string, error) {
 // worktree (adding the worktree, or switching the runner's detached one
 // onto it), sets status: in-progress, commits that one file as
 // docs(<ID>): claim (an empty commit when the status already says so), and
-// pushes with -u; a refused push (another clone
-// claimed first) removes the branch and worktree this run made. Only fetch,
+// pushes with -u; a failed push removes the branch and worktree this run
+// made, and names another clone only when the origin holds the branch. Only fetch,
 // worktree add and remove, and branch -D of the branch it made run in the
 // main worktree; it is never switched, reset or committed in.
 func (claim) Run(env Env) error {
@@ -117,7 +119,7 @@ func (claim) Run(env Env) error {
 	}
 
 	rel := path.Join(a.ItemsDir, id+".md")
-	// undo puts back what this run made, so a claim that fails, a refused
+	// undo puts back what this run made, so a claim that fails, a failed
 	// push above all, leaves no branch or worktree that looks like a claim.
 	var undo func()
 	if isDir(wt) {
@@ -171,8 +173,7 @@ func (claim) Run(env Env) error {
 		return err
 	}
 	if _, err := git(wt, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
-		undo()
-		return fmt.Errorf("pushing %s was refused, so this clone's branch and worktree for it were removed; another clone may have claimed %s first (run factory claim %s again to see who): %w", branch, id, id, err)
+		return pushFailed(env.Root, wt, remote, branch, id, undo, err)
 	}
 
 	now := "unknown"
@@ -183,6 +184,52 @@ func (claim) Run(env Env) error {
 	}
 	_, err = fmt.Fprintf(env.Stdout, "claimed %s on %s, worktree %s; state %s\n", id, branch, wt, now)
 	return err
+}
+
+// pushFailed is claim's error when its push of the item's branch fails. It
+// asks the origin, through its fetch URL, what it holds at the branch
+// rather than parse git's push output, whose wording differs between
+// versions and locales and reads "[remote rejected]" for a hook's refusal
+// too (BUG-030, D-173). Every message carries git's reason.
+//
+// The origin at this clone's own commit is this clone's claim (the push
+// landed, then failed on another push URL or after the update): nothing is
+// undone. Otherwise undo puts back what this run made, and another clone is
+// named only when the origin holds the branch at another commit.
+func pushFailed(root, wt, remote, branch, id string, undo func(), err error) error {
+	mine := ""
+	if out, herr := git(wt, "rev-parse", "HEAD"); herr == nil {
+		mine = strings.TrimSpace(string(out))
+	}
+	theirs, lerr := remoteHead(root, remote, branch)
+	if lerr == nil && theirs != "" && theirs == mine {
+		return fmt.Errorf("pushing %s to %s failed, but %s holds this clone's claim of %s at %s, so the branch and worktree were kept; run factory claim %s again: %w", branch, remote, remote, id, mine, id, err)
+	}
+	undo()
+	switch {
+	case lerr != nil:
+		return fmt.Errorf("pushing %s to %s failed, so this run's branch was deleted and its worktree put back; whether %s holds %s could not be read (%v): %w", branch, remote, remote, branch, lerr, err)
+	case theirs != "":
+		return fmt.Errorf("pushing %s to %s failed: %s already holds %s, so another clone claimed %s first; this run's branch was deleted and its worktree put back (run factory claim %s again to see who holds it): %w", branch, remote, remote, branch, id, id, err)
+	}
+	return fmt.Errorf("pushing %s to %s failed, so this run's branch was deleted and its worktree put back: %w", branch, remote, err)
+}
+
+// remoteHead is the commit remote holds at refs/heads/<branch>, "" when it
+// holds none. ls-remote matches its pattern against the ends of ref names,
+// so only a line naming the ref exactly counts.
+func remoteHead(root, remote, branch string) (string, error) {
+	ref := "refs/heads/" + branch
+	out, err := git(root, "ls-remote", remote, ref)
+	if err != nil {
+		return "", err
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if sha, name, ok := strings.Cut(strings.TrimSpace(l), "\t"); ok && name == ref {
+			return sha, nil
+		}
+	}
+	return "", nil
 }
 
 // detachedWorktree checks that wt is a worktree git has registered for the
