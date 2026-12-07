@@ -19,14 +19,14 @@ func (e *Engine) ownerQuestions(s *State, verdictRef, ref, id, plan string) Name
 }
 
 // Explain fills what a wait on the owner is for, on the row Of returned
-// (T-096, D-173): a needs-owner item's kept plan questions, as plan.md
+// (T-096, D-177): a needs-owner item's kept plan questions, as plan.md
 // words them at the ref planned read them at, and a proposed decision's
 // decision text and who decides it. Every other row is left as it is.
 // Only factory state calls it; the lists keep one row each.
 func (e *Engine) Explain(s *State) {
 	if s.State == NeedsOwner && s.questionsAt != "" {
 		if text, ok := e.questionsSection(s.questionsAt, s.ID); ok {
-			s.OwnerQuestions = strings.Trim(text, "\n")
+			s.OwnerQuestions = trimText(text)
 		}
 		return
 	}
@@ -34,7 +34,9 @@ func (e *Engine) Explain(s *State) {
 	if !ok || s.State != Proposed {
 		return
 	}
-	s.Decision = d.Text
+	if b, ok := e.Show(e.Adapter.Base, d.Path); ok {
+		s.Decision = DecisionText(b)
+	}
 	if s.Decision == "" {
 		s.Decision = d.Path + " has no decision part"
 	}
@@ -42,25 +44,74 @@ func (e *Engine) Explain(s *State) {
 	if e.Adapter.Runs("owner") {
 		s.DecidedBy = "the owner judge (sf-judge-owner) decides it in the owner's place, unless the owner decides it first: " + edit
 	} else {
-		s.DecidedBy = "the owner: no owner judge runs; " + edit
+		s.DecidedBy = "the owner alone: " + edit
 	}
 }
 
+// trimText is text with CRLF read as LF and no blank lines or trailing
+// blanks at either end; the lines' own leading blanks stay.
+func trimText(text string) string {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t\r")
+	}
+	return strings.Trim(strings.Join(lines, "\n"), "\n")
+}
+
 var (
-	decisionPartRe    = regexp.MustCompile(`(?ims)^\*\*decision\*\*:[ \t]*(.*?)(?:^\*\*[^*\n]+\*\*:|\z)`)
-	decisionHeadingRe = regexp.MustCompile(`(?ims)^##[ \t]*decision[ \t]*$(.*?)(?:^##?\s|\z)`)
+	// labelRe is a `**Label**:` line: `**Label**:`, `**Label:**` or
+	// `**Label** (a note):`, the label in the first group, what follows on
+	// the line in the second.
+	labelRe   = regexp.MustCompile(`^\*\*([^*\n]+?)(?::\*\*|\*\*[ \t]*(?:\([^)\n]*\))?[ \t]*:)[ \t]*(.*)$`)
+	headingRe = regexp.MustCompile(`^(#{1,6})[ \t]+(.*?)[ \t#]*$`)
+	fenceRe   = regexp.MustCompile("^ {0,3}(```|~~~)")
 )
 
-// DecisionText is a decision's decision part (D-173 §2): the text after
-// `**Decision**:` up to the next `**<Label>**:` line; else the section
-// under a `## Decision` heading, as written; else "".
+// DecisionText is a decision's decision part (D-177 §2), as written: the
+// text after a `**Decision**:` label (`**Decision:**`, `**Decision** (a
+// note):` too) up to the next label line or heading; or the section under
+// a heading of level two or more that starts with Decision (`## Decision`,
+// `### Decision Outcome`) up to the next heading of its level or above;
+// whichever comes first. Lines inside a fence never end it. "" when there
+// is neither.
 func DecisionText(body []byte) string {
-	b := strings.ReplaceAll(string(body), "\r\n", "\n")
-	if m := decisionPartRe.FindStringSubmatch(b); m != nil {
-		return strings.Trim(strings.TrimRight(m[1], " \t\n"), "\n")
+	lines := strings.Split(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n")
+	var out []string
+	start, level := -1, 0 // level 0: a label's part
+	fenced := false
+	for i, l := range lines {
+		if fenceRe.MatchString(l) {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if m := labelRe.FindStringSubmatch(l); m != nil && strings.EqualFold(strings.TrimSpace(m[1]), "decision") {
+			start, out = i, []string{m[2]}
+			break
+		}
+		if m := headingRe.FindStringSubmatch(l); m != nil && len(m[1]) >= 2 && strings.HasPrefix(strings.ToLower(m[2]), "decision") {
+			start, level = i, len(m[1])
+			break
+		}
 	}
-	if m := decisionHeadingRe.FindStringSubmatch(b); m != nil {
-		return strings.Trim(strings.TrimRight(m[1], " \t\n"), "\n")
+	if start < 0 {
+		return ""
 	}
-	return ""
+	fenced = false
+	for _, l := range lines[start+1:] {
+		if fenceRe.MatchString(l) {
+			fenced = !fenced
+		} else if !fenced {
+			if m := headingRe.FindStringSubmatch(l); m != nil && (level == 0 || len(m[1]) <= level) {
+				break
+			}
+			if level == 0 && labelRe.MatchString(l) {
+				break
+			}
+		}
+		out = append(out, l)
+	}
+	return trimText(strings.Join(out, "\n"))
 }

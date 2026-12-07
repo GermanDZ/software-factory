@@ -467,9 +467,18 @@ func (p *proc) run(args []string) error {
 		}
 		return err
 	case "state":
-		if len(rest) != 2 {
+		sf := flag.NewFlagSet("state", flag.ContinueOnError)
+		j := sf.Bool("json", false, "print JSON")
+		if len(rest) < 2 {
 			return errors.New(Usages["state"])
 		}
+		if err := p.parseFlags(sf, rest[2:]); err != nil {
+			return err
+		}
+		if sf.NArg() != 0 {
+			return errors.New(Usages["state"])
+		}
+		*asJSON = *asJSON || *j
 		s, err := e.Of(rest[1])
 		if err != nil {
 			return err
@@ -580,7 +589,7 @@ func (p *proc) run(args []string) error {
 var Usages = map[string]string{
 	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
-	"state":        "usage: factory state <ID>",
+	"state":        "usage: factory state <ID> [--json]",
 	"next":         "usage: factory next",
 	"brief":        "usage: factory brief <ID> [--step S]",
 	"step":         "usage: factory step <ID> [--step S]",
@@ -1006,8 +1015,10 @@ func (p *proc) estimates(r *runner.Runner, e *state.Engine, open []state.State) 
 // a decision's title line, then each part under its heading line, its
 // text two spaces in (T-096).
 func (p *proc) explain(s state.State) {
-	if s.Decision != "" {
+	if s.Decision != "" && s.Title != "" {
 		fmt.Fprintf(p.stdout, "\n%s — %s\n", s.ID, s.Title)
+	} else if s.Decision != "" {
+		fmt.Fprintf(p.stdout, "\n%s\n", s.ID)
 	} else if s.OwnerQuestions != "" {
 		fmt.Fprintln(p.stdout)
 	}

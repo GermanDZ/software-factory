@@ -123,7 +123,7 @@ Dependencies point one way: `adapter`, `gitcat` and `steps` know nothing of the 
 | Command | Code |
 |---|---|
 | `factory status [--all] [--base <ref>]` | `state.Engine.All`; without `--all` only items with a branch or waiting on the owner; any other argument is a usage error; `--base` reads the adapter and the items at that remote-tracking ref (`adapter.AtRef`), lists every item, and is refused with `--config` (T-036) |
-| `factory state <ID>` | `state.Engine.Of`, then `state.Engine.Explain`: after the row, a needs-owner item's kept plan questions (`owner questions:`), a proposed decision's title line, `decision:` and `decided by:`, each text two spaces in (`proc.explain`); `--json` carries `owner_questions`, `decision`, `decided_by` on the one object; `status`, the dashboard and `brief` never call it (T-096, D-177) |
+| `factory state <ID> [--json]` | `state.Engine.Of`, then `state.Engine.Explain`: after the row, a needs-owner item's kept plan questions (`owner questions:`), a proposed decision's title line, `decision:` and `decided by:`, each text two spaces in (`proc.explain`; a decision with no title prints its id alone); `--json` (its own, after the id, or the global) carries `owner_questions`, `decision`, `decided_by` on the one object; `status`, the dashboard and `brief` never call it (T-096, D-177) |
 | `factory next` | `state.Engine.NextReady` |
 | `factory brief <ID> [--step S]` | `brief.Build` |
 | `factory step <ID> [--step S]` | `withPlugin`, then `runner.Runner.Step` |

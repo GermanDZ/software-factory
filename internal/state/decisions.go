@@ -32,8 +32,6 @@ var (
 // the base holds it.
 type Decision struct {
 	ID, Title, Status, Path string
-	// Text is the decision part (DecisionText), for factory state (T-096).
-	Text string
 }
 
 // DecisionsDir is the adapter's decisions directory, or "" when decisions
@@ -82,7 +80,6 @@ func (e *Engine) loadDecisions() error {
 		if m := decisionTitleRe.FindSubmatch(body); m != nil {
 			d.Title = string(m[1])
 		}
-		d.Text = DecisionText(body)
 		e.Decisions[id] = d
 	}
 	return nil

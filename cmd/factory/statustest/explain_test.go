@@ -53,7 +53,7 @@ func explainRepo(t *testing.T, judges string) string {
 	run("clone", "-q", up, dir)
 	write(".claude/factory.yml", "forge: none\njudges: "+judges+"\ndecisions: docs/decisions\ntest_globs: [\"*_test.go\"]\n")
 	write("docs/decisions/D-1.md", "# D-1 — pilot region\n\n**Date**: 2026-12-07\n\n**status**: proposed\n\n**Context**: the pilot needs a region.\n\n**Decision**: "+explainDecision+"\n\n**Consequences**: the other regions wait.\n")
-	write("docs/decisions/D-2.md", "# D-2 — no part\n\n**status**: proposed\n\n**Context**: only context.\n")
+	write("docs/decisions/D-2.md", "# D-2: no part\n\n**status**: proposed\n\n**Context**: only context.\n")
 	write("docs/work-items/T-5.md", "---\nid: T-5\ntitle: \"T-5 title\"\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n")
 	write("docs/work-items/T-5/plan.md", "# T-5 plan\n\n## Owner questions\n\n"+explainQuestions+"\n\n## Answers taken\n\n- none yet\n")
 	run("add", "-A")
@@ -141,8 +141,8 @@ func TestStateExplains(t *testing.T) {
 		if strings.Contains(rest, "the other regions wait") {
 			t.Errorf("the decision text runs past the next **Label**: line:\n%s", out)
 		}
-		if out2 := factory(t, dir, "state", "D-2"); !strings.Contains(out2, "decision:\n  docs/decisions/D-2.md has no decision part\n") {
-			t.Errorf("a decision with no decision part does not name its path:\n%s", out2)
+		if out2 := factory(t, dir, "state", "D-2"); !strings.Contains(out2, "\nD-2\ndecision:\n  docs/decisions/D-2.md has no decision part\n") {
+			t.Errorf("a decision with no title and no decision part does not print its id alone and name its path:\n%s", out2)
 		}
 	})
 
@@ -165,7 +165,7 @@ func TestStateExplains(t *testing.T) {
 				t.Errorf("factory state D-1 lacks %q after its row:\n%s", want, out)
 			}
 		}
-		if strings.Contains(rest, "owner judge (") || strings.Contains(rest, "sf-judge-owner") || strings.Contains(rest, "in the owner's place") {
+		if strings.Contains(rest, "owner judge") || strings.Contains(rest, "sf-judge-owner") || strings.Contains(rest, "in the owner's place") {
 			t.Errorf("with no owner judge, factory state D-1 names it:\n%s", out)
 		}
 	})
@@ -175,10 +175,13 @@ func TestStateExplains(t *testing.T) {
 		dir := explainRepo(t, "[questions, owner]")
 		obj := func(id string) map[string]any {
 			t.Helper()
-			js := factory(t, dir, "--json", "state", id)
+			js := factory(t, dir, "state", id, "--json")
 			var m map[string]any
 			if err := json.Unmarshal([]byte(js), &m); err != nil {
 				t.Fatalf("state %s --json is not one object: %v\n%s", id, err, js)
+			}
+			if global := factory(t, dir, "--json", "state", id); global != js {
+				t.Errorf("--json state %s differs from state %s --json:\n%s\n%s", id, id, global, js)
 			}
 			return m
 		}
