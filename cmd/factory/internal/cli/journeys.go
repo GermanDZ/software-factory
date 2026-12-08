@@ -10,20 +10,50 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/gitcat"
 	"github.com/GermanDZ/software-factory/internal/product"
+	"github.com/GermanDZ/software-factory/steps"
 )
 
 // notDeclared is what journeys prints for an adapter with no product:.
 const notDeclared = "no product directory is declared: the adapter has no product:"
+
+// noProductHint is what journeys prints after notDeclared (T-101): how to
+// declare a product, what factory study-design writes, and the model,
+// effort and cap its one session would run with under a, resolved through
+// the same ModelFor the session's brief uses. No dollar estimate: the cap
+// is the most one session can spend.
+func noProductHint(a *adapter.Adapter) ([]string, error) {
+	st, err := steps.Get("study-design")
+	if err != nil {
+		return nil, err
+	}
+	model, effort := a.ModelFor(st.Step, st.Model, st.Effort)
+	limit := "with no cap (session.max_budget_usd is unset)"
+	if b := a.Session.MaxBudgetUSD; b > 0 {
+		limit = fmt.Sprintf("capped at $%.2f (session.max_budget_usd)", b)
+	}
+	return []string{
+		fmt.Sprintf("declare one in %s on %s: product: {dir: docs/product}", adapter.DefaultPath, a.Base),
+		"then factory study-design writes the personas and journeys from the product definition onto a branch docs/study-design-<date> the owner merges",
+		fmt.Sprintf("factory study-design runs one Claude session at the %s step's model %s, effort %s, %s", st.Step, model, effort, limit),
+	}, nil
+}
 
 // journeysCmd lists the product's journeys at the base with the walks a
 // study would run (T-077, D-141). It reads no item, no branch and no
 // checkout: the base's copy alone (D-010).
 func (p *proc) journeysCmd(repo string, a *adapter.Adapter, asJSON bool) error {
 	if a.Product == nil {
+		hint, err := noProductHint(a)
+		if err != nil {
+			return err
+		}
 		if asJSON {
-			return p.printJSON(map[string]any{"declared": false, "journeys": []any{}, "walks": 0})
+			return p.printJSON(map[string]any{"declared": false, "journeys": []any{}, "walks": 0, "hint": hint})
 		}
 		fmt.Fprintln(p.stdout, notDeclared)
+		for _, l := range hint {
+			fmt.Fprintln(p.stdout, l)
+		}
 		return nil
 	}
 	// Resolved before git reads it, so no tag called origin/main can choose
