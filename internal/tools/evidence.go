@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,14 +22,46 @@ import (
 // over it (On base, T-017). It prints the table; it records nothing and
 // grades nothing. It exits 1 when a row's head result is not pass, after
 // the whole table; the On base column never changes that.
+//
+// With --read-only (T-104) it reads the item's pushed branch, not its
+// worktree: the same table from a detached scratch worktree of
+// <remote>/<branch>, for a reader who has no worktree of the item.
 type evidence struct{}
 
 func (evidence) Name() string   { return "evidence" }
 func (evidence) Source() Source { return BuiltIn }
+func (evidence) Args() Args {
+	return Args{Check: checkEvidence, Known: true, Usage: "<ID> [" + readOnlyFlag + "]"}
+}
+
+// readOnlyFlag is evidence's argument for the pushed branch instead of
+// the item's worktree (T-104).
+const readOnlyFlag = "--read-only"
+
+// checkEvidence takes one item id, and --read-only before or after it.
+func checkEvidence(args []string) (string, error) {
+	var id string
+	flag := false
+	for _, a := range args {
+		switch {
+		case a == readOnlyFlag && !flag:
+			flag = true
+		case IDRe.MatchString(a) && id == "":
+			id = a
+		default:
+			return "", fmt.Errorf("evidence takes one item id and, optionally, %s; not %q", readOnlyFlag, a)
+		}
+	}
+	if id == "" {
+		return "", fmt.Errorf("evidence takes one item id")
+	}
+	return id, nil
+}
 
 func (evidence) Run(env Env) error {
 	var ev Evidence
 	section := "" // the changed checks, the branch path only (D-117 §5)
+	readOnly := slices.Contains(env.Args, readOnlyFlag)
 	if env.Vars.Branch == "" && mergedItem(env) {
 		// A try happens after the merge, so its evidence is read then
 		// too: at the base's tip, in a scratch worktree (T-037, D-089).
@@ -40,9 +73,22 @@ func (evidence) Run(env Env) error {
 		if ev, err = collectEvidence(env, dir); err != nil {
 			return err
 		}
+	} else if readOnly {
+		dir, cleanup, err := pushedTip(env)
+		defer cleanup()
+		if err != nil {
+			return err
+		}
+		if ev, err = collectEvidence(env, dir); err != nil {
+			return err
+		}
+		section = checksSection(env, ev.SHA, false)
 	} else {
 		wt, err := itemWorktree(env)
 		if err != nil {
+			if env.Vars.Branch != "" {
+				return fmt.Errorf("%w; factory evidence %s %s reads its pushed branch instead", err, env.Vars.ID, readOnlyFlag)
+			}
 			return err
 		}
 		if err := dirtyTracked(wt); err != nil {
@@ -295,8 +341,38 @@ func mergedItem(env Env) bool {
 // baseTip is a detached scratch worktree of the base's tip, outside the
 // checkout; cleanup removes it and must be called whatever happened.
 func baseTip(env Env) (dir string, cleanup func(), err error) {
+	return scratchAt(env, "factory-merged-", env.Engine.Adapter.Base)
+}
+
+// pushedTip is a detached scratch worktree of the item's pushed branch,
+// <remote>/<branch> as the engine names it (Engine.Ref), never a local
+// branch of that name, which may hold commits not pushed (T-104). It
+// fetches nothing. cleanup must be called whatever happened.
+func pushedTip(env Env) (dir string, cleanup func(), err error) {
+	id, branch := env.Vars.ID, env.Vars.Branch
+	if branch == "" {
+		return "", func() {}, fmt.Errorf("no branch claims %s; %s reads an item's pushed branch", id, readOnlyFlag)
+	}
+	remote := remoteOf(env.Engine.Adapter.Base)
+	if remote == "" {
+		remote, _, _ = strings.Cut(env.Engine.Adapter.Base, "/")
+	}
+	ref := "refs/remotes/" + remote + "/" + branch
+	if !remoteName.MatchString(remote) || !safe.MatchString(branch) {
+		return "", func() {}, fmt.Errorf("%s's branch %q on %q is not read", id, branch, remote)
+	}
+	if _, err := git(env.Root, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+		return "", func() {}, fmt.Errorf("%s's branch %s is not pushed (no %s/%s); %s reads the pushed branch", id, branch, remote, branch, readOnlyFlag)
+	}
+	return scratchAt(env, "factory-readonly-", ref)
+}
+
+// scratchAt is a detached worktree of ref in a new temporary directory,
+// outside the checkout; cleanup removes that worktree alone (never a
+// global prune) and must be called whatever happened.
+func scratchAt(env Env, prefix, ref string) (dir string, cleanup func(), err error) {
 	cleanup = func() {}
-	dir, err = os.MkdirTemp("", "factory-merged-")
+	dir, err = os.MkdirTemp("", prefix)
 	if err != nil {
 		return "", cleanup, err
 	}
@@ -304,8 +380,8 @@ func baseTip(env Env) (dir string, cleanup func(), err error) {
 		git(env.Root, "worktree", "remove", "--force", dir)
 		os.RemoveAll(dir)
 	}
-	if out, err := git(env.Root, "worktree", "add", "-q", "--detach", dir, env.Engine.Adapter.Base); err != nil {
-		return "", cleanup, fmt.Errorf("a worktree of %s: %v: %s", env.Engine.Adapter.Base, err, out)
+	if out, err := git(env.Root, "worktree", "add", "-q", "--detach", dir, ref); err != nil {
+		return "", cleanup, fmt.Errorf("a worktree of %s: %v: %s", ref, err, out)
 	}
 	return dir, cleanup, nil
 }
