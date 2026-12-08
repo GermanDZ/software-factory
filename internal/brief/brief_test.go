@@ -83,7 +83,7 @@ func TestBrief(t *testing.T) {
 		"- Branch: `feat/T-2-second`",
 		"- Criteria no test names yet: AC-2",
 		"`go test {packages}` on what you touched",
-		"the `fast` command (the adapter names none",
+		"the `fast` command (the adapter names none: say so in your report; to declare it, add a `fast: <command>` line under `commands:` in `.claude/factory.yml`, the key `commands.fast`)",
 		"## The plan (`docs/work-items/T-2/plan.md`)",
 		"- T-1 (done): first",
 		"# D-1 — the first call\n",
