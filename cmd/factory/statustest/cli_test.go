@@ -81,12 +81,16 @@ func cliOK(t *testing.T, dir, cfg string, args ...string) string {
 }
 
 // cliTable splits status's table into its header and rows, each cut into
-// whitespace-separated fields.
+// whitespace-separated fields. The table ends at the first blank line;
+// status's left-out line comes after it (T-102).
 func cliTable(t *testing.T, out string) (header []string, rows [][]string) {
 	t.Helper()
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	header = strings.Fields(lines[0])
 	for _, l := range lines[1:] {
+		if l == "" {
+			break
+		}
 		rows = append(rows, strings.Fields(l))
 	}
 	return header, rows

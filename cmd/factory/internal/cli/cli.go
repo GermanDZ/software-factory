@@ -502,9 +502,27 @@ func (p *proc) run(args []string) error {
 		// --base lists every item: nothing on an unmerged adopt branch has
 		// a branch of its own yet (D-080 §6).
 		all := statusAll || statusBase != ""
-		list, err := e.All(all)
+		// The full list, so the done items All(false) drops can be
+		// counted in the left-out line (T-102); dropping them here leaves
+		// what All(false) returns.
+		list, err := e.All(true)
 		if err != nil {
 			return err
+		}
+		var left []state.State
+		if !all {
+			// nil when every item is done, as All(false) returned it, so
+			// --json prints null there and [] when the filter below keeps
+			// nothing of a non-empty list, as before T-102.
+			var kept []state.State
+			for _, s := range list {
+				if s.State == state.Done {
+					left = append(left, s)
+				} else {
+					kept = append(kept, s)
+				}
+			}
+			list = kept
 		}
 		open := list // the queue is every open item, whatever the filter shows
 		if !all {
@@ -520,11 +538,19 @@ func (p *proc) run(args []string) error {
 				// Decisions are rows too (T-031): owed, judged or a person's.
 				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner, state.Try}, s.State) {
 					kept = append(kept, s)
+				} else {
+					left = append(left, s)
 				}
 			}
 			list = kept
 		}
-		return p.print(*asJSON, e.Adapter.Base, list, est)
+		if err := p.print(*asJSON, e.Adapter.Base, list, est); err != nil || *asJSON {
+			return err
+		}
+		if l := leftOutLine(left); l != "" {
+			fmt.Fprintf(p.stdout, "\n%s\n", l)
+		}
+		return nil
 	case "brief":
 		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
 		step := bf.String("step", "", "the step to brief (default: the item's next)")
@@ -596,7 +622,7 @@ func (p *proc) run(args []string) error {
 
 // Usages are factory's own commands' usage lines, printed on stdout when a
 // command's only argument is a help flag (exit 0; helpText adds factory's
-// and adopt's plugin note, and study-design's studyDesignNote) and as the error of a
+// and adopt's plugin note, study-design's studyDesignNote and status's statusNote) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
 	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | overrule <D-n> \"<the owner's call>\" | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version\n  overrule records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
@@ -997,6 +1023,29 @@ func studiesReport(out io.Writer, studies []outcome.Study, strays []outcome.Stra
 		fmt.Fprintf(out, "finding %s: %s %s\n", s.Finding, s.Item, s.Reason)
 	}
 	return nil
+}
+
+// leftOutLine counts, by state, the items status left out without --all
+// and names the command that shows them (T-102): ready first, what the
+// owner looks for next, then the others in state.Names' order. Decision
+// rows are never left out, so only items are counted; a state with none
+// left out is not named, and nothing left out is the empty string.
+func leftOutLine(left []state.State) string {
+	n := map[state.Name]int{}
+	for _, s := range left {
+		n[s.State]++
+	}
+	var parts []string
+	for _, name := range append([]state.Name{state.Ready}, state.Names()...) {
+		if c := n[name]; c > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", c, name))
+			n[name] = 0 // ready is named once
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "left out: " + strings.Join(parts, ", ") + "; factory status --all shows them"
 }
 
 // splitLine is "n/m  (tests passed n/m, not passed n/m)".

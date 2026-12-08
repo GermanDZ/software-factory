@@ -41,12 +41,22 @@ The session runs at the study-design step's model and effort unless the adapter'
 and is capped by session.max_budget_usd (no cap when not set above 0).
 Before product: is declared, factory journeys names the model, effort and cap.`
 
+// statusNote is what status --help adds to its usage (T-102): what status
+// leaves out without --all, and what --all and --base list.
+const statusNote = "Without --all, status shows only what is in flight or waits on a judge or a person: items with a branch,\n" +
+	"the decisions the owner judge owes or has judged, and rows waiting on the questions judge, the owner or a person.\n" +
+	"An item with no branch yet (ready, pending, blocked, done) is left out; under the table status counts them by state.\n" +
+	"--all lists every item, ready and done ones included. --base reads the adapter and the items at that ref and lists every item."
+
 // helpText is the help a help flag prints for a command: its usage line,
 // for factory itself and adopt the plugin's note, and for study-design
-// studyDesignNote. A wrong call's error stays the bare usage line.
+// studyDesignNote, and for status statusNote. A wrong call's error stays the bare usage line.
 func helpText(name string) string {
 	if name == "factory" || name == "adopt" {
 		return Usages[name] + "\n\n" + pluginNote
+	}
+	if name == "status" {
+		return Usages[name] + "\n\n" + statusNote
 	}
 	if name == "study-design" {
 		return Usages[name] + "\n\n" + studyDesignNote

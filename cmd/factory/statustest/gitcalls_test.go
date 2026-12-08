@@ -159,7 +159,7 @@ func TestGitCalls(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(golden, []byte(out), 0o644); err != nil {
+				if err := os.WriteFile(golden, []byte(withoutLeftOut(out)), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				t.Logf("baseline for %s: %d git processes", c.name, calls)
@@ -169,7 +169,7 @@ func TestGitCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if out != string(want) {
+			if withoutLeftOut(out) != string(want) {
 				t.Errorf("output differs from %s:\ngot:\n%s\nwant:\n%s", golden, out, want)
 			}
 			if max := gcBaseline[c.name] / 2; calls > max {
@@ -177,6 +177,17 @@ func TestGitCalls(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withoutLeftOut is status's output without the left-out line T-102 added
+// under the table (and the blank line before it), so it compares with what
+// the binary printed before T-102; leftout_test.go tests the line itself.
+func withoutLeftOut(out string) string {
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if n := len(lines); n >= 2 && lines[n-2] == "" && strings.HasPrefix(lines[n-1], "left out: ") {
+		return strings.Join(lines[:n-2], "\n") + "\n"
+	}
+	return out
 }
 
 // t086Baseline holds how many git processes factory status and factory
@@ -205,7 +216,7 @@ func TestGitStartsHalved(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.stdout != string(want) {
+			if withoutLeftOut(r.stdout) != string(want) {
 				t.Errorf("factory %s printed:\n%s\nwant what it printed before:\n%s", name, r.stdout, want)
 			}
 		})
