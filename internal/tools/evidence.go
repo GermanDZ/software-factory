@@ -86,8 +86,11 @@ func (evidence) Run(env Env) error {
 	} else {
 		wt, err := itemWorktree(env)
 		if err != nil {
-			if env.Vars.Branch != "" {
-				return fmt.Errorf("%w; factory evidence %s %s reads its pushed branch instead", err, env.Vars.ID, readOnlyFlag)
+			// No worktree here, and a pushed branch to read: say how.
+			if !isDir(env.Engine.Adapter.WorktreePath(env.Root, env.Vars.ID)) {
+				if _, perr := pushedRef(env); perr == nil {
+					return fmt.Errorf("%w; factory evidence %s %s reads its pushed branch instead", err, env.Vars.ID, readOnlyFlag)
+				}
 			}
 			return err
 		}
@@ -345,26 +348,33 @@ func baseTip(env Env) (dir string, cleanup func(), err error) {
 }
 
 // pushedTip is a detached scratch worktree of the item's pushed branch,
-// <remote>/<branch> as the engine names it (Engine.Ref), never a local
-// branch of that name, which may hold commits not pushed (T-104). It
-// fetches nothing. cleanup must be called whatever happened.
+// origin/<branch> as the engine reads a claim (Engine.Ref's name; the
+// engine counts only origin/ as pushed), never a local branch of that
+// name, which may hold commits not pushed (T-104). It fetches nothing.
+// cleanup must be called whatever happened.
 func pushedTip(env Env) (dir string, cleanup func(), err error) {
-	id, branch := env.Vars.ID, env.Vars.Branch
-	if branch == "" {
-		return "", func() {}, fmt.Errorf("no branch claims %s; %s reads an item's pushed branch", id, readOnlyFlag)
-	}
-	remote := remoteOf(env.Engine.Adapter.Base)
-	if remote == "" {
-		remote, _, _ = strings.Cut(env.Engine.Adapter.Base, "/")
-	}
-	ref := "refs/remotes/" + remote + "/" + branch
-	if !remoteName.MatchString(remote) || !safe.MatchString(branch) {
-		return "", func() {}, fmt.Errorf("%s's branch %q on %q is not read", id, branch, remote)
-	}
-	if _, err := git(env.Root, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
-		return "", func() {}, fmt.Errorf("%s's branch %s is not pushed (no %s/%s); %s reads the pushed branch", id, branch, remote, branch, readOnlyFlag)
+	ref, err := pushedRef(env)
+	if err != nil {
+		return "", func() {}, err
 	}
 	return scratchAt(env, "factory-readonly-", ref)
+}
+
+// pushedRef is refs/remotes/origin/<branch> for the item's branch when it
+// exists, else why not.
+func pushedRef(env Env) (string, error) {
+	id, branch := env.Vars.ID, env.Vars.Branch
+	if branch == "" {
+		return "", fmt.Errorf("no branch claims %s; %s reads an item's pushed branch", id, readOnlyFlag)
+	}
+	ref := "refs/remotes/origin/" + branch
+	if !safe.MatchString(branch) {
+		return "", fmt.Errorf("%s's branch %q is not read", id, branch)
+	}
+	if _, err := git(env.Root, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+		return "", fmt.Errorf("%s's branch %s is not pushed (no origin/%s); %s reads the pushed branch", id, branch, branch, readOnlyFlag)
+	}
+	return ref, nil
 }
 
 // scratchAt is a detached worktree of ref in a new temporary directory,

@@ -144,3 +144,40 @@ func TestEvidenceReadOnly(t *testing.T) {
 		}
 	})
 }
+
+func TestEvidenceReadOnlyRemote(t *testing.T) {
+	t.Parallel()
+	// The engine reads a claim on origin/<branch> whatever the base's
+	// remote is; --read-only reads that same ref, so a base on another
+	// remote still finds the pushed branch.
+	w, wt, branch := roRepo(t, true)
+	toolsGit(t, w, "worktree", "remove", wt)
+	toolsGit(t, w, "remote", "add", "upstream", claimGit(w, "remote", "get-url", "origin"))
+	toolsGit(t, w, "fetch", "-q", "upstream", "main")
+	cfg := filepath.Join(t.TempDir(), "factory.yml")
+	if err := os.WriteFile(cfg, []byte("items_dir: docs/work-items\nbase: upstream/main\ntest_globs: [\"*_test.go\"]\ncommands:\n  test: sh {paths}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tip := claimGit(w, "rev-parse", "origin/"+branch)
+	out, errs, code := shipRun(t, w, nil, "--offline", "--config", cfg, "evidence", "T-1", "--read-only")
+	if code != 0 || !strings.Contains(out, "Evidence for T-1 at "+tip[:7]+" ") {
+		t.Errorf("exit %d, want 0 and the table at origin/%s's tip %s:\n%s%s", code, branch, tip[:7], out, errs)
+	}
+}
+
+func TestEvidenceReadOnlyNotPushed(t *testing.T) {
+	t.Parallel()
+	// A branch only this clone holds: no hint toward --read-only, which
+	// would fail, and --read-only says the branch is not pushed.
+	w, wt, branch := roRepo(t, true)
+	toolsGit(t, w, "worktree", "remove", wt)
+	toolsGit(t, w, "update-ref", "-d", "refs/remotes/origin/"+branch)
+	out, errs, code := shipRun(t, w, nil, "--offline", "evidence", "T-1")
+	if code == 0 || !strings.Contains(errs, "has no worktree") || strings.Contains(errs, "--read-only") {
+		t.Errorf("exit %d, want a refusal with no --read-only hint:\n%s%s", code, out, errs)
+	}
+	out, errs, code = shipRun(t, w, nil, "--offline", "evidence", "T-1", "--read-only")
+	if code == 0 || !strings.Contains(errs, "is not pushed (no origin/"+branch+")") {
+		t.Errorf("exit %d, want an error saying the branch is not pushed:\n%s%s", code, out, errs)
+	}
+}
