@@ -675,13 +675,19 @@ func (p *proc) loadAdapter(repo, config string, sn *snapshot) (*adapter.Adapter,
 // from the one a was read from at a remote-tracking ref, which ref was read
 // and that the checkout's change is not in the brief (T-100). It is empty
 // for an adapter read from a file (--config, or the checkout's when the
-// remote holds none), and when the checkout has no adapter file.
+// remote holds none), when the checkout has no adapter file, and when the
+// checkout's file is the default branch's that named another base. Line
+// endings are compared as git stores them: a CRLF checkout is no change.
 func adapterNote(repo string, a *adapter.Adapter) string {
 	if a.ReadAt == "" {
 		return ""
 	}
 	b, err := os.ReadFile(filepath.Join(repo, adapter.DefaultPath))
-	if err != nil || bytes.Equal(b, a.Read) {
+	if err != nil {
+		return ""
+	}
+	lf := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+	if b = lf(b); bytes.Equal(b, lf(a.Read)) || a.DefaultRead != nil && bytes.Equal(b, lf(a.DefaultRead)) {
 		return ""
 	}
 	return fmt.Sprintf("adapter: read at %s; the working copy's %s differs from it, and that change is not in this brief until it is pushed and merged",

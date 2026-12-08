@@ -138,10 +138,13 @@ type Adapter struct {
 
 	// ReadAt is the full remote-tracking ref FromBase and FromBaseIn read
 	// this adapter at, and Read its bytes there (T-100): factory brief
-	// compares them with the checkout's file. Empty for an adapter read
-	// from a file (Load) or parsed from bytes.
-	ReadAt string `yaml:"-"`
-	Read   []byte `yaml:"-"`
+	// compares them with the checkout's file. DefaultRead is the default
+	// branch's bytes when the hop to another base was taken, so a checkout
+	// of the default branch as origin holds it reads as unchanged. All
+	// empty for an adapter read from a file (Load) or parsed from bytes.
+	ReadAt      string `yaml:"-"`
+	Read        []byte `yaml:"-"`
+	DefaultRead []byte `yaml:"-"`
 }
 
 // Product is the adapter's product: (T-077, D-141 §1, from D-140 §4, §5.6, §6).
@@ -772,7 +775,7 @@ func fromDefault(b []byte, def string, resolve func(string) (string, error), at 
 		return nil, err
 	}
 	h.Base = full
-	h.ReadAt, h.Read = full, hb
+	h.ReadAt, h.Read, h.DefaultRead = full, hb, b
 	return h, nil
 }
 

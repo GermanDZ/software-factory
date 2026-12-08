@@ -66,6 +66,9 @@ func TestBriefAdapterNote(t *testing.T) {
 		dir := noteRepo(t, noteAdapterRun)
 
 		out, errs := briefRun(t, dir)
+		if !strings.Contains(out, "sh tests/run.sh") {
+			t.Errorf("the brief is not origin/main's adapter's:\n%s", out)
+		}
 		if got := adapterLines(errs); len(got) != 0 {
 			t.Errorf("working copy equal to origin/main: adapter lines %q, want none", got)
 		}
@@ -99,21 +102,38 @@ func TestBriefAdapterNote(t *testing.T) {
 		}
 	})
 
-	t.Run("T-100 AC-1: factory brief names the base's ref when origin/main's adapter names another base holding its own adapter", func(t *testing.T) {
+	t.Run("T-100 AC-1: factory brief names the base's ref when origin/main's adapter names another base holding its own adapter, and says nothing for an unedited checkout of origin/main", func(t *testing.T) {
 		t.Parallel()
-		dir := noteRepo(t, strings.Replace(noteAdapterRun, "base: origin/main", "base: origin/dev", 1))
+		mainAdapter := strings.Replace(noteAdapterRun, "base: origin/main", "base: origin/dev", 1)
+		dir := noteRepo(t, mainAdapter)
 		sh(t, dir, "git", "switch", "-qc", "dev")
 		write(t, dir, ".claude/factory.yml", noteAdapterNew)
 		sh(t, dir, "git", "commit", "-qam", "dev's adapter")
 		sh(t, dir, "git", "push", "-q", "origin", "dev")
 		sh(t, dir, "git", "switch", "-q", "main")
+
 		out, errs := briefRun(t, dir)
 		if !strings.Contains(out, "sh tests/new.sh") {
 			t.Fatalf("the brief is not origin/dev's adapter's:\n%s", out)
 		}
+		if got := adapterLines(errs); len(got) != 0 {
+			t.Errorf("unedited checkout of origin/main: adapter lines %q, want none", got)
+		}
+
+		write(t, dir, ".claude/factory.yml", mainAdapter+"# edited\n")
+		_, errs = briefRun(t, dir)
 		hop := []string{"factory: " + strings.Replace(adapterNote, "origin/main", "origin/dev", 1)}
 		if got := adapterLines(errs); !slices.Equal(got, hop) {
-			t.Errorf("adapter lines %q, want %q", got, hop)
+			t.Errorf("edited checkout: adapter lines %q, want %q", got, hop)
+		}
+	})
+
+	t.Run("T-100 AC-1: factory brief says nothing when the working copy differs from origin/main's adapter only in CRLF line endings", func(t *testing.T) {
+		t.Parallel()
+		dir := noteRepo(t, noteAdapterRun)
+		write(t, dir, ".claude/factory.yml", strings.ReplaceAll(noteAdapterRun, "\n", "\r\n"))
+		if _, errs := briefRun(t, dir); len(adapterLines(errs)) != 0 {
+			t.Errorf("CRLF checkout: adapter lines %q, want none", adapterLines(errs))
 		}
 	})
 
