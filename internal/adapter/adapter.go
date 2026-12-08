@@ -135,6 +135,16 @@ type Adapter struct {
 	// read at Base, and how a study walks them (T-077, D-140, D-141). nil, a bare
 	// `product:` included, is none; Parse refuses a set product with no dir.
 	Product *Product `yaml:"product"`
+
+	// ReadAt is the full remote-tracking ref FromBase and FromBaseIn read
+	// this adapter at, and Read its bytes there (T-100): factory brief
+	// compares them with the checkout's file. DefaultRead is the default
+	// branch's bytes when the hop to another base was taken, so a checkout
+	// of the default branch as origin holds it reads as unchanged. All
+	// empty for an adapter read from a file (Load) or parsed from bytes.
+	ReadAt      string `yaml:"-"`
+	Read        []byte `yaml:"-"`
+	DefaultRead []byte `yaml:"-"`
 }
 
 // Product is the adapter's product: (T-077, D-141 §1, from D-140 §4, §5.6, §6).
@@ -747,6 +757,7 @@ func fromDefault(b []byte, def string, resolve func(string) (string, error), at 
 	if yaml.Unmarshal(b, &raw) == nil && raw.Base == "" {
 		a.Base = def
 	}
+	a.ReadAt, a.Read = defFull, b
 	if a.Base == def {
 		a.Base = defFull
 		return a, nil
@@ -764,6 +775,7 @@ func fromDefault(b []byte, def string, resolve func(string) (string, error), at 
 		return nil, err
 	}
 	h.Base = full
+	h.ReadAt, h.Read, h.DefaultRead = full, hb, b
 	return h, nil
 }
 

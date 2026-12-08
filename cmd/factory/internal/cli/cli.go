@@ -19,6 +19,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -537,6 +538,11 @@ func (p *proc) run(args []string) error {
 		if err != nil {
 			return err
 		}
+		if *config == "" {
+			if n := adapterNote(*repo, a); n != "" {
+				b.Notes = append(b.Notes, n)
+			}
+		}
 		// What the brief left out, for the operator; the brief still
 		// prints and the command exits 0 (T-045). Each note names its
 		// source (T-048).
@@ -663,6 +669,29 @@ func (p *proc) loadAdapter(repo, config string, sn *snapshot) (*adapter.Adapter,
 		return adapter.Resolve(repo, "")
 	}
 	return a, err
+}
+
+// adapterNote says, when the checkout's adapter file differs byte for byte
+// from the one a was read from at a remote-tracking ref, which ref was read
+// and that the checkout's change is not in the brief (T-100). It is empty
+// for an adapter read from a file (--config, or the checkout's when the
+// remote holds none), when the checkout has no adapter file, and when the
+// checkout's file is the default branch's that named another base. Line
+// endings are compared as git stores them: a CRLF checkout is no change.
+func adapterNote(repo string, a *adapter.Adapter) string {
+	if a.ReadAt == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(repo, adapter.DefaultPath))
+	if err != nil {
+		return ""
+	}
+	lf := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+	if b = lf(b); bytes.Equal(b, lf(a.Read)) || a.DefaultRead != nil && bytes.Equal(b, lf(a.DefaultRead)) {
+		return ""
+	}
+	return fmt.Sprintf("adapter: read at %s; the working copy's %s differs from it, and that change is not in this brief until it is pushed and merged",
+		adapter.Short(a.ReadAt), adapter.DefaultPath)
 }
 
 // withPlugin gives the runner the plugin every session loads, or fails
