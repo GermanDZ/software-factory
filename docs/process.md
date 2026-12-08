@@ -38,7 +38,7 @@ A comment does not count, and `AC-1` is not `AC-10`. One exception, bounded (D-0
 
 A branch is `<type>/<ID>-<slug>` with `type` one of `feat`, `fix`, `chore`, `docs`; the id is a whole segment so `T-1` never claims `T-15`'s branch. Work in your own worktree, `../software-factory-worktrees/<ID>`, which `bin/factory claim <ID>` makes (and `bin/factory done <ID>` commits `status: done` in, at ship); never switch, reset or stash in a checkout you did not create. Start each branch from the latest `origin/main`. Commits are `type(scope): description` and name the item.
 
-Run `make test-fast` as the loop while working: every package but `cmd/factory`'s six command-test packages, which run whole factory commands on fixture repositories and take about a minute each (D-105). Run `make check` before pushing: lint, every test and the build, the same command `factory gate` runs.
+Run `make test-fast` as the loop while working: every package but `cmd/factory`'s six command-test packages, which run whole factory commands on fixture repositories and take about a minute each (D-105). Run `make check` before pushing: lint, every test and the build, the same command `factory gate` runs. `make test`, `make test-fast` and `make test-times` run `go test` under `nice -n 10`, with `-p` and `-parallel` from `TEST_P` and `TEST_PARALLEL`, whose low defaults keep a gate from loading the machine past `go test`'s package timeout; on an idle machine, override them (`make check TEST_P=8 TEST_PARALLEL=8`, D-183).
 
 ## 4. Steps
 

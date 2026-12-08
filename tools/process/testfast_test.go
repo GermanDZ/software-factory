@@ -57,11 +57,12 @@ func TestTestFast(t *testing.T) {
 		if strings.Count(fast, "\n") != 0 {
 			t.Fatalf("make -s -n test-fast prints more than one command:\n%s", fast)
 		}
+		// T-109: go test runs under nice -n 10 with -p and -parallel.
 		f := strings.Fields(fast)
-		if len(f) < 3 || f[0] != "go" || f[1] != "test" || f[2] != "-count=1" {
-			t.Fatalf("make -s -n test-fast = %q, want go test -count=1 <packages>", fast)
+		if len(f) < 10 || strings.Join(f[:6], " ") != "nice -n 10 go test -count=1" || f[6] != "-p" || f[8] != "-parallel" {
+			t.Fatalf("make -s -n test-fast = %q, want nice -n 10 go test -count=1 -p <n> -parallel <m> <packages>", fast)
 		}
-		got := append([]string(nil), f[3:]...)
+		got := append([]string(nil), f[10:]...)
 		sort.Strings(got)
 		sort.Strings(want)
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -73,8 +74,8 @@ func TestTestFast(t *testing.T) {
 			}
 		}
 
-		if got := makeDry(t, "test"); got != "go test -count=1 ./..." {
-			t.Errorf("make -s -n test = %q, want go test -count=1 ./...", got)
+		if got := makeDry(t, "test"); !regexp.MustCompile(`^nice -n 10 go test -count=1 -p \d+ -parallel \d+ \./\.\.\.$`).MatchString(got) {
+			t.Errorf("make -s -n test = %q, want go test -count=1 ./... (under nice -n 10 with -p and -parallel, T-109)", got)
 		}
 		want3 := makeDry(t, "lint") + "\n" + makeDry(t, "test") + "\n" + makeDry(t, "build")
 		if got := makeDry(t, "check"); got != want3 {

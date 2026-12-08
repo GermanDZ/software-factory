@@ -37,6 +37,7 @@ evals/judges/           eval cases a judge is measured against: <judge>/<tune|te
 docs/                   vision, design, process, architecture, decisions, work items, gotchas
 .claude/factory.yml     this repository's own adapter (D-004)
 Makefile                build, test, test-fast, test-times, lint, check, smoke, stage, product-data, skills, roadmap, next-id, dist, bench, judge-eval
+                        (test, test-fast and test-times run go test under nice -n 10 with -p TEST_P and -parallel TEST_PARALLEL, low defaults a person overrides; T-109, D-183)
 .github/workflows/      check.yml: make check, on workflow_dispatch only (the gate of record is factory gate, D-022);
                         release.yml: make dist and a GitHub release on a v* tag (D-015)
 ```
