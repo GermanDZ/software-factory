@@ -91,8 +91,8 @@ func ArgsOf(name string) Args {
 // item's id alone, as a step's before: or after: lists it (T-014, D-047
 // §1): nil for one that takes one item, "no such tool" for a name no
 // built-in has, and what it takes for one that takes other arguments. A
-// built-in whose Check names a known item (gate, which also takes --base)
-// takes an item's id.
+// built-in whose Check names a known item (gate, which also takes --base;
+// evidence, which also takes --read-only) takes an item's id.
 // An override or path tool takes its built-in's arguments (ArgsOf), so
 // only the built-ins' names are listable: the step library is the
 // engine's, and must run on every repository.
