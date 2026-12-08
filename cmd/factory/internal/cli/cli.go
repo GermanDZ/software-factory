@@ -608,6 +608,9 @@ func (p *proc) run(args []string) error {
 			return p.print(true, e.Adapter.Base, []state.State{*s}, nil)
 		}
 		fmt.Fprintln(p.stdout, s.ID) // bare, for $(factory next)
+		// What the id is, on stderr, in status's column order: a reader
+		// sees a decision for the owner judge as one (T-103).
+		fmt.Fprintf(p.stderr, "%s  %s  %s  %s\n", s.ID, s.State, s.Next, s.Title)
 		return nil
 	}
 	// Any other name is a tool's (D-012); factory's own commands win above.
@@ -628,7 +631,7 @@ var Usages = map[string]string{
 	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | overrule <D-n> \"<the owner's call>\" | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version\n  overrule records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID> [--json]",
-	"next":         "usage: factory next",
+	"next":         "usage: factory next (the id on stdout; its state, next step and title on stderr)",
 	"brief":        "usage: factory brief <ID> [--step S]",
 	"step":         "usage: factory step <ID> [--step S]",
 	"run":          "usage: factory run [--max N] [--budget USD]",

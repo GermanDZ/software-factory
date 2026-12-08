@@ -122,8 +122,9 @@ func TestReadOnlyCommands(t *testing.T) {
 	})
 
 	t.Run("T-002 AC-2: factory next --offline prints the ready item's bare id and nothing else on stdout.", func(t *testing.T) {
-		if out := cliOK(t, dir, cfg, "next"); out != "T-2\n" {
-			t.Errorf("next printed %q, want %q", out, "T-2\n")
+		// stderr carries T-103's description line; stdout stays bare.
+		if out, _, code := cliRun(t, dir, cfg, "next"); code != 0 || out != "T-2\n" {
+			t.Errorf("next printed %q (exit %d), want %q", out, code, "T-2\n")
 		}
 		// --json gives the item's state instead of the bare id.
 		if got := states(t, cliOK(t, dir, cfg, "--json", "next")); len(got) != 1 || got["T-2"].State != "ready" {
@@ -187,6 +188,63 @@ func TestReadOnlyCommands(t *testing.T) {
 			if code == 0 || out != "" || !strings.Contains(errs, want) {
 				t.Errorf("%s: exit %d, stdout %q, stderr %q, want %q", args, code, out, errs, want)
 			}
+		}
+	})
+}
+
+// T-103: factory next says on stderr what the id it prints is, so a session
+// that reads it sees a decision for the owner judge as one, while stdout
+// stays the bare id $(factory next) reads.
+func TestNextDescribes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("T-103 AC-1: factory next prints the ready item's bare id on stdout and on stderr one line with its id, state, step and title; --json prints today's JSON and nothing on stderr", func(t *testing.T) {
+		t.Parallel()
+		dir, cfg := cliRepo(t, map[string]string{
+			"docs/work-items/T-2.md": strings.Replace(item("T-2", "pending"), "title: T-2 title\n", "title: second\n", 1),
+		})
+		out, errs, code := cliRun(t, dir, cfg, "next")
+		if code != 0 || out != "T-2\n" {
+			t.Fatalf("next: exit %d, stdout %q, want %q", code, out, "T-2\n")
+		}
+		if want := "T-2  ready  sf-build  second\n"; errs != want {
+			t.Errorf("next stderr %q, want %q", errs, want)
+		}
+		// The line names what status's row for T-2 names.
+		_, rows := cliTable(t, cliOK(t, dir, cfg, "status", "--all"))
+		var row []string
+		for _, r := range rows {
+			if r[0] == "T-2" {
+				row = r
+			}
+		}
+		if f := strings.Fields(errs); len(row) < 3 || len(f) != 4 || f[1] != row[1] || f[2] != row[2] {
+			t.Errorf("next stderr %q does not match status's row %q", errs, row)
+		}
+		// --json: the same JSON as before and nothing on stderr (cliOK).
+		var got map[string]any
+		if err := json.Unmarshal([]byte(cliOK(t, dir, cfg, "--json", "next")), &got); err != nil {
+			t.Fatalf("--json next: %v", err)
+		}
+		if got["id"] != "T-2" || got["state"] != "ready" || got["next"] != "sf-build" || got["title"] != "second" {
+			t.Errorf("--json next: %v", got)
+		}
+	})
+
+	t.Run("T-103 AC-2: with the owner judge running and a proposed decision D-1, factory next prints D-1 alone on stdout and on stderr its title, proposed and sf-judge-owner", func(t *testing.T) {
+		t.Parallel()
+		dir, _ := cliRepo(t, map[string]string{
+			"docs/decisions/D-1.md": "# D-1 — Name the thing\n\n**Date**: 2026-12-08\n\n**status**: proposed\n\n**Context**: T-2 needs it.\n\n**Decision**: name it.\n",
+		})
+		tmp := t.TempDir()
+		write(t, tmp, "factory.yml", strings.Replace(cliAdapter, "judges: [questions, tests]\n", "judges: [questions, tests, owner]\ndecisions: docs/decisions\n", 1))
+		cfg := filepath.Join(tmp, "factory.yml")
+		out, errs, code := cliRun(t, dir, cfg, "next")
+		if code != 0 || out != "D-1\n" {
+			t.Fatalf("next: exit %d, stdout %q, stderr %q, want stdout %q", code, out, errs, "D-1\n")
+		}
+		if want := "D-1  proposed  sf-judge-owner  Name the thing\n"; errs != want {
+			t.Errorf("next stderr %q, want %q", errs, want)
 		}
 	})
 }

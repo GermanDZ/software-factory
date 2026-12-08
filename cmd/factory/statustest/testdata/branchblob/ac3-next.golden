@@ -2,3 +2,4 @@ exit: 0
 --- stdout
 T-20
 --- stderr
+T-20  ready  sf-plan  T-20 title
