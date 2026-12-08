@@ -17,7 +17,8 @@ import (
 const notDeclared = "no product directory is declared: the adapter has no product:"
 
 // noProductHint is what journeys prints after notDeclared (T-101): how to
-// declare a product, what factory study-design writes, and the model,
+// declare a product and hand its session the definition (D-143's
+// read_first), what factory study-design writes, and the model,
 // effort and cap its one session would run with under a, resolved through
 // the same ModelFor the session's brief uses. No dollar estimate: the cap
 // is the most one session can spend.
@@ -27,12 +28,12 @@ func noProductHint(a *adapter.Adapter) ([]string, error) {
 		return nil, err
 	}
 	model, effort := a.ModelFor(st.Step, st.Model, st.Effort)
-	limit := "with no cap (session.max_budget_usd is unset)"
+	limit := "with no cap (session.max_budget_usd is not set above 0)"
 	if b := a.Session.MaxBudgetUSD; b > 0 {
 		limit = fmt.Sprintf("capped at $%.2f (session.max_budget_usd)", b)
 	}
 	return []string{
-		fmt.Sprintf("declare one in %s on %s: product: {dir: docs/product}", adapter.DefaultPath, a.Base),
+		fmt.Sprintf("declare one in %s on %s: product: {dir: docs/product}, and name the product definition for the session under read_first: {study-design: [<its files>]}", adapter.DefaultPath, adapter.Short(a.Base)),
 		"then factory study-design writes the personas and journeys from the product definition onto a branch docs/study-design-<date> the owner merges",
 		fmt.Sprintf("factory study-design runs one Claude session at the %s step's model %s, effort %s, %s", st.Step, model, effort, limit),
 	}, nil

@@ -72,7 +72,7 @@ func hintFind(t *testing.T, lines []string, words ...string) string {
 			return l
 		}
 	}
-	t.Errorf("no line holds all of %q:\n%s", words, strings.Join(lines, "\n"))
+	t.Fatalf("no line holds all of %q:\n%s", words, strings.Join(lines, "\n"))
 	return ""
 }
 
@@ -90,6 +90,11 @@ func TestJourneysHint(t *testing.T) {
 		lines := hintLines(t, hintRun(t, hintRepo(t, ""), "journeys"))
 		decl := hintFind(t, lines, "product: {dir: docs/product}", ".claude/factory.yml")
 		write := hintFind(t, lines, "factory study-design", "writes the personas and journeys", "docs/study-design-<date>", "the owner merges")
+		// The base is named as the owner writes it, never refs/remotes/…;
+		// and the definition reaches the session only through read_first.
+		if want := "declare one in .claude/factory.yml on origin/main: product: {dir: docs/product}, and name the product definition for the session under read_first: {study-design: [<its files>]}"; decl != want {
+			t.Errorf("declare line %q, want %q", decl, want)
+		}
 		if decl == write {
 			t.Errorf("one line does both: %q", decl)
 		}
@@ -106,6 +111,7 @@ func TestJourneysHint(t *testing.T) {
 			{"sonnet override", "session: {max_budget_usd: 7}\nmodels: {study-design: {model: sonnet}}\n", []string{"model sonnet", "effort high", "capped at $7.00"}, []string{"opus", "no cap"}},
 			{"effort override, fractional cap", "session: {max_budget_usd: 2.5}\nmodels: {study-design: {effort: low}}\n", []string{"model opus", "effort low", "capped at $2.50"}, []string{"effort high"}},
 			{"no cap", "", []string{"model opus", "effort high", "no cap"}, []string{"capped at $"}},
+			{"zero cap", "session: {max_budget_usd: 0}\n", []string{"no cap (session.max_budget_usd is not set above 0)"}, []string{"capped at $"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()

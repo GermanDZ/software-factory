@@ -32,12 +32,14 @@ var pluginNote = "The sf-* skills and the reviewer each session loads come from 
 // studyDesignNote is what study-design's help says after its usage
 // (T-101). It names where the model and the cap come from, not their
 // values: help reads no adapter (BUG-014); factory journeys, with no
-// product: declared, names the values.
+// product: declared, names the values (D-181).
 const studyDesignNote = `Runs one Claude session that writes the product's personas and journeys from the product definition,
 never from the code, onto the branch docs/study-design-<date> for the owner to merge.
 It needs product: in the adapter (.claude/factory.yml), such as product: {dir: docs/product}; without it no session starts.
+The session reads the definition from the files the adapter names under read_first: {study-design: [...]}.
 The session runs at the study-design step's model and effort unless the adapter's models: overrides them,
-and is capped by session.max_budget_usd (no cap when unset). factory journeys names the values.`
+and is capped by session.max_budget_usd (no cap when not set above 0).
+Before product: is declared, factory journeys names the model, effort and cap.`
 
 // helpText is the help a help flag prints for a command: its usage line,
 // for factory itself and adopt the plugin's note, and for study-design
