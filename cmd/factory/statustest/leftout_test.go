@@ -106,17 +106,21 @@ func TestStatusLeftOut(t *testing.T) {
 			t.Errorf("--json status: %+v", got)
 		}
 	})
-	t.Run("T-102 AC-3: with nothing in flight and items left out, factory status --json still prints null", func(t *testing.T) {
+	t.Run("T-102 AC-3: with nothing in flight factory status --json prints what it printed before: [] when open items are left out, null when every item is done", func(t *testing.T) {
 		t.Parallel()
-		d := clone(t, map[string]string{
+		open := clone(t, map[string]string{
 			"docs/work-items/T-1.md": item("T-1", "pending"),
 			"docs/work-items/T-2.md": item("T-2", "done"),
 		})
-		if out := cliOK(t, d, cfg, "--json", "status"); out != "null\n" {
-			t.Errorf("--json status with nothing in flight %q, want %q", out, "null\n")
+		if out := cliOK(t, open, cfg, "--json", "status"); out != "[]\n" {
+			t.Errorf("--json status with a ready item left out %q, want %q", out, "[]\n")
 		}
-		if got := leftOutLines(cliOK(t, d, cfg, "status")); strings.Join(got, "|") != "left out: 1 ready, 1 done; factory status --all shows them" {
+		if got := leftOutLines(cliOK(t, open, cfg, "status")); strings.Join(got, "|") != "left out: 1 ready, 1 done; factory status --all shows them" {
 			t.Errorf("left out lines %q", got)
+		}
+		done := clone(t, map[string]string{"docs/work-items/T-1.md": item("T-1", "done")})
+		if out := cliOK(t, done, cfg, "--json", "status"); out != "null\n" {
+			t.Errorf("--json status with every item done %q, want %q", out, "null\n")
 		}
 	})
 }

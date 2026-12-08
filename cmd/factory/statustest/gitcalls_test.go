@@ -159,7 +159,7 @@ func TestGitCalls(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(golden, []byte(out), 0o644); err != nil {
+				if err := os.WriteFile(golden, []byte(withoutLeftOut(out)), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				t.Logf("baseline for %s: %d git processes", c.name, calls)
