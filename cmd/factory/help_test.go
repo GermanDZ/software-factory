@@ -126,6 +126,55 @@ func TestHelpFlags(t *testing.T) {
 		h.untouched(t)
 	})
 
+	t.Run("T-099 AC-1: factory with -h, -help or --help says the skills come from the software-factory plugin, installed once per machine and never copied into a repository, gives both install commands and starts no session", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		for _, f := range helpFlags {
+			pluginNote(t, "factory "+f, h.help(t, "", f))
+		}
+		h.untouched(t)
+	})
+
+	t.Run("T-099 AC-2: factory adopt with -h, -help or --help says the same, gives both install commands, starts no session and pushes no branch", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		for _, f := range helpFlags {
+			out := h.help(t, "adopt", "adopt", f)
+			if !strings.Contains(out, "usage: factory adopt [--brief]") {
+				t.Errorf("adopt %s: not adopt's usage:\n%s", f, out)
+			}
+			pluginNote(t, "adopt "+f, out)
+		}
+		// A help flag after adopt's own flag goes through its flag set.
+		pluginNote(t, "adopt --brief --help", h.help(t, "adopt", "adopt", "--brief", "--help"))
+		h.untouched(t)
+	})
+
+	t.Run("T-099 AC-3: the install commands in the help are the ones step's missing-plugin error gives", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		var lines []string
+		for _, l := range strings.Split(h.help(t, "", "--help"), "\n") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "/plugin ") {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) != 2 {
+			t.Fatalf("the help gives %d install lines, want 2: %q", len(lines), lines)
+		}
+		fake, argsFile := plugFake(t)
+		env := plugEnv(t.TempDir(), fake, "CLAUDE_CODE_PLUGIN_CACHE_DIR="+t.TempDir())
+		_, stderr, err := plugRun(t, bin, env, "--repo", plugRepo(t), "--offline", "step", "T-1")
+		if err == nil || !strings.Contains(stderr, "no software-factory plugin found") {
+			t.Fatalf("step with no plugin: err %v, stderr:\n%s", err, stderr)
+		}
+		for _, l := range lines {
+			if !strings.Contains(stderr, l) {
+				t.Errorf("the missing-plugin error lacks the help's %q:\n%s", l, stderr)
+			}
+		}
+		if args := plugArgs(t, argsFile); args != nil {
+			t.Errorf("a session started: %q", args)
+		}
+	})
+
 	t.Run("a stray word after run, step, status or next is a usage error and starts no session", func(t *testing.T) {
 		h := helpSetup(t, bin)
 		for _, c := range [][]string{{"run", "help"}, {"run", "5"}, {"step", "T-1", "help"}, {"status", "foo"}, {"next", "foo"}} {
@@ -166,4 +215,21 @@ func TestHelpFlags(t *testing.T) {
 			}
 		}
 	})
+}
+
+// pluginNote checks a help's note on the plugin: where the skills come from,
+// that it is installed once per machine and never copied into a repository,
+// and both install commands, each on a line of its own (T-099).
+func pluginNote(t *testing.T, what, out string) {
+	t.Helper()
+	for _, want := range []string{
+		"skills", "software-factory Claude Code plugin", "once per machine", "never copied into", "adopt",
+		"\n  /plugin marketplace add GermanDZ/software-factory\n",
+		"\n  /plugin install software-factory@software-factory\n",
+		"FACTORY_PLUGIN_DIR",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%s: the help lacks %q:\n%s", what, want, out)
+		}
+	}
 }
