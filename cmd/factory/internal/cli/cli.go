@@ -502,9 +502,26 @@ func (p *proc) run(args []string) error {
 		// --base lists every item: nothing on an unmerged adopt branch has
 		// a branch of its own yet (D-080 §6).
 		all := statusAll || statusBase != ""
-		list, err := e.All(all)
+		// The full list, so the done items All(false) drops can be
+		// counted in the left-out line (T-102); dropping them here leaves
+		// what All(false) returns.
+		list, err := e.All(true)
 		if err != nil {
 			return err
+		}
+		var left []state.State
+		if !all {
+			// nil when nothing is kept: --json prints null, as All(false)
+			// left it (T-089).
+			var kept []state.State
+			for _, s := range list {
+				if s.State == state.Done {
+					left = append(left, s)
+				} else {
+					kept = append(kept, s)
+				}
+			}
+			list = kept
 		}
 		open := list // the queue is every open item, whatever the filter shows
 		if !all {
@@ -515,16 +532,24 @@ func (p *proc) run(args []string) error {
 			return err
 		}
 		if !all {
-			kept := list[:0]
+			var kept []state.State
 			for _, s := range list {
 				// Decisions are rows too (T-031): owed, judged or a person's.
 				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner, state.Try}, s.State) {
 					kept = append(kept, s)
+				} else {
+					left = append(left, s)
 				}
 			}
 			list = kept
 		}
-		return p.print(*asJSON, e.Adapter.Base, list, est)
+		if err := p.print(*asJSON, e.Adapter.Base, list, est); err != nil || *asJSON {
+			return err
+		}
+		if l := leftOutLine(left); l != "" {
+			fmt.Fprintf(p.stdout, "\n%s\n", l)
+		}
+		return nil
 	case "brief":
 		bf := flag.NewFlagSet("brief", flag.ContinueOnError)
 		step := bf.String("step", "", "the step to brief (default: the item's next)")
@@ -997,6 +1022,29 @@ func studiesReport(out io.Writer, studies []outcome.Study, strays []outcome.Stra
 		fmt.Fprintf(out, "finding %s: %s %s\n", s.Finding, s.Item, s.Reason)
 	}
 	return nil
+}
+
+// leftOutLine counts, by state, the items status left out without --all
+// and names the command that shows them (T-102): ready first, what the
+// owner looks for next, then the others in state.Names' order. Decision
+// rows are never left out, so only items are counted; a state with none
+// left out is not named, and nothing left out is the empty string.
+func leftOutLine(left []state.State) string {
+	n := map[state.Name]int{}
+	for _, s := range left {
+		n[s.State]++
+	}
+	var parts []string
+	for _, name := range append([]state.Name{state.Ready}, state.Names()...) {
+		if c := n[name]; c > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", c, name))
+			n[name] = 0 // ready is named once
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "left out: " + strings.Join(parts, ", ") + "; factory status --all shows them"
 }
 
 // splitLine is "n/m  (tests passed n/m, not passed n/m)".

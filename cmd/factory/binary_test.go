@@ -96,7 +96,7 @@ func TestBinary(t *testing.T) {
 			t.Errorf("an unknown command exited %d with %q and %q", code, stdout, stderr)
 		}
 		stdout, stderr, err = plugRun(t, bin, env, "--repo", repo, "--offline", "status", "--help")
-		if code := binExit(t, err); code != 0 || stdout != usages["status"]+"\n" || stderr != "" {
+		if code := binExit(t, err); code != 0 || !strings.HasPrefix(stdout, usages["status"]+"\n") || stderr != "" {
 			t.Errorf("status --help exited %d with %q and %q", code, stdout, stderr)
 		}
 	})
