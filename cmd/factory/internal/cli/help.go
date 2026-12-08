@@ -12,7 +12,7 @@ import (
 // --help on the line after its usage (T-105). A built-in tool's sentence is
 // its Args.Summary, in the registry. A wrong call's error is the bare usage.
 var Summaries = map[string]string{
-	"status":       "lists the open items and decisions, each with its derived state and the step it needs next",
+	"status":       "lists what is in flight or waits on a judge or a person, each with its derived state and next step; --all lists every item",
 	"state":        "prints one item's or decision's derived state and next step, and what a wait is for",
 	"next":         "prints the id of the item or decision to work on next",
 	"brief":        "prints the brief a session gets for the item's next step, or for the step --step names",
@@ -31,7 +31,7 @@ var Summaries = map[string]string{
 	"study-design": "runs one session that writes the product's personas and journeys onto a dated branch for the owner to merge",
 	"walk":         "runs one session that walks one journey as one persona on a staged product and records what it saw",
 	"study":        "walks the product's journeys as their personas, then one session writes the study's report; --analyze reports on a day's walks",
-	"decisions":    "lists the decisions the owner judge judged in the owner's place, newest first, and those still proposed",
+	"decisions":    "lists the decisions the owner judge judged in the owner's place, newest first; with none judged, those still proposed",
 	"overrule":     "records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
 }
 
