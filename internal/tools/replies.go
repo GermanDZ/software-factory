@@ -23,6 +23,10 @@ type replies struct{}
 func (replies) Name() string   { return "replies" }
 func (replies) Source() Source { return BuiltIn }
 
+func (replies) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "posts the answers a session wrote to replies.json on the item's review threads"}
+}
+
 // Reply is one answer: the thread's id and the body, whose first line is
 // `factory: fixed in <sha>` or `factory: no change: <reason>`.
 type Reply struct {

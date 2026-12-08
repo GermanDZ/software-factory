@@ -18,6 +18,10 @@ type mergeTool struct{}
 func (mergeTool) Name() string   { return "merge" }
 func (mergeTool) Source() Source { return BuiltIn }
 
+func (mergeTool) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "merges the pull request of the item's or the decision's branch under merge: self when its conditions hold, else says why"}
+}
+
 type prView struct {
 	Number     int    `json:"number"`
 	State      string `json:"state"`

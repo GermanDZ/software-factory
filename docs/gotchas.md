@@ -125,6 +125,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **`factory next` writes a line on stderr on success** (T-103, D-184): the id, state, next step and title, after the bare id on stdout. A test that runs `next` through a helper that requires an empty stderr (`cliOK` in `cmd/factory/statustest/cli_test.go`) fails; read stdout alone (`cliRun`), or pass `--json`, which still prints nothing on stderr.
 
+- **A help's output is more than its usage line** (T-105, D-186). `factory <command> --help` and `factory <tool> --help` print the usage, then the sentence of what it does on the next line (`cli.Summaries`, a built-in's `Args.Summary`); a test that compares the whole output with the usage reads the first line (`strings.Cut(out, "\n")`, as T-097 AC-4's does). A new command needs a `Summaries` entry and a new built-in an `Args()` with a `Summary`, or `TestHelpSays` fails. A line of `factory --help` that starts with a command's or tool's name is that name's line alone: a heading there starts with another word.
+
 - **`make -s -n test` reads `TEST_P` and `TEST_PARALLEL` from the environment** (T-109, D-183). A test that checks the Makefile's defaults runs `make` with both taken out of its environment (`makeDryEnv` in `tools/process/testload_test.go`), or a person who exported `TEST_P=8` turns it red; a test that only checks the command's shape matches the flags' numbers with a pattern, as T-069's does.
 
 - **A step's judgment list is not in its rendered body** (T-066). `Step.Render` fills the body alone; the skill file adds "What good looks like" from `Judgment`, and `factory brief` lists it from there too. A test of a judgment line reads `s.Judgment` or the generated `SKILL.md`, not `Render`'s output.

@@ -31,7 +31,8 @@ type evidence struct{}
 func (evidence) Name() string   { return "evidence" }
 func (evidence) Source() Source { return BuiltIn }
 func (evidence) Args() Args {
-	return Args{Check: checkEvidence, Known: true, Usage: "<ID> [" + readOnlyFlag + "]"}
+	return Args{Check: checkEvidence, Known: true, Usage: "<ID> [" + readOnlyFlag + "]",
+		Summary: "prints each criterion's tests and their results on the item's branch and on the base; " + readOnlyFlag + " reads the pushed branch, with no worktree of the item"}
 }
 
 // readOnlyFlag is evidence's argument for the pushed branch instead of

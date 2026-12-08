@@ -20,7 +20,10 @@ type nextID struct{}
 
 func (nextID) Name() string   { return "next-id" }
 func (nextID) Source() Source { return BuiltIn }
-func (nextID) Args() Args     { return Args{Check: checkPrefix, Usage: "<PREFIX>"} }
+func (nextID) Args() Args {
+	return Args{Check: checkPrefix, Usage: "<PREFIX>",
+		Summary: "prints the next free id for PREFIX (T, BUG, D), counted over every branch, worktree and item"}
+}
 
 // prefixRe is what an id prefix may be: T, BUG, D.
 var prefixRe = regexp.MustCompile(`^[A-Z]+$`)

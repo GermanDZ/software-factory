@@ -26,6 +26,10 @@ type pr struct{}
 func (pr) Name() string   { return "pr" }
 func (pr) Source() Source { return BuiltIn }
 
+func (pr) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "builds the pull request's body from the notes, the evidence and the gate, pushes the branch and opens or updates its pull request"}
+}
+
 // templatePaths are where GitHub looks for a pull request template, in
 // order.
 var templatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"}

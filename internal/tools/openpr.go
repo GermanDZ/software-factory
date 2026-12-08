@@ -18,6 +18,10 @@ type openPR struct{}
 func (openPR) Name() string   { return "open-pr" }
 func (openPR) Source() Source { return BuiltIn }
 
+func (openPR) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "opens the pull request of a decision's judge branch or an item's filing branch when none is open"}
+}
+
 func (openPR) Run(env Env) error {
 	id := env.Vars.ID
 	_, name := env.Engine.Ref(id)

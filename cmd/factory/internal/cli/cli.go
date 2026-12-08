@@ -118,14 +118,20 @@ func (p *proc) run(args []string) error {
 		*config = p.abs(*config)
 	}
 	if len(rest) == 0 {
-		return errors.New(Usages["factory"])
+		return errors.New(factoryHelp())
 	}
 	if len(rest) == 2 && isHelp(rest[1]) {
 		// A command's only argument asking for help prints its usage and
-		// does nothing else: no adapter, no engine, no plugin, no session
-		// (BUG-014). Any other text, dashes or not, is the command's.
+		// what it does, and nothing else: no adapter, no engine, no plugin,
+		// no session (BUG-014, T-105). Any other text, dashes or not, is the
+		// command's. A built-in tool's name, whatever stands in for it,
+		// prints the built-in's usage and sentence and runs nothing.
 		if _, ok := Usages[rest[0]]; ok && slices.Contains(Commands, rest[0]) {
 			fmt.Fprintln(p.stdout, helpText(rest[0]))
+			return nil
+		}
+		if h, ok := tools.Help(rest[0]); ok {
+			fmt.Fprintln(p.stdout, h)
 			return nil
 		}
 	}
@@ -618,17 +624,26 @@ func (p *proc) run(args []string) error {
 	// tools.Run checks the arguments against what the tool takes
 	// (tools.ArgsOf) and prints its usage on a wrong count.
 	if _, ok := reg.Get(rest[0]); ok {
+		if len(rest) == 2 && isHelp(rest[1]) {
+			// A tool with no built-in of its name: its usage alone, and the
+			// tool does not run (T-105).
+			fmt.Fprintln(p.stdout, tools.Usage(rest[0]))
+			return nil
+		}
 		return tools.Run(reg, tools.Env{Engine: e, Stdout: p.stdout, Stderr: p.stderr, Environ: p.env}, rest[0], rest[1:])
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }
 
 // Usages are factory's own commands' usage lines, printed on stdout when a
-// command's only argument is a help flag (exit 0; helpText adds factory's
-// and adopt's plugin note, study-design's studyDesignNote and status's statusNote) and as the error of a
-// wrong call (stderr, exit 1). version takes no arguments and has none.
+// command's only argument is a help flag (exit 0; helpText adds the
+// command's sentence from Summaries, and factory's and adopt's plugin note,
+// study-design's studyDesignNote and status's statusNote) and as the error
+// of a wrong call (stderr, exit 1). factory's is the error of a wrong global
+// flag; factory --help prints factoryHelp.
 var Usages = map[string]string{
-	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | overrule <D-n> \"<the owner's call>\" | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version\n  overrule records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
+	"factory":      "usage: factory [flags] <command> [<arguments>] (factory --help lists the commands and tools and says what each does)",
+	"version":      "usage: factory version",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID> [--json]",
 	"next":         "usage: factory next (the id on stdout; its state, next step and title on stderr)",

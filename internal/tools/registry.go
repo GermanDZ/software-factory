@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
@@ -63,6 +65,9 @@ type Args struct {
 	Known bool
 	// Usage is what follows "factory <name> " in the usage line.
 	Usage string
+	// Summary is what the tool does, in a sentence: factory --help gives it
+	// on the tool's line and factory <name> --help after the usage (T-105).
+	Summary string
 	// State says the tool reads Env.State: only then does Run derive the
 	// item's state (Engine.Of), which costs git processes no other tool
 	// needs; the rest get the id checked as known alone (T-086, D-157).
@@ -72,7 +77,8 @@ type Args struct {
 // ItemArgs is the default: exactly one argument, a known item.
 var ItemArgs = Args{Item: true, Usage: "<ID>"}
 
-// argsTaker is a built-in whose arguments are other than one item.
+// argsTaker is a built-in that says what it takes and what it does
+// (Summary, T-105); every built-in is one.
 type argsTaker interface{ Args() Args }
 
 // ArgsOf is what tool name takes: the built-in of that name's Args, so an
@@ -122,6 +128,33 @@ type Registry struct {
 	tools    map[string]Tool
 	hidden   map[string][]Source // what each name's tool hides, in precedence order
 	shadowed map[string]bool
+}
+
+// BuiltIns are the names of the tools the engine ships, in its order.
+func BuiltIns() []string {
+	names := make([]string, len(builtIns))
+	for i, t := range builtIns {
+		names[i] = t.Name()
+	}
+	return names
+}
+
+// Help is what factory <name> --help prints for a built-in tool: its usage
+// line and, after it, its Summary; false for a name no built-in has. An
+// override or a path tool of a built-in's name takes the built-in's
+// arguments (ArgsOf), so the help is the built-in's and nothing runs
+// (T-105).
+func Help(name string) (string, bool) {
+	if !slices.Contains(BuiltIns(), name) {
+		return "", false
+	}
+	a := ArgsOf(name)
+	return Usage(name) + "\n" + a.Summary, true
+}
+
+// Usage is tool name's usage line: usage: factory <name> <its arguments>.
+func Usage(name string) string {
+	return strings.TrimSpace("usage: factory " + name + " " + ArgsOf(name).Usage)
 }
 
 // builtIns are the tools the engine ships.

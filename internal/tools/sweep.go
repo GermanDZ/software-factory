@@ -17,7 +17,10 @@ type sweep struct{}
 
 func (sweep) Name() string   { return "sweep" }
 func (sweep) Source() Source { return BuiltIn }
-func (sweep) Args() Args     { return Args{Check: checkNoArgs("sweep"), Usage: ""} }
+func (sweep) Args() Args {
+	return Args{Check: checkNoArgs("sweep"), Usage: "",
+		Summary: "removes the worktree and the merged branches, local and on the origin, of every item done on the base"}
+}
 
 // checkNoArgs refuses any argument; the tool names no item.
 func checkNoArgs(name string) func([]string) (string, error) {

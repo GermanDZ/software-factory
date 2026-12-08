@@ -4,8 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/cli"
+	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
 var helpFlags = []string{"-h", "-help", "--help"}
@@ -186,10 +190,10 @@ func TestHelpFlags(t *testing.T) {
 		h.untouched(t)
 	})
 
-	t.Run("every command but version has a usage line", func(t *testing.T) {
+	t.Run("every command has a usage line", func(t *testing.T) {
 		for _, c := range commands {
-			if _, ok := usages[c]; ok == (c == "version") {
-				t.Errorf("%s: usage %v", c, ok)
+			if _, ok := usages[c]; !ok {
+				t.Errorf("%s: no usage", c)
 			}
 		}
 	})
@@ -215,6 +219,170 @@ func TestHelpFlags(t *testing.T) {
 			}
 		}
 	})
+}
+
+// builtInTools are the built-in tools T-105's criteria name; the tests read
+// the registry's own list and require it to hold at least these.
+var builtInTools = []string{"claim", "done", "evidence", "gate", "merge", "new", "next-id", "noop", "open-pr", "pr", "push", "replies", "sweep"}
+
+// summaryOf is the sentence the code keeps for a command or a built-in tool.
+func summaryOf(name string) string {
+	if slices.Contains(commands, name) {
+		return cli.Summaries[name]
+	}
+	return tools.ArgsOf(name).Summary
+}
+
+// toolUsage is a built-in tool's usage line, from the registry's Args.
+func toolUsage(name string) string {
+	return strings.TrimSpace("usage: factory " + name + " " + tools.ArgsOf(name).Usage)
+}
+
+// helpFirst checks that out's first line is usage and its second the
+// command's or tool's sentence, the one factory --help gives it.
+func helpFirst(t *testing.T, what, out, usage, summary string) {
+	t.Helper()
+	lines := strings.Split(out, "\n")
+	if lines[0] != usage {
+		t.Errorf("%s: first line %q, want %q", what, lines[0], usage)
+	}
+	if summary == "" || len(lines) < 2 || lines[1] != summary {
+		t.Errorf("%s: no sentence %q after the usage:\n%s", what, summary, out)
+	}
+}
+
+func TestHelpSays(t *testing.T) {
+	t.Parallel()
+	bin := plugBuild(t)
+
+	t.Run("T-105 AC-1: factory with -h, -help or --help prints one line per command and built-in tool, each starting with the name and going on with what it does", func(t *testing.T) {
+		names := slices.Clone(commands)
+		reg := tools.BuiltIns()
+		for _, n := range builtInTools {
+			if !slices.Contains(reg, n) {
+				t.Errorf("the registry's built-ins %q lack %s", reg, n)
+			}
+		}
+		names = append(names, reg...)
+		h := helpSetup(t, bin)
+		for _, f := range helpFlags {
+			out := h.help(t, "", f)
+			for _, name := range names {
+				sum := summaryOf(name)
+				if len(strings.Fields(sum)) < 3 {
+					t.Errorf("%s: its sentence %q says nothing", name, sum)
+					continue
+				}
+				var found []string
+				for _, l := range strings.Split(out, "\n") {
+					if fs := strings.Fields(l); len(fs) > 0 && fs[0] == name {
+						found = append(found, l)
+					}
+				}
+				if len(found) != 1 {
+					t.Errorf("factory %s: %d lines start with %s, want 1:\n%s", f, len(found), name, out)
+					continue
+				}
+				l := strings.TrimSpace(found[0])
+				// The sentence follows the name and its arguments: the line
+				// is never the name and its arguments alone.
+				if !strings.HasSuffix(l, "  "+sum) {
+					t.Errorf("factory %s: %s's line %q does not go on with %q", f, name, l, sum)
+				}
+			}
+		}
+		h.untouched(t)
+	})
+
+	t.Run("T-105 AC-2: factory <command> with -h, -help or --help prints its usage line and then the sentence factory --help gives it, version included, and starts nothing", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		for _, cmd := range commands {
+			for _, f := range helpFlags {
+				out := h.help(t, cmd, cmd, f)
+				helpFirst(t, cmd+" "+f, out, usages[cmd], summaryOf(cmd))
+			}
+		}
+		h.untouched(t)
+	})
+
+	t.Run("T-105 AC-3: factory <built-in tool> with -h, -help or --help prints its usage and sentence and runs nothing: no worktree, no branch, no commit", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		head := func() string {
+			out, err := exec.Command("git", "-C", h.repo, "for-each-ref", "--format=%(refname) %(objectname)").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wt, err := exec.Command("git", "-C", h.repo, "worktree", "list", "--porcelain").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := exec.Command("git", "-C", h.repo, "status", "--porcelain", "--untracked-files=all").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(out) + string(wt) + string(st)
+		}
+		before := head()
+		for _, tool := range tools.BuiltIns() {
+			for _, f := range helpFlags {
+				out := h.help(t, tool, tool, f)
+				helpFirst(t, tool+" "+f, out, toolUsage(tool), summaryOf(tool))
+				if strings.Contains(out, "is not a work item id") {
+					t.Errorf("%s %s read the flag as an id:\n%s", tool, f, out)
+				}
+			}
+		}
+		if after := head(); after != before {
+			t.Errorf("a help request changed the clone:\nbefore:\n%s\nafter:\n%s", before, after)
+		}
+		h.untouched(t)
+	})
+
+	t.Run("T-105 AC-3: a help flag to an adapter's tool runs nothing: the built-in's help for an override, the bare usage for a tool with no built-in", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		marks := t.TempDir()
+		cfg := filepath.Join(t.TempDir(), "factory.yml")
+		if err := os.WriteFile(cfg, []byte("forge: none\ntest_globs: [\"*_test.go\"]\ntools:\n  claim: \"touch "+marks+"/claim\"\n  hello: \"touch "+marks+"/hello\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range helpFlags {
+			out := h.help(t, "claim", "--config", cfg, "claim", f)
+			helpFirst(t, "override claim "+f, out, toolUsage("claim"), summaryOf("claim"))
+			if out = h.help(t, "hello", "--config", cfg, "hello", f); strings.TrimSpace(out) != "usage: factory hello <ID>" {
+				t.Errorf("hello %s: %q, want the bare usage", f, out)
+			}
+		}
+		if es, _ := os.ReadDir(marks); len(es) != 0 {
+			t.Errorf("a help request ran the adapter's tool: %v", es)
+		}
+		h.untouched(t)
+	})
+
+	t.Run("T-105 AC-4: a wrong call still exits 1 with its bare usage on stderr, without the sentence", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		for _, c := range [][]string{{"status", "foo"}, {"run", "5"}, {"claim"}} {
+			stdout, stderr, err := h.run(t, c...)
+			usage := usages[c[0]]
+			if c[0] == "claim" {
+				usage = toolUsage("claim")
+			}
+			if code := exitCode(err); code != 1 || !strings.Contains(stderr, usage) || strings.Contains(stderr, summaryOf(c[0])) || strings.Contains(stdout, "T-1") {
+				t.Errorf("%q: exit %d, stdout %q, stderr:\n%s", c, code, stdout, stderr)
+			}
+		}
+		h.untouched(t)
+	})
+}
+
+// exitCode is a run's exit status: 0 for no error, -1 when it did not exit.
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	if ee, ok := err.(*exec.ExitError); ok {
+		return ee.ExitCode()
+	}
+	return -1
 }
 
 // pluginNote checks a help's note on the plugin: where the skills come from,

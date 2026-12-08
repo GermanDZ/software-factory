@@ -24,6 +24,10 @@ type claim struct{}
 func (claim) Name() string   { return "claim" }
 func (claim) Source() Source { return BuiltIn }
 
+func (claim) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "makes the item's branch and worktree from the base, marks it in progress and pushes the branch as the claim"}
+}
+
 // branchTypes are the kinds claim knows and the type each branch takes.
 var branchTypes = map[string]string{"feature": "feat", "bug": "fix", "chore": "chore"}
 
