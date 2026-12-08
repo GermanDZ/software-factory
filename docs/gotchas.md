@@ -123,6 +123,8 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 - **`factory status`'s text output can end with a blank line and a `left out: …` line** (T-102, D-182). A test that reads status's table stops at the first blank line (`cliTable` in `cmd/factory/statustest/cli_test.go`), and one that compares the whole output with a golden written before T-102 strips that line first (`withoutLeftOut` in `gitcalls_test.go`). `--json` carries no count and prints what it did before: `[]` when open items are left out and none kept, `null` only when every item is done (the done filter over `All(true)`'s full list builds a nil slice, so a list with no open item stays nil as `All(false)` returned it).
 
+- **`make -s -n test` reads `TEST_P` and `TEST_PARALLEL` from the environment** (T-109, D-183). A test that checks the Makefile's defaults runs `make` with both taken out of its environment (`makeDryEnv` in `tools/process/testload_test.go`), or a person who exported `TEST_P=8` turns it red; a test that only checks the command's shape matches the flags' numbers with a pattern, as T-069's does.
+
 - **A step's judgment list is not in its rendered body** (T-066). `Step.Render` fills the body alone; the skill file adds "What good looks like" from `Judgment`, and `factory brief` lists it from there too. A test of a judgment line reads `s.Judgment` or the generated `SKILL.md`, not `Render`'s output.
 
 - **An `adapter.Adapter{}` built in a test skips the defaults.** A nil `Judges` there means no judge runs, so open owner questions read `needs-owner`, not `questioned`, and a built item goes to `sf-ship`, not `sf-judge-tests`. Set `Judges: []string{"questions"}`, or build the adapter with `adapter.Parse` to get what a repository gets (D-011 §8).

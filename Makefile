@@ -15,8 +15,19 @@ PLATFORMS := darwin/arm64 linux/amd64
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
 
+# make test, test-fast and test-times run go test lightly (T-109): under
+# nice -n 10, at most TEST_P packages at once and TEST_PARALLEL parallel tests
+# in each. Go's default for both is GOMAXPROCS, and since nearly every test
+# starts git and the factory binary, the whole suite at that width drove the
+# owner's machine to a load near 290 and T-097's gate past go test's 10-minute
+# package timeout. On an idle machine, override either from the command line
+# or the environment: make check TEST_P=8 TEST_PARALLEL=8.
+TEST_P ?= 2
+TEST_PARALLEL ?= 4
+GOTEST = nice -n 10 $(GO) test -count=1 -p $(TEST_P) -parallel $(TEST_PARALLEL)
+
 test:
-	$(GO) test -count=1 ./...
+	$(GOTEST) ./...
 
 # The loop while working (T-069, D-105): every package go list ./... returns
 # but cmd/factory's six command-test packages, which run whole factory
@@ -26,16 +37,17 @@ test:
 FAST_PKGS = $(shell $(GO) list ./... | grep -v -E '/cmd/factory/(claim|gate|merge|pr|session|status)test$$')
 
 test-fast:
-	$(GO) test -count=1 $(or $(FAST_PKGS),$(error go list ./... returned no packages))
+	$(GOTEST) $(or $(FAST_PKGS),$(error go list ./... returned no packages))
 
 # Each package's elapsed seconds, slowest first, then the wall clock (T-085,
-# D-152): the same packages and flags as make test, read from go test -json.
+# D-152): the same packages and flags as make test (GOTEST), read from go
+# test -json.
 # A person's and a try's command; make check does not run it. sh has no
 # pipefail, so go test's own exit reaches tools/testtimes as its last line;
 # the tool fails naming each failed package, or that exit. The wall clock
 # starts with the pipeline, before go run builds the tool.
 test-times:
-	@{ $(GO) test -count=1 -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
+	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
