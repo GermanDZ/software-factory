@@ -123,8 +123,8 @@ func (p *proc) run(args []string) error {
 		// A command's only argument asking for help prints its usage and
 		// does nothing else: no adapter, no engine, no plugin, no session
 		// (BUG-014). Any other text, dashes or not, is the command's.
-		if u, ok := Usages[rest[0]]; ok && slices.Contains(Commands, rest[0]) {
-			fmt.Fprintln(p.stdout, u)
+		if _, ok := Usages[rest[0]]; ok && slices.Contains(Commands, rest[0]) {
+			fmt.Fprintln(p.stdout, helpText(rest[0]))
 			return nil
 		}
 	}
@@ -589,7 +589,8 @@ func (p *proc) run(args []string) error {
 }
 
 // Usages are factory's own commands' usage lines, printed on stdout when a
-// command's only argument is a help flag (exit 0) and as the error of a
+// command's only argument is a help flag (exit 0; helpText adds factory's
+// and adopt's plugin note) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
 	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | overrule <D-n> \"<the owner's call>\" | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version\n  overrule records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
@@ -626,7 +627,7 @@ func (p *proc) parseFlags(fs *flag.FlagSet, args []string) error {
 	err := fs.Parse(args)
 	switch {
 	case errors.Is(err, flag.ErrHelp):
-		fmt.Fprintln(p.stdout, Usages[fs.Name()])
+		fmt.Fprintln(p.stdout, helpText(fs.Name()))
 		return errHelp
 	case err != nil:
 		return fmt.Errorf("%w\n%s", err, Usages[fs.Name()])

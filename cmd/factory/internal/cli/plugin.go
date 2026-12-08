@@ -13,6 +13,32 @@ import (
 // plugin.json, and so the name part of its Claude Code install key.
 const pluginName = "software-factory"
 
+// installCommands are the two Claude Code commands that install the plugin,
+// one place for the help's note and pluginDir's error (T-099).
+var installCommands = []string{
+	"/plugin marketplace add GermanDZ/software-factory",
+	"/plugin install " + pluginName + "@" + pluginName,
+}
+
+// pluginNote is what factory's and adopt's help add after the usage line:
+// where a session's skills come from and how to install them (T-099).
+var pluginNote = "The sf-* skills and the reviewer each session loads come from the " + pluginName + " Claude Code plugin.\n" +
+	"It is installed once per machine, shared by every repository, and never copied into a repository:\n" +
+	"factory adopt writes no skills into the repository it adopts. Install it in Claude Code with:\n" +
+	"  " + installCommands[0] + "\n" +
+	"  " + installCommands[1] + "\n" +
+	"or set FACTORY_PLUGIN_DIR to a plugin directory to use that copy instead."
+
+// helpText is the help a help flag prints for a command: its usage line,
+// and for factory itself and adopt the plugin's note. A wrong call's error
+// stays the bare usage line.
+func helpText(name string) string {
+	if name == "factory" || name == "adopt" {
+		return Usages[name] + "\n\n" + pluginNote
+	}
+	return Usages[name]
+}
+
 // pluginDir is the plugin each session loads with --plugin-dir (D-014):
 // FACTORY_PLUGIN_DIR, else the factory checkout the binary was built in
 // (<checkout>/bin/factory), else the copy Claude Code installed. Only the
@@ -42,8 +68,8 @@ func (p *proc) pluginDir() (string, error) {
 		looked = append(looked, record)
 	}
 	return "", fmt.Errorf("no %s plugin found: set FACTORY_PLUGIN_DIR to the plugin's directory, or install it in Claude Code "+
-		"(/plugin marketplace add GermanDZ/software-factory, then /plugin install software-factory@software-factory); looked in: %s",
-		pluginName, strings.Join(looked, ", "))
+		"(%s, then %s); looked in: %s",
+		pluginName, installCommands[0], installCommands[1], strings.Join(looked, ", "))
 }
 
 func isPlugin(dir string) bool {
