@@ -1,62 +1,62 @@
 ---
 tool: gate
 command: make check
-sha: 71ec2ac4fbcfba1a777fdbb812647452126110d6
-result: fail
-exit: 2
-tree: 2c27d64e7489109165bed4dcb260f3a41275c46c
+sha: 0f40ac1f9bda5055c81bc9ca814ad057f8dce686
+result: pass
+exit: 0
+tree: 5fd037dcf0c6a00e2bcd33544da032c35d4c3498
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 1a392db504d80d62b2ccf8902c33d9e8813dff33c00ead5640b3803eb25472d7
+log_sha256: cc9fba22394aad0154d7795952db1643ebdb9cb3ef021894d9eeb1fd6f741e8c
 signed: "no"
 smoke_command: make smoke
-smoke_sha: 71ec2ac4fbcfba1a777fdbb812647452126110d6
+smoke_sha: 0f40ac1f9bda5055c81bc9ca814ad057f8dce686
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
 smoke_log_sha256: 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3
 ---
 
-# Gate: fail
+# Gate: pass
 
-`make check` at 71ec2ac4fbcfba1a777fdbb812647452126110d6, exit 2. The full output is gate.log, sha256 1a392db504d80d62b2ccf8902c33d9e8813dff33c00ead5640b3803eb25472d7. The last 30 lines of it:
+`make check` at 0f40ac1f9bda5055c81bc9ca814ad057f8dce686, exit 0. The full output is gate.log, sha256 cc9fba22394aad0154d7795952db1643ebdb9cb3ef021894d9eeb1fd6f741e8c. The last 30 lines of it:
 
 ```
-io.Copy(...)
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
-os.genericWriteTo(0x1add37770698?, {0x100a0f800?, 0x1add37932450?})
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:295 +0x44
-os.(*File).WriteTo(0x1add37770698?, {0x100a0f800?, 0x1add37932450?})
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/file.go:273 +0x5c
-io.copyBuffer({0x100a0f800, 0x1add37932450}, {0x100a0f760, 0x1add37d86030}, {0x0, 0x0, 0x0})
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:411 +0x98
-io.Copy(...)
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/io/io.go:388
-os/exec.(*Cmd).writerDescriptor.func1()
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:602 +0x40
-os/exec.(*Cmd).Start.func2(0x1add37798248?)
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:757 +0x30
-created by os/exec.(*Cmd).Start in goroutine 6275
-	/opt/homebrew/Cellar/go/1.26.7/libexec/src/os/exec/exec.go:756 +0x6c8
-FAIL	github.com/GermanDZ/software-factory/internal/state	601.027s
-ok  	github.com/GermanDZ/software-factory/internal/testgit	15.099s
-ok  	github.com/GermanDZ/software-factory/internal/tools	34.986s
-ok  	github.com/GermanDZ/software-factory/steps	4.610s
-ok  	github.com/GermanDZ/software-factory/tools/bench	198.185s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	136.036s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	149.063s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	131.521s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	136.367s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.265s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.155s
+ok  	github.com/GermanDZ/software-factory/internal/brief	9.792s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	66.070s
+?   	github.com/GermanDZ/software-factory/internal/environ	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	4.483s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	9.879s
+ok  	github.com/GermanDZ/software-factory/internal/items	4.636s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.247s
+ok  	github.com/GermanDZ/software-factory/internal/product	2.050s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	184.881s
+ok  	github.com/GermanDZ/software-factory/internal/state	100.262s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	6.201s
+ok  	github.com/GermanDZ/software-factory/internal/tools	7.826s
+ok  	github.com/GermanDZ/software-factory/steps	2.539s
+ok  	github.com/GermanDZ/software-factory/tools/bench	50.853s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	475.750s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	57.234s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/process	471.316s
-ok  	github.com/GermanDZ/software-factory/tools/smoke	51.415s
-ok  	github.com/GermanDZ/software-factory/tools/stage	110.583s
-ok  	github.com/GermanDZ/software-factory/tools/testtimes	34.964s
-FAIL
-make: *** [test] Error 1
+ok  	github.com/GermanDZ/software-factory/tools/process	78.428s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	16.246s
+ok  	github.com/GermanDZ/software-factory/tools/stage	34.836s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	14.769s
+go build -o bin/factory ./cmd/factory
 ```
 
 ## Smoke
 
-`make smoke` at 71ec2ac4fbcfba1a777fdbb812647452126110d6: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
+`make smoke` at 0f40ac1f9bda5055c81bc9ca814ad057f8dce686: pass (exit 0). The full output is smoke.log, sha256 145db650f3ec1e310ab9a39dd9a5021ff390e8e7648e2e40ed7496271de8b7a3. The last 5 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.
