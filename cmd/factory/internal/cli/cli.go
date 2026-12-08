@@ -96,7 +96,7 @@ func (p *proc) absolute(path string) (string, error) {
 
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study", "decisions"}
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study", "decisions", "overrule"}
 
 func (p *proc) run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -226,14 +226,6 @@ func (p *proc) run(args []string) error {
 		}
 		return p.journeysCmd(*repo, a, *asJSON || *j)
 	}
-	e, err := p.newEngine(*repo, a, *offline, sn)
-	if err != nil {
-		return err
-	}
-	// Its git cat-file ends with the command, not 2 s later: in-process,
-	// no exit ends it (T-064).
-	defer e.Close()
-
 	r.Engine = func() (*state.Engine, error) {
 		// After a tool or a session wrote: a new listing and reader.
 		sn := newSnapshot(*repo)
@@ -248,6 +240,19 @@ func (p *proc) run(args []string) error {
 		}
 		return e, err
 	}
+
+	if rest[0] == "overrule" {
+		// It fetches, then reads its own engine (r.Engine): one read before
+		// the fetch would be thrown away.
+		return p.overrule(r, *repo, a.Base, rest[1:], *offline)
+	}
+	e, err := p.newEngine(*repo, a, *offline, sn)
+	if err != nil {
+		return err
+	}
+	// Its git cat-file ends with the command, not 2 s later: in-process,
+	// no exit ends it (T-064).
+	defer e.Close()
 
 	switch rest[0] {
 	case "decisions":
@@ -587,7 +592,7 @@ func (p *proc) run(args []string) error {
 // command's only argument is a help flag (exit 0) and as the error of a
 // wrong call (stderr, exit 1). version takes no arguments and has none.
 var Usages = map[string]string{
-	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version",
+	"factory":      "usage: factory [flags] status [--all] [--base <ref>] | state <ID> | next | brief <ID> [--step S] | step <ID> [--step S] | run [--max N] [--budget USD] | inception <brief.md> | adopt [--brief] <repo> | file \"<sentence>\" | inbox [--max N] | retro | study-design | walk <journey> <persona> | study [--journey J-NN | --analyze YYYY-MM-DD] | log [--raw] [--json] | log --outcomes [--json] | tools [--json] | journeys [--json] | decisions [--since YYYY-MM-DD] [--json] | overrule <D-n> \"<the owner's call>\" | <tool> <ID> | gate --base | next-id <PREFIX> | sweep | new item|plan|decision <ID> [<title>] | version\n  overrule records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
 	"status":       "usage: factory status [--all] [--base <origin/branch>]",
 	"state":        "usage: factory state <ID> [--json]",
 	"next":         "usage: factory next",
@@ -607,6 +612,7 @@ var Usages = map[string]string{
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"inbox":        "usage: factory inbox [--max N]",
 	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
+	"overrule":     `usage: factory overrule <D-n> "<the owner's call>"`,
 }
 
 // errHelp is returned once a usage asked for has been printed: main exits 0.
