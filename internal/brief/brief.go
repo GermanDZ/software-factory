@@ -645,7 +645,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			if c, ok := a.Commands[name]; ok {
 				return "`" + c + "`"
 			}
-			return "the `" + name + "` command (the adapter names none: say so in your report)"
+			return Undeclared(name)
 		},
 		Review:        a.Review,
 		MergeBy:       a.Merge,
@@ -659,6 +659,16 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 			return tools.Render(a, name, v, args...)
 		},
 	}
+}
+
+// Undeclared is what a step says for a command the adapter does not
+// declare (T-106): that it names none, for the session to report, and the
+// key and the file that would declare it: adapter.DefaultPath, where a
+// repository keeps its adapter (a --config adapter is one run's, not the
+// repository's).
+func Undeclared(name string) string {
+	return "the `" + name + "` command (the adapter names none: say so in your report; to declare it, add a `" +
+		name + ": <command>` line under `commands:` in `" + adapter.DefaultPath + "`, the key `commands." + name + "`)"
 }
 
 // judgedBy fills what a judge's verdict records it was judged by (T-039):

@@ -141,7 +141,7 @@ func TestTheItemStepTakesAFreeID(t *testing.T) {
 			}
 		}
 		none, err := s.Render(ctx(func(n string) string {
-			return "the `" + n + "` command (the adapter names none: say so in your report)"
+			return "the `" + n + "` command (the adapter names none: say so in your report; to declare it, add a `" + n + ": <command>` line under `commands:` in `.claude/factory.yml`, the key `commands." + n + "`)"
 		}))
 		if err != nil {
 			t.Fatal(err)
