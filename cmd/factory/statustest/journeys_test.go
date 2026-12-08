@@ -162,7 +162,8 @@ func TestJourneys(t *testing.T) {
 	t.Run("T-077 AC-6: with no product: factory journeys says none is declared and exits zero, and factory status prints the same rows as with the key removed", func(t *testing.T) {
 		dir, cfg := cliRepo(t, journeysBase())
 		out := cliOK(t, dir, cfg, "journeys")
-		if strings.TrimSpace(out) != "no product directory is declared: the adapter has no product:" {
+		// The lines after it are T-101's (journeys_hint_test.go).
+		if first, _, _ := strings.Cut(out, "\n"); first != "no product directory is declared: the adapter has no product:" {
 			t.Errorf("journeys with no product: %q", out)
 		}
 		var got journeysJSON

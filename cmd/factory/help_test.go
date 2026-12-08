@@ -233,3 +233,39 @@ func pluginNote(t *testing.T, what, out string) {
 		}
 	}
 }
+
+func TestStudyDesignHelp(t *testing.T) {
+	t.Parallel()
+	bin := plugBuild(t)
+
+	t.Run("T-101 AC-4: factory study-design --help says after its usage what the one session writes and where, that it needs product:, and where its model and cap come from, reading no adapter and starting no session", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		for _, f := range helpFlags {
+			// A --config that does not exist: reading any adapter fails.
+			out := h.help(t, "study-design", "--config", filepath.Join(t.TempDir(), "none.yml"), "study-design", f)
+			usage, rest, _ := strings.Cut(out, "\n")
+			if usage != "usage: factory study-design" {
+				t.Errorf("study-design %s: first line %q", f, usage)
+			}
+			for _, w := range []string{
+				"one Claude session", "writes the product's personas and journeys", "from the product definition",
+				"docs/study-design-<date>", "for the owner to merge", "needs product: in the adapter",
+				"step's model", "models:", "session.max_budget_usd",
+			} {
+				if !strings.Contains(rest, w) {
+					t.Errorf("study-design %s: no %q after the usage:\n%s", f, w, out)
+				}
+			}
+		}
+		h.untouched(t)
+	})
+
+	t.Run("a wrong call to study-design still errs with the usage line alone", func(t *testing.T) {
+		h := helpSetup(t, bin)
+		_, stderr, err := h.run(t, "study-design", "x")
+		if err == nil || strings.TrimSpace(stderr) != "factory: usage: factory study-design" {
+			t.Errorf("study-design x: %v, stderr %q", err, stderr)
+		}
+		h.untouched(t)
+	})
+}
