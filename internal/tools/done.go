@@ -15,6 +15,10 @@ type done struct{}
 func (done) Name() string   { return "done" }
 func (done) Source() Source { return BuiltIn }
 
+func (done) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "commits status: done in the item on its branch, in its worktree, and pushes nothing"}
+}
+
 // Run commits status: done only in itemWorktree's worktree, and only when
 // the item's file there has no uncommitted change. An item already done is
 // reported and nothing is committed.

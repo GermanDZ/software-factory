@@ -186,7 +186,8 @@ func TestOverrule(t *testing.T) {
 		}
 		for _, f := range []string{"--help", "-h"} {
 			out, errs, err = toolsRun(bin, w, "--repo", w, "overrule", f)
-			if err != nil || strings.TrimSpace(out) != `usage: factory overrule <D-n> "<the owner's call>"` {
+			// The usage line first; T-105 adds what it does after it.
+			if first, _, _ := strings.Cut(out, "\n"); err != nil || first != `usage: factory overrule <D-n> "<the owner's call>"` {
 				t.Errorf("factory overrule %s: %v, stdout %q\n%s", f, err, out, errs)
 			}
 		}

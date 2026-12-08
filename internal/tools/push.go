@@ -14,6 +14,10 @@ type push struct{}
 func (push) Name() string   { return "push" }
 func (push) Source() Source { return BuiltIn }
 
+func (push) Args() Args {
+	return Args{Item: true, Usage: "<ID>", Summary: "pushes the branch an item or a decision's judge reads, never forcing and never the base's"}
+}
+
 func (push) Run(env Env) error {
 	id := env.Vars.ID
 	_, name := env.Engine.Ref(id)

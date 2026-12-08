@@ -48,20 +48,25 @@ const statusNote = "Without --all, status shows only what is in flight or waits 
 	"An item with no branch yet (ready, pending, blocked, done) is left out; under the table status counts them by state.\n" +
 	"--all lists every item, ready and done ones included. --base reads the adapter and the items at that ref and lists every item."
 
-// helpText is the help a help flag prints for a command: its usage line,
-// for factory itself and adopt the plugin's note, and for study-design
-// studyDesignNote, and for status statusNote. A wrong call's error stays the bare usage line.
+// helpText is the help a help flag prints for a command: its usage line and
+// its sentence from Summaries (factory itself: factoryHelp, T-105), then
+// for factory and adopt the plugin's note, for study-design
+// studyDesignNote, and for status statusNote. A wrong call's error stays
+// the bare usage line.
 func helpText(name string) string {
-	if name == "factory" || name == "adopt" {
-		return Usages[name] + "\n\n" + pluginNote
+	if name == "factory" {
+		return factoryHelp() + "\n\n" + pluginNote
 	}
-	if name == "status" {
-		return Usages[name] + "\n\n" + statusNote
+	text := Usages[name] + "\n" + Summaries[name]
+	switch name {
+	case "adopt":
+		return text + "\n\n" + pluginNote
+	case "status":
+		return text + "\n\n" + statusNote
+	case "study-design":
+		return text + "\n\n" + studyDesignNote
 	}
-	if name == "study-design" {
-		return Usages[name] + "\n\n" + studyDesignNote
-	}
-	return Usages[name]
+	return text
 }
 
 // pluginDir is the plugin each session loads with --plugin-dir (D-014):

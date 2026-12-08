@@ -33,7 +33,10 @@ type gate struct{}
 
 func (gate) Name() string   { return "gate" }
 func (gate) Source() Source { return BuiltIn }
-func (gate) Args() Args     { return Args{Check: checkGate, Known: true, Usage: "<ID> | --base"} }
+func (gate) Args() Args {
+	return Args{Check: checkGate, Known: true, Usage: "<ID> | --base",
+		Summary: "merges the base into the item's worktree, runs the adapter's gate and smoke commands and commits what they did to gate.md; --base runs the gate at the base's tip"}
+}
 
 // baseFlag is gate's argument for the base's tip instead of an item (T-025).
 const baseFlag = "--base"
