@@ -190,6 +190,7 @@ func (r *Runner) Study(ctx context.Context, o StudyOptions) (string, error) {
 	sess, runErr := r.claudeWith(e.Adapter, r.Root, st, prompt, "", "study", opts)
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	entry.Transcript = transcriptOf(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()

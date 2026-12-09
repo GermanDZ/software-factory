@@ -71,6 +71,7 @@ func (r *Runner) StudyDesign() ([]string, error) {
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "study-design")
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	entry.Transcript = transcriptOf(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()

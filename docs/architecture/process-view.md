@@ -121,7 +121,7 @@ sequenceDiagram
         opt session.timeout passes, or the runner gets a SIGINT, SIGTERM, SIGHUP or SIGQUIT (T-110, D-189)
             R->>C: stopGroups on the session's process group: SIGTERM, up to 2 s, SIGKILL
         end
-        R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
+        R->>L: sessions/<time>-T-7-<step>.jsonl (the whole stream) and .prompt.md
         opt the runner ended the session on its own SIGINT, SIGTERM, SIGHUP or SIGQUIT (T-110)
             R->>L: runs.jsonl outcome stuck, the signal
             Note over R: no after tools, not resumed; the step returns runner.InterruptError
@@ -215,7 +215,7 @@ The issue's round trip ends at ship (D-068): for an item with `issue: N` at the 
 | Failure | What happens | Recovery |
 |---|---|---|
 | `factory` killed at any point | Nothing was stored, so nothing is half-written. A session may have committed. | Run the command again; the state is re-derived from what the session left. |
-| `claude` exits with an error or prints no JSON | The attempt is logged with `error`: the exit status, the result's first line, and stderr's last line. With no session id there is nothing to resume, so the item is stuck at once. | Read `sessions/…json`, fix the cause, run `factory step` again. |
+| `claude` exits with an error or prints no JSON | The attempt is logged with `error`: the exit status, the result's first line, and stderr's last line. With no session id there is nothing to resume, so the item is stuck at once. | Read the transcript the line names (`sessions/…jsonl`), fix the cause, run `factory step` again. |
 | The API refuses the session (the result carries `api_error_status`: a 429 rate limit, a 403) | One attempt, logged with `API error <status>: <result>` and `stuck` unless the state advanced before the refusal; not resumed. `factory step` exits 1 saying the API refused the session. On a 429 `factory run` waits until the reset its result names (logged as `reset`), or the back-off, and runs the item's next step (T-032); on any other status it stops there, advanced or not, and starts no other session (D-049, BUG-012). An `api_error_status` that is not a number is read as none. | A 429: nothing. Any other status: fix the account, then run again; every other item is as it was. |
 | `factory` killed or interrupted during a wait | The wait's line is written with `interrupted: true` (a SIGKILL writes none); no session started, nothing committed. | Run again; the windows are read from the run log again (T-032). |
 | The fresh engine cannot be built, or cannot read the item, after a session | The attempt is logged `stuck` with its session, turns and cost, `reached` empty, and the engine's error (after the session's own, if any) in `error`; then `factory step` fails with `reading <ID> after the session: …`, and `factory run` stops, its table still showing that step and its cost (BUG-003). | Fix the cause (a fetch, a work item gone from the base), then run `factory step` again; the state is re-derived from what the session left. |
