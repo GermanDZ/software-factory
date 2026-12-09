@@ -85,7 +85,7 @@ flowchart LR
 ### Deployment invariants a change must not break
 
 - **Nothing is vendored.** An adopting repository holds only its adapter; the process ships as the plugin.
-- **No hosted server, no database.** The factory is a CLI and files in git; the run log lives in the git directory. The one server is `factory dashboard`, local (`127.0.0.1` only) and stateless: every request reads git, the run log and the forge again (D-054 §4, D-064).
+- **No hosted server, no database.** The factory is a CLI and files in git; the run log lives in the git directory. The one server is `factory dashboard`, local (`127.0.0.1` only) and stateless: every request reads git, the run log and the forge again (D-054 §4, D-064). `factory board` serves nothing: it writes one static HTML file, or stdout, read once and offline (T-132, D-191).
 - **The operator, not the repository, widens permissions.**
 - **Works offline for reading.** `status --offline` and `forge: none` must keep working without the forge. `log --outcomes` too: offline it reads rework from git and prints dashes for what only the forge knows.
 

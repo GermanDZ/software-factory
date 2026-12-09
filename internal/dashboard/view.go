@@ -33,6 +33,9 @@ type View struct {
 	// Since is the request's ?since=: the decisions' verdicts listed are
 	// those judged after it (T-092, D-169).
 	Since string `json:"since,omitempty"`
+	// calls are the owner judge's decisions as the engine listed them,
+	// before any ?since= cut.
+	calls []state.OwnerCall
 }
 
 // Item is a row of factory status --all --json and its cost so far.
@@ -137,23 +140,54 @@ type Paused struct {
 var mergeSubject = regexp.MustCompile(`^Merge pull request #(\d+) from (\S+)`)
 
 // view reads everything again: the engine, the run log, git, the usage.
+// The server's own part is the fetch, the burn and the ?since= cut; the
+// rest is readView, which factory board reads too (T-132, D-191).
 func (s *Server) view(ctx context.Context, since string) (*View, error) {
-	v := &View{Since: since}
+	var notes []string
 	if s.Fetch != nil {
 		if err := s.Fetch(); err != nil {
-			v.Notes = append(v.Notes, "fetch failed, reading the last fetched base: "+err.Error())
+			notes = append(notes, "fetch failed, reading the last fetched base: "+err.Error())
 		}
 	}
 	e, err := s.Engine()
 	if err != nil {
 		return nil, err
 	}
-	v.Base = e.Adapter.Base
 	entries, err := s.Runner.ReadLogFile()
 	if err != nil {
-		v.Notes = append(v.Notes, "run log not read: "+err.Error())
+		notes = append(notes, "run log not read: "+err.Error())
 	}
 	now := s.now()
+	v, err := readView(e, entries, now)
+	if err != nil {
+		return nil, err
+	}
+	v.Since, v.Notes = since, notes
+	v.Burn = s.burn(ctx, e, entries, now)
+	// The queue read every verdict; only now is the list cut, so a
+	// person decision judged before since keeps its reasons there (D-171).
+	if since != "" {
+		keep := map[string]bool{}
+		for _, c := range state.OwnerCallsSince(v.calls, since) {
+			keep[c.ID] = true
+		}
+		cut := []Verdict{}
+		for _, vd := range v.Verdicts {
+			if !vd.IsDecision() || keep[vd.ID] {
+				cut = append(cut, vd)
+			}
+		}
+		v.Verdicts = cut
+	}
+	return v, nil
+}
+
+// readView is the reading the dashboard and the board share, with no
+// server in it: every row with its estimate and cost, what runs, the
+// timeline, the owner verdicts, the person's queue and the pause. It runs
+// no usage command and asks the forge only through the engine it is given.
+func readView(e *state.Engine, entries []runner.Entry, now time.Time) (*View, error) {
+	v := &View{Base: e.Adapter.Base}
 	list, err := e.All(true)
 	if err != nil {
 		return nil, err
@@ -176,9 +210,8 @@ func (s *Server) view(ctx context.Context, since string) (*View, error) {
 	running, orphans := runner.Running(entries)
 	v.Running = append([]runner.Entry{}, running...)
 	v.Timeline = timeline(entries, orphans, merges(e))
-	calls := e.OwnerCalls()
-	v.Verdicts = verdicts(e, list, calls)
-	v.Burn = s.burn(ctx, e, entries, now)
+	v.calls = e.OwnerCalls()
+	v.Verdicts = verdicts(e, list, v.calls)
 	v.Queue = []Queued{}
 	for _, st := range list {
 		if st.State == state.Try {
@@ -203,21 +236,6 @@ func (s *Server) view(ctx context.Context, since string) (*View, error) {
 		if w := v.Queue[i].WaitingSince; w != nil {
 			v.Queue[i].Age = state.Age(*w, now)
 		}
-	}
-	// The queue above read every verdict; only now is the list cut, so a
-	// person decision judged before since keeps its reasons there (D-171).
-	if since != "" {
-		keep := map[string]bool{}
-		for _, c := range state.OwnerCallsSince(calls, since) {
-			keep[c.ID] = true
-		}
-		cut := []Verdict{}
-		for _, vd := range v.Verdicts {
-			if !vd.IsDecision() || keep[vd.ID] {
-				cut = append(cut, vd)
-			}
-		}
-		v.Verdicts = cut
 	}
 	v.Paused = paused(e)
 	return v, nil
