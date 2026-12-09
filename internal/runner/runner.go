@@ -716,10 +716,10 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, error) {
 	var out []Result
 	skip := map[string]bool{}
-	waitNoted := map[string]bool{}  // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
+	waitNoted := map[string]bool{}   // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
 	unreadNoted := map[string]bool{} // items whose forge-unread line printed (BUG-041)
-	heldNoted := map[string]bool{}  // items a live run holds whose line printed (BUG-039)
-	stuckNoted := map[string]bool{} // items an earlier run left stuck whose line printed (BUG-040)
+	heldNoted := map[string]bool{}   // items a live run holds whose line printed (BUG-039)
+	stuckNoted := map[string]bool{}  // items an earlier run left stuck whose line printed (BUG-040)
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 refused, run again after the wait
@@ -799,7 +799,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 			for _, u := range p.unread {
 				if !unreadNoted[u.id] { // once per run, as a held item's line
-					r.logf("%s waits: the forge could not be read (%s); no session starts on it until it answers", u.id, u.note)
+					r.logf("%s waits: the forge could not be read (%s); no session starts on it until it answers", u.id, firstLine(u.note))
 					unreadNoted[u.id] = true
 				}
 			}

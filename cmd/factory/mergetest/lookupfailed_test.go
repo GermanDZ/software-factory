@@ -51,8 +51,17 @@ func TestLookupFailedHasNoNextStep(t *testing.T) {
 		env, _ := failingGH(t)
 		fake, argsFile := plugFake(t)
 		// The fake claude first, then the failing gh, then the test's PATH.
-		run := plugEnv(t.TempDir(), fake, append(env[1:], "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "PATH="+fake+string(os.PathListSeparator)+strings.TrimPrefix(env[0], "PATH="))...)
-		stdout, stderr, _ := plugRun(t, bin, run, "--repo", w, "run", "--max", "2")
+		extra := []string{"FACTORY_PLUGIN_DIR=" + plugPlugin(t, t.TempDir())}
+		for _, kv := range env {
+			if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+				kv = "PATH=" + fake + string(os.PathListSeparator) + p
+			}
+			extra = append(extra, kv)
+		}
+		stdout, stderr, err := plugRun(t, bin, plugEnv(t.TempDir(), fake, extra...), "--repo", w, "run", "--max", "2")
+		if err != nil {
+			t.Errorf("factory run: %v\n%s%s", err, stdout, stderr)
+		}
 		if _, err := os.Stat(argsFile); err == nil {
 			t.Errorf("factory run started a session: %s\n%s%s", shipRead(t, argsFile), stdout, stderr)
 		}
