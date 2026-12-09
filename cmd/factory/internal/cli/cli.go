@@ -214,6 +214,12 @@ func (p *proc) run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// A key no field reads is a note, not an error: a newer release may
+	// read it, and the adapter comes from the base (BUG-038, D-193). Once,
+	// here: the runner's later engines reload the same file.
+	for _, k := range a.Unknown {
+		fmt.Fprintf(p.stderr, "factory: adapter: unknown key %s, not read\n", k)
+	}
 	if rest[0] == "tools" {
 		// Needs only the adapter, not the engine, and writes nothing.
 		tf := flag.NewFlagSet("tools", flag.ContinueOnError)
