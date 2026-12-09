@@ -1234,15 +1234,19 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 // open one only online with forge github (T-023).
 func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool, sn *snapshot) (*state.Engine, error) {
 	var lookup state.PRLookup
+	var list state.PRList
 	if !offline && a.Forge != "none" {
+		// Every branch's pull request from one listing, a branch it
+		// misses asked on its own (T-122).
 		lookup = state.GitHubPR(repo, p.env)
+		list = state.GitHubPRs(repo, p.env)
 	}
 	var e *state.Engine
 	var err error
 	if sn != nil {
-		e, err = state.NewIn(repo, a, lookup, sn.refs, sn.cat)
+		e, err = state.NewIn(repo, a, lookup, list, sn.refs, sn.cat)
 	} else {
-		e, err = state.New(repo, a, lookup)
+		e, err = state.NewListed(repo, a, lookup, list)
 	}
 	if err != nil {
 		return nil, err

@@ -179,10 +179,22 @@ type PR struct {
 	// merged or closed, the last commit it carried (BUG-036). Empty when
 	// the forge did not say.
 	HeadRefOid string `json:"headRefOid"`
+	// HeadRefName is the pull request's head branch, read from the
+	// listing of every pull request (T-122); a lookup by branch leaves it
+	// empty.
+	HeadRefName string `json:"headRefName,omitempty"`
 }
 
 // PRLookup finds a branch's pull request; nil means offline.
 type PRLookup func(branch string) (*PR, error)
+
+// PRList lists the repository's pull requests, newest first, in one
+// forge command (T-122). complete is false when the listing stopped at
+// its bound, so a branch it does not hold may still have an older one.
+type PRList func() (prs []PR, complete bool, err error)
+
+// PRListLimit bounds GitHubPRs' listing.
+const PRListLimit = 1000
 
 // Thread is an unresolved review thread on a pull request, its comments
 // oldest first (T-023).
@@ -223,6 +235,10 @@ type Engine struct {
 	// item's own branch holds them; Of reads each as unready (BUG-002).
 	Broken   items.Broken
 	LookupPR PRLookup
+	// ListPRs (NewListed, NewIn) lists every pull request in one command, the
+	// first time any branch's is asked; a branch the listing covers costs
+	// no LookupPR call (T-122). nil asks each branch on its own.
+	ListPRs PRList
 	// LookupThreads, set after New, reads an open pull request's review
 	// threads where it would read shipped (T-023); nil reads none.
 	LookupThreads ThreadLookup
@@ -246,6 +262,8 @@ type Engine struct {
 	staleCache map[string]staleBranch
 	// prCache memoises Of's and Ref's pull request lookups, by branch.
 	prCache map[string]prAnswer
+	// listing is ListPRs' answer, read once (T-122).
+	listing *prListing
 	// releaseCache memoises releases, by branch and pull request head.
 	releaseCache map[string]bool
 	// upstreams are the local branches as the refs listing had them, with
@@ -271,19 +289,26 @@ type Engine struct {
 // in-progress on its own branch is seen before it merges, and an
 // uncommitted edit in some checkout changes nothing.
 func New(root string, a *adapter.Adapter, lookup PRLookup) (*Engine, error) {
+	return NewListed(root, a, lookup, nil)
+}
+
+// NewListed is New with list as the engine's ListPRs, set before the
+// engine reads any branch: building it already reads stale branches'
+// pull requests (T-122).
+func NewListed(root string, a *adapter.Adapter, lookup PRLookup, list PRList) (*Engine, error) {
 	refs, err := adapter.ListRefs(root)
 	if err != nil {
 		return nil, err
 	}
-	return NewIn(root, a, lookup, refs, gitcat.New(root))
+	return NewIn(root, a, lookup, list, refs, gitcat.New(root))
 }
 
 // NewIn is New on a refs listing and a git cat-file the caller made, which
 // the engine then owns and Close ends: a command that read its adapter
 // through them (adapter.FromBaseIn) starts no second listing or cat-file
 // for the engine (T-086, D-156). Both must be taken after the command's
-// last write, as an engine is.
-func NewIn(root string, a *adapter.Adapter, lookup PRLookup, refs *adapter.Refs, cat *gitcat.Reader) (*Engine, error) {
+// last write, as an engine is. list, when set, is ListPRs (NewListed).
+func NewIn(root string, a *adapter.Adapter, lookup PRLookup, list PRList, refs *adapter.Refs, cat *gitcat.Reader) (*Engine, error) {
 	// From here Base is a full refs/remotes/ name, so no tag or local branch
 	// called origin/<branch> can stand in for it in any later git call.
 	full, err := refs.RemoteRef(root, a.Base)
@@ -292,7 +317,7 @@ func NewIn(root string, a *adapter.Adapter, lookup PRLookup, refs *adapter.Refs,
 		return nil, err
 	}
 	a.Base = full
-	e, err := load(root, a, lookup, cat, refs)
+	e, err := load(root, a, lookup, list, cat, refs)
 	if err != nil {
 		cat.Close()
 		return nil, err
@@ -303,7 +328,7 @@ func NewIn(root string, a *adapter.Adapter, lookup PRLookup, refs *adapter.Refs,
 	return e, nil
 }
 
-func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader, refs *adapter.Refs) (*Engine, error) {
+func load(root string, a *adapter.Adapter, lookup PRLookup, list PRList, cat *gitcat.Reader, refs *adapter.Refs) (*Engine, error) {
 	its, broken, err := items.LoadCat(cat, a.Base, a.ItemsDir)
 	if err != nil {
 		return nil, err
@@ -346,7 +371,7 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, cat *gitcat.Reader, 
 	for k, v := range its {
 		base[k] = v
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, branches: brs, cat: cat, tips: tips, upstreams: upstreams}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, ListPRs: list, branches: brs, cat: cat, tips: tips, upstreams: upstreams}
 	e.overlayBranches()
 	if err := e.loadDecisions(); err != nil {
 		return nil, err
@@ -786,7 +811,7 @@ func (e *Engine) staleOf(branch, id string) staleBranch {
 	}
 	sb := staleBranch{stale: true, closed: closed}
 	if e.LookupPR != nil {
-		pr, err := e.LookupPR(strings.TrimPrefix(branch, "origin/"))
+		pr, err := e.lookupPR(strings.TrimPrefix(branch, "origin/"))
 		if err == nil {
 			sb.checked = true
 			if pr != nil && pr.State == "OPEN" {
@@ -947,17 +972,72 @@ type prAnswer struct {
 	err error
 }
 
-// lookupPR is LookupPR(name), asked once per engine for Of and Ref.
+// prListing is what ListPRs said: each head branch's newest pull
+// request, whether the listing held every pull request, and its error.
+type prListing struct {
+	byHead   map[string]*PR
+	complete bool
+	usable   bool
+	err      error
+}
+
+// lookupPR is a branch's pull request, asked once per engine by every
+// path that reads one. With ListPRs it is read from the one listing: a
+// failed listing fails every branch, and a branch the listing does not
+// hold is asked on its own only when the listing stopped at its bound
+// (T-122).
 func (e *Engine) lookupPR(name string) (*PR, error) {
 	if a, ok := e.prCache[name]; ok {
 		return a.pr, a.err
 	}
-	pr, err := e.LookupPR(name)
+	pr, covered, err := e.listed(name)
+	if !covered {
+		pr, err = e.LookupPR(name)
+	}
 	if e.prCache == nil {
 		e.prCache = map[string]prAnswer{}
 	}
 	e.prCache[name] = prAnswer{pr, err}
 	return pr, err
+}
+
+// listed is name's pull request as the one listing has it, and whether
+// the listing answers for name. A listing whose entries do not name their
+// head branch answers for none.
+func (e *Engine) listed(name string) (*PR, bool, error) {
+	if e.ListPRs == nil {
+		return nil, false, nil
+	}
+	if e.listing == nil {
+		l := &prListing{}
+		prs, complete, err := e.ListPRs()
+		l.err, l.complete, l.usable = err, complete, err == nil
+		if err == nil {
+			l.byHead = map[string]*PR{}
+			for i := range prs {
+				h := prs[i].HeadRefName
+				if h == "" {
+					l.usable = false
+					break
+				}
+				if _, ok := l.byHead[h]; !ok { // newest first: the first wins
+					l.byHead[h] = &prs[i]
+				}
+			}
+		}
+		e.listing = l
+	}
+	l := e.listing
+	switch {
+	case l.err != nil:
+		return nil, true, l.err
+	case !l.usable:
+		return nil, false, nil
+	}
+	if pr, ok := l.byHead[name]; ok {
+		return pr, true, nil
+	}
+	return nil, l.complete, nil
 }
 
 // releases: pr, ref's pull request, merged or closed, no longer lets ref
@@ -2542,6 +2622,24 @@ func GitHubPR(root string, env []string) PRLookup {
 			return nil, nil
 		}
 		return &prs[0], nil
+	}
+}
+
+// GitHubPRs lists the repository's pull requests, every state, newest
+// first, with the gh CLI in one command bounded by PRListLimit (T-122).
+func GitHubPRs(root string, env []string) PRList {
+	return func() ([]PR, bool, error) {
+		cmd := environ.Command(env, "gh", "pr", "list", "--state", "all", "--limit", strconv.Itoa(PRListLimit), "--json", "headRefName,number,state,url,body,headRefOid")
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, false, err
+		}
+		var prs []PR
+		if err := json.Unmarshal(out, &prs); err != nil {
+			return nil, false, err
+		}
+		return prs, len(prs) < PRListLimit, nil
 	}
 }
 
