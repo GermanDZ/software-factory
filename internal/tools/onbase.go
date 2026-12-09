@@ -91,11 +91,19 @@ func fillBase(env Env, wt, sha string, ev *Evidence, files [][]string) {
 	ev.BaseSHA = mb
 	build := strings.TrimSpace(env.Engine.Adapter.Commands["test_build"])
 	ev.BaseSplit = build != ""
+	// The branch's tests over the base: locked, as on the head (BUG-033).
+	vars, done, err := lockedEnv(env)
+	defer done()
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "factory: evidence: on base: %v\n", err)
+		set("not run (no environment)")
+		return
+	}
 	ran := map[string]string{} // expanded test line → base word
 	sh := func(line string) bool {
 		cmd := exec.Command("/bin/sh", "-c", line)
 		cmd.Dir = dir
-		cmd.Env = childEnv(env)
+		cmd.Env = vars
 		cmd.Stdout, cmd.Stderr = env.Stderr, env.Stderr
 		return cmd.Run() == nil
 	}

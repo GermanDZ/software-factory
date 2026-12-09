@@ -1943,57 +1943,14 @@ const mergeDenied = "Bash(gh pr merge:*)"
 // Deny wins over any allow, so they subsume mergeDenied.
 var lockedOut = []string{"Bash(git push:*)", "Bash(gh:*)", "Bash(git -c:*)"}
 
-// credentialVars are left out of a locked session's environment.
-var credentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS"}
-
-// lockedEnv is the operator's environment without the forge and SSH
-// credentials, with gh pointed at an empty config, no terminal prompt, and
-// git told, after the operator's own GIT_CONFIG_COUNT entries, that
-// origin pushes to a path that does not exist and that no credential
-// helper answers. It checks nothing (D-001): it is how a session starts.
+// lockedEnv is the operator's environment, locked (environ.Locked, D-096),
+// its empty gh config and push path under the run log's directory.
 func (r *Runner) lockedEnv() ([]string, error) {
 	base, err := r.logDir()
 	if err != nil {
 		base = os.TempDir()
 	}
-	ghDir := filepath.Join(base, "no-gh-config")
-	if err := os.MkdirAll(ghDir, 0o700); err != nil {
-		return nil, err
-	}
-	nowhere := filepath.Join(base, "no-push", "nowhere.git")
-	ours := [][2]string{{"remote.origin.pushurl", nowhere}, {"credential.helper", ""}}
-	var env []string
-	theirs := map[string]string{}
-	n := 0
-	for _, kv := range environ.Of(r.Environ) {
-		k, v, _ := strings.Cut(kv, "=")
-		switch {
-		case slices.Contains(credentialVars, k), k == "GIT_TERMINAL_PROMPT", k == "GH_CONFIG_DIR":
-			continue
-		case k == "GIT_CONFIG_COUNT":
-			n, _ = strconv.Atoi(v)
-			continue
-		case strings.HasPrefix(k, "GIT_CONFIG_KEY_"), strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
-			theirs[k] = v
-			continue
-		}
-		env = append(env, kv)
-	}
-	// The operator's entries first, renumbered; ours last, so they win.
-	var all [][2]string
-	for i := 0; i < n; i++ {
-		key, ok := theirs["GIT_CONFIG_KEY_"+strconv.Itoa(i)]
-		if !ok {
-			break
-		}
-		all = append(all, [2]string{key, theirs["GIT_CONFIG_VALUE_"+strconv.Itoa(i)]})
-	}
-	all = append(all, ours...)
-	for i, kv := range all {
-		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
-	}
-	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(all)), "GIT_TERMINAL_PROMPT=0", "GH_CONFIG_DIR="+ghDir)
-	return env, nil
+	return environ.Locked(r.Environ, base)
 }
 
 // SafeCommands are the commands an adapter may allow by name: build,

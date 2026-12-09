@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"os"
 	"os/exec"
 
 	"github.com/GermanDZ/software-factory/internal/environ"
@@ -47,4 +48,22 @@ func Environ(env Env) []string {
 // entry cannot resolve a command to a file in the item's worktree.
 func childEnv(env Env) []string {
 	return append(absPath(environ.Of(env.Environ)), Environ(env)...)
+}
+
+// lockedEnv is childEnv locked as a runner session's is (environ.Locked,
+// D-096): the environment of a command that runs the branch's own code,
+// the gate, the smoke and the evidence's tests (BUG-033). Its empty gh
+// config lives in a directory of its own that done removes.
+func lockedEnv(env Env) (vars []string, done func(), err error) {
+	dir, err := os.MkdirTemp("", "factory-locked-")
+	if err != nil {
+		return nil, func() {}, err
+	}
+	done = func() { os.RemoveAll(dir) }
+	vars, err = environ.Locked(childEnv(env), dir)
+	if err != nil {
+		done()
+		return nil, func() {}, err
+	}
+	return vars, done, nil
 }
