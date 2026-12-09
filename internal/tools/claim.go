@@ -54,7 +54,8 @@ func ClaimBranch(it items.Item) (string, error) {
 	return typ + "/" + it.ID + "-" + slug, nil
 }
 
-// Run fetches the base's remote and reads the item again, so a branch
+// Run fetches the base's remote, the item's branches included whatever the
+// clone's refspec (claimFetch), and reads the item again, so a branch
 // another clone pushed a moment ago is seen. When a branch claims the item
 // it says which and changes nothing, but pushes one that exists only here
 // (an interrupted claim). Otherwise it makes the branch in the item's
@@ -72,7 +73,7 @@ func (claim) Run(env Env) error {
 	if remote == "" {
 		return fmt.Errorf("base %s is not a remote-tracking branch; claim pushes to the base's remote", a.Base)
 	}
-	if _, err := git(env.Root, "fetch", "--quiet", "--prune", remote); err != nil {
+	if _, err := git(env.Root, claimFetch(remote, id)...); err != nil {
 		return err
 	}
 	e, err := state.New(env.Root, &a, nil)
@@ -188,6 +189,28 @@ func (claim) Run(env Env) error {
 	}
 	_, err = fmt.Fprintf(env.Stdout, "claimed %s on %s, worktree %s; state %s\n", id, branch, wt, now)
 	return err
+}
+
+// claimTypes are the branch types process.md §3 allows; claim's fetch reads
+// each one's branches for the item.
+var claimTypes = []string{"feat", "fix", "chore", "docs"}
+
+// claimFetch is claim's fetch of remote: the clone's own refspecs, and the
+// origin's branches <type>/<id>* of every type into refs/remotes/<remote>/,
+// so a clone whose refspec leaves them out (git clone --single-branch)
+// still sees a branch another clone holds (T-107). One pattern per type
+// reaches both <type>/<id> and <type>/<id>-<slug>; an exact source the
+// origin lacks would fail the fetch. It also fetches a neighbour's
+// (<type>/<id>5-…), which the engine tells apart, as in any full clone.
+// The refspecs are given with -c for this one command: the clone's git
+// config is never written, and the fetch stays one git start.
+func claimFetch(remote, id string) []string {
+	var args []string
+	for _, typ := range claimTypes {
+		b := typ + "/" + id + "*"
+		args = append(args, "-c", "remote."+remote+".fetch=+refs/heads/"+b+":refs/remotes/"+remote+"/"+b)
+	}
+	return append(args, "fetch", "--quiet", "--prune", remote)
 }
 
 // pushFailed is claim's error when its push of the item's branch fails. It

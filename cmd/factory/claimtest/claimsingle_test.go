@@ -1,0 +1,83 @@
+package claimtest
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestClaimSingleBranch runs claim in a clone whose fetch refspec names the
+// base's branch alone, as git clone --single-branch leaves it (T-107): the
+// origin's item branches never reach it through a plain fetch.
+func TestClaimSingleBranch(t *testing.T) {
+	t.Parallel()
+
+	// single clones the origin beside w with --single-branch, the identity
+	// set so a claim that went ahead would commit rather than fail early.
+	single := func(t *testing.T, w string) string {
+		t.Helper()
+		root := filepath.Dir(w)
+		s := filepath.Join(root, "s")
+		toolsGit(t, root, "clone", "-q", "--single-branch", "-b", "main", filepath.Join(root, "o.git"), s)
+		toolsGit(t, s, "config", "user.email", "s@example.com")
+		toolsGit(t, s, "config", "user.name", "s")
+		if got := pushGit(t, s, "config", "--get-all", "remote.origin.fetch"); got != "+refs/heads/main:refs/remotes/origin/main" {
+			t.Fatalf("the single-branch clone fetches %q", got)
+		}
+		return s
+	}
+
+	for _, c := range []struct{ id, title, kind, branch string }{
+		{"T-2", "Held elsewhere", "feature", "feat/T-2-held-elsewhere"},
+		{"BUG-3", "!!!", "bug", "fix/BUG-3"},
+	} {
+		t.Run("T-107 AC-1: in a --single-branch clone, claim of an item the origin already holds names the holder's branch and makes no branch, worktree or push: "+c.branch, func(t *testing.T) {
+			t.Parallel()
+			w, _ := claimRepo(t, "", map[string]string{
+				c.id: claimItem(c.id, c.title, "pending", c.kind),
+				// An item whose id starts with c.id's: its branch is not c.id's.
+				c.id + "5": claimItem(c.id+"5", "Neighbour", "pending", c.kind),
+			})
+			s := single(t, w)
+			if out, errs, err := toolsRun(bin, w, "--offline", "claim", c.id); err != nil {
+				t.Fatalf("w's claim of %s: %v\n%s%s", c.id, err, out, errs)
+			}
+			held := pushGit(t, w, "ls-remote", "origin", "refs/heads/"+c.branch)
+			if held == "" {
+				t.Fatalf("origin holds no %s after w's claim", c.branch)
+			}
+			heads := pushGit(t, w, "ls-remote", "--heads", "origin")
+			config := pushGit(t, s, "config", "--get-all", "remote.origin.fetch")
+
+			out, errs, err := toolsRun(bin, s, "--offline", "claim", c.id)
+			if err != nil {
+				t.Fatalf("s's claim of %s held by w: %v\n%s%s", c.id, err, out, errs)
+			}
+			if !strings.Contains(out, "claimed: "+c.branch+" (") || !strings.Contains(out, "worktree none") {
+				t.Errorf("s's claim does not name the holder's branch:\n%s%s", out, errs)
+			}
+			if got := pushGit(t, s, "for-each-ref", "--format=%(refname)", "refs/heads/"); got != "refs/heads/main" {
+				t.Errorf("s made a branch: %q", got)
+			}
+			if n := claimWorktrees(s); n != 1 {
+				t.Errorf("s has %d worktrees, want its main checkout alone", n)
+			}
+			if got := pushGit(t, w, "ls-remote", "--heads", "origin"); got != heads {
+				t.Errorf("origin's branches changed under s's claim:\n%s\nwere\n%s", got, heads)
+			}
+			if got := pushGit(t, s, "config", "--get-all", "remote.origin.fetch"); got != config {
+				t.Errorf("claim rewrote s's fetch refspec to %q", got)
+			}
+
+			// The neighbour, held by no branch, is s's to claim: c.id's
+			// branch, now fetched, does not stand for it.
+			out, errs, err = toolsRun(bin, s, "--offline", "claim", c.id+"5")
+			if err != nil {
+				t.Fatalf("s's claim of %s5: %v\n%s%s", c.id, err, out, errs)
+			}
+			if !strings.Contains(out, "claimed "+c.id+"5 on ") {
+				t.Errorf("s's claim of %s5 did not claim it:\n%s", c.id, out)
+			}
+		})
+	}
+}
