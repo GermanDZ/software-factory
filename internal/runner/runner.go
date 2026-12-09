@@ -1711,11 +1711,13 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	transcript := ""
 	if logDir, lerr := r.logDir(); lerr == nil {
 		name := fmt.Sprintf("%s-%s-%s.jsonl", time.Now().Format("20060102-150405.000000000"), tag, st.Step)
-		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o755)
-		if os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o644) == nil {
+		// The stream holds every tool's output, what files and commands
+		// printed among it: readable by the operator alone.
+		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o700)
+		if os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o600) == nil {
 			transcript = "sessions/" + name
 		}
-		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o644)
+		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o600)
 	}
 	var s Session
 	if jerr := resultJSON(stdout.Bytes(), &s); jerr != nil {

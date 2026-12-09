@@ -108,6 +108,9 @@ func TestTranscriptIsKept(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the named transcript: %v", err)
 		}
+		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(l.Transcript))); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("the transcript's mode: %v %v, want 0600", fi.Mode().Perm(), err)
+		}
 		want, err := os.ReadFile(stream)
 		if err != nil {
 			t.Fatal(err)
