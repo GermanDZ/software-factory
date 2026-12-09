@@ -175,6 +175,10 @@ type PR struct {
 	State  string `json:"state"` // OPEN, MERGED, CLOSED
 	URL    string `json:"url"`
 	Body   string `json:"body"` // read for its Tests judge section only (T-023)
+	// HeadRefOid is the commit the pull request's head held: when it
+	// merged or closed, the last commit it carried (BUG-036). Empty when
+	// the forge did not say.
+	HeadRefOid string `json:"headRefOid"`
 }
 
 // PRLookup finds a branch's pull request; nil means offline.
@@ -240,6 +244,10 @@ type Engine struct {
 	aheadCache map[string]bool
 	// staleCache memoises stale, by branch and item.
 	staleCache map[string]staleBranch
+	// prCache memoises Of's and Ref's pull request lookups, by branch.
+	prCache map[string]prAnswer
+	// releaseCache memoises releases, by branch and pull request head.
+	releaseCache map[string]bool
 	// upstreams are the local branches as the refs listing had them, with
 	// their upstream and its track, by short name (T-086).
 	upstreams map[string]adapter.Ref
@@ -874,7 +882,10 @@ func (e *Engine) aheadByTrack(local, remote string) (bool, bool) {
 }
 
 // Ref is the git ref the item's state is read from: its branch, or the
-// base when no branch claims it. Name is the branch's short name.
+// base when no branch claims it. Name is the branch's short name. A branch
+// a merged or closed pull request released (see releases) is read as Of
+// reads it, at the base, and still named: claim and the worktree reuse it
+// for the item's next stage (BUG-036).
 func (e *Engine) Ref(id string) (ref, name string) {
 	if e.IsDecision(id) {
 		if ref = e.judgeBranch(id); ref != "" {
@@ -886,7 +897,62 @@ func (e *Engine) Ref(id string) (ref, name string) {
 	if ref == "" {
 		return e.Adapter.Base, ""
 	}
+	if e.LookupPR != nil {
+		if pr, err := e.lookupPR(name); err == nil && e.releases(pr, ref) {
+			return e.Adapter.Base, name
+		}
+	}
 	return ref, name
+}
+
+// prAnswer is what the forge said of a branch's pull request.
+type prAnswer struct {
+	pr  *PR
+	err error
+}
+
+// lookupPR is LookupPR(name), asked once per engine for Of and Ref.
+func (e *Engine) lookupPR(name string) (*PR, error) {
+	if a, ok := e.prCache[name]; ok {
+		return a.pr, a.err
+	}
+	pr, err := e.LookupPR(name)
+	if e.prCache == nil {
+		e.prCache = map[string]prAnswer{}
+	}
+	e.prCache[name] = prAnswer{pr, err}
+	return pr, err
+}
+
+// releases: pr, ref's pull request, merged or closed, no longer lets ref
+// claim its item when ref's tip is the request's head or behind it. A
+// commit past the head, pushed after the request merged (the next stage on
+// a reused branch), is work no request carried, and the branch still
+// claims (BUG-036). A head the forge did not give, or that is not a commit
+// this clone holds (a squash-merged head whose branch the forge deleted),
+// releases the branch as before: the tip cannot be past a commit the clone
+// lacks. Memoised per engine, as Of and Ref both ask.
+func (e *Engine) releases(pr *PR, ref string) bool {
+	if pr == nil || pr.State == "OPEN" {
+		return false
+	}
+	head := pr.HeadRefOid
+	key := ref + "\x00" + head
+	if r, ok := e.releaseCache[key]; ok {
+		return r
+	}
+	r := true
+	// IsCommit takes only a hex id, so the forge's text never reaches git
+	// as an option.
+	if tip, ok := e.tip(ref); ok && tip != head && e.IsCommit(head) {
+		_, err := git(e.Root, "merge-base", "--is-ancestor", tip, head)
+		r = err == nil
+	}
+	if e.releaseCache == nil {
+		e.releaseCache = map[string]bool{}
+	}
+	e.releaseCache[key] = r
+	return r
 }
 
 // Show reads path as ref holds it: a file's content from the engine's
@@ -970,7 +1036,7 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// pr means it holds no pull request for it, open or closed.
 	asked := false
 	if ref != "" && e.LookupPR != nil {
-		if pr, err = e.LookupPR(name); err != nil {
+		if pr, err = e.lookupPR(name); err != nil {
 			s.Notes = append(s.Notes, "pull request lookup failed: "+err.Error())
 			pr, err = nil, nil
 		} else {
@@ -978,11 +1044,21 @@ func (e *Engine) Of(id string) (s State, err error) {
 		}
 	}
 	open := pr != nil && pr.State == "OPEN"
-	if pr != nil && !open {
+	released := e.releases(pr, ref)
+	if released {
 		// A merged or closed PR's branch no longer claims the item: a
 		// filing PR merged, or a stage merged and the next one is owed.
 		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL)
 		ref, name = "", ""
+	} else if pr != nil && !open {
+		// Commits past the request's head: the branch still claims, and
+		// no pull request carries them yet (BUG-036). A merged request's
+		// branch reads as one with none; a closed one stays, the owner's
+		// release of a done the branch says (below).
+		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL+" ended at "+short(pr.HeadRefOid)+"; the branch has commits past it")
+		if pr.State == "MERGED" {
+			pr = nil
+		}
 	}
 	noForge := e.Adapter.Forge == "none"
 	s.Branch = name
@@ -1021,6 +1097,13 @@ func (e *Engine) Of(id string) (s State, err error) {
 	case it.Status == "parked":
 		s.State = Parked
 		return s, nil
+	}
+	// Past done and parked, which the released branch's copy still says
+	// (a closed pull request keeps done), a released item is read as the
+	// base holds it, as Ref reads it (BUG-036).
+	if b, ok := e.BaseItems[id]; ok && released {
+		it = b
+		s.Title, s.Priority = it.Title, it.Priority
 	}
 	// A dependency counts once the base holds it done: a branch's done is
 	// committed before its pull request merges, and a dependent claimed
@@ -2399,7 +2482,7 @@ func unresolved(resp page) []Thread {
 // as its environment (nil: the process's; T-064).
 func GitHubPR(root string, env []string) PRLookup {
 	return func(branch string) (*PR, error) {
-		cmd := environ.Command(env, "gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,body", "--limit", "1")
+		cmd := environ.Command(env, "gh", "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,body,headRefOid", "--limit", "1")
 		cmd.Dir = root
 		out, err := cmd.Output()
 		if err != nil {

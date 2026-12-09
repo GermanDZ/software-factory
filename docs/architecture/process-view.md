@@ -60,7 +60,7 @@ sequenceDiagram
     end
     CLI->>E: Of(id) / All / NextReady
     E->>G: merged from the merge-bases (a branch whose one merge-base is its tip), ahead from the listing's upstream track (rev-list --left-right --count only for another upstream or none), diff base...branch (hasWork)
-    E->>F: gh pr list --head <branch> --json number,state,url,body (one per item with a branch)
+    E->>F: gh pr list --head <branch> --json number,state,url,body,headRefOid (one per item with a branch)
     E->>G: cat-file --batch-command: plan.md and verdicts; one grep -F ' AC-' over the base and every unmerged branch in test_globs, matched in Go as CriterionPattern does (T-086)
     opt a decision's id (T-031)
         E->>G: cat-file --batch-command: base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, base:<decisions>/D-NNN.md (Engine.decisionOf)
