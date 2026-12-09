@@ -905,6 +905,25 @@ func (e *Engine) Ref(id string) (ref, name string) {
 	return ref, name
 }
 
+// Tip is what the item's work stands at, for factory run to tell whether
+// anything moved since it stuck (BUG-040): the commit of the branch Ref
+// reads, or, when Ref reads the base, "blob:" and the item file's blob
+// there, so an edit to the item moves it and a merge that leaves the file
+// alone does not. "" when neither can be read.
+func (e *Engine) Tip(id string) string {
+	if ref, _ := e.Ref(id); ref != e.Adapter.Base {
+		if sha, ok := e.tip(ref); ok {
+			return sha
+		}
+		return ""
+	}
+	sha, err := e.blob(e.Adapter.Base + ":" + path.Join(e.Adapter.ItemsDir, id+".md"))
+	if err != nil || sha == "" {
+		return ""
+	}
+	return "blob:" + sha
+}
+
 // prAnswer is what the forge said of a branch's pull request.
 type prAnswer struct {
 	pr  *PR
