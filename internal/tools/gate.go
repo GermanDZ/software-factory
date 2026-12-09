@@ -105,12 +105,18 @@ var gateWaitDelay = 5 * time.Second
 
 // runShell runs line with /bin/sh -c in dir, teeing its output to the
 // tool's stdout and stderr, and returns the output, pass or fail and the
-// exit code. A shell that cannot start is an error.
+// exit code. It runs the branch's code, so with the locked environment
+// (lockedEnv, BUG-033). A shell that cannot start is an error.
 func runShell(env Env, dir, line string) (output, result string, exit int, err error) {
+	vars, done, err := lockedEnv(env)
+	defer done()
+	if err != nil {
+		return "", "", 0, err
+	}
 	var buf lockedBuffer
 	cmd := exec.Command("/bin/sh", "-c", line)
 	cmd.Dir = dir
-	cmd.Env = childEnv(env)
+	cmd.Env = vars
 	cmd.Stdout = io.MultiWriter(env.Stdout, &buf)
 	cmd.Stderr = io.MultiWriter(env.Stderr, &buf)
 	cmd.WaitDelay = gateWaitDelay

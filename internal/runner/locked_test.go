@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/steps"
 )
@@ -35,7 +36,7 @@ func lockedRunner(t *testing.T) (r *Runner, root, out string) {
 	}
 	// the operator's credentials, in the environment the runner was given
 	genv := os.Environ()
-	for _, k := range credentialVars {
+	for _, k := range environ.CredentialVars {
 		genv = append(genv, k+"=secret-"+k)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -71,7 +72,7 @@ func checkLocked(t *testing.T, out string) {
 	}
 	for _, line := range strings.Split(readOut(t, filepath.Join(out, "env")), "\n") {
 		k, _, _ := strings.Cut(line, "=")
-		if slices.Contains(credentialVars, k) || strings.Contains(line, "secret-") {
+		if slices.Contains(environ.CredentialVars, k) || strings.Contains(line, "secret-") {
 			t.Errorf("the session's environment holds %s", k)
 		}
 	}

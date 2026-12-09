@@ -248,6 +248,12 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 		return Evidence{}, fmt.Errorf("%s at %s: %w", id, sha[:7], err)
 	}
 	ev := Evidence{ID: id, SHA: sha, Title: it.Title, Issue: it.Issue, Command: strings.TrimSpace(a.Commands["test"])}
+	// The tests are the branch's code: they run locked (BUG-033).
+	vars, done, err := lockedEnv(env)
+	defer done()
+	if err != nil {
+		return Evidence{}, err
+	}
 	ran := map[string]bool{} // expanded line → passed
 	run := func(line string) bool {
 		if ok, done := ran[line]; done {
@@ -255,7 +261,7 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 		}
 		cmd := exec.Command("/bin/sh", "-c", line)
 		cmd.Dir = wt
-		cmd.Env = childEnv(env)
+		cmd.Env = vars
 		cmd.Stdout, cmd.Stderr = env.Stderr, env.Stderr
 		ran[line] = cmd.Run() == nil
 		return ran[line]
