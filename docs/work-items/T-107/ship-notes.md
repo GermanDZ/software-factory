@@ -1,5 +1,11 @@
 # T-107 ship notes
 
+Summary: `factory claim` now fetches the origin's `<type>/<ID>*` branches for the four branch types whatever the clone's refspec, so a `--single-branch` clone sees the holder after a lost race (AC-1). The base merged clean (up to date); the tests judge passed d35a276 and no commit outside `docs/work-items` came since, so `/code-review` and the acceptance reviewer did not run. The verdict lists no findings.
+
+Test plan: `make check` green at the head.
+
+Gotchas: claim's fetch maps refs temporarily and drops the unmapped ones after the claim (`dropUnmapped`); don't widen `remote.<name>.fetch`.
+
 ## Not checked
 
 - Pre-existing: the engine lists branches under `refs/remotes/origin/` alone (`internal/state/state.go`), so with a base on another remote (`base: upstream/main`) claim's fetch brings the holder's branch and the engine still does not read it. Out of T-107's scope, which keeps the engine's branch reading.
