@@ -928,6 +928,22 @@ func (e *Engine) Tip(id string) string {
 	return "blob:" + sha
 }
 
+// LookupFailedNote starts the note of an item whose branch's pull request
+// lookup failed; the forge's error follows it. Such an item's next step is
+// "none" (BUG-041).
+const LookupFailedNote = "pull request lookup failed: "
+
+// LookupFailed is the note s holds when the forge could not be read for
+// its branch, and whether it holds one.
+func LookupFailed(s State) (string, bool) {
+	for _, n := range s.Notes {
+		if strings.HasPrefix(n, LookupFailedNote) {
+			return n, true
+		}
+	}
+	return "", false
+}
+
 // prAnswer is what the forge said of a branch's pull request.
 type prAnswer struct {
 	pr  *PR
@@ -1041,10 +1057,19 @@ func (e *Engine) Of(id string) (s State, err error) {
 	// vref is the ref the item's verdicts are read at: its branch, or the
 	// base ("") when none claims it.
 	var vref string
+	// unread: the forge was asked about the item's branch and the lookup
+	// failed, so an open pull request cannot be told from none.
+	unread := false
 	defer func() {
 		s.Next = e.next(it, s.State)
 		if routedNext != "" {
 			s.Next = routedNext
+		}
+		// The branch's state stands, but no session is started on it
+		// until the forge answers: a shipped item waiting for its merge or
+		// its owner would read verified, next sf-ship (BUG-041, D-196).
+		if unread && strings.HasPrefix(s.Next, "sf-") {
+			s.Next = "none"
 		}
 		e.reportCurrent(&s, vref, id)
 	}()
@@ -1060,8 +1085,9 @@ func (e *Engine) Of(id string) (s State, err error) {
 	asked := false
 	if ref != "" && e.LookupPR != nil {
 		if pr, err = e.lookupPR(name); err != nil {
-			s.Notes = append(s.Notes, "pull request lookup failed: "+err.Error())
+			s.Notes = append(s.Notes, LookupFailedNote+err.Error())
 			pr, err = nil, nil
+			unread = true
 		} else {
 			asked = true
 		}
