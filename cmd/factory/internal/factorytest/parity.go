@@ -9,7 +9,7 @@ import (
 )
 
 // ParityCommands are the commands Parity runs, in order, on one fixture:
-// a read of every item, the next pick (an error: none is ready), a brief,
+// a read of every item, the next pick (T-1), a brief,
 // the claim, a new item, the gate, and a brief of an id no item has.
 var ParityCommands = [][]string{
 	{"status", "--all"},
@@ -132,7 +132,7 @@ func parityFixture(t *testing.T, root string) string {
 	ToolsGit(t, w, "config", "user.email", "t@example.com")
 	ToolsGit(t, w, "config", "user.name", "t")
 	ToolsWrite(t, w, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\njudges: []\ncommands:\n  gate: \"true\"\n  test: sh {paths}\n", 0o644)
-	ToolsWrite(t, w, "docs/work-items/T-1.md", ClaimItem("T-1", "Ship it", "ready", "chore"), 0o644)
+	ToolsWrite(t, w, "docs/work-items/T-1.md", ClaimItem("T-1", "Ship it", "pending", "chore"), 0o644)
 	ToolsGit(t, w, "add", "-A")
 	ToolsGit(t, w, "commit", "-qm", "init")
 	ToolsGit(t, w, "push", "-q", "origin", "main")

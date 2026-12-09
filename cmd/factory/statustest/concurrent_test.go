@@ -29,7 +29,7 @@ func concFixture(t *testing.T, title, tool string) (dir string, env []string) {
 	sh(t, w, "git", "config", "user.email", "t@example.com")
 	sh(t, w, "git", "config", "user.name", "t")
 	toolsWrite(t, w, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\njudges: []\ncommands:\n  gate: \"true\"\n", 0o644)
-	toolsWrite(t, w, "docs/work-items/T-1.md", factorytest.ClaimItem("T-1", title, "ready", "chore"), 0o644)
+	toolsWrite(t, w, "docs/work-items/T-1.md", factorytest.ClaimItem("T-1", title, "pending", "chore"), 0o644)
 	sh(t, w, "git", "add", "-A")
 	sh(t, w, "git", "commit", "-qm", "init")
 	sh(t, w, "git", "push", "-q", "origin", "main")
@@ -92,8 +92,11 @@ func TestInProcessConcurrent(t *testing.T) {
 				t.Errorf("fixture %d: tools lists %q: %v, want %v:\n%s", i, g.tool, strings.Contains(tools, g.tool), k == i, tools)
 			}
 		}
-		if f.alone[3].code != 1 || f.alone[4].code != 1 || !strings.HasPrefix(f.alone[4].stderr, "factory: ") {
-			t.Errorf("fixture %d: next and state T-9 should fail: %+v %+v", i, f.alone[3], f.alone[4])
+		if f.alone[3].code != 0 || f.alone[3].stdout != "T-1\n" || !strings.Contains(f.alone[3].stderr, f.title) {
+			t.Errorf("fixture %d: next should name its own T-1: %+v", i, f.alone[3])
+		}
+		if f.alone[4].code != 1 || !strings.HasPrefix(f.alone[4].stderr, "factory: ") {
+			t.Errorf("fixture %d: state T-9 should fail: %+v", i, f.alone[4])
 		}
 	}
 }

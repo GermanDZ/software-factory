@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,15 +104,30 @@ type Broken map[string]error
 // add files b's parse error, or the item, under the id its file name gives.
 func add(good map[string]Item, bad Broken, path string, b []byte) {
 	id := strings.TrimSuffix(filepath.Base(path), ".md")
-	it, err := Parse(b)
+	it, err := ParseAs(id, b)
 	if err != nil {
 		bad[id] = fmt.Errorf("%s: %w", path, err)
 		return
 	}
+	good[id] = it
+}
+
+// ParseAs reads the item filed as <id>.md: Parse, then the frontmatter's
+// id, when it has one, must be id. A file with no id takes its name's. A
+// file holding another item's id is its own file's error, so it never
+// stands in for that item (BUG-042).
+func ParseAs(id string, b []byte) (Item, error) {
+	it, err := Parse(b)
+	if err != nil {
+		return it, err
+	}
 	if it.ID == "" {
 		it.ID = id
 	}
-	good[it.ID] = it
+	if it.ID != id {
+		return it, fmt.Errorf("id %q is not the file's name, %s", it.ID, id)
+	}
+	return it, nil
 }
 
 // Load reads every <ID>.md in dir, skipping templates. A file that does not
@@ -184,11 +200,18 @@ func LoadCat(cat *gitcat.Reader, ref, dir string) (map[string]Item, Broken, erro
 	return items, bad, nil
 }
 
-// Parse reads an item's frontmatter.
+// Statuses are the four values an item's status takes (docs/process.md §1).
+var Statuses = []string{"pending", "in-progress", "done", "parked"}
+
+// Parse reads an item's frontmatter. A status outside Statuses, a missing
+// one included, is the item's parse error (BUG-042).
 func Parse(b []byte) (Item, error) {
 	var it Item
 	if _, err := Frontmatter(b, &it); err != nil {
 		return it, err
+	}
+	if !slices.Contains(Statuses, it.Status) {
+		return it, fmt.Errorf("status %q is not one of %s", it.Status, strings.Join(Statuses, ", "))
 	}
 	if it.Finding != "" && !FindingRe.MatchString(it.Finding) {
 		return it, fmt.Errorf("finding %q is not of the form <date>/F-n, as 2026-12-01/F-3", it.Finding)

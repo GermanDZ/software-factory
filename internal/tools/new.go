@@ -159,8 +159,14 @@ func newItem(env Env, id, title string) ([]byte, error) {
 		}
 	}
 	tpl = bytes.ReplaceAll(tpl, []byte("\r\n"), []byte("\n"))
-	if it, err := items.Parse(tpl); err == nil && it.ID != "" {
-		tpl = regexp.MustCompile(`\b`+regexp.QuoteMeta(it.ID)+`\b`).ReplaceAll(tpl, []byte(id))
+	// The template's own id, read from its frontmatter alone: a template
+	// whose status is a placeholder is not an item, but its id is still
+	// replaced (BUG-042).
+	var own struct {
+		ID string `yaml:"id"`
+	}
+	if _, err := items.Frontmatter(tpl, &own); err == nil && own.ID != "" {
+		tpl = regexp.MustCompile(`\b`+regexp.QuoteMeta(own.ID)+`\b`).ReplaceAll(tpl, []byte(id))
 	}
 	var quoted string
 	if title != "" {

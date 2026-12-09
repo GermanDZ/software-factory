@@ -34,6 +34,7 @@ func Factory(t *testing.T, dir string, args ...string) string {
 
 type St struct {
 	ID    string   `json:"id"`
+	Title string   `json:"title"`
 	State string   `json:"state"`
 	Next  string   `json:"next"`
 	Notes []string `json:"notes"`
