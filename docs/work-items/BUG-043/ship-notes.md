@@ -1,5 +1,15 @@
 # BUG-043 ship notes
 
+## Summary
+
+`factory run` now waits out a 5xx/529 refusal with its own doubling back-off and stops after five in a row; 401/403 still end the run. The tests judge passed the head (0a15a0a); no commits outside `docs/work-items` since its verdict, so `/code-review` and the acceptance reviewer did not run again.
+
+## Test plan
+
+`make check` (lint, every test, build) green after `git merge origin/main` (already up to date).
+
+Gotchas: the 5xx counter is separate from the 429 path and survives a 429 between two 5xx refusals.
+
 ## Not checked
 
 - Nit: a 5xx refusal of a ship left held (`res.Held`) now skips the item for the rest of the run, as the normal path does, but no test drives it: faking a held ship whose session also ends in a 5xx needs a red gate under `merge: self` and a refused session in one fixture. The 429 branch has the same gap and is left as it was (out of the item's scope).
