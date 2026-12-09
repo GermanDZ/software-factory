@@ -29,7 +29,7 @@ func TestItemIDAndStatus(t *testing.T) {
 				t.Fatalf("%s is not listed: %+v", f, all)
 			}
 			notes := strings.Join(s.Notes, "; ")
-			if s.State != "unready" || !strings.Contains(notes, "docs/work-items/"+f+".md") || !strings.Contains(notes, `id "T-6"`) || !strings.Contains(notes, f) {
+			if s.State != "unready" || !strings.Contains(notes, "docs/work-items/"+f+".md") || !strings.Contains(notes, `id "T-6" is not the file's name, `+f) {
 				t.Errorf("%s: %+v, want unready naming the file, its id T-6 and its name", f, s)
 			}
 		}
