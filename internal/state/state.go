@@ -437,17 +437,14 @@ func (e *Engine) overlayBranches() {
 				continue // deleted on the branch
 			}
 			seen[m[1]] = true
-			it, err := items.Parse(body)
+			it, err := items.ParseAs(m[1], body)
 			if err != nil {
 				e.Broken[m[1]] = fmt.Errorf("%s:%s: %w", b, f, err)
 				delete(e.Items, m[1])
 				continue
 			}
-			if it.ID == "" {
-				it.ID = m[1]
-			}
 			delete(e.Broken, m[1])
-			e.Items[it.ID] = it
+			e.Items[m[1]] = it
 		}
 	}
 }
