@@ -124,19 +124,21 @@ func (mergeTool) Run(env Env) error {
 	case pr.Mergeable != "MERGEABLE":
 		return say("the pull request of %s is %s, not MERGEABLE; not merged", branch, pr.Mergeable)
 	}
+	// The forge's head must be the branch the state was read at (BUG-037):
+	// the done check, the verdicts and a decision's files are read there,
+	// and the merge below names this head.
+	ref = "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
+	head, err := git(env.Root, "rev-parse", ref)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(head)) != pr.HeadRefOid {
+		return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, ref)
+	}
 	if decision {
 		// Every file the branch changes, from git, not the forge's list,
-		// which stops at its page size; and the forge's head must be the
-		// branch read here.
+		// which stops at its page size.
 		dir := e.DecisionsDir() + "/"
-		ref := "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
-		head, err := git(env.Root, "rev-parse", ref)
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(string(head)) != pr.HeadRefOid {
-			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, ref)
-		}
 		names, err := git(env.Root, "diff", "--no-renames", "--name-only", "-z", e.Adapter.Base+"..."+ref)
 		if err != nil {
 			return err

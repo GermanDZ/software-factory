@@ -13,7 +13,8 @@ import (
 // headFakeGH is a forge that behaves as GitHub's merge does (BUG-037).
 // pr list prints $GH_DIR/prlist; pr view reports the pull request open,
 // mergeable, with no files or checks, at the clone's origin/<branch>, and
-// remembers that head; factory/gate is success on any sha. pr merge
+// remembers that head ($GH_DIR/viewhead in its place when the test wrote
+// one: a push after the clone fetched); factory/gate is success on any sha. pr merge
 // merges the head the forge holds, $GH_DIR/forgehead when the test wrote
 // one (a push the clone never saw), else the head pr view reported: with
 // --match-head-commit naming another sha it refuses, as GitHub does, and
@@ -23,7 +24,7 @@ echo "$*" >> "$GH_DIR/log"
 case "$1 $2" in
 "pr list") cat "$GH_DIR/prlist" ;;
 "api graphql") echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":[]}}}}}' ;;
-"pr view") h=$(git rev-parse "origin/$3") || exit 1; echo "$h" > "$GH_DIR/viewed"
+"pr view") h=$(git rev-parse "origin/$3") || exit 1; [ -f "$GH_DIR/viewhead" ] && h=$(cat "$GH_DIR/viewhead"); echo "$h" > "$GH_DIR/viewed"
 	printf '{"number":7,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"%s","files":[],"statusCheckRollup":[]}\n' "$h" ;;
 "pr merge") held=$(cat "$GH_DIR/viewed")
 	[ -f "$GH_DIR/forgehead" ] && held=$(cat "$GH_DIR/forgehead")
@@ -134,6 +135,20 @@ func TestMergeMatchesHead(t *testing.T) {
 		}
 		if got := headMerged(dir); got != "" {
 			t.Errorf("the forge merged %s", got)
+		}
+	})
+
+	t.Run("BUG-037 AC-1: a pull request whose head is not the branch merge fetched and read the item at is not merged, and no gate status is read for it", func(t *testing.T) {
+		t.Parallel()
+		m, dir, env := headShipped(t)
+		toolsWrite(t, dir, "viewhead", strings.Repeat("3", 40)+"\n", 0o644)
+		out, errs, code := shipRun(t, m.W, env, "merge", "T-1")
+		if want := "merge: the pull request's head 333333333333 is not refs/remotes/origin/" + m.Branch + "'s; not merged\n"; code != 0 || out != want {
+			t.Errorf("merge exited %d, printed %q, want 0 and %q (stderr %s)", code, out, want, errs)
+		}
+		log := shipRead(t, filepath.Join(dir, "log"))
+		if strings.Contains(log, "pr merge") || strings.Contains(log, "/status") || headMerged(dir) != "" {
+			t.Errorf("merge read the gate or merged:\n%s", log)
 		}
 	})
 
