@@ -323,7 +323,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 				res.To = now.State
 				entry.Reached, entry.Missing = string(now.State), now.Missing
 			}
-			r.recordStep(entry)
+			r.recordStuck(entry) // a claim that failed: tried again once the item moves (BUG-040)
 			r.logf("%s: no session started: %v", id, terr)
 			return res, &ToolError{Err: terr}
 		}
@@ -340,7 +340,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 				res.To = now.State
 				entry.Reached, entry.Missing = string(now.State), now.Missing
 			}
-			r.recordStep(entry)
+			r.record(entry)
 		}
 		// The tools changed the repository (a claim's branch): the brief
 		// is built again from a fresh engine, for the step first resolved.
@@ -383,7 +383,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			res.To = now.State
 			entry.Reached, entry.Missing = string(now.State), now.Missing
 		}
-		r.recordStep(entry)
+		r.record(entry)
 		r.logf("%s: no session started: %v", id, err)
 		return res, &ToolError{Err: err}
 	}
@@ -410,7 +410,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// runner's clock, so a test fixes it (BUG-017); the line keeps the
 		// real clock, which windows over the log read.
 		startNow := r.now()
-		r.recordStep(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
+		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
 		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
 		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
@@ -447,7 +447,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// The operator asked factory to stop: no after tools, no
 			// pushes, no retry (T-110, D-189 §2).
 			entry.Outcome = "stuck"
-			r.record(entry) // no tip: the operator stopped it, the next run tries it (BUG-040)
+			r.record(entry) // no tip: the operator stopped it, and the next run tries it (BUG-040)
 			r.logf("%s: stuck; an interrupted session is not resumed and its after tools do not run", id)
 			return res, interrupted
 		}
@@ -474,7 +474,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			err = fmt.Errorf("reading %s after the session: %w", id, err)
 			entry.Outcome = "stuck"
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
-			r.recordStep(entry)
+			r.record(entry)
 			if apiErr != nil { // factory run still stops on it
 				err = fmt.Errorf("%w; %w", err, apiErr)
 			}
@@ -488,21 +488,21 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		if slices.Contains(st.To, string(now.State)) && now.Next != st.Skill {
 			entry.Outcome = "advanced"
 			res.Advanced = true
-			r.recordStep(entry)
+			r.record(entry)
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
 		if st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() {
 			entry.Outcome = "advanced"
 			res.Advanced, res.Held = true, true
-			r.recordStep(entry)
+			r.record(entry)
 			r.logf("%s: %s left its pull request open at %s%s; not resumed, skipped for the rest of the run ($%.2f, %d turns)", id, st.Skill, now.State, notes(now), entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
 		if slices.Contains(st.Back, string(now.State)) && now.State != from {
 			entry.Outcome = "sent back"
 			res.Advanced, res.SentBack = true, true
-			r.recordStep(entry)
+			r.record(entry)
 			r.logf("%s: %s sent it back to %s, next %s%s ($%.2f, %d turns)", id, st.Skill, now.State, now.Next, notes(now), entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
@@ -511,7 +511,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// Resuming would meet the same hang: one attempt, stuck, and
 			// no error, so factory run goes on (T-110).
 			entry.Outcome = "stuck"
-			r.recordStep(entry)
+			r.recordStuck(entry)
 			r.logf("%s: stuck at %s; a session that timed out is not resumed", id, now.State)
 			return res, nil
 		}
@@ -519,18 +519,25 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// Resuming would meet the same refusal: one attempt, stuck,
 			// and an error factory run stops on (BUG-012).
 			entry.Outcome = "stuck"
-			r.recordStep(entry)
+			r.record(entry)
 			r.logf("%s: stuck at %s after %d attempts; a refused session is not resumed", id, now.State, attempt)
 			return res, apiErr
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
 			entry.Outcome = "stuck"
-			r.recordStep(entry)
+			if sessionID != "" && toolErr == nil {
+				r.recordStuck(entry)
+			} else {
+				// No session id (claude missing, logged out, no JSON) or an
+				// after tool that failed (a push, the network): the
+				// machine stopped it, and the next run tries it (BUG-040).
+				r.record(entry)
+			}
 			r.logf("%s: stuck at %s after %d attempts%s", id, now.State, attempt, notes(now))
 			return res, nil
 		}
 		entry.Outcome = "retry"
-		r.recordStep(entry)
+		r.record(entry)
 		prompt = retryPrompt(id, st, now, runErr, failed, toolErr)
 		r.logf("%s: reads %s, not %s%s; resuming the session", id, now.State, strings.Join(st.To, " or "), notes(now))
 	}
@@ -1016,7 +1023,7 @@ func (r *Runner) leaveStuck(e *state.Engine, left, noted map[string]bool) (map[s
 		}
 		out[id] = true
 		if noted != nil && !noted[id] {
-			r.logf("%s is stuck at %s since %s, its work where it was (%s); `factory step %s` tries it again", id, en.Step, en.Time.Format(time.DateTime), short(en.Tip), id)
+			r.logf("%s is stuck at %s (last tried %s), its work where it was (%s); `factory step %s` tries it again", id, en.Step, en.Time.Format(time.DateTime), short(en.Tip), id)
 			noted[id] = true
 		}
 	}
@@ -1026,12 +1033,15 @@ func (r *Runner) leaveStuck(e *state.Engine, left, noted map[string]bool) (map[s
 	return out, nil
 }
 
-// stuckAt is each item whose last run log line is stuck with a tip
+// stuckAt is each item whose newest run log line is stuck with a tip
 // recorded, with that line (BUG-040).
 func stuckAt(entries []Entry) map[string]Entry {
 	last := map[string]Entry{}
 	for _, en := range entries {
-		if en.Item != "" && en.Item != "-" {
+		// The newest by time, the later line on a tie (a start line and
+		// its ending line share one): no reliance on the file's order
+		// beyond that (D-013).
+		if l, ok := last[en.Item]; en.Item != "" && en.Item != "-" && (!ok || !en.Time.Before(l.Time)) {
 			last[en.Item] = en
 		}
 	}
@@ -1863,13 +1873,16 @@ func (r *Runner) LogPath() (string, error) {
 	return filepath.Join(d, "runs.jsonl"), err
 }
 
-// recordStep records a step's line; a stuck one carries the item's tip,
-// read from a fresh engine after the session and the tools, so the next
-// factory run can tell whether anything moved since (BUG-040). A session
-// the API refused carries none: the account stopped it, not the item, and
-// the next run tries it again.
-func (r *Runner) recordStep(en Entry) {
-	if en.Outcome == "stuck" && en.APIStatus == 0 {
+// recordStuck records a stuck line where the item itself stuck: its
+// sessions ran and ended short, or its claim failed. The line carries the
+// item's tip, read from a fresh engine after the session and the tools,
+// so the next factory run can tell whether anything moved since (BUG-040,
+// D-195). A merge step's line carries none: the forge's checks, not the
+// branch, move it. Every other stuck line (a refusal, an interrupt, the
+// worktree, a session with no id, a failed after tool) goes through
+// record, with no tip, and the next run tries the item again.
+func (r *Runner) recordStuck(en Entry) {
+	if en.Step != "merge" {
 		if e, err := r.Engine(); err == nil {
 			en.Tip = e.Tip(en.Item)
 		}

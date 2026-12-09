@@ -20,6 +20,7 @@ import (
 const stuckFake = `#!/bin/sh
 cat > /dev/null
 echo x >> "$FAKE_CALLS"
+[ -n "$FAKE_NOJSON" ] && exit 0 # no session id: the machine, not the item
 echo x >> notes.txt
 git add -A && git commit -qm "wip(x): BUG-1"
 echo '{"session_id":"s9","total_cost_usd":0.5,"num_turns":2,"is_error":false,"result":"done"}'
@@ -156,6 +157,36 @@ func TestARunSkipsAnItemStuckWhereItWas(t *testing.T) {
 		}
 	})
 
+	t.Run("BUG-040 AC-1: a session that reported no session id, logged stuck, does not skip the item on the next run", func(t *testing.T) {
+		t.Parallel()
+		r, root, out := stuckBug(t, "")
+		env := r.Env
+		r.Env = append(append([]string{}, env...), "FAKE_NOJSON=1")
+		runOnce(t, r, out)
+		if last := lastEntry(t, r, "BUG-1"); last.Outcome != "stuck" || last.Session != "" || last.Tip != "" {
+			t.Fatalf("last line %+v, want stuck with no session and no tip\n%s", last, out)
+		}
+		r.Env = env
+		out.Reset()
+		runOnce(t, r, out)
+		if n := sessions(root); n != 2 || strings.Contains(out.String(), "is stuck at") {
+			t.Fatalf("%d sessions, want a second on BUG-1 once claude works:\n%s", n, out)
+		}
+	})
+
+	t.Run("BUG-040 AC-1: a stuck merge step records no tip, since the forge, not the branch, moves it", func(t *testing.T) {
+		t.Parallel()
+		r, _, _ := stuckBug(t, "")
+		r.recordStuck(Entry{Item: "BUG-1", Step: "merge", Attempt: 1, Outcome: "stuck"})
+		if last := lastEntry(t, r, "BUG-1"); last.Tip != "" {
+			t.Errorf("a stuck merge line carries tip %q, want none", last.Tip)
+		}
+		r.recordStuck(Entry{Item: "BUG-1", Step: "build", Attempt: 1, Outcome: "stuck"})
+		if last := lastEntry(t, r, "BUG-1"); last.Tip != "blob:"+revParse(t, r.Root, "origin/main:docs/work-items/BUG-1.md") {
+			t.Errorf("a stuck build line carries tip %q, want the item file's blob", last.Tip)
+		}
+	})
+
 	t.Run("BUG-040 AC-2: after a new commit on the branch, factory run picks the item again", func(t *testing.T) {
 		t.Parallel()
 		r, root, out := stuckBug(t, "")
@@ -175,6 +206,7 @@ func TestARunSkipsAnItemStuckWhereItWas(t *testing.T) {
 	// noBranch runs BUG-1 with claim overriding the claim tool, so no
 	// branch claims it, and counts its tries with tries.
 	noBranch := func(t *testing.T, claim string, tries func(root string) int) {
+		t.Helper()
 		r, root, out := stuckBug(t, claim)
 		runOnce(t, r, out)
 		last := lastEntry(t, r, "BUG-1")

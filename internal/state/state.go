@@ -907,8 +907,8 @@ func (e *Engine) Ref(id string) (ref, name string) {
 
 // Tip is what the item's work stands at, for factory run to tell whether
 // anything moved since it stuck (BUG-040): the commit of the branch Ref
-// reads, or, when Ref reads the base, "blob:" and the item file's blob
-// there, so an edit to the item moves it and a merge that leaves the file
+// reads, or, when Ref reads the base, "blob:" and the item's (or the
+// decision's) file's blob there, so an edit to the item moves it and a merge that leaves the file
 // alone does not. "" when neither can be read.
 func (e *Engine) Tip(id string) string {
 	if ref, _ := e.Ref(id); ref != e.Adapter.Base {
@@ -917,7 +917,11 @@ func (e *Engine) Tip(id string) string {
 		}
 		return ""
 	}
-	sha, err := e.blob(e.Adapter.Base + ":" + path.Join(e.Adapter.ItemsDir, id+".md"))
+	file := path.Join(e.Adapter.ItemsDir, id+".md")
+	if d, ok := e.Decisions[id]; ok {
+		file = d.Path // a decision with no judge branch: its own file
+	}
+	sha, err := e.blob(e.Adapter.Base + ":" + file)
 	if err != nil || sha == "" {
 		return ""
 	}
