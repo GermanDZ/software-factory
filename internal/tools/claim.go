@@ -76,6 +76,7 @@ func (claim) Run(env Env) error {
 	if _, err := git(env.Root, claimFetch(remote, id)...); err != nil {
 		return err
 	}
+	defer dropUnmapped(env.Root, remote, id)
 	e, err := state.New(env.Root, &a, nil)
 	if err != nil {
 		return err
@@ -211,6 +212,74 @@ func claimFetch(remote, id string) []string {
 		args = append(args, "-c", "remote."+remote+".fetch=+refs/heads/"+b+":refs/remotes/"+remote+"/"+b)
 	}
 	return append(args, "fetch", "--quiet", "--prune", remote)
+}
+
+// dropUnmapped deletes, once claim has read them, the tracking refs
+// claimFetch made that the clone's own remote.<remote>.fetch does not map:
+// no later fetch would move or prune them, and a ref frozen at the commit
+// claim saw would mislead status, sweep and the merge tools (T-107). A
+// clone whose refspec maps them keeps them, as its own fetch would. It is
+// best effort, like claim's undo: a git that fails leaves the refs.
+func dropUnmapped(root, remote, id string) {
+	out, _ := git(root, "config", "--get-all", "remote."+remote+".fetch")
+	specs := strings.Fields(string(out))
+	if slices.Contains(specs, "+refs/heads/*:refs/remotes/"+remote+"/*") && !slices.ContainsFunc(specs, func(s string) bool { return strings.HasPrefix(s, "^") }) {
+		return
+	}
+	args := []string{"for-each-ref", "--format=%(refname)"}
+	prefix := "refs/remotes/" + remote + "/"
+	for _, typ := range claimTypes {
+		args = append(args, prefix+typ+"/"+id+"*")
+	}
+	refs, err := git(root, args...)
+	if err != nil {
+		return
+	}
+	var del strings.Builder
+	for _, ref := range strings.Fields(string(refs)) {
+		if b, ok := strings.CutPrefix(ref, prefix); ok && !refspecMaps(specs, "refs/heads/"+b, ref) {
+			fmt.Fprintf(&del, "delete %s\n", ref)
+		}
+	}
+	if del.Len() > 0 {
+		_, _ = gitInput(root, []byte(del.String()), "update-ref", "--stdin")
+	}
+}
+
+// refspecMaps reports whether fetch refspecs map the origin's src onto the
+// local dst: a positive refspec ([+]<src>:<dst>, each side at most one '*')
+// maps it and no negative one (^<src>) excludes it, as git fetch reads them.
+func refspecMaps(specs []string, src, dst string) bool {
+	mapped := false
+	for _, sp := range specs {
+		if neg, ok := strings.CutPrefix(sp, "^"); ok {
+			if _, hit := refspecMatch(neg, src); hit {
+				return false
+			}
+			continue
+		}
+		l, r, ok := strings.Cut(strings.TrimPrefix(sp, "+"), ":")
+		if !ok {
+			continue
+		}
+		if mid, hit := refspecMatch(l, src); hit && strings.Replace(r, "*", mid, 1) == dst {
+			mapped = true
+		}
+	}
+	return mapped
+}
+
+// refspecMatch reports whether a refspec side matches name, and what its
+// '*' stands for there ("" when it has none).
+func refspecMatch(pattern, name string) (string, bool) {
+	pre, suf, glob := strings.Cut(pattern, "*")
+	if !glob {
+		return "", pattern == name
+	}
+	if len(name) < len(pre)+len(suf) || !strings.HasPrefix(name, pre) || !strings.HasSuffix(name, suf) {
+		return "", false
+	}
+	return name[len(pre) : len(name)-len(suf)], true
 }
 
 // pushFailed is claim's error when its push of the item's branch fails. It

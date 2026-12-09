@@ -33,17 +33,19 @@ func TestClaimSingleBranch(t *testing.T) {
 	} {
 		t.Run("T-107 AC-1: in a --single-branch clone, claim of an item the origin already holds names the holder's branch and makes no branch, worktree or push: "+c.branch, func(t *testing.T) {
 			t.Parallel()
-			w, _ := claimRepo(t, "", map[string]string{
+			w, v := claimRepo(t, "", map[string]string{
 				c.id: claimItem(c.id, c.title, "pending", c.kind),
-				// An item whose id starts with c.id's: its branch is not c.id's.
+				// An item whose id starts with c.id's: claim's fetch brings its
+				// branch too, and it must not stand for c.id's.
 				c.id + "5": claimItem(c.id+"5", "Neighbour", "pending", c.kind),
 			})
 			s := single(t, w)
-			if out, errs, err := toolsRun(bin, w, "--offline", "claim", c.id); err != nil {
-				t.Fatalf("w's claim of %s: %v\n%s%s", c.id, err, out, errs)
+			for _, id := range []string{c.id + "5", c.id} {
+				if out, errs, err := toolsRun(bin, w, "--offline", "claim", id); err != nil {
+					t.Fatalf("w's claim of %s: %v\n%s%s", id, err, out, errs)
+				}
 			}
-			held := pushGit(t, w, "ls-remote", "origin", "refs/heads/"+c.branch)
-			if held == "" {
+			if pushGit(t, w, "ls-remote", "origin", "refs/heads/"+c.branch) == "" {
 				t.Fatalf("origin holds no %s after w's claim", c.branch)
 			}
 			heads := pushGit(t, w, "ls-remote", "--heads", "origin")
@@ -68,15 +70,19 @@ func TestClaimSingleBranch(t *testing.T) {
 			if got := pushGit(t, s, "config", "--get-all", "remote.origin.fetch"); got != config {
 				t.Errorf("claim rewrote s's fetch refspec to %q", got)
 			}
-
-			// The neighbour, held by no branch, is s's to claim: c.id's
-			// branch, now fetched, does not stand for it.
-			out, errs, err = toolsRun(bin, s, "--offline", "claim", c.id+"5")
-			if err != nil {
-				t.Fatalf("s's claim of %s5: %v\n%s%s", c.id, err, out, errs)
+			// Nothing would move or prune a tracking ref s's own refspec does
+			// not map: claim leaves none of the ones it fetched.
+			// (git's own fetch may add origin/HEAD, so only item refs count.)
+			if got := pushGit(t, s, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/*/"+c.id+"*"); got != "" {
+				t.Errorf("s keeps tracking refs its refspec does not map:\n%s", got)
 			}
-			if !strings.Contains(out, "claimed "+c.id+"5 on ") {
-				t.Errorf("s's claim of %s5 did not claim it:\n%s", c.id, out)
+
+			// A full clone keeps what its own refspec fetched.
+			if out, errs, err := toolsRun(bin, v, "--offline", "claim", c.id); err != nil || !strings.Contains(out, "claimed: "+c.branch+" (") {
+				t.Errorf("v's claim of %s held by w: %v\n%s%s", c.id, err, out, errs)
+			}
+			if pushGit(t, v, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+c.branch) == "" {
+				t.Errorf("v lost refs/remotes/origin/%s, which its refspec fetches", c.branch)
 			}
 		})
 	}

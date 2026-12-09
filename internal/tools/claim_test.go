@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/quick"
 
 	"github.com/GermanDZ/software-factory/internal/items"
 )
@@ -59,5 +60,49 @@ func TestSetStatus(t *testing.T) {
 	os.WriteFile(p, []byte("no frontmatter\n"), 0o644)
 	if _, err := setStatus(p, "in-progress"); err == nil {
 		t.Error("a file with no frontmatter was set")
+	}
+}
+
+// TestRefspecMaps checks dropUnmapped's reading of a clone's fetch
+// refspecs (T-107), which decides which tracking refs claim leaves.
+func TestRefspecMaps(t *testing.T) {
+	t.Parallel()
+	const full, single = "+refs/heads/*:refs/remotes/origin/*", "+refs/heads/main:refs/remotes/origin/main"
+	for _, c := range []struct {
+		specs []string
+		b     string
+		want  bool
+	}{
+		{[]string{full}, "feat/T-2-x", true},
+		{[]string{"refs/heads/*:refs/remotes/origin/*"}, "fix/BUG-3", true},
+		{[]string{single}, "feat/T-2-x", false},
+		{[]string{single}, "main", true},
+		{nil, "feat/T-2-x", false},
+		{[]string{full, "^refs/heads/feat/*"}, "feat/T-2-x", false},
+		{[]string{full, "^refs/heads/feat/*"}, "fix/T-2-x", true},
+		{[]string{single, "+refs/heads/feat/*:refs/remotes/origin/feat/*"}, "feat/T-2-x", true},
+		{[]string{"+refs/heads/*:refs/remotes/other/*"}, "feat/T-2-x", false},
+		{[]string{"+refs/heads/feat/T-2*-x:refs/remotes/origin/feat/T-2*-x"}, "feat/T-2-x", true},
+		{[]string{"+refs/heads/feat/T-2*-x:refs/remotes/origin/feat/T-2*-x"}, "feat/T-2", false},
+	} {
+		if got := refspecMaps(c.specs, "refs/heads/"+c.b, "refs/remotes/origin/"+c.b); got != c.want {
+			t.Errorf("refspecMaps(%q, %s) = %v, want %v", c.specs, c.b, got, c.want)
+		}
+	}
+
+	// Any branch: the full refspec maps it, a single-branch one only main,
+	// and git's own refspec in claimFetch's -c maps what it fetched.
+	prop := func(b string, held bool) bool {
+		if held {
+			b = "feat/T-2" + b
+		}
+		src, dst := "refs/heads/"+b, "refs/remotes/origin/"+b
+		ownSpec := strings.TrimPrefix(claimFetch("origin", "T-2")[1], "remote.origin.fetch=")
+		return refspecMaps([]string{full}, src, dst) &&
+			refspecMaps([]string{single}, src, dst) == (b == "main") &&
+			refspecMaps([]string{ownSpec}, src, dst) == strings.HasPrefix(b, "feat/T-2")
+	}
+	if err := quick.Check(prop, nil); err != nil {
+		t.Error(err)
 	}
 }
