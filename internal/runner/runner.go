@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -281,6 +282,11 @@ func (r *Runner) logf(format string, args ...any) {
 
 // Step runs one step of one item: the step named, or the item's next.
 func (r *Runner) Step(id, stepName string) (*Result, error) {
+	// An item a live run of this clone holds starts nothing here, and
+	// nothing is logged, so its start line stays the last (BUG-039).
+	if err := r.heldError(id); err != nil {
+		return nil, err
+	}
 	e, err := r.Engine()
 	if err != nil {
 		return nil, err
@@ -380,6 +386,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	// pushed after each attempt, and one whose push failed is tried again
 	// after the next (D-121).
 	known := knownIDs(e)
+	// Read again after the tools and the worktree, which can take
+	// minutes: a run that wrote its start line meanwhile holds the item,
+	// and this one writes nothing (BUG-039).
+	if err := r.heldError(id); err != nil {
+		return nil, err
+	}
 	prompt := b.Text
 	briefBytes := len(b.Text)
 	sessionID := ""
@@ -692,6 +704,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	var out []Result
 	skip := map[string]bool{}
 	waitNoted := map[string]bool{} // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
+	heldNoted := map[string]bool{} // items a live run holds whose line printed (BUG-039)
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 refused, run again after the wait
@@ -707,7 +720,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// The limit ends the run as before (D-059); one more pick, with
 			// the same skips and nothing run, says whether it cut work
 			// short, so every end of a run prints a line (BUG-026).
-			r.endAtMax(ctx, max, skip, &fetchNoted)
+			r.endAtMax(ctx, max, skip, heldNoted, &fetchNoted)
 			return out, nil
 		}
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
@@ -748,7 +761,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		id := again
 		if id == "" {
-			p, err := pick(e, skip)
+			// The items a live run of this clone holds are left to it,
+			// each said once per run (BUG-039).
+			left, err := r.leaveHeld(skip, heldNoted)
+			if err != nil {
+				return out, err
+			}
+			p, err := pick(e, left)
 			if err != nil {
 				return out, err
 			}
@@ -844,6 +863,18 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			r.logf("run stopped: the API refused %s's session (%d); run again once the account can start sessions", id, api.Status)
 			return out, err
 		}
+		var he *HeldError
+		if errors.As(err, &he) {
+			// Taken by a live run between the pick and the session: no
+			// session ran, so no step counts and the back-off stays; the
+			// next pick leaves it while it is held and takes it after
+			// (BUG-039).
+			if !heldNoted[id] {
+				r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, he.PID)
+				heldNoted[id] = true
+			}
+			continue
+		}
 		backoff = 0 // a session that was not refused
 		steps++
 		var te *ToolError
@@ -869,7 +900,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 // sweep and no inbox, and starts nothing; its pick asks the forge as any
 // pick does. The limit is a normal end: a read that fails is printed, not
 // returned, and after a signal it prints nothing, as before.
-func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fetchNoted *bool) {
+func (r *Runner) endAtMax(ctx context.Context, max int, skip, heldNoted map[string]bool, fetchNoted *bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -877,7 +908,7 @@ func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fe
 		r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
 		*fetchNoted = true
 	}
-	id, next, err := r.nextPick(skip)
+	id, next, err := r.nextPick(skip, heldNoted)
 	switch {
 	case err != nil:
 		r.logf("--max %d steps run; the next item not read (%s): run again to go on", max, firstLine(err.Error()))
@@ -888,13 +919,18 @@ func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fe
 	}
 }
 
-// nextPick is the item pick takes with skip, and its next step.
-func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
+// nextPick is the item pick takes with skip and the held items left, and
+// its next step; a held item not in heldNoted prints its line.
+func (r *Runner) nextPick(skip, heldNoted map[string]bool) (id, next string, err error) {
 	e, err := r.Engine()
 	if err != nil {
 		return "", "", err
 	}
-	p, err := pick(e, skip)
+	left, err := r.leaveHeld(skip, heldNoted)
+	if err != nil {
+		return "", "", err
+	}
+	p, err := pick(e, left)
 	if err != nil || p.id == "" {
 		return "", "", err
 	}
@@ -904,6 +940,30 @@ func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
 		return "", "", err
 	}
 	return id, s.Next, nil
+}
+
+// leaveHeld is skip with every item a live run of this clone holds added,
+// skip itself unchanged, so an item is picked again once its holder ends
+// (BUG-039). Each held item not yet in noted prints its line once, and is
+// added to it; a nil noted prints nothing.
+func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error) {
+	held, err := r.held()
+	if err != nil || len(held) == 0 {
+		return skip, err
+	}
+	left := maps.Clone(skip)
+	if left == nil {
+		left = map[string]bool{}
+	}
+	ids := slices.Sorted(maps.Keys(held))
+	for _, id := range ids {
+		left[id] = true
+		if noted != nil && !noted[id] {
+			r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, held[id])
+			noted[id] = true
+		}
+	}
+	return left, nil
 }
 
 // readLog reads this clone's run log; none is an empty log.
