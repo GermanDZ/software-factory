@@ -127,7 +127,8 @@ func (claim) Run(env Env) error {
 	rel := path.Join(a.ItemsDir, id+".md")
 	// undo puts back what this run made, so a claim that fails, a failed
 	// push above all, leaves no branch or worktree that looks like a claim.
-	var undo func()
+	// It runs every step and says which failed (T-108).
+	var undo func() undone
 	if isDir(wt) {
 		if err := detachedWorktree(env.Root, wt); err != nil {
 			return err
@@ -138,9 +139,10 @@ func (claim) Run(env Env) error {
 		if _, err := git(wt, "switch", "--quiet", "--no-track", "-c", branch, a.Base); err != nil {
 			return err
 		}
-		undo = func() {
-			_, _ = git(wt, "switch", "--quiet", "--detach", a.Base)
-			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
+		undo = func() undone {
+			_, werr := git(wt, "switch", "--quiet", "--detach", a.Base)
+			_, berr := git(env.Root, "branch", "--quiet", "-D", branch)
+			return undone{branch: branch, detach: true, worktree: werr, deleted: berr}
 		}
 	} else {
 		// undo deletes the branch and force-removes the worktree, so both
@@ -155,15 +157,16 @@ func (claim) Run(env Env) error {
 		if wt, err = Worktree(env.Root, &a, env.Environ, id, branch); err != nil {
 			return err
 		}
-		undo = func() {
-			_, _ = git(env.Root, "worktree", "remove", "--force", wt)
-			_, _ = git(env.Root, "branch", "--quiet", "-D", branch)
+		undo = func() undone {
+			_, werr := git(env.Root, "worktree", "remove", "--force", wt)
+			_, berr := git(env.Root, "branch", "--quiet", "-D", branch)
+			return undone{branch: branch, worktree: werr, deleted: berr}
 		}
 	}
 
 	changed, err := setStatus(filepath.Join(wt, filepath.FromSlash(rel)), "in-progress")
 	if err != nil {
-		undo()
+		undo() // its failures are not reported on this path (T-108's scope)
 		return err
 	}
 	// The claim always holds a commit the base does not: a branch the base
@@ -175,7 +178,7 @@ func (claim) Run(env Env) error {
 		commit = slices.Insert(commit, 2, "--allow-empty")
 	}
 	if _, err := git(wt, commit...); err != nil {
-		undo()
+		undo() // its failures are not reported on this path (T-108's scope)
 		return err
 	}
 	if _, err := git(wt, "push", "--quiet", "-u", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
@@ -282,6 +285,35 @@ func refspecMatch(pattern, name string) (string, bool) {
 	return name[len(pre) : len(name)-len(suf)], true
 }
 
+// undone is what claim's undo did: the error of each of its two steps,
+// nil for a step that put back what this run made.
+type undone struct {
+	branch   string
+	detach   bool  // the runner's worktree, switched back to detached
+	worktree error // removing the new worktree, or detaching the runner's
+	deleted  error // deleting the branch
+}
+
+// clause says what undo put back and what it kept, with git's reason for
+// each step that failed; ok is false when one did.
+func (u undone) clause() (string, bool) {
+	if u.worktree == nil && u.deleted == nil {
+		return "this run's branch was deleted and its worktree put back", true
+	}
+	b := "this run's branch was deleted"
+	if u.deleted != nil {
+		b = fmt.Sprintf("this run's branch was kept, since deleting it failed (%v)", u.deleted)
+	}
+	w := "its worktree was put back"
+	switch {
+	case u.worktree != nil && u.detach:
+		w = fmt.Sprintf("its worktree was kept on %s, since detaching it failed (%v)", u.branch, u.worktree)
+	case u.worktree != nil:
+		w = fmt.Sprintf("its worktree was kept, since removing it failed (%v)", u.worktree)
+	}
+	return b + ", and " + w, false
+}
+
 // pushFailed is claim's error when its push of the item's branch fails. It
 // asks the origin, through its fetch URL, what it holds at the branch
 // rather than parse git's push output, whose wording differs between
@@ -291,8 +323,9 @@ func refspecMatch(pattern, name string) (string, bool) {
 // The origin at this clone's own commit is this clone's claim (the push
 // landed, then failed on another push URL or after the update): nothing is
 // undone. Otherwise undo puts back what this run made, and another clone is
-// named only when the origin holds the branch at another commit.
-func pushFailed(root, wt, remote, branch, id string, undo func(), err error) error {
+// named only when the origin holds the branch at another commit. What undo
+// could not put back is said as kept, with git's reason (T-108).
+func pushFailed(root, wt, remote, branch, id string, undo func() undone, err error) error {
 	mine := ""
 	if out, herr := git(wt, "rev-parse", "HEAD"); herr == nil {
 		mine = strings.TrimSpace(string(out))
@@ -301,14 +334,18 @@ func pushFailed(root, wt, remote, branch, id string, undo func(), err error) err
 	if lerr == nil && theirs != "" && theirs == mine {
 		return fmt.Errorf("pushing %s to %s failed, but %s holds this clone's claim of %s at %s, so the branch and worktree were kept; run factory claim %s again: %w", branch, remote, remote, id, mine, id, err)
 	}
-	undo()
+	back, ok := undo().clause()
+	so := ", so " // the cleanup clause follows from the failed push only when it put everything back
+	if !ok {
+		so = "; "
+	}
 	switch {
 	case lerr != nil:
-		return fmt.Errorf("pushing %s to %s failed, so this run's branch was deleted and its worktree put back; whether %s holds %s could not be read (%v): %w", branch, remote, remote, branch, lerr, err)
+		return fmt.Errorf("pushing %s to %s failed%s%s; whether %s holds %s could not be read (%v): %w", branch, remote, so, back, remote, branch, lerr, err)
 	case theirs != "":
-		return fmt.Errorf("pushing %s to %s failed: %s already holds %s, so another clone claimed %s first; this run's branch was deleted and its worktree put back (run factory claim %s again to see who holds it): %w", branch, remote, remote, branch, id, id, err)
+		return fmt.Errorf("pushing %s to %s failed: %s already holds %s, so another clone claimed %s first; %s (run factory claim %s again to see who holds it): %w", branch, remote, remote, branch, id, back, id, err)
 	}
-	return fmt.Errorf("pushing %s to %s failed, so this run's branch was deleted and its worktree put back: %w", branch, remote, err)
+	return fmt.Errorf("pushing %s to %s failed%s%s: %w", branch, remote, so, back, err)
 }
 
 // remoteHead is the commit remote holds at refs/heads/<branch>, "" when it
