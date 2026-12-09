@@ -1,6 +1,7 @@
 package gatetest
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -43,6 +44,19 @@ func TestGateHoldsNoCredentials(t *testing.T) {
 		}
 		if strings.Contains(log, "secret") {
 			t.Errorf("a credential reached the smoke:\n%s", log)
+		}
+	})
+
+	t.Run("factory gate --base runs the base's smoke locked too", func(t *testing.T) {
+		t.Parallel()
+		w, _ := bgateRepo(t, "  smoke: '"+strings.Replace(credsLine, `echo "`, `echo "smoke `, 1)+"'\nforge: none\n", false)
+		env := append([]string{"BGATE_OUT=" + filepath.Join(t.TempDir(), "out")}, credsEnv...)
+		out, errs, code := shipRun(t, w, env, "--offline", "gate", "--base")
+		if code != 0 {
+			t.Fatalf("factory gate --base exited %d:\n%s%s", code, out, errs)
+		}
+		if want := "smoke gh=[] github=[] ssh=[] mark=[kept] prompt=[0]"; !strings.Contains(out, want) || strings.Contains(out, "secret") {
+			t.Errorf("gate --base's smoke saw the operator's credentials; want %q:\n%s", want, out)
 		}
 	})
 }

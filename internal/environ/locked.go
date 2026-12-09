@@ -18,7 +18,8 @@ var CredentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
 // that origin pushes to a path under dir that does not exist and that no
 // credential helper answers. A runner session starts with it (D-096), and
 // so do the commands the gate and the evidence run from a branch (BUG-033).
-// It checks nothing (D-001).
+// GIT_CONFIG_PARAMETERS, which git reads after the COUNT entries, is left
+// out too. It checks nothing (D-001).
 func Locked(env []string, dir string) ([]string, error) {
 	ghDir := filepath.Join(dir, "no-gh-config")
 	if err := os.MkdirAll(ghDir, 0o700); err != nil {
@@ -32,7 +33,8 @@ func Locked(env []string, dir string) ([]string, error) {
 	for _, kv := range Of(env) {
 		k, v, _ := strings.Cut(kv, "=")
 		switch {
-		case slices.Contains(CredentialVars, k), k == "GIT_TERMINAL_PROMPT", k == "GH_CONFIG_DIR":
+		case slices.Contains(CredentialVars, k), k == "GIT_TERMINAL_PROMPT", k == "GH_CONFIG_DIR",
+			k == "GIT_CONFIG_PARAMETERS": // git applies it after the COUNT entries, so it could undo ours
 			continue
 		case k == "GIT_CONFIG_COUNT":
 			n, _ = strconv.Atoi(v)
