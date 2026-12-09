@@ -35,4 +35,27 @@ func TestUnknownKeys(t *testing.T) {
 			t.Errorf("items_dir %q, decisions %q, unknown %q", a.ItemsDir, a.Decisions, a.Unknown)
 		}
 	})
+	t.Run("BUG-038 AC-4: decisions: . stays the repository's root, as before the cleaning", func(t *testing.T) {
+		t.Parallel()
+		a, err := Parse([]byte("decisions: ./\n"), "f.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Decisions != "." {
+			t.Errorf("decisions %q, want .", a.Decisions)
+		}
+	})
+	t.Run("BUG-038 AC-3: a YAML merge key is not an unknown key", func(t *testing.T) {
+		t.Parallel()
+		a, err := Parse([]byte("x-common: &c {model: opus}\nmodels:\n  build:\n    <<: *c\n    effort: high\n"), "f.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"x-common (line 1)"}; !slices.Equal(a.Unknown, want) {
+			t.Errorf("Unknown = %q, want %q", a.Unknown, want)
+		}
+		if a.Models["build"].Model != "opus" {
+			t.Errorf("the merge key was not read: %+v", a.Models)
+		}
+	})
 }

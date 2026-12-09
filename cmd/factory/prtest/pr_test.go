@@ -708,7 +708,16 @@ func TestPRSmokeAndForges(t *testing.T) {
 	})
 
 	t.Run("an unknown forge is an error before anything is pushed", func(t *testing.T) {
-		w, wt, branch := shipPRRepo(t, "forge: elsewhere\n")
+		// Set after the claim: Parse refuses the forge, so a claim under it
+		// would fail too (BUG-038, D-193).
+		w, wt, branch := shipPRRepo(t, "")
+		a, err := os.ReadFile(filepath.Join(w, ".claude/factory.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		toolsWrite(t, w, ".claude/factory.yml", string(a)+"forge: elsewhere\n", 0o644)
+		toolsGit(t, w, "commit", "-qam", "forge elsewhere")
+		toolsGit(t, w, "push", "-q", "origin", "main")
 		before := claimGit(w, "ls-remote", "origin", "refs/heads/"+branch)
 		out, errs, code := shipRun(t, w, nil, "--offline", "pr", "T-1")
 		if code != 1 || !strings.Contains(errs, "elsewhere") {

@@ -628,14 +628,14 @@ var (
 func (a *Adapter) checkValues(name string) error {
 	for _, j := range a.Judges {
 		if !slices.Contains(KnownJudges, j) {
-			return fmt.Errorf("%s: judges: %q is not a judge the factory knows: %s", name, j, strings.Join(KnownJudges, ", "))
+			return fmt.Errorf("%s: judges: %q is not a judge the factory knows: %s (a newer factory release may know it: update this binary)", name, j, strings.Join(KnownJudges, ", "))
 		}
 	}
 	if !slices.Contains(Forges, a.Forge) {
-		return fmt.Errorf("%s: forge: %q is not a forge the factory knows: %s", name, a.Forge, strings.Join(Forges, ", "))
+		return fmt.Errorf("%s: forge: %q is not a forge the factory knows: %s (a newer factory release may know it: update this binary)", name, a.Forge, strings.Join(Forges, ", "))
 	}
 	if !slices.Contains(Merges, a.Merge) {
-		return fmt.Errorf("%s: merge: %q is not a value merge takes: %s", name, a.Merge, strings.Join(Merges, ", "))
+		return fmt.Errorf("%s: merge: %q is not a value merge takes: %s (a newer factory release may know it: update this binary)", name, a.Merge, strings.Join(Merges, ", "))
 	}
 	return nil
 }
@@ -671,20 +671,36 @@ func walkKeys(n *yaml.Node, t reflect.Type, prefix string, out *[]string) {
 		}
 	case reflect.Struct:
 		fields := map[string]reflect.Type{}
-		for f := range t.Fields() {
-			tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
-			if tag != "" && tag != "-" {
-				fields[tag] = f.Type
-			}
-		}
+		structFields(t, fields)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
+			if k.Tag == "!!merge" || k.Value == "<<" {
+				continue // a merge key: its keys are the alias's, read as written
+			}
 			ft, ok := fields[k.Value]
 			if !ok {
 				*out = append(*out, fmt.Sprintf("%s%s (line %d)", prefix, k.Value, k.Line))
 				continue
 			}
 			walkKeys(n.Content[i+1], ft, prefix+k.Value+".", out)
+		}
+	}
+}
+
+// structFields maps each key yaml.v3 reads into t to its field's type: the
+// tag's name, or the lower-cased field name when the tag names none, and an
+// inline struct's keys as its parent's.
+func structFields(t reflect.Type, fields map[string]reflect.Type) {
+	for f := range t.Fields() {
+		name, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		switch {
+		case !f.IsExported() || name == "-":
+		case slices.Contains(strings.Split(opts, ","), "inline") && f.Type.Kind() == reflect.Struct:
+			structFields(f.Type, fields)
+		case name == "":
+			fields[strings.ToLower(f.Name)] = f.Type
+		default:
+			fields[name] = f.Type
 		}
 	}
 }
@@ -782,16 +798,12 @@ func (a *Adapter) defaults() {
 }
 
 // cleanDir is a repository-relative path as git names it: no ./ and no
-// trailing slash; "" stays "" (unset) and "." or "/" reads as unset too.
+// trailing slash; "" stays "" (unset), and "." stays the repository's root.
 func cleanDir(p string) string {
 	if p == "" {
 		return ""
 	}
-	c := path.Clean(p)
-	if c == "." || c == "/" {
-		return ""
-	}
-	return c
+	return path.Clean(p)
 }
 
 // ErrNone is FromBase's error when origin's default branch holds no adapter.
