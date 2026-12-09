@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -146,6 +147,11 @@ type Adapter struct {
 	ReadAt      string `yaml:"-"`
 	Read        []byte `yaml:"-"`
 	DefaultRead []byte `yaml:"-"`
+	// Unknown are the keys the adapter's text holds that no field reads,
+	// dotted (session.retrys), with their line, in the order written
+	// (BUG-038, D-193): a note, never an error, since a newer release may
+	// read them and the adapter comes from the base.
+	Unknown []string `yaml:"-"`
 }
 
 // Product is the adapter's product: (T-077, D-141 §1, from D-140 §4, §5.6, §6).
@@ -577,6 +583,10 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, fmt.Errorf("%s: session.timeout is %s: it must be 0 (no limit) or more", name, time.Duration(*t))
 	}
 	a.defaults()
+	if err := a.checkValues(name); err != nil {
+		return nil, err
+	}
+	a.Unknown = unknownKeys(b)
 	if a.GateOwnerExit != 0 && a.Forge == "none" {
 		return nil, fmt.Errorf("%s: gate_owner_exit needs a forge: with forge none there is no pull request to hand to the owner", name)
 	}
@@ -602,6 +612,97 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, err
 	}
 	return &a, nil
+}
+
+// Forges and Merges are the values forge: and merge: take; Parse refuses
+// any other (BUG-038, D-193).
+var (
+	Forges = []string{"github", "none"}
+	Merges = []string{"self", "owner"}
+)
+
+// checkValues refuses a judge, forge or merge the factory does not know,
+// naming the values it does: an unknown one would silently change what
+// runs, as judges: [test] running no tests judge (BUG-038, D-193). It runs
+// after defaults, so an unset field reads as its default.
+func (a *Adapter) checkValues(name string) error {
+	for _, j := range a.Judges {
+		if !slices.Contains(KnownJudges, j) {
+			return fmt.Errorf("%s: judges: %q is not a judge the factory knows: %s (a newer factory release may know it: update this binary)", name, j, strings.Join(KnownJudges, ", "))
+		}
+	}
+	if !slices.Contains(Forges, a.Forge) {
+		return fmt.Errorf("%s: forge: %q is not a forge the factory knows: %s (a newer factory release may know it: update this binary)", name, a.Forge, strings.Join(Forges, ", "))
+	}
+	if !slices.Contains(Merges, a.Merge) {
+		return fmt.Errorf("%s: merge: %q is not a value merge takes: %s (a newer factory release may know it: update this binary)", name, a.Merge, strings.Join(Merges, ", "))
+	}
+	return nil
+}
+
+// unknownKeys are the mapping keys of the adapter's text that no field of
+// Adapter reads, dotted and with their line. It follows the yaml tags into
+// structs, pointers to structs and maps of structs; a field whose type reads
+// its own node (ReadList, Duration) is not entered. Text that does not
+// parse has none: Unmarshal has already said so.
+func unknownKeys(b []byte) []string {
+	var doc yaml.Node
+	if yaml.Unmarshal(b, &doc) != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	var out []string
+	walkKeys(doc.Content[0], reflect.TypeFor[Adapter](), "", &out)
+	return out
+}
+
+var unmarshalerType = reflect.TypeFor[yaml.Unmarshaler]()
+
+func walkKeys(n *yaml.Node, t reflect.Type, prefix string, out *[]string) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if n.Kind != yaml.MappingNode || reflect.PointerTo(t).Implements(unmarshalerType) {
+		return
+	}
+	switch t.Kind() {
+	case reflect.Map:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			walkKeys(n.Content[i+1], t.Elem(), prefix+n.Content[i].Value+".", out)
+		}
+	case reflect.Struct:
+		fields := map[string]reflect.Type{}
+		structFields(t, fields)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Tag == "!!merge" || k.Value == "<<" {
+				continue // a merge key: its keys are the alias's, read as written
+			}
+			ft, ok := fields[k.Value]
+			if !ok {
+				*out = append(*out, fmt.Sprintf("%s%s (line %d)", prefix, k.Value, k.Line))
+				continue
+			}
+			walkKeys(n.Content[i+1], ft, prefix+k.Value+".", out)
+		}
+	}
+}
+
+// structFields maps each key yaml.v3 reads into t to its field's type: the
+// tag's name, or the lower-cased field name when the tag names none, and an
+// inline struct's keys as its parent's.
+func structFields(t reflect.Type, fields map[string]reflect.Type) {
+	for f := range t.Fields() {
+		name, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		switch {
+		case !f.IsExported() || name == "-":
+		case slices.Contains(strings.Split(opts, ","), "inline") && f.Type.Kind() == reflect.Struct:
+			structFields(f.Type, fields)
+		case name == "":
+			fields[strings.ToLower(f.Name)] = f.Type
+		default:
+			fields[name] = f.Type
+		}
+	}
 }
 
 // Defaults fills what an adapter built in code leaves empty.
@@ -644,9 +745,13 @@ func (a *Adapter) WorktreePath(root, id string) string {
 }
 
 func (a *Adapter) defaults() {
-	if a.ItemsDir == "" {
+	// Cleaned once here, so every join and comparison reads one spelling:
+	// docs/work-items/ joined raw made docs/work-items//T-1/plan.md, which
+	// git does not find (BUG-038).
+	if a.ItemsDir = cleanDir(a.ItemsDir); a.ItemsDir == "" {
 		a.ItemsDir = "docs/work-items"
 	}
+	a.Decisions = cleanDir(a.Decisions)
 	if a.Base == "" {
 		a.Base = "origin/main"
 	}
@@ -690,6 +795,15 @@ func (a *Adapter) defaults() {
 			a.Product.Filings = &n
 		}
 	}
+}
+
+// cleanDir is a repository-relative path as git names it: no ./ and no
+// trailing slash; "" stays "" (unset), and "." stays the repository's root.
+func cleanDir(p string) string {
+	if p == "" {
+		return ""
+	}
+	return path.Clean(p)
 }
 
 // ErrNone is FromBase's error when origin's default branch holds no adapter.
