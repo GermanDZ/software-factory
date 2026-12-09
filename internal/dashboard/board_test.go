@@ -110,6 +110,11 @@ func boardRepo(t *testing.T) *boardFix {
 		write(t, dir, "docs/decisions/judgments/"+id+".md", "---\njudge: owner\nverdict: accept\nsha: "+blob+"\n---\n\n## Reasons\n\n- fine\n")
 		commit(when, id+" judged")
 	}
+	// T-22 was made done, then reopened and parked: no merged row, no done.
+	item("T-22", "done", "M3", "medium", "", "parked")
+	commit(time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC), "T-22 done")
+	item("T-22", "parked", "M3", "medium", "", "parked")
+	commit(time.Date(2026, 10, 14, 10, 0, 0, 0, time.UTC), "T-22 reopened")
 	write(t, dir, "docs/decisions/D-13.md", boardDecision("D-13", "proposed"))
 	item("T-1", "pending", "M1", "medium", "", "done")
 	item("T-2", "pending", "M1", "medium", "", "flight")
@@ -309,12 +314,13 @@ func TestBoard(t *testing.T) {
 		for _, m := range dayTotalsRe.FindAllStringSubmatch(charts["totals"], -1) {
 			totals[m[1]] = [2]string{m[2], m[3]}
 		}
-		// 12 items filed done in October; 7 filed on day 1 (the nested
+		// 12 items filed done in October, T-22 filed done and reopened (filed,
+		// not done); 7 filed on day 1 (the nested
 		// file and the branch's are no filing), T-4 on day 2, T-1 done on
 		// day 2 by its merge.
 		for d, w := range map[string][2]string{
-			"2026-10-01": {"1", "1"}, "2026-10-12": {"12", "12"}, "2026-10-31": {"12", "12"},
-			"2026-11-01": {"19", "12"}, "2026-11-02": {"20", "13"},
+			"2026-10-01": {"1", "1"}, "2026-10-12": {"12", "12"}, "2026-10-31": {"13", "12"},
+			"2026-11-01": {"20", "12"}, "2026-11-02": {"21", "13"},
 		} {
 			if totals[d] != w {
 				t.Errorf("totals on %s = %v, want filed %s done %s", d, totals[d], w[0], w[1])

@@ -156,6 +156,14 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		b.Notes = append(b.Notes, "item dates not read: "+err.Error())
 	}
 
+	// A done day counts only for an item done now: one reopened, or gone
+	// from the base, is neither merged nor done.
+	for id := range done {
+		if st, ok := rowState(v, id); !ok || st != state.Done {
+			delete(done, id)
+		}
+	}
+
 	// Squares, grouped by milestone.
 	groups := map[string][]Square{}
 	counts := map[string]int{}
@@ -228,7 +236,9 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		}
 	}
 	for _, en := range entries {
-		if en.CostUSD == 0 {
+		// A line with no time, or dated after the day read, is on no bar,
+		// so it is not in the total either.
+		if en.CostUSD == 0 || en.Time.IsZero() || day(en.Time) > b.Day {
 			continue
 		}
 		d := day(en.Time)
@@ -280,17 +290,14 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 	}
 
 	// The latest merged items, newest first.
-	var ids []string
+	var byID []items.Item
 	for id := range done {
-		ids = append(ids, id)
+		byID = append(byID, items.Item{ID: id})
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		if !done[ids[i]].Equal(done[ids[j]]) {
-			return done[ids[i]].After(done[ids[j]])
-		}
-		return ids[i] < ids[j]
-	})
-	for _, id := range ids {
+	items.Sort(byID, []string{"id"}) // ties on one commit in id order
+	sort.SliceStable(byID, func(i, j int) bool { return done[byID[i].ID].After(done[byID[j].ID]) })
+	for _, it := range byID {
+		id := it.ID
 		if len(b.Merged) == listRows {
 			break
 		}
@@ -433,4 +440,14 @@ func (b *Board) Write(w io.Writer) error {
 	}
 	_, err := w.Write(buf.Bytes())
 	return err
+}
+
+// rowState is the state of the view's row for id.
+func rowState(v *View, id string) (state.Name, bool) {
+	for _, it := range v.Items {
+		if it.ID == id {
+			return it.State.State, true
+		}
+	}
+	return "", false
 }
