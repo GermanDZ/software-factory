@@ -263,6 +263,14 @@ func (e *APIError) Error() string {
 }
 func (e *APIError) Unwrap() error { return e.Err }
 
+// neverRan: the session ended in an APIError and reported at most one
+// turn and no cost, so the API refused it before it did anything. It is
+// narrower than IsRefused, which counts any api_error line for factory
+// log (D-051 §2): a session that worked before the refusal ran (BUG-044).
+func neverRan(apiErr *APIError, sess *Session) bool {
+	return apiErr != nil && (sess == nil || sess.Turns <= 1 && sess.Cost == 0)
+}
+
 // Result is how one step ended.
 type Result struct {
 	Item, Step string
@@ -453,8 +461,15 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		// The after tools run on what the session left, before the state
 		// is read; a failure stops them and is reported, and the state
-		// still decides (D-047 §3).
-		runs, toolErr := r.runTools(id, st.After)
+		// still decides (D-047 §3). A session that never ran leaves
+		// nothing for them, and they do not run (BUG-044).
+		var runs []ToolRun
+		var toolErr error
+		if neverRan(apiErr, sess) {
+			r.logf("%s: the session never ran; its after tools do not run", id)
+		} else {
+			runs, toolErr = r.runTools(id, st.After)
+		}
 		entry.Tools = append(entry.Tools, runs...)
 		failed := "" // the after tool that failed
 		if toolErr != nil {
