@@ -25,7 +25,7 @@ Nothing else is recorded, so stopping the engine loses nothing, and a session th
 ## The graph
 
 ```
-            ┌──────── blocked (a dependency isn't done)
+            ┌──────── blocked (a dependency isn't done on the base)
             │         unready (no testable criteria, or its file does not parse)
 pending ────┤
             └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ verified ─▶ shipped ─▶ done
@@ -47,7 +47,7 @@ pending ────┤
 
 | State | Means | Next |
 |---|---|---|
-| ready | no branch claims it; dependencies done | `sf-judge-spec` until a current spec verdict passes it; then `sf-plan` (`sf-build` for kinds that skip the plan) |
+| ready | no branch claims it; dependencies done on the base | `sf-judge-spec` until a current spec verdict passes it; then `sf-plan` (`sf-build` for kinds that skip the plan) |
 | claimed | a branch, no plan, no work | `sf-judge-spec` as for ready; then `sf-plan` |
 | questioned | the plan's owner questions are open, and no questions verdict holds for the plan as it is | `sf-judge-questions` |
 | needs-owner | the questions judge kept questions for the owner (or the adapter runs no questions judge), or the spec judge kept the item for the owner, or the spec or tests judge failed it `judge_rounds` times in a row (3 by default, D-078), or the build stopped on it `judge_rounds` times in a row with its `acceptance` list unchanged (T-076, D-138), and no current owner verdict passed it to a person | `sf-judge-owner` (owner when the adapter runs no owner judge) |

@@ -33,7 +33,7 @@ type Name string
 const (
 	Done       Name = "done"        // status: done
 	Parked     Name = "parked"      // status: parked
-	Blocked    Name = "blocked"     // a dependency isn't done
+	Blocked    Name = "blocked"     // a dependency isn't done on the base
 	Unready    Name = "unready"     // no testable criteria
 	Ready      Name = "ready"       // can start: no branch yet
 	Claimed    Name = "claimed"     // branch pushed, no plan, no work
@@ -1022,9 +1022,15 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.State = Parked
 		return s, nil
 	}
+	// A dependency counts once the base holds it done: a branch's done is
+	// committed before its pull request merges, and a dependent claimed
+	// then starts from a base without the dependency's code (BUG-032).
 	for _, d := range it.DependsOn {
-		if dep, ok := e.Items[d]; !ok || dep.Status != "done" {
+		if dep, ok := e.BaseItems[d]; !ok || dep.Status != "done" {
 			s.Waiting = append(s.Waiting, d)
+			if e.Items[d].Status == "done" {
+				s.Notes = append(s.Notes, d+" is done on its branch, not yet in "+adapter.Short(e.Adapter.Base))
+			}
 		}
 	}
 	criteria := it.Criteria()

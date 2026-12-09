@@ -16,7 +16,7 @@ One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work
 | `kind` | yes | `feature`, `bug`, `chore` |
 | `priority` | yes | `critical`, `high`, `medium`, `low` |
 | `milestone` | yes | `M1`, `M2`, … ([vision.md](vision.md#milestones)) |
-| `depends_on` | no | ids of other items; the engine holds the item until they are done |
+| `depends_on` | no | ids of other items; the engine holds the item until the base holds them done |
 | `acceptance` | features and bugs | a list of `"AC-n <criterion>"` strings; a chore may have none |
 | `issue` | no | the number of the GitHub issue the item was filed from: the inbox files an issue once, and its pull request closes it (T-034) |
 | `finding` | no | the study finding the item was filed from, `<date>/F-n` (`2026-12-01/F-3`): the filing sentence's `(finding <date>/F-n)` ending, written by the item step; another form makes the file not parse, so it reads `unready`; `log --outcomes` counts the finding taken (T-081) |
