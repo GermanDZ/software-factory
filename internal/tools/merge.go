@@ -47,6 +47,23 @@ func (mergeTool) Run(env Env) error {
 	if e.Adapter.Merge != "self" {
 		return say("the owner merges (merge: %s)", e.Adapter.Merge)
 	}
+	// The state is read from the base and the branches as the origin holds
+	// them now, not as the last fetch left them (BUG-037): a gate run
+	// behind a base that moved since reads behind. A failed fetch leaves
+	// the state unknown, so it stops the tool.
+	if remote := remoteOf(e.Adapter.Base); remote != "" {
+		if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remote); err != nil {
+			return err
+		}
+		fresh, err := state.New(env.Root, e.Adapter, e.LookupPR)
+		if err != nil {
+			return err
+		}
+		defer fresh.Close()
+		fresh.LookupThreads = e.LookupThreads
+		e = fresh
+		env.Engine = fresh
+	}
 	s, err := e.Of(id)
 	if err != nil {
 		return err
@@ -107,19 +124,23 @@ func (mergeTool) Run(env Env) error {
 	case pr.Mergeable != "MERGEABLE":
 		return say("the pull request of %s is %s, not MERGEABLE; not merged", branch, pr.Mergeable)
 	}
-	if decision {
-		// Every file the branch changes, from git, not the forge's list,
-		// which stops at its page size; and the forge's head must be the
-		// branch read here.
-		dir := e.DecisionsDir() + "/"
-		ref := "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
-		head, err := git(env.Root, "rev-parse", ref)
+	// The forge's head must be the pushed branch's and the ref's the state
+	// was read at (BUG-037): the done check, the verdicts and a decision's
+	// files are read there, and the merge below names this head. A local
+	// branch ahead of the pushed one is not what the forge would merge.
+	for _, r := range []string{"refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch, ref} {
+		head, err := git(env.Root, "rev-parse", "--verify", "--end-of-options", r+"^{commit}")
 		if err != nil {
 			return err
 		}
 		if strings.TrimSpace(string(head)) != pr.HeadRefOid {
-			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, ref)
+			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, r)
 		}
+	}
+	if decision {
+		// Every file the branch changes, from git, not the forge's list,
+		// which stops at its page size.
+		dir := e.DecisionsDir() + "/"
 		names, err := git(env.Root, "diff", "--no-renames", "--name-only", "-z", e.Adapter.Base+"..."+ref)
 		if err != nil {
 			return err
@@ -148,8 +169,12 @@ func (mergeTool) Run(env Env) error {
 			return say("factory/gate at %.12s is %q, not success; not merged", pr.HeadRefOid, st)
 		}
 	}
-	if _, err := g.gh("pr", "merge", fmt.Sprint(pr.Number), "--merge"); err != nil {
-		return err
+	// The forge merges only the head read above, whose gate or checks were
+	// read: a push since makes it refuse (BUG-037), which is a "not merged"
+	// answer like any other, its words on stderr.
+	if _, err := g.gh("pr", "merge", fmt.Sprint(pr.Number), "--merge", "--match-head-commit", pr.HeadRefOid); err != nil {
+		fmt.Fprintf(env.Stderr, "merge: %v\n", err)
+		return say("the forge refused pull request #%d at %s; not merged", pr.Number, pr.HeadRefOid)
 	}
 	if remote := remoteOf(e.Adapter.Base); remote != "" {
 		if _, err := git(env.Root, "fetch", "--quiet", remote); err != nil {

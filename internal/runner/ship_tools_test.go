@@ -21,7 +21,7 @@ case "$*" in
 "pr create"*)
   while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$GH_LOG.body"; shift; done
   echo 'https://github.example/o/r/pull/7' ;;
-"pr view"*) printf '{"number":7,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"%s","files":[],"statusCheckRollup":[]}\n' "$(git rev-parse HEAD)" ;;
+"pr view"*) printf '{"number":7,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"%s","files":[],"statusCheckRollup":[]}\n' "$(git rev-parse "refs/remotes/origin/$3")" ;;
 "api repos/{owner}/{repo}/commits/"*) printf '{"statuses":[{"context":"factory/gate","state":"%s"}]}\n' "$GH_GATE" ;;
 esac
 exit 0
