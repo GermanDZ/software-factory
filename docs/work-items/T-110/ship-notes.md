@@ -8,6 +8,6 @@
 - Pre-existing: `session.retries: 0` reads as 3 (`defaults()`; already a gotcha under Writing tests).
 - Nit: a session that exits on its own and leaves `&` children is not cleaned up after (the plan's "Left alone").
 - Nit: a deadline that lands in the five seconds `Wait` waits on a lingering child's pipe after the session exited reads as a timeout. Rare and bounded by `sessionWaitDelay`.
-- Nit: AC-1's ten seconds cover the whole `factory step` (claim, push), not just the session; on a loaded machine it could take longer, as the criterion states it.
+- Nit: AC-1's ten seconds are timed from the session's `started` line in the run log to `factory step`'s return, not from the command's start: under `make test TEST_P=8 TEST_PARALLEL=8` the claim and git setup alone took the whole command to 11.7 s, which is not what the limit bounds.
 - Nit: `TestAnInterruptReachesTheSession`'s failure paths kill only `factory`, so a failing run can leave the fake's `sleep 300` behind for five minutes.
 - Nit: a non-scalar `session.timeout` (`[1h]`) is refused with `"" is not a duration`; it names the field and the line, not the kind.

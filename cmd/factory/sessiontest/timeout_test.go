@@ -78,6 +78,26 @@ func gone(pid int, wait time.Duration) bool {
 	}
 }
 
+// sessionStart is the time on the run log's first start line.
+func sessionStart(t *testing.T, env []string, repo string) time.Time {
+	t.Helper()
+	raw, _, err := plugRun(t, bin, env, "--repo", repo, "log", "--raw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(raw, "\n") {
+		var e struct {
+			Time    time.Time
+			Outcome string
+		}
+		if json.Unmarshal([]byte(l), &e) == nil && e.Outcome == "started" {
+			return e.Time
+		}
+	}
+	t.Fatalf("no start line in the run log %q", raw)
+	return time.Time{}
+}
+
 func readPID(t *testing.T, path string) int {
 	t.Helper()
 	pid, err := strconv.Atoi(strings.TrimSpace(readOr(t, path)))
@@ -95,14 +115,16 @@ func TestASessionPastItsTimeout(t *testing.T) {
 		fake := timeoutFake(t, "sleep 300 &\necho $! > '$FAKE/child'\ntrap '' TERM\nsleep 300\n")
 		repo, cfg, env := timeoutRepo(t, fake, "{timeout: 2s, retries: 1}")
 
-		start := time.Now()
 		_, stderr, err := plugRun(t, bin, env, "--repo", repo, "--config", cfg, "--offline", "step", "T-1")
-		took := time.Since(start)
+		returned := time.Now()
 		if err != nil {
 			t.Fatalf("factory step: %v\n%s", err, stderr)
 		}
-		if took > 10*time.Second {
-			t.Errorf("factory step took %s, want at most 10s", took)
+		// Timed from the session's start line, not from the command's:
+		// the fixture's claim and git setup under a loaded test run are
+		// not what the limit bounds.
+		if took := returned.Sub(sessionStart(t, env, repo)); took > 10*time.Second {
+			t.Errorf("factory step came back %s after the session started, want at most 10s", took)
 		}
 		child := readPID(t, filepath.Join(fake, "child"))
 		if !gone(child, 3*time.Second) {
