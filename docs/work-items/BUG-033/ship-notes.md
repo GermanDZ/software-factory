@@ -4,7 +4,11 @@ The gate and smoke of `factory gate <ID>` and `factory gate --base`, and the tes
 
 Cause: `childEnv` (`internal/tools/shell.go:48`) gave every command a tool runs the operator's environment, and `runShell` (`internal/tools/gate.go:113`), `collectEvidence` (`internal/tools/evidence.go:258`) and `fillBase` (`internal/tools/onbase.go:98`) used it for the branch's own commands.
 
+Review: the tests judge passed c9cfe1f and the branch has no commit outside `docs/work-items` since, so `/code-review` did not run again. Test plan: `make check` green at the head after `git merge origin/main` (already up to date). Gotchas: a repository whose gate needs a credential now fails its gate with a clear cause; it needs the adapter list of names D-202 leaves for a later item.
+
 ## Not checked
+
+- Nit: internal/tools/shell.go:58: `lockedEnv` makes its directory with `os.MkdirTemp("", …)`, which reads the process's `TMPDIR`, not the command's given environment; harmless, the directory is the tool's own; left.
 
 - Pre-existing: gh's token in the system keyring is not hidden by an empty `GH_CONFIG_DIR`; a locked command that runs `gh` may still authenticate as the operator on a machine that stores it there. Named as a known limit in D-202 and the physical view; out of this item's environment-only scope (T-126 covers isolation).
 - Pre-existing: a command can re-enable the global credential helper by unsetting `GIT_CONFIG_COUNT`, or push with an SSH key named on disk or by `GIT_SSH_COMMAND`; the lock is the environment only (D-202's limits).
