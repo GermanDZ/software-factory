@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -281,6 +282,15 @@ func (r *Runner) logf(format string, args ...any) {
 
 // Step runs one step of one item: the step named, or the item's next.
 func (r *Runner) Step(id, stepName string) (*Result, error) {
+	// An item a live run of this clone holds starts nothing here, and
+	// nothing is logged, so its start line stays the last (BUG-039).
+	held, err := r.held()
+	if err != nil {
+		return nil, err
+	}
+	if pid, ok := held[id]; ok {
+		return nil, &HeldError{Item: id, PID: pid}
+	}
 	e, err := r.Engine()
 	if err != nil {
 		return nil, err
@@ -692,6 +702,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	var out []Result
 	skip := map[string]bool{}
 	waitNoted := map[string]bool{} // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
+	heldNoted := map[string]bool{} // items a live run holds whose line printed (BUG-039)
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 refused, run again after the wait
@@ -748,7 +759,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		id := again
 		if id == "" {
-			p, err := pick(e, skip)
+			// The items a live run of this clone holds are left to it,
+			// each said once per run (BUG-039).
+			left, err := r.leaveHeld(skip, heldNoted)
+			if err != nil {
+				return out, err
+			}
+			p, err := pick(e, left)
 			if err != nil {
 				return out, err
 			}
@@ -846,6 +863,14 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		backoff = 0 // a session that was not refused
 		steps++
+		var he *HeldError
+		if errors.As(err, &he) {
+			// Taken by a live run between the pick and the step: left to
+			// it, as the next pick would (BUG-039).
+			steps--
+			skip[id] = true
+			continue
+		}
 		var te *ToolError
 		if errors.As(err, &te) {
 			// A before tool failed: stuck, as an item that did not
@@ -894,7 +919,11 @@ func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	p, err := pick(e, skip)
+	left, err := r.leaveHeld(skip, nil)
+	if err != nil {
+		return "", "", err
+	}
+	p, err := pick(e, left)
 	if err != nil || p.id == "" {
 		return "", "", err
 	}
@@ -904,6 +933,27 @@ func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
 		return "", "", err
 	}
 	return id, s.Next, nil
+}
+
+// leaveHeld is skip with every item a live run of this clone holds added,
+// skip itself unchanged, so an item is picked again once its holder ends
+// (BUG-039). Each held item not yet in noted prints its line once, and is
+// added to it; a nil noted prints nothing.
+func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error) {
+	held, err := r.held()
+	if err != nil || len(held) == 0 {
+		return skip, err
+	}
+	left := maps.Clone(skip)
+	ids := slices.Sorted(maps.Keys(held))
+	for _, id := range ids {
+		left[id] = true
+		if noted != nil && !noted[id] {
+			r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, held[id])
+			noted[id] = true
+		}
+	}
+	return left, nil
 }
 
 // readLog reads this clone's run log; none is an empty log.

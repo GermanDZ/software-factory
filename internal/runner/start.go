@@ -2,6 +2,8 @@ package runner
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"sort"
 	"syscall"
 	"time"
@@ -82,4 +84,47 @@ func StatusEstimates(entries []Entry, e *state.Engine, open []state.State, now t
 		}
 	}
 	return Estimates(entries, open, KindsOf(e), e.Adapter, now), nil
+}
+
+// HeldError is an item a live factory process of this clone holds: the
+// run log's last line for it is a start line whose pid is running
+// (BUG-039). No session starts on it.
+type HeldError struct {
+	Item string
+	PID  int
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("%s is held by pid %d, a live factory run in this clone; no session started", e.Item, e.PID)
+}
+
+// Held are the items a live factory process of this clone holds, each with
+// its pid: those whose last run log line is a start line with a pid that
+// names a running process other than this one (BUG-039). The pid alone
+// decides: a start line with no pid holds nothing, and a reused pid holds
+// the item until that process ends.
+func Held(entries []Entry) map[string]int {
+	last := map[string]Entry{}
+	for _, e := range entries {
+		if !IsWait(e) {
+			last[e.Item] = e
+		}
+	}
+	held := map[string]int{}
+	self := os.Getpid()
+	for id, e := range last {
+		if IsStart(e) && e.PID != 0 && e.PID != self && alive(e.PID) {
+			held[id] = e.PID
+		}
+	}
+	return held
+}
+
+// held reads this clone's run log for Held.
+func (r *Runner) held() (map[string]int, error) {
+	entries, err := r.readLog()
+	if err != nil {
+		return nil, err
+	}
+	return Held(entries), nil
 }
