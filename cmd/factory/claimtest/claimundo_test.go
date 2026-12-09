@@ -60,7 +60,7 @@ func TestClaimUndoFails(t *testing.T) {
 		}
 	})
 
-	t.Run("T-108 AC-1b: a claim in the runner's worktree whose push fails and whose worktree cannot be detached says the worktree was kept on the claim branch, with git's reasons for the detach and the push", func(t *testing.T) {
+	t.Run("T-108 AC-4: a claim in the runner's worktree whose push fails and whose worktree cannot be detached says the worktree was kept on the claim branch, with git's reasons for the detach and the push", func(t *testing.T) {
 		t.Parallel()
 		// A held index lock stops git switch --detach.
 		v := undoRepo(t, "Indexed", "worktrees", "T-2", "index.lock")
