@@ -97,7 +97,7 @@ func (p *proc) absolute(path string) (string, error) {
 
 // Commands are factory's own; they win over any tool of the same name
 // (D-012), which factory tools lists as shadowed.
-var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "inbox", "journeys", "study-design", "walk", "study", "decisions", "overrule"}
+var Commands = []string{"status", "state", "next", "brief", "step", "run", "inception", "adopt", "file", "retro", "log", "tools", "version", "dashboard", "board", "inbox", "journeys", "study-design", "walk", "study", "decisions", "overrule"}
 
 func (p *proc) run(args []string) error {
 	fs := flag.NewFlagSet("factory", flag.ContinueOnError)
@@ -134,6 +134,11 @@ func (p *proc) run(args []string) error {
 			fmt.Fprintln(p.stdout, h)
 			return nil
 		}
+	}
+	if rest[0] == "board" {
+		// The board reads offline whatever --offline says: no pull request
+		// or thread lookup, as make roadmap reads (T-132, D-191 §3).
+		*offline = true
 	}
 	if rest[0] == "version" {
 		fmt.Fprintln(p.stdout, release.String())
@@ -456,6 +461,8 @@ func (p *proc) run(args []string) error {
 			return nil
 		}}
 		return d.Serve(ctx, *port, p.stderr)
+	case "board":
+		return p.board(r, e, rest[1:])
 	case "run":
 		rf := flag.NewFlagSet("run", flag.ContinueOnError)
 		max := rf.Int("max", 20, "the most steps to run")
@@ -661,6 +668,7 @@ var Usages = map[string]string{
 	"walk":         "usage: factory walk <journey> <persona>",
 	"study":        "usage: factory study [--journey J-NN | --analyze YYYY-MM-DD]",
 	"dashboard":    "usage: factory dashboard [--port N]",
+	"board":        "usage: factory board [--out <file>]",
 	"inbox":        "usage: factory inbox [--max N]",
 	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
 	"overrule":     `usage: factory overrule <D-n> "<the owner's call>"`,
@@ -1383,4 +1391,34 @@ func (p *proc) decisionsCmd(e *state.Engine, calls []state.OwnerCall, since stri
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.ID, d, c.Verdict, c.Title)
 	}
 	return w.Flush()
+}
+
+// board writes factory board's page (T-132, D-191) to --out or stdout: one
+// read of the engine and the run log, offline, no usage command, no
+// server, nothing written but the page.
+func (p *proc) board(r *runner.Runner, e *state.Engine, args []string) error {
+	bf := flag.NewFlagSet("board", flag.ContinueOnError)
+	out := bf.String("out", "", "the file to write (default: stdout)")
+	if err := p.parseFlags(bf, args); err != nil {
+		return err
+	}
+	if bf.NArg() != 0 {
+		return errors.New(Usages["board"])
+	}
+	entries, err := r.ReadLogFile()
+	b, berr := dashboard.ReadBoard(e, entries, time.Now(), time.Local)
+	if berr != nil {
+		return berr
+	}
+	if err != nil {
+		b.Notes = append(b.Notes, "run log not read: "+err.Error())
+	}
+	if *out == "" {
+		return b.Write(p.stdout)
+	}
+	var buf bytes.Buffer
+	if err := b.Write(&buf); err != nil {
+		return err
+	}
+	return os.WriteFile(p.abs(*out), buf.Bytes(), 0o644)
 }

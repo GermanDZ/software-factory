@@ -1979,14 +1979,36 @@ func (e *Engine) All(all bool) ([]State, error) {
 
 // NextReady is the first item, in the adapter's order, that is ready to
 // start: no branch claims it and its dependencies are done. Items already
-// in flight are not "next"; `factory status` lists them.
+// in flight are not "next"; `factory status` lists them. It is Queue's
+// first row, so the two cannot disagree (T-132).
 func (e *Engine) NextReady() (*State, error) {
+	q, err := e.queue(true)
+	if err != nil || len(q) == 0 {
+		return nil, err
+	}
+	return &q[0], nil
+}
+
+// Queue is what NextReady would take in turn (T-132, D-191 §6): the
+// proposed decisions (and, under merge: self, the judged ones, T-035),
+// then under merge: self the shipped items whose next is a session, then
+// the ready items, each group in the adapter's order. Items in flight
+// are not in it.
+func (e *Engine) Queue() ([]State, error) { return e.queue(false) }
+
+// queue lists Queue; first stops at the first row found, so NextReady
+// derives no more items than it did before.
+func (e *Engine) queue(first bool) ([]State, error) {
+	var out []State
 	// A proposed decision comes before any ready item (D-055 §4).
 	for _, s := range e.decisionRows() {
 		// Under merge: self a judged decision's pull request is the
 		// factory's to merge (T-035).
 		if s.State == Proposed || s.State == Judged && e.MergesSelf() {
-			return &s, nil
+			out = append(out, s)
+			if first {
+				return out, nil
+			}
 		}
 	}
 	list := make([]items.Item, 0, len(e.Items))
@@ -1996,7 +2018,7 @@ func (e *Engine) NextReady() (*State, error) {
 		}
 	}
 	items.Sort(list, e.Adapter.Order)
-	var ready *State
+	var ready []State
 	for _, it := range list {
 		s, err := e.Of(it.ID)
 		if err != nil {
@@ -2005,16 +2027,19 @@ func (e *Engine) NextReady() (*State, error) {
 		// Under merge: self a shipped pull request is the merge queue, and
 		// comes before any ready item (T-035).
 		if e.MergesSelf() && s.State == Shipped && strings.HasPrefix(s.Next, "sf-") {
-			return &s, nil
-		}
-		if s.State == Ready && ready == nil {
-			if !e.MergesSelf() {
-				return &s, nil
+			out = append(out, s)
+			if first {
+				return out, nil
 			}
-			ready = &s
+		}
+		if s.State == Ready {
+			if first && !e.MergesSelf() {
+				return append(out, s), nil
+			}
+			ready = append(ready, s)
 		}
 	}
-	return ready, nil
+	return append(out, ready...), nil
 }
 
 func (e *Engine) exists(ref, path string) bool {

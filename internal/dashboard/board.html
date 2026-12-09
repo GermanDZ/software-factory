@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory board</title>
+<style>
+@media (prefers-color-scheme: light) {
+  :root { --bg: #fbfaf7; --fg: #1d1d1b; --muted: #6b6a66; --line: #dedcd5; --card: #ffffff;
+    --done: #2f7d4f; --flight: #2f62b8; --ready: #8a6d00; --blocked: #b5502b; --person: #a2337a; --unready: #7a5cc2; --parked: #9a9891;
+    --filed: #2f62b8; --donel: #2f7d4f; --bar: #b5502b; }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15161a; --fg: #e9e8e3; --muted: #9d9c97; --line: #34353b; --card: #1d1e23;
+    --done: #5fbf85; --flight: #6f9be8; --ready: #e0c14f; --blocked: #ec8a63; --person: #e07ab9; --unready: #a991f0; --parked: #6d6c68;
+    --filed: #6f9be8; --donel: #5fbf85; --bar: #ec8a63; }
+}
+body { background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 1080px; padding: 16px; }
+h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 24px 0 8px; }
+.muted { color: var(--muted); }
+.counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.counts li { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.counts b { font-size: 18px; display: block; }
+.group { margin: 8px 0 14px; } .group h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); }
+.squares { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sq { width: 54px; height: 30px; border-radius: 4px; font-size: 11px; display: flex; align-items: center; justify-content: center; color: #fff; }
+.m-done { background: var(--done); } .m-flight { background: var(--flight); } .m-ready { background: var(--ready); }
+.m-blocked { background: var(--blocked); } .m-person { background: var(--person); } .m-unready { background: var(--unready); }
+.m-parked { background: var(--parked); }
+.legend .sq { display: inline-flex; width: 14px; height: 14px; vertical-align: middle; margin-right: 4px; }
+svg { background: var(--card); border: 1px solid var(--line); border-radius: 6px; width: 100%; height: auto; }
+.l-filed { fill: none; stroke: var(--filed); stroke-width: 2; } .l-done { fill: none; stroke: var(--donel); stroke-width: 2; }
+.p-filed { fill: var(--filed); } .p-done { fill: var(--donel); } .bar { fill: var(--bar); }
+.axis { fill: var(--muted); font-size: 10px; }
+table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>Factory board</h1>
+<p class="muted">{{.Base}}{{if .Tip}} at {{.Tip}}{{end}}, read {{.Day}}</p>
+{{range .Notes}}<p class="muted">note: {{.}}</p>{{end}}
+
+<ul class="counts">
+{{range .Counts}}<li data-count="{{.Mark}}"><b>{{.N}}</b>{{.Name}}</li>
+{{end}}<li data-spend="{{printf "%.2f" .SpendUSD}}"><b>{{usd .SpendUSD}}</b>session spend</li>
+</ul>
+
+<h2>Items by milestone</h2>
+<p class="legend muted">{{range .Counts}}<span><span class="sq m-{{.Mark}}"></span>{{.Name}}</span> {{end}}</p>
+{{range .Groups}}<section class="group" data-milestone="{{.Milestone}}">
+<h3>{{.Milestone}}</h3>
+<ul class="squares">
+{{range .Squares}}<li class="sq m-{{.Mark}}" data-id="{{.ID}}" data-mark="{{.Mark}}" title="{{.ID}} {{.State}}: {{.Title}}">{{.ID}}</li>
+{{end}}</ul>
+</section>
+{{end}}
+
+<h2>Items filed and done, running totals</h2>
+<div class="wrap">
+<svg class="chart" data-chart="totals" viewBox="0 0 {{.Lines.Width}} {{.Lines.Height}}" role="img" aria-label="items filed and done by day">
+<text class="axis" x="4" y="12">{{.Lines.Max}}</text>
+{{if .Lines.Points}}<polyline class="l-filed" points="{{.Lines.Filed}}"/>
+<polyline class="l-done" points="{{.Lines.Done}}"/>
+{{end}}{{range .Lines.Points}}<g data-day="{{.Day.Date}}" data-filed="{{.Day.Filed}}" data-done="{{.Day.Done}}"><title>{{.Day.Date}}: {{.Day.Filed}} filed, {{.Day.Done}} done</title><circle class="p-filed" cx="{{.X}}" cy="{{.Y}}" r="2"/><circle class="p-done" cx="{{.X}}" cy="{{.Y2}}" r="2"/></g>
+{{end}}</svg>
+</div>
+<p class="muted"><span class="sq m-flight" style="display:inline-block;width:10px;height:10px"></span> filed <span class="sq m-done" style="display:inline-block;width:10px;height:10px"></span> done{{with .Days}} · {{(index . 0).Date}} to {{$.Day}}{{end}}</p>
+
+<h2>Session spend per day</h2>
+<div class="wrap">
+<svg class="chart" data-chart="spend" viewBox="0 0 {{.Bars.Width}} {{.Bars.Height}}" role="img" aria-label="session spend by day">
+<text class="axis" x="4" y="12">{{.Bars.Max}}</text>
+{{range .Bars.Points}}<rect class="bar" data-day="{{.Day.Date}}" data-usd="{{.USD}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"><title>{{.Day.Date}}: ${{.USD}}</title></rect>
+{{end}}</svg>
+</div>
+
+<div class="lists">
+<section>
+<h2>Open queue</h2>
+<table data-list="open"><tr><th>id</th><th>state</th><th>est.</th><th>due</th></tr>
+{{range .Open}}<tr data-id="{{.ID}}" data-cost="{{.CostUSD}}"><td title="{{.Title}}">{{.ID}}</td><td>{{.State}}</td><td>{{if ne .CostUSD "-"}}${{end}}{{.CostUSD}}</td><td>{{.Due}}</td></tr>
+{{else}}<tr><td colspan="4" class="muted">nothing ready</td></tr>
+{{end}}</table>
+</section>
+<section>
+<h2>Latest merged</h2>
+<table data-list="merged"><tr><th>id</th><th>day</th><th>title</th></tr>
+{{range .Merged}}<tr data-id="{{.ID}}"><td>{{.ID}}{{if .PR}} <span class="muted">#{{.PR}}</span>{{end}}</td><td>{{.Date}}</td><td>{{.Title}}</td></tr>
+{{else}}<tr><td colspan="3" class="muted">none</td></tr>
+{{end}}</table>
+</section>
+<section>
+<h2>Latest decisions</h2>
+{{with .NoDecision}}<p class="muted">{{.}}</p>{{end}}
+<table data-list="decisions"><tr><th>id</th><th>day</th><th>verdict</th></tr>
+{{range .Decisions}}<tr data-id="{{.ID}}"><td title="{{.Title}}">{{.ID}}</td><td>{{.Date}}</td><td>{{.Verdict}}</td></tr>
+{{else}}<tr><td colspan="3" class="muted">none</td></tr>
+{{end}}</table>
+</section>
+</div>
+</body>
+</html>
