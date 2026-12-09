@@ -2,9 +2,11 @@ package claimtest
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +43,13 @@ func distEnv() []string {
 // directory.
 func distMake(t *testing.T, vars ...string) string {
 	t.Helper()
-	dir := t.TempDir()
+	return distMakeIn(t, t.TempDir(), vars...)
+}
+
+// distMakeIn runs `make dist` with DIST set to dir, which may already hold
+// files, and returns dir.
+func distMakeIn(t *testing.T, dir string, vars ...string) string {
+	t.Helper()
 	args := append([]string{"-C", "../../..", "dist", "DIST=" + dir}, vars...)
 	cmd := exec.Command("make", args...)
 	cmd.Env = distEnv()
@@ -137,12 +145,62 @@ func distCheck(t *testing.T, dir, want string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != len(distPlatforms) {
+	if len(entries) != len(distPlatforms)+1 {
 		var names []string
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		t.Errorf("dist holds %v, want only the %d platform binaries", names, len(distPlatforms))
+		t.Errorf("dist holds %v, want only the %d platform binaries and SHA256SUMS", names, len(distPlatforms))
+	}
+}
+
+// distSums checks dir's SHA256SUMS: one line per platform binary, in the
+// format `shasum -a 256` writes (hex digest, two spaces, the bare name), each
+// digest the one this test computes from the file itself, and nothing else
+// listed. Then `shasum -a 256 -c SHA256SUMS` is run in dir, as a person
+// checking a release would.
+func distSums(t *testing.T, dir string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		t.Fatalf("make dist left no SHA256SUMS: %v", err)
+	}
+	want := map[string]string{}
+	for _, p := range distPlatforms {
+		name := "factory_" + p.goos + "_" + p.goarch
+		bin, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(bin)
+		want[name] = hex.EncodeToString(sum[:])
+	}
+	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	if len(lines) != len(distPlatforms) || !strings.HasSuffix(string(b), "\n") {
+		t.Fatalf("SHA256SUMS = %q, want %d newline-ended lines, one per binary", b, len(distPlatforms))
+	}
+	seen := map[string]bool{}
+	for _, line := range lines {
+		digest, name, ok := strings.Cut(line, "  ")
+		if !ok {
+			t.Errorf("SHA256SUMS line %q is not `<digest>  <name>`", line)
+			continue
+		}
+		w, known := want[name]
+		switch {
+		case !known:
+			t.Errorf("SHA256SUMS lists %q, which is not a platform binary", name)
+		case seen[name]:
+			t.Errorf("SHA256SUMS lists %q twice", name)
+		case digest != w:
+			t.Errorf("SHA256SUMS says %s for %s, the file's sha256 is %s", digest, name, w)
+		}
+		seen[name] = true
+	}
+	check := exec.Command("shasum", "-a", "256", "-c", "SHA256SUMS")
+	check.Dir = dir
+	if out, err := check.CombinedOutput(); err != nil {
+		t.Errorf("shasum -a 256 -c SHA256SUMS in dist: %v\n%s", err, out)
 	}
 }
 
@@ -151,6 +209,23 @@ func TestDist(t *testing.T) {
 	t.Run("T-005 AC-3: make dist builds darwin/arm64 and linux/amd64 into dist with the version embedded", func(t *testing.T) {
 		dir := distMake(t, "VERSION=v0.0.0-dist-test")
 		distCheck(t, dir, "v0.0.0-dist-test")
+	})
+	t.Run("T-114 AC-1: make dist leaves SHA256SUMS with one line per binary, and shasum -a 256 -c passes in dist", func(t *testing.T) {
+		t.Parallel()
+		dir := distMake(t, "VERSION=v0.0.0-test")
+		distSums(t, dir)
+		distCheck(t, dir, "v0.0.0-test")
+	})
+	t.Run("SHA256SUMS lists only this build's binaries, over a dist that already holds files", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		for name, body := range map[string]string{"stray": "x", "SHA256SUMS": "0000  stray\n"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		distMakeIn(t, dir, "VERSION=v0.0.0-test")
+		distSums(t, dir)
 	})
 	t.Run("the version defaults to git describe", func(t *testing.T) {
 		describe := exec.Command("git", "describe", "--tags", "--always", "--dirty")

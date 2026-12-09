@@ -97,15 +97,19 @@ next-id:
 
 # One static binary per platform, $(DIST)/factory_<os>_<arch>, with the version
 # set as main.version. The names carry no version, so the latest release's
-# download URL stays the same.
+# download URL stays the same. $(DIST)/SHA256SUMS lists this build's binaries
+# alone, by bare name, so `shasum -a 256 -c SHA256SUMS` run in $(DIST) checks a
+# download (T-114).
 dist:
 	@mkdir -p '$(DIST)'
-	@v='$(VERSION)'; for p in $(PLATFORMS); do \
-	  os=$${p%/*}; arch=$${p#*/}; out='$(DIST)'/factory_$${os}_$${arch}; \
+	@v='$(VERSION)'; names=; for p in $(PLATFORMS); do \
+	  os=$${p%/*}; arch=$${p#*/}; name=factory_$${os}_$${arch}; out='$(DIST)'/$$name; \
 	  echo "$$out $$v"; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath \
 	    -ldflags "-s -w -X main.version=$$v" -o "$$out" ./cmd/factory || exit 1; \
-	done
+	  names="$$names $$name"; \
+	done; \
+	cd '$(DIST)' && shasum -a 256 $$names > SHA256SUMS && echo '$(DIST)/SHA256SUMS'
 
 # make bench B=<name>: the pinned benchmark benchmarks/<name> (T-016): a
 # fresh repository and origin in O, outside this checkout, from its brief;
