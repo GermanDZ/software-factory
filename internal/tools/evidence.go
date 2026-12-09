@@ -95,7 +95,7 @@ func (evidence) Run(env Env) error {
 			}
 			return err
 		}
-		if err := dirtyTracked(wt); err != nil {
+		if err := dirtyWorktree(wt); err != nil {
 			return err
 		}
 		if ev, err = collectEvidence(env, wt); err != nil {

@@ -140,7 +140,7 @@ func fillBase(env Env, wt, sha string, ev *Evidence, files [][]string) {
 // scratchTree makes a detached worktree of commit mb in a fresh temporary
 // directory and checks out over it every file at sha matching the
 // adapter's test_globs, as listed in wt (whose index is sha, since
-// dirtyTracked passed). cleanup removes the worktree and its directory and
+// dirtyWorktree passed). cleanup removes the worktree and its directory and
 // prunes git's record of it; it is safe to call whatever happened, and
 // must be.
 func scratchTree(env Env, wt, sha, mb string) (dir string, cleanup func(), err error) {

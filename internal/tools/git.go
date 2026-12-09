@@ -275,16 +275,19 @@ func signedCommit(dir, rev string) (bool, error) {
 	return false, nil
 }
 
-// dirtyTracked refuses when a tracked file in dir has a change not
-// committed, so what a tool runs and records is a commit. Untracked files
-// are not checked.
-func dirtyTracked(dir string) error {
-	out, err := git(dir, "status", "--porcelain", "--untracked-files=no")
+// dirtyWorktree refuses when a tracked file in dir has a change not
+// committed, or when dir holds a file git neither tracks nor ignores, so
+// what a tool runs and records is a commit: a source file a session wrote
+// and never added would pass the gate in the worktree and be missing from
+// the commit it records (BUG-035). Ignored files (a build's output) pass;
+// each untracked file is named, not only its directory.
+func dirtyWorktree(dir string) error {
+	out, err := git(dir, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return err
 	}
 	if s := strings.TrimSpace(string(out)); s != "" {
-		return fmt.Errorf("%s has uncommitted changes; commit or discard them first:\n%s", dir, s)
+		return fmt.Errorf("%s has uncommitted changes or untracked files; commit, discard or ignore them first:\n%s", dir, s)
 	}
 	return nil
 }
