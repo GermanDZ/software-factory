@@ -20,7 +20,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory log --outcomes` | the owner | one command; read-only | the adapter, the engine, `git log` on the base, at each first-parent commit the item's `gate.md`, `judgments/tests.md` and `ship-notes.md` through the engine's batched reader with a `git diff` per gate record (T-049), and one paginated `gh api graphql` call for the merged pull requests (none offline or with `forge: none`); the tree of `<product.dir>/studies` at the base and each `report.md` under it (T-081); never the run log (D-025) |
 | `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
 | `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing. The built-in `new` reads the item template from the base with `git show` and writes one new file into the checkout `factory` runs in; it never commits. The built-in `claim` runs `git fetch` on the base's remote and `git worktree add` in the main worktree, then `commands.worktree` in the new worktree when the adapter names one (T-058), and everything else (`switch`, `commit`, `push -u`) in the item's worktree. The built-in `sweep` runs `git fetch --prune` and `git worktree prune` in the main worktree, then, for each done item whose parts all pass its checks, `git worktree remove`, `git branch -D` and `git push --force-with-lease … :refs/heads/<b>` (T-088, D-159) |
-| `claude -p` | the runner | one attempt; resumed with `--resume <session>` for the next | the item's worktree; its own tools under the adapter's permission mode |
+| `claude -p` | the runner | one attempt, at most `session.timeout` (2h when unset, T-110): at the deadline, or when the runner gets SIGINT or SIGTERM, the runner ends the session's process group (`runner.stopGroups`: SIGTERM, up to 2 s, SIGKILL); resumed with `--resume <session>` for the next | the item's worktree, in a process group of its own (`runner.runSession`); its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
 `factory`'s `main` reads the process once (arguments, environment, stdio) and runs `cli.Run` with them; below it nothing reads them again, so cmd/factory's tests run many commands in one test process (T-064). Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim (`factory claim` names it from the item, so a second clone pushing the same claim is refused), an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. `factory run` stays sequential (D-053).
@@ -118,6 +118,9 @@ sequenceDiagram
         R->>C: brief on stdin (attempt 1) or retryPrompt (--resume)
         C->>W: edits and commits (no forge credentials, T-041; the after tools push)
         C-->>R: JSON result (session id, cost, turns)
+        opt session.timeout passes, or the runner gets SIGINT or SIGTERM (T-110, D-189)
+            R->>C: stopGroups on the session's process group: SIGTERM, up to 2 s, SIGKILL
+        end
         R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
         opt the step lists after: tools
             R->>W: tools.Run each with T-7; a failure stops the list, its error joins the entry's
@@ -135,6 +138,12 @@ sequenceDiagram
         else the result has an api_error_status (BUG-012, D-049)
             R->>L: runs.jsonl outcome stuck, the API error
             Note over R: not resumed; the step returns runner.APIError (a 429 with the reset its result names); factory run waits on a 429, stops on any other status (T-032)
+        else the runner ended the session at session.timeout (T-110, D-189)
+            R->>L: runs.jsonl outcome stuck, "the session timed out after <limit>"
+            Note over R: not resumed; no error: factory run skips the item and goes on
+        else the runner ended the session on its own SIGINT or SIGTERM
+            R->>L: runs.jsonl outcome stuck, the signal
+            Note over R: not resumed; the step returns runner.InterruptError
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
             Note over R: retryPrompt names the state read, the branch, missing criteria, notes (a review thread by id and path:line, never its text, T-040), the error, a failed after tool
@@ -243,7 +252,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 - **One session per item at a time, in its own worktree.** Two sessions never share a worktree.
 - **Optional.** Any skill runs by hand in Claude Code, and a fix in an outage may skip the factory entirely; the engine reads the result the same way.
 - **The run log is append-only.** `runner.record` writes one `O_APPEND` start line before each attempt's session (`outcome: started`, T-033, D-064) and one ending line per attempt, before `Step` returns by any path once a session has run, an engine error included (BUG-003); `factory log` (`runner.ReadLog`, `runner.Report`), `factory run`'s pacing and `factory status`'s estimates (T-032) and `factory dashboard` (T-033) are its only readers, each skipping start lines (`runner.IsStart`) where it counts attempts, recompute what they show every time, and depends on no line order (D-013).
-- **Bounded.** Every loop has a bound: `retries` per step, `--max` and `--budget` per run (an inbox filing counts toward both, and a stuck one is not tried again in the run), `max_budget_usd` per session, `judge_rounds` per judge's fix loop (a spec or tests judge's `judge_rounds`-th `fail` in a row reads `needs-owner`, T-055, D-078, and so does a build's `judge_rounds`-th stop in a row on an unchanged `acceptance` list, T-076, D-138); every wait has an end but the pause, which ends only on resume or a signal (D-065 §5), and every refused attempt is followed by a wait of at least the back-off, never an immediate retry (T-032).
+- **Bounded.** Every loop has a bound: `retries` per step, `--max` and `--budget` per run (an inbox filing counts toward both, and a stuck one is not tried again in the run), `max_budget_usd` and `timeout` per session (T-110, D-189), `judge_rounds` per judge's fix loop (a spec or tests judge's `judge_rounds`-th `fail` in a row reads `needs-owner`, T-055, D-078, and so does a build's `judge_rounds`-th stop in a row on an unchanged `acceptance` list, T-076, D-138); every wait has an end but the pause, which ends only on resume or a signal (D-065 §5), and every refused attempt is followed by a wait of at least the back-off, never an immediate retry (T-032).
 
 ### Where new runtime pieces plug in
 
@@ -260,7 +269,7 @@ Exit codes: 1 with `factory: <error>` on stderr for any error; 0 otherwise. A st
 - `factory dashboard` runs a fetch, the engine's forge calls and, with an account limit set, the usage command (60 s timeout) on every request: a slow `ccusage` makes every page load slow. `file`, `retro`, `study-design`, `walk`, `study` and `inception` write no start line, so the dashboard does not show them as running (T-033).
 
 - `status` asks the forge once per item with a branch; many open branches mean many `gh` calls. An open pull request that would read `shipped` costs one more (`gh api graphql` for its review threads, T-023), which reads every page of 100 threads (`--paginate`) and the last 100 comments of each, and keeps only submitted comments by the repository's owner, members and collaborators, and a thread whose last 100 comments are all a stranger's routes unread.
-- `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped (one, when the API refused it: D-049).
+- `run` is sequential, and one stuck item costs up to `retries + 1` sessions before it is skipped (one, when the API refused it, D-049, or the session timed out, D-189).
 - The budget windows read this clone's run log: a second clone on the same machine spends the same budget unseen. The account-usage read (`budget.block_usd`, `weekly_usd`) is what sees across clones and projects (T-032).
 - The plugin a session loads is the one found at the start of the command; an update installed while a `factory run` goes on reaches the next command, not the next session.
 - No lock between two `factory run` processes on one repository; they could pick the same item, or file the same issue twice.
