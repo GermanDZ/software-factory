@@ -392,6 +392,9 @@ const staleReset = 15 * time.Minute
 const (
 	backoffFirst = 15 * time.Minute
 	backoffMax   = 5 * time.Hour
+	// serverRefusalsMax: the sessions refused in a row with 500 or above
+	// that end factory run (BUG-043).
+	serverRefusalsMax = 5
 )
 
 // Block is one 5-hour block of the account's usage, as the usage command
