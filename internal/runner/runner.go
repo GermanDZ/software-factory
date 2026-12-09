@@ -218,6 +218,12 @@ type Entry struct {
 	// PID: set only on a start line (outcome "started"), the factory
 	// process that started the session (T-033, D-064 §2).
 	PID int `json:"pid,omitempty"`
+	// Tip: set only on a stuck line, what the item's work stood at when it
+	// stuck: its branch's commit, or "blob:" and its item file's blob on
+	// the base when no branch claims it. factory run starts no session on
+	// an item whose last line is stuck at its next step with the same tip;
+	// a line with none skips nothing (BUG-040).
+	Tip string `json:"tip,omitempty"`
 }
 
 // ToolRun is one before or after tool the runner ran.
@@ -317,7 +323,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 				res.To = now.State
 				entry.Reached, entry.Missing = string(now.State), now.Missing
 			}
-			r.record(entry)
+			r.recordStuck(entry) // a claim that failed: tried again once the item moves (BUG-040)
 			r.logf("%s: no session started: %v", id, terr)
 			return res, &ToolError{Err: terr}
 		}
@@ -441,7 +447,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// The operator asked factory to stop: no after tools, no
 			// pushes, no retry (T-110, D-189 §2).
 			entry.Outcome = "stuck"
-			r.record(entry)
+			r.record(entry) // no tip: the operator stopped it, and the next run tries it (BUG-040)
 			r.logf("%s: stuck; an interrupted session is not resumed and its after tools do not run", id)
 			return res, interrupted
 		}
@@ -505,7 +511,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// Resuming would meet the same hang: one attempt, stuck, and
 			// no error, so factory run goes on (T-110).
 			entry.Outcome = "stuck"
-			r.record(entry)
+			r.recordStuck(entry)
 			r.logf("%s: stuck at %s; a session that timed out is not resumed", id, now.State)
 			return res, nil
 		}
@@ -519,7 +525,14 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
 			entry.Outcome = "stuck"
-			r.record(entry)
+			if sessionID != "" && toolErr == nil {
+				r.recordStuck(entry)
+			} else {
+				// No session id (claude missing, logged out, no JSON) or an
+				// after tool that failed (a push, the network): the
+				// machine stopped it, and the next run tries it (BUG-040).
+				r.record(entry)
+			}
 			r.logf("%s: stuck at %s after %d attempts%s", id, now.State, attempt, notes(now))
 			return res, nil
 		}
@@ -703,8 +716,9 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, error) {
 	var out []Result
 	skip := map[string]bool{}
-	waitNoted := map[string]bool{} // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
-	heldNoted := map[string]bool{} // items a live run holds whose line printed (BUG-039)
+	waitNoted := map[string]bool{}  // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
+	heldNoted := map[string]bool{}  // items a live run holds whose line printed (BUG-039)
+	stuckNoted := map[string]bool{} // items an earlier run left stuck whose line printed (BUG-040)
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 refused, run again after the wait
@@ -720,7 +734,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// The limit ends the run as before (D-059); one more pick, with
 			// the same skips and nothing run, says whether it cut work
 			// short, so every end of a run prints a line (BUG-026).
-			r.endAtMax(ctx, max, skip, heldNoted, &fetchNoted)
+			r.endAtMax(ctx, max, skip, heldNoted, stuckNoted, &fetchNoted)
 			return out, nil
 		}
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
@@ -765,6 +779,11 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// each said once per run (BUG-039).
 			left, err := r.leaveHeld(skip, heldNoted)
 			if err != nil {
+				return out, err
+			}
+			// Items an earlier run left stuck, with nothing moved since,
+			// each said once per run (BUG-040).
+			if left, err = r.leaveStuck(e, left, stuckNoted); err != nil {
 				return out, err
 			}
 			p, err := pick(e, left)
@@ -900,7 +919,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 // sweep and no inbox, and starts nothing; its pick asks the forge as any
 // pick does. The limit is a normal end: a read that fails is printed, not
 // returned, and after a signal it prints nothing, as before.
-func (r *Runner) endAtMax(ctx context.Context, max int, skip, heldNoted map[string]bool, fetchNoted *bool) {
+func (r *Runner) endAtMax(ctx context.Context, max int, skip, heldNoted, stuckNoted map[string]bool, fetchNoted *bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -908,7 +927,7 @@ func (r *Runner) endAtMax(ctx context.Context, max int, skip, heldNoted map[stri
 		r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
 		*fetchNoted = true
 	}
-	id, next, err := r.nextPick(skip, heldNoted)
+	id, next, err := r.nextPick(skip, heldNoted, stuckNoted)
 	switch {
 	case err != nil:
 		r.logf("--max %d steps run; the next item not read (%s): run again to go on", max, firstLine(err.Error()))
@@ -919,15 +938,19 @@ func (r *Runner) endAtMax(ctx context.Context, max int, skip, heldNoted map[stri
 	}
 }
 
-// nextPick is the item pick takes with skip and the held items left, and
-// its next step; a held item not in heldNoted prints its line.
-func (r *Runner) nextPick(skip, heldNoted map[string]bool) (id, next string, err error) {
+// nextPick is the item pick takes with skip, the held items and the items
+// left stuck left, and its next step; a held or stuck item not yet noted
+// prints its line.
+func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next string, err error) {
 	e, err := r.Engine()
 	if err != nil {
 		return "", "", err
 	}
 	left, err := r.leaveHeld(skip, heldNoted)
 	if err != nil {
+		return "", "", err
+	}
+	if left, err = r.leaveStuck(e, left, stuckNoted); err != nil {
 		return "", "", err
 	}
 	p, err := pick(e, left)
@@ -964,6 +987,84 @@ func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error)
 		}
 	}
 	return left, nil
+}
+
+// leaveStuck is left with every item an earlier run left stuck added, left
+// itself unchanged: an item whose last run log line is stuck at the step
+// the engine names next, with the tip that line recorded still the item's
+// (Engine.Tip). A new commit on its branch, or with no branch an edit to
+// its item file on the base, brings it back; a line with no tip, written
+// before BUG-040, skips nothing. factory step still runs it. Each item not
+// yet in noted prints its line once, and is added to it.
+func (r *Runner) leaveStuck(e *state.Engine, left, noted map[string]bool) (map[string]bool, error) {
+	entries, err := r.readLog()
+	if err != nil {
+		return left, err
+	}
+	stuck := stuckAt(entries)
+	var out map[string]bool
+	for _, id := range slices.Sorted(maps.Keys(stuck)) {
+		en := stuck[id]
+		if left[id] || e.Tip(id) != en.Tip {
+			continue
+		}
+		s, err := e.Of(id)
+		if err != nil || s.Next == "" {
+			continue
+		}
+		if st, err := steps.Get(s.Next); err != nil || st.Step != en.Step {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(left)
+			if out == nil {
+				out = map[string]bool{}
+			}
+		}
+		out[id] = true
+		if noted != nil && !noted[id] {
+			r.logf("%s is stuck at %s (last tried %s), its work where it was (%s); `factory step %s` tries it again", id, en.Step, en.Time.Format(time.DateTime), short(en.Tip), id)
+			noted[id] = true
+		}
+	}
+	if out == nil {
+		return left, nil
+	}
+	return out, nil
+}
+
+// stuckAt is each item whose newest run log line is stuck with a tip
+// recorded, with that line (BUG-040).
+func stuckAt(entries []Entry) map[string]Entry {
+	last := map[string]Entry{}
+	for _, en := range entries {
+		// The newest by time, the later line on a tie (a start line and
+		// its ending line share one): no reliance on the file's order
+		// beyond that (D-013).
+		if l, ok := last[en.Item]; en.Item != "" && en.Item != "-" && (!ok || !en.Time.Before(l.Time)) {
+			last[en.Item] = en
+		}
+	}
+	for id, en := range last {
+		if en.Outcome != "stuck" || en.Tip == "" {
+			delete(last, id)
+		}
+	}
+	return last
+}
+
+// short is a tip as a log line names it: a sha's first 7 characters.
+func short(tip string) string {
+	pre, sha, found := strings.Cut(tip, ":")
+	if !found {
+		pre, sha = "", tip
+	} else {
+		pre += ":"
+	}
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+	return pre + sha
 }
 
 // readLog reads this clone's run log; none is an empty log.
@@ -1770,6 +1871,23 @@ func (r *Runner) logDir() (string, error) {
 func (r *Runner) LogPath() (string, error) {
 	d, err := r.logDir()
 	return filepath.Join(d, "runs.jsonl"), err
+}
+
+// recordStuck records a stuck line where the item itself stuck: its
+// sessions ran and ended short, or its claim failed. The line carries the
+// item's tip, read from a fresh engine after the session and the tools,
+// so the next factory run can tell whether anything moved since (BUG-040,
+// D-195). A merge step's line carries none: the forge's checks, not the
+// branch, move it. Every other stuck line (a refusal, an interrupt, the
+// worktree, a session with no id, a failed after tool) goes through
+// record, with no tip, and the next run tries the item again.
+func (r *Runner) recordStuck(en Entry) {
+	if en.Step != "merge" {
+		if e, err := r.Engine(); err == nil {
+			en.Tip = e.Tip(en.Item)
+		}
+	}
+	r.record(en)
 }
 
 func (r *Runner) record(e Entry) {
