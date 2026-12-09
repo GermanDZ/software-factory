@@ -667,3 +667,34 @@ func TestFactoryRunStopsAfterFiveServerErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestAServerErrorsItemMovedDuringTheWait(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-043 AC-1: an item that owes no step after the wait is not run again, and the run goes on to the next", func(t *testing.T) {
+		t.Parallel()
+		p := newPaced(t, adapter.Budget{})
+		p.r.Env = append(p.r.Env, "FAKE_STATUSES=503")
+		sleep := p.r.Sleep
+		p.r.Sleep = func(ctx context.Context, d time.Duration) error {
+			// The owner parks BUG-1 on the base while the run waits.
+			f := filepath.Join(p.dir, "docs/work-items/BUG-1.md")
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f, []byte(strings.Replace(string(b), "status: pending", "status: parked", 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh(t, p.dir, "git", "commit", "-qam", "park BUG-1")
+			sh(t, p.dir, "git", "push", "-q", "origin", "main")
+			return sleep(ctx, d)
+		}
+		res, err := p.r.Run(context.Background(), 5, 0)
+		if err != nil {
+			t.Fatalf("Run returned %v, want it to go on past the parked item\n%s", err, p.out)
+		}
+		if len(res) != 2 || res[0].Item != "BUG-1" || res[1].Item != "BUG-2" {
+			t.Errorf("results %+v, want BUG-1's refused step and BUG-2's", res)
+		}
+	})
+}

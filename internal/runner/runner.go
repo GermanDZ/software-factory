@@ -277,10 +277,11 @@ func (e *ToolError) Error() string { return e.Err.Error() }
 func (e *ToolError) Unwrap() error { return e.Err }
 
 // APIError is a session the API refused: its result carried an
-// api_error_status (a 429 rate limit, a 403). The step ends stuck after
+// api_error_status (a 429 rate limit, a 403, a 529). The step ends stuck after
 // that attempt (BUG-012). factory run waits on a 429, until Reset when its
-// result named one, and stops on any other status, since the next session
-// runs on the same account (T-032).
+// result named one (T-032), and a back-off on 500 or above, up to five in a
+// row (BUG-043); it stops on any other status, since the next session runs
+// on the same account.
 type APIError struct {
 	Status int
 	Err    error
@@ -791,7 +792,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	stuckNoted := map[string]bool{}  // items an earlier run left stuck whose line printed (BUG-040)
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
-	again := "" // the item a 429 refused, run again after the wait
+	again := "" // the item a 429 or a 5xx refused, run again after the wait
 	backoff := time.Duration(0)
 	serverBackoff := time.Duration(0) // a 5xx's own back-off (BUG-043)
 	serverRefusals := 0               // sessions refused with 500 or above in a row
@@ -851,6 +852,14 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 		}
 		id := again
+		if id != "" {
+			// The wait was long: another run, a person or the refused
+			// session itself may have moved the item to where it owes no
+			// step; then it is picked, or not, as any other (BUG-043).
+			if s, err := e.Of(id); err != nil || !strings.HasPrefix(s.Next, "sf-") {
+				id = ""
+			}
+		}
 		if id == "" {
 			// The items a live run of this clone holds are left to it,
 			// each said once per run (BUG-039).
@@ -967,9 +976,12 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			if res != nil && res.Advanced {
 				steps++
 			}
+			if res != nil && res.Held {
+				skip[id] = true // a ship left held is not tried again this run (D-071)
+			}
 			serverRefusals++
 			if serverRefusals >= serverRefusalsMax {
-				r.logf("run stopped: the API refused five sessions in a row (last status %d); run again once the API answers", api.Status)
+				r.logf("run stopped: the API refused %s sessions in a row (last status %d); run again once the API answers", inWords(serverRefusals), api.Status)
 				return out, err
 			}
 			if serverBackoff == 0 {
@@ -1006,15 +1018,16 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			continue
 		}
 		backoff = 0 // a session that was not refused
-		serverBackoff, serverRefusals = 0, 0
 		steps++
 		var te *ToolError
 		if errors.As(err, &te) {
 			// A before tool failed: stuck, as an item that did not
-			// advance, and the run goes on (D-047 §2).
+			// advance, and the run goes on (D-047 §2). No session ran,
+			// so the 5xx count stays (D-198 §3).
 			skip[id] = true
 			continue
 		}
+		serverBackoff, serverRefusals = 0, 0
 		if err != nil {
 			return out, err
 		}
