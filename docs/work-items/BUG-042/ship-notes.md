@@ -1,5 +1,11 @@
 # BUG-042 ship notes
 
+Summary: an item file whose id is not its file name, or whose status is not one of the four, now reads `unready` with the reason (AC-1, AC-2); `factory new item` replaces a template's id whatever its status. The tests verdict at c1c94e3 passed; no commit outside `docs/work-items` since, so `/code-review` did not run and the reviewer was not started.
+
+Test plan: `make check`.
+
+Gotchas: `claim`, `state` and `new` still say `no work item <ID>` for a file that does not parse.
+
 ## Not checked
 
 - Nit: the dashboard's park and priority actions (`internal/dashboard/steer.go:133`) refuse an item whose base file has a status outside the four, with 409 naming the parse error, though park would write a valid status. Left: the item now reads `unready`, next owner, and the fix is an edit to the file, as for any item that does not parse (BUG-002); a steer that edits a file the engine cannot read is a change of its own.
