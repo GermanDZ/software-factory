@@ -388,11 +388,23 @@ const staleReset = 15 * time.Minute
 
 // The back-off a 429 with no readable reset waits: 15 minutes, doubling on
 // each consecutive one, up to the active block's end, or 5 hours without
-// one (D-058 §7).
+// one (D-058 §7). A refusal with 500 or above keeps its own back-off from
+// the same two, never capped at the block's end (BUG-043, D-198).
 const (
 	backoffFirst = 15 * time.Minute
 	backoffMax   = 5 * time.Hour
+	// serverRefusalsMax: the sessions refused in a row with 500 or above
+	// that end factory run (BUG-043).
+	serverRefusalsMax = 5
 )
+
+// inWords spells a small count, for a line a person reads.
+func inWords(n int) string {
+	if w := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}; n >= 0 && n < len(w) {
+		return w[n]
+	}
+	return fmt.Sprint(n)
+}
 
 // Block is one 5-hour block of the account's usage, as the usage command
 // reports it; nothing else of its output is kept (D-061).

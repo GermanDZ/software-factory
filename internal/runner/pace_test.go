@@ -18,12 +18,21 @@ import (
 // $0.75, counting its calls in $FAKE_CALLS; it refuses the first
 // $FAKE_REFUSALS calls with a 429 whose result is $FAKE_RESULT, and on a
 // call after them claims BUG-1 and names its criterion when $FAKE_WORK is
-// set, so the build reaches built.
+// set, so the build reaches built. $FAKE_STATUSES, when set, is a status
+// per call, space-separated: the nth call is refused with the nth word,
+// and runs when that word is "ok" or missing (BUG-043).
 const paceFake = `#!/bin/sh
 cat > /dev/null
 echo x >> "$FAKE_CALLS"
 n=$(wc -l < "$FAKE_CALLS")
-if [ "$n" -le "${FAKE_REFUSALS:-0}" ]; then
+n=$((n))
+if [ -n "$FAKE_STATUSES" ]; then
+  s=$(echo "$FAKE_STATUSES" | awk -v n="$n" '{print $n}')
+  if [ -n "$s" ] && [ "$s" != ok ]; then
+    printf '{"type":"result","subtype":"success","is_error":true,"session_id":"r%s","total_cost_usd":0,"num_turns":1,"api_error_status":%s,"result":"%s"}\n' "$n" "$s" "$FAKE_RESULT"
+    exit 1
+  fi
+elif [ "$n" -le "${FAKE_REFUSALS:-0}" ]; then
   printf '{"type":"result","subtype":"success","is_error":true,"session_id":"r%s","total_cost_usd":0,"num_turns":1,"api_error_status":%s,"result":"%s"}\n' "$n" "${FAKE_STATUS:-429}" "$FAKE_RESULT"
   exit 1
 fi
@@ -70,7 +79,7 @@ func newPaced(t *testing.T, b adapter.Budget) *paced {
 	p.clock = p.t0
 	// The fake's settings go to it alone, through Env; those a test sets
 	// later are appended and override these.
-	env := []string{"FAKE_CALLS=" + filepath.Join(root, "calls"), "FAKE_REFUSALS=", "FAKE_WORK=", "FAKE_STATUS=", "FAKE_RESULT="}
+	env := []string{"FAKE_CALLS=" + filepath.Join(root, "calls"), "FAKE_REFUSALS=", "FAKE_WORK=", "FAKE_STATUS=", "FAKE_STATUSES=", "FAKE_RESULT="}
 	p.r = &Runner{Env: env, Root: dir, Claude: fake, Out: p.out, Engine: func() (*state.Engine, error) { return state.New(dir, a, nil) }}
 	// The account's limits and usage command reach the runner through
 	// Environ, never the process's, so the pace tests run side by side
@@ -531,4 +540,161 @@ func TestAStaleResetIsNotADayAway(t *testing.T) {
 	if got, ok := parseReset("resets 5pm (Europe/Madrid)", at); !ok || !got.Equal(time.Date(2026, 11, 15, 17, 0, 0, 0, madrid)) {
 		t.Errorf("an hour past: %v %v, want tomorrow 17:00", got, ok)
 	}
+}
+
+// spans are the lengths of the run log's waits, in order.
+func spans(w []Entry) []time.Duration {
+	var d []time.Duration
+	for _, e := range w {
+		d = append(d, e.Wait.Until.Sub(e.Wait.Started))
+	}
+	return d
+}
+
+func TestFactoryRunWaitsOutAServerError(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{500, 503, 529} {
+		t.Run(fmt.Sprintf("BUG-043 AC-1: a session refused with %d waits the 429 back-off, logs the wait, and runs the item's step again", status), func(t *testing.T) {
+			t.Parallel()
+			p := newPaced(t, adapter.Budget{})
+			p.r.Env = append(p.r.Env, fmt.Sprintf("FAKE_STATUSES=%d %d", status, status), "FAKE_RESULT=API Error: Overloaded", "FAKE_WORK=1")
+			res, err := p.r.Run(context.Background(), 1, 0)
+			if err != nil {
+				t.Fatalf("Run returned %v\n%s", err, p.out)
+			}
+			w := waits(t, p.r)
+			if got := spans(w); len(got) != 2 || got[0] != backoffFirst || got[1] != 2*backoffFirst {
+				t.Fatalf("waits %v, want %v then %v", got, backoffFirst, 2*backoffFirst)
+			}
+			for _, e := range w {
+				if e.Wait.Reason != WaitRefused || !strings.Contains(e.Wait.Detail, fmt.Sprint(status)) {
+					t.Errorf("wait %+v, want a refused wait naming %d", e.Wait, status)
+				}
+			}
+			if !strings.Contains(p.out.String(), fmt.Sprintf("the API refused BUG-1's session (%d)", status)) || !strings.Contains(p.out.String(), "waiting until") {
+				t.Errorf("the output does not name the refusal and the wait:\n%s", p.out)
+			}
+			e := readEntries(t, p.r)
+			if n := calls(t, p.root); n != 3 || e[len(e)-1].Item != "BUG-1" || e[len(e)-1].Outcome != "advanced" {
+				t.Errorf("%d sessions, last entry %+v: want two refused and BUG-1's step again, advanced", n, e[len(e)-1])
+			}
+			if len(p.callsAt) != 2 || p.callsAt[0] != 1 || p.callsAt[1] != 2 || len(res) != 3 {
+				t.Errorf("slept after %v sessions, %d results: want a wait after each refusal", p.callsAt, len(res))
+			}
+		})
+	}
+	t.Run("BUG-043 AC-1: a 4xx other than 429 is no server error and is not waited out", func(t *testing.T) {
+		t.Parallel()
+		p := newPaced(t, adapter.Budget{})
+		p.r.Env = append(p.r.Env, "FAKE_STATUSES=499", "FAKE_WORK=1")
+		var api *APIError
+		if _, err := p.r.Run(context.Background(), 1, 0); !errors.As(err, &api) || api.Status != 499 {
+			t.Fatalf("Run returned %v, want the 499", err)
+		}
+		if len(p.untils) != 0 || calls(t, p.root) != 1 {
+			t.Errorf("%d waits, %d sessions: want none and one", len(p.untils), calls(t, p.root))
+		}
+	})
+}
+
+func TestFactoryRunStillStopsOnARefusedLogin(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ statuses, last string }{{"401", "401"}, {"403", "403"}, {"503 401", "401"}, {"529 500 403", "403"}} {
+		t.Run(fmt.Sprintf("BUG-043 AC-2: refusals %s end the run at once on the %s and name it", c.statuses, c.last), func(t *testing.T) {
+			t.Parallel()
+			p := newPaced(t, adapter.Budget{})
+			p.r.Env = append(p.r.Env, "FAKE_STATUSES="+c.statuses, "FAKE_RESULT=Failed to authenticate", "FAKE_WORK=1")
+			_, err := p.r.Run(context.Background(), 5, 0)
+			var api *APIError
+			if !errors.As(err, &api) || fmt.Sprint(api.Status) != c.last || !strings.Contains(err.Error(), c.last) {
+				t.Fatalf("Run returned %v, want the %s", err, c.last)
+			}
+			n := len(strings.Fields(c.statuses))
+			if calls(t, p.root) != n || len(waits(t, p.r)) != n-1 {
+				t.Errorf("%d sessions, %d waits; want %d and %d: no wait after the %s", calls(t, p.root), len(waits(t, p.r)), n, n-1, c.last)
+			}
+			if want := fmt.Sprintf("run stopped: the API refused BUG-1's session (%s)", c.last); !strings.Contains(p.out.String(), want) {
+				t.Errorf("the output lacks %q:\n%s", want, p.out)
+			}
+		})
+	}
+}
+
+func TestFactoryRunStopsAfterFiveServerErrors(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, statuses string
+		sessions       int
+		waits          []time.Duration
+	}{
+		{"five in a row", "500 503 529 500 529", 5, []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour}},
+		{"a 429 among them neither counts nor resets", "500 503 429 529 500 529", 6, []time.Duration{15 * time.Minute, 30 * time.Minute, 15 * time.Minute, time.Hour, 2 * time.Hour}},
+	} {
+		t.Run("BUG-043 AC-3: after five sessions in a row refused with 500 or above, factory run stops and says so with the last status: "+c.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPaced(t, adapter.Budget{})
+			p.r.Env = append(p.r.Env, "FAKE_STATUSES="+c.statuses+" ok", "FAKE_RESULT=API Error: Overloaded", "FAKE_WORK=1")
+			_, err := p.r.Run(context.Background(), 5, 0)
+			var api *APIError
+			if !errors.As(err, &api) || api.Status != 529 {
+				t.Fatalf("Run returned %v, want the last 529\n%s", err, p.out)
+			}
+			if n := calls(t, p.root); n != c.sessions {
+				t.Errorf("%d sessions, want %d: none after the fifth server error", n, c.sessions)
+			}
+			if got := spans(waits(t, p.r)); fmt.Sprint(got) != fmt.Sprint(c.waits) {
+				t.Errorf("waits %v, want %v: none after the fifth", got, c.waits)
+			}
+			if want := "run stopped: the API refused five sessions in a row (last status 529)"; !strings.Contains(p.out.String(), want) {
+				t.Errorf("the output lacks %q:\n%s", want, p.out)
+			}
+		})
+	}
+	t.Run("BUG-043 AC-3: a session that runs between server errors starts the count and the back-off again", func(t *testing.T) {
+		t.Parallel()
+		p := newPaced(t, adapter.Budget{})
+		// No work: the session that runs leaves BUG-1 stuck, and BUG-2 is next.
+		p.r.Env = append(p.r.Env, "FAKE_STATUSES=500 500 500 500 ok 503 503 503 503 ok")
+		if _, err := p.r.Run(context.Background(), 10, 0); err != nil {
+			t.Fatalf("Run returned %v, want no stop: no five in a row\n%s", err, p.out)
+		}
+		q := []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour}
+		if got := spans(waits(t, p.r)); fmt.Sprint(got) != fmt.Sprint(append(q, q...)) {
+			t.Errorf("waits %v, want %v twice", got, q)
+		}
+		if n := calls(t, p.root); n != 10 {
+			t.Errorf("%d sessions, want 10", n)
+		}
+	})
+}
+
+func TestAServerErrorsItemMovedDuringTheWait(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-043 AC-1: an item that owes no step after the wait is not run again, and the run goes on to the next", func(t *testing.T) {
+		t.Parallel()
+		p := newPaced(t, adapter.Budget{})
+		p.r.Env = append(p.r.Env, "FAKE_STATUSES=503")
+		sleep := p.r.Sleep
+		p.r.Sleep = func(ctx context.Context, d time.Duration) error {
+			// The owner parks BUG-1 on the base while the run waits.
+			f := filepath.Join(p.dir, "docs/work-items/BUG-1.md")
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f, []byte(strings.Replace(string(b), "status: pending", "status: parked", 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh(t, p.dir, "git", "commit", "-qam", "park BUG-1")
+			sh(t, p.dir, "git", "push", "-q", "origin", "main")
+			return sleep(ctx, d)
+		}
+		res, err := p.r.Run(context.Background(), 5, 0)
+		if err != nil {
+			t.Fatalf("Run returned %v, want it to go on past the parked item\n%s", err, p.out)
+		}
+		if len(res) != 2 || res[0].Item != "BUG-1" || res[1].Item != "BUG-2" {
+			t.Errorf("results %+v, want BUG-1's refused step and BUG-2's", res)
+		}
+	})
 }
