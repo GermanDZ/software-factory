@@ -72,7 +72,7 @@ A local branch strictly ahead of its remote counts before the remote: a build th
 
 An open PR does not end the route (D-042): a head pushed to it that no passing verdict covers reads built, owed to the judge, and a covered head reads verified until `factory pr` names it in the PR's body. Then an unresolved review thread whose last comment is not `factory: fixed in <sha>` or `factory: no change: <reason>` reads commented, next `sf-build` (D-043): a route, as a judge's fail is, never a gate; the owner can merge with threads open, and only the reviewer resolves one. Where it would still read shipped, a branch that no longer merges into the base's tip reads conflicted, next `sf-ship` (D-044): the ship's gate merges the base and meets the conflict; a resolution outside `items_dir` makes the tests verdict stale, so the item goes back to the judge, and otherwise ships again. Read from git, not the forge's `mergeable`.
 
-A merged or closed PR releases its branch: after a filing PR merges, the item is ready; after a stage merges, a planned item is planned again.
+A merged or closed PR releases its branch when the branch holds nothing past the PR's head: after a filing PR merges, the item is ready; after a stage merges, a planned item is planned again. A commit pushed to the branch after its PR merged (the next stage on a reused branch) keeps the claim until the next PR opens (BUG-036).
 
 ## What the engine will not do
 
