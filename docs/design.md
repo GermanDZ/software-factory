@@ -25,7 +25,7 @@ Nothing else is recorded, so stopping the engine loses nothing, and a session th
 ## The graph
 
 ```
-            ┌──────── blocked (a dependency isn't done)
+            ┌──────── blocked (a dependency isn't done on the base)
             │         unready (no testable criteria, or its file does not parse)
 pending ────┤
             └─▶ ready ─▶ claimed ─▶ planned ─▶ building ─▶ built ─▶ verified ─▶ shipped ─▶ done
