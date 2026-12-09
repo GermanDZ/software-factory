@@ -137,7 +137,7 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 	ref := e.judgeBranch(d.ID)
 	if ref != "" && e.LookupPR != nil {
 		short := strings.TrimPrefix(ref, "origin/")
-		if pr, err := e.LookupPR(short); err != nil {
+		if pr, err := e.lookupPR(short); err != nil {
 			s.Notes = append(s.Notes, LookupFailedNote+err.Error())
 		} else if pr != nil && pr.State == "OPEN" {
 			s.PR = pr.URL

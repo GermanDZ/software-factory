@@ -6,7 +6,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 
 | Process | Started by | Lives for | Talks to |
 |---|---|---|---|
-| `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (short calls, and one `cat-file --batch-command` per engine for every blob, tree and commit lookup, `internal/gitcat`, T-062), `gh pr list` once per item with a branch, unless `--offline` or `forge: none`, which has no pull requests to ask about (BUG-028); `status` also reads the run log file for each open item's estimated cost and due date (`runner.Estimates`, T-032, D-062), read-only, and derives no state from it |
+| `factory status`, `state`, `next`, `brief` | the owner, a session, `make roadmap` | one command; read-only | `git` (short calls, and one `cat-file --batch-command` per engine for every blob, tree and commit lookup, `internal/gitcat`, T-062), `gh pr list` once for every branch's pull request (`state.GitHubPRs`, bounded at `state.PRListLimit`, T-122), plus `gh pr list --head <branch>` for a branch only when that listing stopped at its bound and does not hold it, or names no head branches (D-201 §4), unless `--offline` or `forge: none`, which has no pull requests to ask about (BUG-028); `status` also reads the run log file for each open item's estimated cost and due date (`runner.Estimates`, T-032, D-062), read-only, and derives no state from it |
 | `factory step <ID>` | the owner | one step, up to `retries + 1` session attempts | `git`, `gh`, one `claude -p` child at a time, the run log; first, the plugin's location (`pluginDir`, D-014) |
 | `factory run` | the owner | until no item needs a session, `--max` steps or `--budget` USD; it waits, not stops, for the adapter's `budget:`, on a 429 (T-032) and on a status of 500 or above, stopping after five of those in a row (BUG-043, D-198); it starts no tried item while the person's queue is at `person_queue` (T-090) | as `step`, item after item, sequentially |
 | `factory inception <brief.md>` | the owner, in a new repository | one session | `claude -p` in the main checkout, then `git fetch` and a read of origin's default branch |
@@ -44,7 +44,7 @@ sequenceDiagram
     opt --fetch (before the listing)
         CLI->>G: git fetch --prune origin
     end
-    CLI->>E: state.NewIn(repo, adapter, lookup, refs, cat)
+    CLI->>E: state.NewIn(repo, adapter, lookup, list, refs, cat)
     Note over E,G: from here every blob, tree and ref^{commit} the engine reads goes through the same git cat-file --batch-command, started on the first read and stopped after 2 s with none, on Engine.Close, or at the process's exit (internal/gitcat, T-062)
     E->>G: cat-file --batch-command: base:items_dir's tree, then each item's blob (items.LoadCat)
     Note over E: branch tips and upstream tracks come from the command's listing
@@ -60,7 +60,10 @@ sequenceDiagram
     end
     CLI->>E: Of(id) / All / NextReady
     E->>G: merged from the merge-bases (a branch whose one merge-base is its tip), ahead from the listing's upstream track (rev-list --left-right --count only for another upstream or none), diff base...branch (hasWork)
-    E->>F: gh pr list --head <branch> --json number,state,url,body,headRefOid (one per item with a branch)
+    E->>F: gh pr list --state all --limit 1000 --json headRefName,number,state,url,body,headRefOid, once per engine on the first branch asked (Engine.ListPRs, T-122, D-201)
+    opt the listing stopped at its bound and does not hold the branch
+        E->>F: gh pr list --head <branch> --limit 1 (Engine.LookupPR)
+    end
     E->>G: cat-file --batch-command: plan.md and verdicts; one grep -F ' AC-' over the base and every unmerged branch in test_globs, matched in Go as CriterionPattern does (T-086)
     opt a decision's id (T-031)
         E->>G: cat-file --batch-command: base and docs/D-NNN-judge:<decisions>/judgments/D-NNN.md, base:<decisions>/D-NNN.md (Engine.decisionOf)

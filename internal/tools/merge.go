@@ -55,7 +55,7 @@ func (mergeTool) Run(env Env) error {
 		if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remote); err != nil {
 			return err
 		}
-		fresh, err := state.New(env.Root, e.Adapter, e.LookupPR)
+		fresh, err := state.NewListed(env.Root, e.Adapter, e.LookupPR, e.ListPRs)
 		if err != nil {
 			return err
 		}
