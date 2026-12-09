@@ -1,5 +1,17 @@
 # T-108: ship notes
 
+## Summary
+
+`undo` in `internal/tools/claim.go` now reports each git failure on the push-failure path, and the message says what was kept, with git's reason. The tests judge passed 16b5ccc. No commit outside `docs/work-items` has come since, so `/code-review` was not run again. `make check` is green after merging origin/main (already up to date). The pull request template does not exist, so none is filled.
+
+Test plan: `make check TEST_P=8 TEST_PARALLEL=8`.
+
+Gotchas: AC-2's test relies on the files ref backend (see Not checked).
+
+## Owed checks
+
+None: no criterion is `[tried]`.
+
 ## Not checked
 
 - Pre-existing: the setStatus and commit failure paths (`internal/tools/claim.go` around :169 and :181) still discard undo's result, so a cleanup that fails there is not reported; the item's scope leaves them, and its notes name a later item for them.
