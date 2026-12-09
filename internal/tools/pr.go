@@ -40,7 +40,7 @@ func (pr) Run(env Env) error {
 	if err != nil {
 		return err
 	}
-	if err := dirtyTracked(wt); err != nil {
+	if err := dirtyWorktree(wt); err != nil {
 		return err
 	}
 	forge, err := forgeFor(env, wt)
