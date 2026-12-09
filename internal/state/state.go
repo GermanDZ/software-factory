@@ -260,7 +260,8 @@ type Engine struct {
 	aheadCache map[string]bool
 	// staleCache memoises stale, by branch and item.
 	staleCache map[string]staleBranch
-	// prCache memoises Of's and Ref's pull request lookups, by branch.
+	// prCache memoises every path's pull request lookups (Of, Ref,
+	// staleOf, decisionOf, PullRequest), by branch, errors included.
 	prCache map[string]prAnswer
 	// listing is ListPRs' answer, read once (T-122).
 	listing *prListing
@@ -991,7 +992,7 @@ func (e *Engine) lookupPR(name string) (*PR, error) {
 		return a.pr, a.err
 	}
 	pr, covered, err := e.listed(name)
-	if !covered {
+	if !covered && e.LookupPR != nil {
 		pr, err = e.LookupPR(name)
 	}
 	if e.prCache == nil {
@@ -999,6 +1000,15 @@ func (e *Engine) lookupPR(name string) (*PR, error) {
 	}
 	e.prCache[name] = prAnswer{pr, err}
 	return pr, err
+}
+
+// PullRequest is branch's pull request as the engine's other reads have
+// it: from the one listing, asked once (T-122). nil, nil offline.
+func (e *Engine) PullRequest(branch string) (*PR, error) {
+	if e.LookupPR == nil && e.ListPRs == nil {
+		return nil, nil
+	}
+	return e.lookupPR(branch)
 }
 
 // listed is name's pull request as the one listing has it, and whether

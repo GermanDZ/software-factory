@@ -140,7 +140,7 @@ func ownThreads(e *state.Engine, id string) (map[string]string, error) {
 	if e.LookupPR == nil || e.LookupThreads == nil {
 		return nil, errors.New("the item's review threads are not read (offline)")
 	}
-	pr, err := e.LookupPR(branch)
+	pr, err := e.PullRequest(branch)
 	if err != nil {
 		return nil, fmt.Errorf("the pull request of %s: %w", branch, err)
 	}

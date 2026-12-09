@@ -46,13 +46,21 @@ type listPR struct {
 // listed is a clone whose base holds T-1 … T-10 pending and T-11 done,
 // each of T-1 … T-10 claimed on a pushed branch fix/T-n-x, and T-11's
 // branch fix/T-11-old left behind, pushed before the base made it done.
-// heads are each branch's tip; dir is the fake gh's answers.
+// A proposed D-1 has its docs/D-1-judge branch pushed. heads are each
+// branch's tip; dir is the fake gh's answers.
 type listed struct {
 	w     string
 	heads map[string]string
 	dir   string
 	log   string
 	env   []string
+}
+
+const judgeBranch = "docs/D-1-judge"
+
+// judgePR is D-1's open pull request on its judge branch.
+func (l *listed) judgePR() listPR {
+	return listPR{Number: 99, State: "OPEN", URL: "https://forge.test/pr/99", HeadRefOid: l.heads[judgeBranch], HeadRefName: judgeBranch}
 }
 
 func listedBranch(n int) string { return fmt.Sprintf("fix/T-%d-x", n) }
@@ -64,9 +72,20 @@ func newListed(t *testing.T) *listed {
 		id := fmt.Sprintf("T-%d", n)
 		its[id] = factorytest.ClaimItem(id, "item "+id, "pending", "bug")
 	}
-	w, _ := factorytest.ClaimRepo(t, "forge: github\njudges: [questions, tests]\n", its)
+	w, _ := factorytest.ClaimRepo(t, "forge: github\njudges: [questions, tests, owner]\ndecisions: docs/decisions\n", its)
 	git := func(args ...string) { t.Helper(); factorytest.ToolsGit(t, w, args...) }
 	l := &listed{w: w, heads: map[string]string{}}
+	toolsWrite(t, w, "docs/decisions/D-1.md", "# D-1 — Do the thing\n\n**status**: proposed\n\nText.\n", 0o644)
+	git("add", "-A")
+	git("commit", "-qm", "D-1")
+	git("push", "-q", "origin", "main")
+	git("switch", "-q", "-c", judgeBranch)
+	toolsWrite(t, w, "docs/decisions/judgments/D-1.md", "---\nverdict: accept\n---\n", 0o644)
+	git("add", "-A")
+	git("commit", "-qm", "D-1 judged")
+	git("push", "-q", "-u", "origin", judgeBranch)
+	l.heads[judgeBranch] = factorytest.ClaimGit(w, "rev-parse", "HEAD")
+	git("switch", "-q", "main")
 	claim := func(id, branch string) {
 		git("switch", "-q", "-c", branch, "main")
 		toolsWrite(t, w, "docs/work-items/"+id+".md", factorytest.ClaimItem(id, "item "+id, "in-progress", "bug"), 0o644)
@@ -156,6 +175,8 @@ func TestStatusListsPullRequestsOnce(t *testing.T) {
 			mine = append(mine, l.open(n))
 			l.head(t, listedBranch(n), l.open(n))
 		}
+		mine = append(mine, l.judgePR())
+		l.head(t, judgeBranch, l.judgePR())
 		// Per branch: a full listing of other branches covers none of
 		// these, so each is asked on its own, as status did before.
 		l.list(t, others(1000))
@@ -178,6 +199,9 @@ func TestStatusListsPullRequestsOnce(t *testing.T) {
 			if !strings.Contains(row, listedBranch(n)) || !strings.Contains(row, fmt.Sprintf("https://forge.test/pr/%d", n)) || strings.Contains(row, lookupFailed) {
 				t.Errorf("T-%d's row does not read its branch and its open pull request:\n%s", n, once)
 			}
+		}
+		if row := rowOf(once, "D-1"); !strings.Contains(row, "https://forge.test/pr/99") || strings.Contains(row, lookupFailed) {
+			t.Errorf("D-1's row does not read its judge branch's open pull request:\n%s", once)
 		}
 		js := forgeRun(t, l.w, l.env, "--json", "status", "--all")
 		if calls := l.calls(t); len(calls) != 1 {
@@ -266,6 +290,9 @@ func TestStatusListsPullRequestsOnce(t *testing.T) {
 			if f := strings.Fields(row); len(f) < 3 || f[2] != "none" {
 				t.Errorf("%s's next is not none, as a branch with no pull request would read:\n%s", id, row)
 			}
+		}
+		if row := rowOf(out, "D-1"); !strings.Contains(row, lookupFailed) {
+			t.Errorf("D-1's row lacks %q:\n%s", lookupFailed, out)
 		}
 		if row := rowOf(out, "T-11"); !strings.Contains(row, "pull request was not checked") {
 			t.Errorf("T-11's stale branch does not say its pull request was not checked:\n%s", out)
