@@ -152,6 +152,22 @@ func TestMergeMatchesHead(t *testing.T) {
 		}
 	})
 
+	t.Run("BUG-037 AC-1: a local branch ahead of the pushed one, where the state is read, is not merged at the pushed head", func(t *testing.T) {
+		t.Parallel()
+		m, dir, env := headShipped(t)
+		pushed := claimGit(m.W, "rev-parse", "origin/"+m.Branch)
+		toolsWrite(t, m.WT, "docs/work-items/T-1/later.md", "unpushed\n", 0o644)
+		toolsGit(t, m.WT, "add", "-A")
+		toolsGit(t, m.WT, "commit", "-qm", "docs(T-1): an unpushed note")
+		out, errs, code := shipRun(t, m.W, env, "merge", "T-1")
+		if code != 0 || !strings.Contains(out, "merge: the pull request's head "+pushed[:12]+" is not ") || !strings.HasSuffix(out, "; not merged\n") {
+			t.Errorf("merge exited %d, printed %q, want the head refused (stderr %s)", code, out, errs)
+		}
+		if got := headMerged(dir); got != "" {
+			t.Errorf("the forge merged %s", got)
+		}
+	})
+
 	t.Run("BUG-037 AC-1: a forge holding the head merge read merges it, as before", func(t *testing.T) {
 		t.Parallel()
 		m, dir, env := headShipped(t)
@@ -163,8 +179,8 @@ func TestMergeMatchesHead(t *testing.T) {
 		if got := headMerged(dir); got != head {
 			t.Errorf("the forge merged %q, want %s", got, head)
 		}
-		if log := shipRead(t, filepath.Join(dir, "log")); !strings.Contains(log, "--match-head-commit "+head) {
-			t.Errorf("gh pr merge was not given the head:\n%s", log)
+		if log := shipRead(t, filepath.Join(dir, "log")); !strings.Contains(log, "--match-head-commit "+head) || !strings.Contains(log, "/commits/"+head+"/status") {
+			t.Errorf("gh pr merge was not given the head whose factory/gate was read:\n%s", log)
 		}
 	})
 }
@@ -203,8 +219,10 @@ func TestMergeFetchesBase(t *testing.T) {
 		if got := headMerged(dir); got != "" {
 			t.Errorf("the forge merged %s", got)
 		}
-		if log, _ := os.ReadFile(filepath.Join(dir, "log")); strings.Contains(string(log), "pr merge") {
-			t.Errorf("gh pr merge was called:\n%s", log)
+		// The command's own lookup of the item (pr list) runs before the
+		// tool; the tool asks the forge nothing once its fetch fails.
+		if log, _ := os.ReadFile(filepath.Join(dir, "log")); strings.Contains(string(log), "pr view") || strings.Contains(string(log), "/status") || strings.Contains(string(log), "pr merge") {
+			t.Errorf("merge read the pull request after its fetch failed:\n%s", log)
 		}
 	})
 

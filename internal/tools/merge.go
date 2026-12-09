@@ -52,7 +52,7 @@ func (mergeTool) Run(env Env) error {
 	// behind a base that moved since reads behind. A failed fetch leaves
 	// the state unknown, so it stops the tool.
 	if remote := remoteOf(e.Adapter.Base); remote != "" {
-		if _, err := git(env.Root, "fetch", "--quiet", remote); err != nil {
+		if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remote); err != nil {
 			return err
 		}
 		fresh, err := state.New(env.Root, e.Adapter, e.LookupPR)
@@ -124,16 +124,18 @@ func (mergeTool) Run(env Env) error {
 	case pr.Mergeable != "MERGEABLE":
 		return say("the pull request of %s is %s, not MERGEABLE; not merged", branch, pr.Mergeable)
 	}
-	// The forge's head must be the branch the state was read at (BUG-037):
-	// the done check, the verdicts and a decision's files are read there,
-	// and the merge below names this head.
-	ref = "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
-	head, err := git(env.Root, "rev-parse", ref)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(string(head)) != pr.HeadRefOid {
-		return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, ref)
+	// The forge's head must be the pushed branch's and the ref's the state
+	// was read at (BUG-037): the done check, the verdicts and a decision's
+	// files are read there, and the merge below names this head. A local
+	// branch ahead of the pushed one is not what the forge would merge.
+	for _, r := range []string{"refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch, ref} {
+		head, err := git(env.Root, "rev-parse", "--verify", "--end-of-options", r+"^{commit}")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(head)) != pr.HeadRefOid {
+			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, r)
+		}
 	}
 	if decision {
 		// Every file the branch changes, from git, not the forge's list,
