@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -512,6 +513,40 @@ type Session struct {
 	// worktree itself, such as ../<repo>-{id} (T-053).
 	Worktrees string `yaml:"worktrees"`
 	Retries   int    `yaml:"retries"` // re-prompts before stuck (default 3)
+	// Timeout bounds each session's time: at it, the runner ends the
+	// session's process group (T-110). Unset is DefaultSessionTimeout; 0
+	// is no limit.
+	Timeout *Duration `yaml:"timeout"`
+}
+
+// DefaultSessionTimeout is session.timeout when the adapter names none
+// (T-110).
+const DefaultSessionTimeout = 2 * time.Hour
+
+// Limit is the session's time limit, 0 for none: the adapter's
+// session.timeout, or DefaultSessionTimeout when it is unset, so an adapter
+// built without Parse gets the default too.
+func (s Session) Limit() time.Duration {
+	if s.Timeout == nil {
+		return DefaultSessionTimeout
+	}
+	return time.Duration(*s.Timeout)
+}
+
+// Duration is a time.Duration written as Go's duration string (90m, 2h). A
+// bare number is refused, as anything time.ParseDuration does not read, but
+// 0 (T-110).
+type Duration time.Duration
+
+// UnmarshalYAML reads a duration string; its error names session.timeout,
+// the one field of this type.
+func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
+	v, err := time.ParseDuration(n.Value)
+	if n.Kind != yaml.ScalarNode || err != nil {
+		return fmt.Errorf("line %d: session.timeout: %q is not a duration (such as 2h or 30m)", n.Line, n.Value)
+	}
+	*d = Duration(v)
+	return nil
 }
 
 // Load reads the adapter at path and fills defaults.
@@ -537,6 +572,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	}
 	if a.GateOwnerExit < 0 || a.GateOwnerExit > 255 {
 		return nil, fmt.Errorf("%s: gate_owner_exit is %d: it must be an exit code, 1 to 255, or unset", name, a.GateOwnerExit)
+	}
+	if t := a.Session.Timeout; t != nil && *t < 0 {
+		return nil, fmt.Errorf("%s: session.timeout is %s: it must be 0 (no limit) or more", name, time.Duration(*t))
 	}
 	a.defaults()
 	if a.GateOwnerExit != 0 && a.Forge == "none" {
@@ -636,6 +674,10 @@ func (a *Adapter) defaults() {
 	}
 	if a.Session.Retries == 0 {
 		a.Session.Retries = 3
+	}
+	if a.Session.Timeout == nil {
+		d := Duration(DefaultSessionTimeout)
+		a.Session.Timeout = &d
 	}
 	if a.Product != nil {
 		// Only when nil: a stated 0 stays 0, for checkProduct to refuse.
