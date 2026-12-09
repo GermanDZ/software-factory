@@ -73,6 +73,7 @@ func (r *Runner) StudyDesign() ([]string, error) {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+		entry.Transcript = sess.Transcript
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {

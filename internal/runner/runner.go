@@ -99,11 +99,40 @@ type Session struct {
 	// Decoded by sessionJSON, which drops a value that is not a number.
 	APIErrorStatus *int                  `json:"-"`
 	ModelUsage     map[string]ModelUsage `json:"modelUsage"`
+	// Transcript: where the runner kept the session's stream, relative to
+	// the factory directory (sessions/<name>.jsonl); empty when it could
+	// not write it (T-124).
+	Transcript string `json:"-"`
 }
 
 // sessionJSON decodes a session's result. Its api_error_status is nil
 // when null, absent or not a number: a field the CLI changes must not lose
 // the session's id and cost (BUG-012).
+// resultJSON reads a session's result from what claude printed: with
+// --output-format stream-json, the last line whose type is result; a
+// single object with no type, or of type result, is that result itself
+// (--output-format json, and the fakes written before T-124).
+func resultJSON(b []byte, s *Session) error {
+	b = bytes.TrimSpace(b)
+	var head struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(b, &head) == nil {
+		if head.Type != "" && head.Type != "result" {
+			return fmt.Errorf("the session printed no result event")
+		}
+		return sessionJSON(b, s)
+	}
+	lines := bytes.Split(b, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := bytes.TrimSpace(lines[i])
+		if json.Unmarshal(l, &head) == nil && head.Type == "result" {
+			return sessionJSON(l, s)
+		}
+	}
+	return fmt.Errorf("the session printed no result event")
+}
+
 func sessionJSON(b []byte, s *Session) error {
 	var raw struct {
 		Session
@@ -199,6 +228,10 @@ type Entry struct {
 	// refused (BUG-013).
 	APIStatus int    `json:"api_error,omitempty"`
 	Worktree  string `json:"worktree,omitempty"`
+	// Transcript: the session's whole stream, every event it printed, kept
+	// under the factory directory as sessions/<name>.jsonl (T-124); absent
+	// on a line written before T-124 or a session that printed no result.
+	Transcript string `json:"transcript,omitempty"`
 	// Tokens: what the session reported for this attempt; nil for an entry
 	// written before T-020 or a session that printed no modelUsage.
 	Tokens *Tokens `json:"tokens,omitempty"`
@@ -441,6 +474,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		if sess != nil {
 			sessionID = sess.ID
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
+			entry.Transcript = sess.Transcript
 			res.CostUSD += entry.CostUSD
 			if now := sess.tokens(); now != nil {
 				t := attemptTokens(*now, sessionTokens)
@@ -762,6 +796,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	inboxNoted := false                           // issues that could not be read are noted once per run
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
+	pruned := false                               // kept sessions are pruned once per run (T-124)
 	for {
 		if steps >= max {
 			// The limit ends the run as before (D-059); one more pick, with
@@ -785,6 +820,10 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			if err := r.checkModels(e.Adapter); err != nil {
 				return out, err
 			}
+		}
+		if !pruned { // once, when the run starts (T-124)
+			pruned = true
+			r.pruneSessions(e.Adapter.Session.KeepDays)
 		}
 		// The adapter's sweep, every pass, the last one included (T-088).
 		if e, err = r.sweep(e, sweep); err != nil {
@@ -1259,6 +1298,7 @@ func (r *Runner) Inception(input string) error {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+		entry.Transcript = sess.Transcript
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
@@ -1366,6 +1406,7 @@ func (r *Runner) file(text string) (filing, error) {
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
+		entry.Transcript = sess.Transcript
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
@@ -1617,7 +1658,9 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	if len(dropped) > 0 {
 		r.logf("not passing allowed_tools %s: only scoped rules for %s, or a command given with --allow-cmd", strings.Join(dropped, ", "), strings.Join(SafeCommands, ", "))
 	}
-	args := []string{"-p", "--output-format", "json", "--model", st.Model, "--permission-mode", a.Session.PermissionMode}
+	// stream-json keeps every event of the session, its tool calls
+	// among them; print mode needs --verbose for it (T-124).
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", st.Model, "--permission-mode", a.Session.PermissionMode}
 	if st.Effort != "" {
 		args = append(args, "--effort", st.Effort)
 	}
@@ -1663,15 +1706,19 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	ended, err := runSession(cmd, a.Session.Limit())
 
-	// Keep every session's output for the retrospective.
+	// Keep every session's whole stream for the retrospective, and name
+	// it on the run log line (T-124).
+	transcript := ""
 	if logDir, lerr := r.logDir(); lerr == nil {
-		name := fmt.Sprintf("%s-%s-%s.json", time.Now().Format("20060102-150405"), tag, st.Step)
+		name := fmt.Sprintf("%s-%s-%s.jsonl", time.Now().Format("20060102-150405.000000000"), tag, st.Step)
 		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o755)
-		_ = os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o644)
+		if os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o644) == nil {
+			transcript = "sessions/" + name
+		}
 		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o644)
 	}
 	var s Session
-	if jerr := sessionJSON(bytes.TrimSpace(stdout.Bytes()), &s); jerr != nil {
+	if jerr := resultJSON(stdout.Bytes(), &s); jerr != nil {
 		if ended != nil {
 			return nil, withStderr(ended, stderr.String())
 		}
@@ -1680,6 +1727,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 		}
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
+	s.Transcript = transcript
 	if ended != nil {
 		// What ended it comes first, ahead of the exit it caused; the
 		// session's id, cost and turns are still kept (T-110).
@@ -1914,6 +1962,42 @@ func (r *Runner) logDir() (string, error) {
 		d = filepath.Join(r.Root, d)
 	}
 	return filepath.Join(d, "factory"), nil
+}
+
+// pruneSessions removes the kept session files (transcripts, results
+// written before T-124 and prompts) last changed more than days ago, and
+// says how many when it removed any (T-124). 0 or less is
+// adapter.DefaultKeepDays. A file it cannot read or remove is left.
+func (r *Runner) pruneSessions(days int) {
+	if days <= 0 {
+		days = adapter.DefaultKeepDays
+	}
+	dir, err := r.logDir()
+	if err != nil {
+		return
+	}
+	dir = filepath.Join(dir, "sessions")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cut := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	n := 0
+	for _, d := range ents {
+		if !d.Type().IsRegular() {
+			continue
+		}
+		info, err := d.Info()
+		if err != nil || !info.ModTime().Before(cut) {
+			continue
+		}
+		if os.Remove(filepath.Join(dir, d.Name())) == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		r.logf("pruned %d kept session files older than %d days from %s", n, days, dir)
+	}
 }
 
 // LogPath is the run log: <git dir>/factory/runs.jsonl.

@@ -523,7 +523,13 @@ type Session struct {
 	// session's process group (T-110). Unset is DefaultSessionTimeout; 0
 	// is no limit.
 	Timeout *Duration `yaml:"timeout"`
+	// KeepDays: factory run removes kept session files older than this
+	// many days when it starts (T-124). Unset or 0 is DefaultKeepDays.
+	KeepDays int `yaml:"keep_days"`
 }
+
+// DefaultKeepDays is session.keep_days when the adapter names none (T-124).
+const DefaultKeepDays = 30
 
 // DefaultSessionTimeout is session.timeout when the adapter names none
 // (T-110).
@@ -779,6 +785,9 @@ func (a *Adapter) defaults() {
 	}
 	if a.Session.Retries == 0 {
 		a.Session.Retries = 3
+	}
+	if a.Session.KeepDays <= 0 {
+		a.Session.KeepDays = DefaultKeepDays
 	}
 	if a.Session.Timeout == nil {
 		d := Duration(DefaultSessionTimeout)
