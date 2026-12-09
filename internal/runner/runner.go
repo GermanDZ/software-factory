@@ -284,12 +284,8 @@ func (r *Runner) logf(format string, args ...any) {
 func (r *Runner) Step(id, stepName string) (*Result, error) {
 	// An item a live run of this clone holds starts nothing here, and
 	// nothing is logged, so its start line stays the last (BUG-039).
-	held, err := r.held()
-	if err != nil {
+	if err := r.heldError(id); err != nil {
 		return nil, err
-	}
-	if pid, ok := held[id]; ok {
-		return nil, &HeldError{Item: id, PID: pid}
 	}
 	e, err := r.Engine()
 	if err != nil {
@@ -390,6 +386,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	// pushed after each attempt, and one whose push failed is tried again
 	// after the next (D-121).
 	known := knownIDs(e)
+	// Read again after the tools and the worktree, which can take
+	// minutes: a run that wrote its start line meanwhile holds the item,
+	// and this one writes nothing (BUG-039).
+	if err := r.heldError(id); err != nil {
+		return nil, err
+	}
 	prompt := b.Text
 	briefBytes := len(b.Text)
 	sessionID := ""
@@ -718,7 +720,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// The limit ends the run as before (D-059); one more pick, with
 			// the same skips and nothing run, says whether it cut work
 			// short, so every end of a run prints a line (BUG-026).
-			r.endAtMax(ctx, max, skip, &fetchNoted)
+			r.endAtMax(ctx, max, skip, heldNoted, &fetchNoted)
 			return out, nil
 		}
 		if ctx.Err() != nil { // a signal between sessions ends the run before the next
@@ -861,16 +863,20 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			r.logf("run stopped: the API refused %s's session (%d); run again once the account can start sessions", id, api.Status)
 			return out, err
 		}
-		backoff = 0 // a session that was not refused
-		steps++
 		var he *HeldError
 		if errors.As(err, &he) {
-			// Taken by a live run between the pick and the step: left to
-			// it, as the next pick would (BUG-039).
-			steps--
-			skip[id] = true
+			// Taken by a live run between the pick and the session: no
+			// session ran, so no step counts and the back-off stays; the
+			// next pick leaves it while it is held and takes it after
+			// (BUG-039).
+			if !heldNoted[id] {
+				r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, he.PID)
+				heldNoted[id] = true
+			}
 			continue
 		}
+		backoff = 0 // a session that was not refused
+		steps++
 		var te *ToolError
 		if errors.As(err, &te) {
 			// A before tool failed: stuck, as an item that did not
@@ -894,7 +900,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 // sweep and no inbox, and starts nothing; its pick asks the forge as any
 // pick does. The limit is a normal end: a read that fails is printed, not
 // returned, and after a signal it prints nothing, as before.
-func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fetchNoted *bool) {
+func (r *Runner) endAtMax(ctx context.Context, max int, skip, heldNoted map[string]bool, fetchNoted *bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -902,7 +908,7 @@ func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fe
 		r.logf("fetch failed (%s); reading the last fetched base", firstLine(err.Error()))
 		*fetchNoted = true
 	}
-	id, next, err := r.nextPick(skip)
+	id, next, err := r.nextPick(skip, heldNoted)
 	switch {
 	case err != nil:
 		r.logf("--max %d steps run; the next item not read (%s): run again to go on", max, firstLine(err.Error()))
@@ -913,13 +919,14 @@ func (r *Runner) endAtMax(ctx context.Context, max int, skip map[string]bool, fe
 	}
 }
 
-// nextPick is the item pick takes with skip, and its next step.
-func (r *Runner) nextPick(skip map[string]bool) (id, next string, err error) {
+// nextPick is the item pick takes with skip and the held items left, and
+// its next step; a held item not in heldNoted prints its line.
+func (r *Runner) nextPick(skip, heldNoted map[string]bool) (id, next string, err error) {
 	e, err := r.Engine()
 	if err != nil {
 		return "", "", err
 	}
-	left, err := r.leaveHeld(skip, nil)
+	left, err := r.leaveHeld(skip, heldNoted)
 	if err != nil {
 		return "", "", err
 	}
@@ -945,6 +952,9 @@ func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error)
 		return skip, err
 	}
 	left := maps.Clone(skip)
+	if left == nil {
+		left = map[string]bool{}
+	}
 	ids := slices.Sorted(maps.Keys(held))
 	for _, id := range ids {
 		left[id] = true

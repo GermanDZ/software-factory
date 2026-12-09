@@ -99,25 +99,34 @@ func (e *HeldError) Error() string {
 }
 
 // Held are the items a live factory process of this clone holds, each with
-// its pid: those whose last run log line is a start line with a pid that
-// names a running process other than this one (BUG-039). The pid alone
-// decides: a start line with no pid holds nothing, and a reused pid holds
-// the item until that process ends.
+// its pid: a start line no ending line matches (Running) whose pid names a
+// running process other than this one (BUG-039, D-194). With the item's
+// last line such a start line, the item is held. The pid alone decides: a
+// start line with no pid holds nothing, and a reused pid holds the item
+// until that process ends.
 func Held(entries []Entry) map[string]int {
-	last := map[string]Entry{}
-	for _, e := range entries {
-		if !IsWait(e) {
-			last[e.Item] = e
-		}
-	}
+	running, _ := Running(entries)
 	held := map[string]int{}
 	self := os.Getpid()
-	for id, e := range last {
-		if IsStart(e) && e.PID != 0 && e.PID != self && alive(e.PID) {
-			held[id] = e.PID
+	for _, e := range running { // newest first: the newest holder is named
+		if _, ok := held[e.Item]; !ok && e.PID > 0 && e.PID != self {
+			held[e.Item] = e.PID
 		}
 	}
 	return held
+}
+
+// heldError is the hold on id read from this clone's run log, nil when
+// none holds it.
+func (r *Runner) heldError(id string) error {
+	held, err := r.held()
+	if err != nil {
+		return err
+	}
+	if pid, ok := held[id]; ok {
+		return &HeldError{Item: id, PID: pid}
+	}
+	return nil
 }
 
 // held reads this clone's run log for Held.

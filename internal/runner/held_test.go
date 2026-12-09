@@ -38,13 +38,15 @@ func liveProcess(t *testing.T) (pid int, stop func()) {
 
 // holdIn writes the start line another run writes before its session: the
 // run log's last line for id, with pid.
-func holdIn(t *testing.T, r *Runner, id string, pid int) {
+func holdIn(t *testing.T, r *Runner, id string, pid int) time.Time {
 	t.Helper()
-	r.record(Entry{Time: time.Now().Round(0), Item: id, Step: "build", Attempt: 1, Outcome: OutcomeStarted, PID: pid})
+	at := time.Now().Round(0)
+	r.record(Entry{Time: at, Item: id, Step: "build", Attempt: 1, Outcome: OutcomeStarted, PID: pid})
 	entries, err := r.readLog()
 	if err != nil || len(entries) == 0 || entries[len(entries)-1].PID != pid {
 		t.Fatalf("the start line was not written: %+v (%v)", entries, err)
 	}
+	return at
 }
 
 // soleBug is a runner over bugRepo, BUG-1 the only item, paceFake its claude.
@@ -127,8 +129,8 @@ func TestARunLeavesAnItemALiveRunHolds(t *testing.T) {
 		t.Parallel()
 		r, root, out := soleBug(t)
 		pid, _ := liveProcess(t)
-		holdIn(t, r, "BUG-1", pid)
-		r.record(Entry{Time: time.Now().Round(0), Item: "BUG-1", Step: "build", Attempt: 1, Outcome: "stuck"})
+		at := holdIn(t, r, "BUG-1", pid)
+		r.record(Entry{Time: at, Item: "BUG-1", Step: "build", Attempt: 1, Outcome: "stuck"})
 		if _, err := r.Run(context.Background(), 1, 0); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -184,6 +186,88 @@ func TestARunLeavesAnItemALiveRunHolds(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(filepath.Dir(r.Root), "repo-worktrees", "BUG-1")); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("a worktree was made for the held item (%v)", err)
+		}
+	})
+
+	// noHold runs with BUG-1's start line at pid and expects its session.
+	noHold := func(t *testing.T, pid int) {
+		r, root, out := soleBug(t)
+		holdIn(t, r, "BUG-1", pid)
+		if _, err := r.Run(context.Background(), 1, 0); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if sessions(root) != 1 || strings.Contains(out.String(), "is held by") {
+			t.Fatalf("%d sessions, want BUG-1's one, not held:\n%s", sessions(root), out)
+		}
+	}
+	t.Run("BUG-039 AC-1: a start line with no pid holds nothing", func(t *testing.T) {
+		t.Parallel()
+		noHold(t, 0)
+	})
+	t.Run("BUG-039 AC-1: a start line of the run's own pid holds nothing", func(t *testing.T) {
+		t.Parallel()
+		noHold(t, os.Getpid())
+	})
+
+	// holdAfterRead writes the hold when the engine is first read, after
+	// Step's first look at the run log and before its session: another
+	// run whose start line lands while this one claims and makes the
+	// worktree.
+	holdAfterRead := func(t *testing.T, r *Runner, pid int) {
+		engine, once := r.Engine, false
+		r.Engine = func() (*state.Engine, error) {
+			if !once {
+				once = true
+				r.record(Entry{Time: time.Now().Round(0), Item: "BUG-1", Step: "build", Attempt: 1, Outcome: OutcomeStarted, PID: pid})
+			}
+			return engine()
+		}
+	}
+
+	t.Run("BUG-039 AC-3: a hold written while factory step claims and makes the worktree starts no session", func(t *testing.T) {
+		t.Parallel()
+		r, root, out := soleBug(t)
+		pid, _ := liveProcess(t)
+		holdAfterRead(t, r, pid)
+		res, err := r.Step("BUG-1", "")
+		var held *HeldError
+		if !errors.As(err, &held) || held.PID != pid || res != nil {
+			t.Fatalf("step returned %+v, %v; want no result and BUG-1 held by pid %d\n%s", res, err, pid, out)
+		}
+		if sessions(root) != 0 {
+			t.Errorf("%d sessions started, want none", sessions(root))
+		}
+		entries, err := r.readLog()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if last := entries[len(entries)-1]; last.PID != pid {
+			t.Errorf("the hold is not the last line: %+v", last)
+		}
+	})
+
+	t.Run("BUG-039 AC-1: an item held between the pick and its session is left, counted toward no --max, and said once", func(t *testing.T) {
+		t.Parallel()
+		p := newPaced(t, adapter.Budget{})
+		pid, _ := liveProcess(t)
+		// The run reads the engine before its pick: the hold lands on
+		// the read after it, inside BUG-1's step.
+		engine, n := p.r.Engine, 0
+		p.r.Engine = func() (*state.Engine, error) {
+			if n++; n == 2 {
+				p.r.record(Entry{Time: time.Now().Round(0), Item: "BUG-1", Step: "build", Attempt: 1, Outcome: OutcomeStarted, PID: pid})
+			}
+			return engine()
+		}
+		res, err := p.r.Run(context.Background(), 1, 0)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, p.out)
+		}
+		if len(res) != 1 || res[0].Item != "BUG-2" {
+			t.Fatalf("results %+v, want one step, BUG-2's: the held BUG-1 counts toward no --max\n%s", res, p.out)
+		}
+		if n := strings.Count(p.out.String(), fmt.Sprintf("BUG-1 is held by pid %d", pid)); n != 1 {
+			t.Errorf("the hold printed %d times, want once:\n%s", n, p.out)
 		}
 	})
 }
