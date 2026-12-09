@@ -1022,8 +1022,11 @@ func (e *Engine) Of(id string) (s State, err error) {
 		s.State = Parked
 		return s, nil
 	}
+	// A dependency counts once the base holds it done: a branch's done is
+	// committed before its pull request merges, and a dependent claimed
+	// then starts from a base without the dependency's code (BUG-032).
 	for _, d := range it.DependsOn {
-		if dep, ok := e.Items[d]; !ok || dep.Status != "done" {
+		if dep, ok := e.BaseItems[d]; !ok || dep.Status != "done" {
 			s.Waiting = append(s.Waiting, d)
 		}
 	}
