@@ -424,6 +424,15 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			}
 			r.logf("%s: the session ended: %v", id, runErr)
 		}
+		var interrupted *InterruptError
+		if errors.As(runErr, &interrupted) {
+			// The operator asked factory to stop: no after tools, no
+			// pushes, no retry (T-110, D-189 §2).
+			entry.Outcome = "stuck"
+			r.record(entry)
+			r.logf("%s: stuck; an interrupted session is not resumed and its after tools do not run", id)
+			return res, interrupted
+		}
 		// The after tools run on what the session left, before the state
 		// is read; a failure stops them and is reported, and the state
 		// still decides (D-047 §3).
@@ -487,13 +496,6 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			r.record(entry)
 			r.logf("%s: stuck at %s; a session that timed out is not resumed", id, now.State)
 			return res, nil
-		}
-		var interrupted *InterruptError
-		if errors.As(runErr, &interrupted) {
-			entry.Outcome = "stuck"
-			r.record(entry)
-			r.logf("%s: stuck at %s; an interrupted session is not resumed", id, now.State)
-			return res, interrupted
 		}
 		if apiErr != nil {
 			// Resuming would meet the same refusal: one attempt, stuck,
@@ -1461,7 +1463,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	var s Session
 	if jerr := sessionJSON(bytes.TrimSpace(stdout.Bytes()), &s); jerr != nil {
 		if ended != nil {
-			return nil, ended
+			return nil, withStderr(ended, stderr.String())
 		}
 		if err == nil {
 			err = fmt.Errorf("claude printed no JSON result: %v", jerr)
@@ -1471,9 +1473,18 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	if ended != nil {
 		// What ended it comes first, ahead of the exit it caused; the
 		// session's id, cost and turns are still kept (T-110).
-		return &s, ended
+		return &s, withStderr(ended, stderr.String())
 	}
 	return &s, sessionError(err, &s, stderr.String())
+}
+
+// withStderr adds stderr's last line to what ended a session, so a timed
+// out session's log says what it was stuck on (T-110).
+func withStderr(ended error, stderr string) error {
+	if l := lastLine(stderr); l != "" {
+		return fmt.Errorf("%w; stderr: %s", ended, l)
+	}
+	return ended
 }
 
 // sessionWaitDelay is how long Wait waits on the session's output after
@@ -1498,7 +1509,7 @@ func (e *InterruptError) Error() string {
 
 // runSession runs cmd in a process group of its own and ends the group
 // (runner.stopGroups: SIGTERM, then SIGKILL) at limit, when limit is not 0,
-// or when the runner receives SIGINT or SIGTERM, since the terminal's
+// or when the runner receives SIGINT, SIGTERM, SIGHUP or SIGQUIT, since the terminal's
 // Ctrl-C no longer reaches a session outside its foreground group. ended is
 // a *TimeoutError or an *InterruptError when the runner ended the session,
 // nil when it ended on its own; err is the session's own exit (T-110).
@@ -1506,7 +1517,7 @@ func runSession(cmd *exec.Cmd, limit time.Duration) (ended, err error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = sessionWaitDelay
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer signal.Stop(sigs)
 	if err := cmd.Start(); err != nil {
 		return nil, err

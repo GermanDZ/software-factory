@@ -260,4 +260,16 @@ func TestAnInterruptReachesTheSession(t *testing.T) {
 		_ = syscall.Kill(child, syscall.SIGKILL)
 		t.Errorf("the session's child %d is still running after SIGINT to factory", child)
 	}
+	// The step stops there: the attempt is logged stuck and the after
+	// tools (the plan's push) do not run on an interrupted session.
+	if cmd.ProcessState == nil || cmd.ProcessState.Success() {
+		t.Errorf("factory step exited 0 after SIGINT\n%s", stderr.String())
+	}
+	raw, _, err := plugRun(t, bin, env, "--repo", repo, "log", "--raw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, `"outcome":"stuck"`) || !strings.Contains(raw, "received interrupt") || strings.Contains(raw, `"name":"push"`) {
+		t.Errorf("run log %s, want a stuck line naming the interrupt and no push", raw)
+	}
 }

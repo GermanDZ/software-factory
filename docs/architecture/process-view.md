@@ -20,7 +20,7 @@ What runs, in what order, and how it fails and recovers. The factory has no daem
 | `factory log --outcomes` | the owner | one command; read-only | the adapter, the engine, `git log` on the base, at each first-parent commit the item's `gate.md`, `judgments/tests.md` and `ship-notes.md` through the engine's batched reader with a `git diff` per gate record (T-049), and one paginated `gh api graphql` call for the merged pull requests (none offline or with `forge: none`); the tree of `<product.dir>/studies` at the base and each `report.md` under it (T-081); never the run log (D-025) |
 | `factory tools [--json]` | the owner, a session | one command; read-only | the adapter as `loadAdapter` reads it (origin's default branch, D-010); a read of each absolute `PATH` directory for `factory-tool-*`; no engine |
 | `factory <tool> <args>` | the owner, a session (its brief names it) | one tool run | `git` to read the item, as `state`, and to find the main worktree; an override's `sh -c <line> <name> <args>` child, or a path tool's `<file> <args>` child (no shell), in the item's worktree, else the main worktree, with `FACTORY_*` in its environment; whatever that child does is the tool's. The built-in `next-id` runs `git fetch` on the base's remote, then reads refs and worktrees; it writes nothing. The built-in `new` reads the item template from the base with `git show` and writes one new file into the checkout `factory` runs in; it never commits. The built-in `claim` runs `git fetch` on the base's remote and `git worktree add` in the main worktree, then `commands.worktree` in the new worktree when the adapter names one (T-058), and everything else (`switch`, `commit`, `push -u`) in the item's worktree. The built-in `sweep` runs `git fetch --prune` and `git worktree prune` in the main worktree, then, for each done item whose parts all pass its checks, `git worktree remove`, `git branch -D` and `git push --force-with-lease … :refs/heads/<b>` (T-088, D-159) |
-| `claude -p` | the runner | one attempt, at most `session.timeout` (2h when unset, T-110): at the deadline, or when the runner gets SIGINT or SIGTERM, the runner ends the session's process group (`runner.stopGroups`: SIGTERM, up to 2 s, SIGKILL); resumed with `--resume <session>` for the next | the item's worktree, in a process group of its own (`runner.runSession`); its own tools under the adapter's permission mode |
+| `claude -p` | the runner | one attempt, at most `session.timeout` (2h when unset, T-110): at the deadline, or when the runner gets SIGINT, SIGTERM, SIGHUP or SIGQUIT, the runner ends the session's process group (`runner.stopGroups`: SIGTERM, up to 2 s, SIGKILL); resumed with `--resume <session>` for the next | the item's worktree, in a process group of its own (`runner.runSession`); its own tools under the adapter's permission mode |
 | a session run by hand (`/sf-build T-7`) | the owner, in Claude Code | as long as it takes | the same repository; the engine sees its result only once committed (and, for others, pushed) |
 
 `factory`'s `main` reads the process once (arguments, environment, stdio) and runs `cli.Run` with them; below it nothing reads them again, so cmd/factory's tests run many commands in one test process (T-064). Nothing runs concurrently inside one `factory` process. Concurrency is **between** processes: sessions run by hand, a `factory run`, and the owner all work on the same repository, coordinated only by git: a pushed branch is a claim (`factory claim` names it from the item, so a second clone pushing the same claim is refused), an id is taken by `factory next-id` (`make next-id`) reading every branch's files and every worktree, and each item has its own worktree. `factory run` stays sequential (D-053).
@@ -118,10 +118,14 @@ sequenceDiagram
         R->>C: brief on stdin (attempt 1) or retryPrompt (--resume)
         C->>W: edits and commits (no forge credentials, T-041; the after tools push)
         C-->>R: JSON result (session id, cost, turns)
-        opt session.timeout passes, or the runner gets SIGINT or SIGTERM (T-110, D-189)
+        opt session.timeout passes, or the runner gets a SIGINT, SIGTERM, SIGHUP or SIGQUIT (T-110, D-189)
             R->>C: stopGroups on the session's process group: SIGTERM, up to 2 s, SIGKILL
         end
         R->>L: sessions/<time>-T-7-<step>.json and .prompt.md
+        opt the runner ended the session on its own SIGINT, SIGTERM, SIGHUP or SIGQUIT (T-110)
+            R->>L: runs.jsonl outcome stuck, the signal
+            Note over R: no after tools, not resumed; the step returns runner.InterruptError
+        end
         opt the step lists after: tools
             R->>W: tools.Run each with T-7; a failure stops the list, its error joins the entry's
         end
@@ -141,9 +145,6 @@ sequenceDiagram
         else the runner ended the session at session.timeout (T-110, D-189)
             R->>L: runs.jsonl outcome stuck, "the session timed out after <limit>"
             Note over R: not resumed; no error: factory run skips the item and goes on
-        else the runner ended the session on its own SIGINT or SIGTERM
-            R->>L: runs.jsonl outcome stuck, the signal
-            Note over R: not resumed; the step returns runner.InterruptError
         else attempts left and a session id
             R->>L: runs.jsonl outcome retry
             Note over R: retryPrompt names the state read, the branch, missing criteria, notes (a review thread by id and path:line, never its text, T-040), the error, a failed after tool
