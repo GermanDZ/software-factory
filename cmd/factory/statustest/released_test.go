@@ -112,12 +112,22 @@ func TestReleasedBranch(t *testing.T) {
 		})
 	}
 
-	t.Run("BUG-036 AC-1: a branch whose pull request's head is unknown to the clone, with commits of its own, reads from the branch", func(t *testing.T) {
+	t.Run("BUG-036 AC-1: a branch saying done with a commit past its closed pull request's head reads done, the owner's release; past a merged one's, not done", func(t *testing.T) {
 		t.Parallel()
 		r := newReleased(t, "bug", false)
 		r.work(t)
-		if st, out := r.state(t, r.env("MERGED", strings.Repeat("e", 40))); st != "building" {
-			t.Errorf("state T-1: want building:\n%s", out)
+		git := func(args ...string) { t.Helper(); factorytest.ToolsGit(t, r.w, args...) }
+		git("switch", "-q", r.branch)
+		toolsWrite(t, r.w, "docs/work-items/T-1.md", relItem("bug", "done", "branch title"), 0o644)
+		git("commit", "-qam", "docs(T-1): done")
+		git("push", "-q", "origin", r.branch)
+		git("switch", "-q", "main")
+		if st, out := r.state(t, r.env("CLOSED", r.head)); st != "done" {
+			t.Errorf("closed: state T-1: want done:\n%s", out)
+		}
+		st, out := r.state(t, r.env("MERGED", r.head))
+		if st == "done" || !strings.Contains(out, "no pull request") {
+			t.Errorf("merged: state T-1: want not done, waiting on a pull request:\n%s", out)
 		}
 	})
 
@@ -153,14 +163,16 @@ func TestReleasedBranch(t *testing.T) {
 		}
 	})
 
-	t.Run("BUG-036 AC-2: a pull request lookup with no head releases the branch, as before", func(t *testing.T) {
-		t.Parallel()
-		r := newReleased(t, "bug", false)
-		r.work(t)
-		if st, out := r.state(t, r.env("MERGED", "")); st != "ready" {
-			t.Errorf("state T-1: want ready:\n%s", out)
-		}
-	})
+	for _, head := range []struct{ name, sha string }{{"no head", ""}, {"a head this clone lacks", strings.Repeat("e", 40)}, {"a head that is not a commit id", "--help"}} {
+		t.Run("BUG-036 AC-2: a pull request lookup with "+head.name+" releases the branch, as before", func(t *testing.T) {
+			t.Parallel()
+			r := newReleased(t, "bug", false)
+			r.work(t)
+			if st, out := r.state(t, r.env("MERGED", head.sha)); st != "ready" {
+				t.Errorf("state T-1: want ready:\n%s", out)
+			}
+		})
+	}
 
 	t.Run("BUG-036 AC-3: factory brief of a released item prints the item as the base holds it, the copy factory state judged", func(t *testing.T) {
 		t.Parallel()

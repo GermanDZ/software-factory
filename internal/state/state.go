@@ -246,6 +246,8 @@ type Engine struct {
 	staleCache map[string]staleBranch
 	// prCache memoises Of's and Ref's pull request lookups, by branch.
 	prCache map[string]prAnswer
+	// releaseCache memoises releases, by branch and pull request head.
+	releaseCache map[string]bool
 	// upstreams are the local branches as the refs listing had them, with
 	// their upstream and its track, by short name (T-086).
 	upstreams map[string]adapter.Ref
@@ -926,21 +928,31 @@ func (e *Engine) lookupPR(name string) (*PR, error) {
 // claim its item when ref's tip is the request's head or behind it. A
 // commit past the head, pushed after the request merged (the next stage on
 // a reused branch), is work no request carried, and the branch still
-// claims (BUG-036). A request whose head the forge did not give releases
-// the branch, as before; one whose head this clone lacks does not.
+// claims (BUG-036). A head the forge did not give, or that is not a commit
+// this clone holds (a squash-merged head whose branch the forge deleted),
+// releases the branch as before: the tip cannot be past a commit the clone
+// lacks. Memoised per engine, as Of and Ref both ask.
 func (e *Engine) releases(pr *PR, ref string) bool {
 	if pr == nil || pr.State == "OPEN" {
 		return false
 	}
-	if pr.HeadRefOid == "" {
-		return true
+	head := pr.HeadRefOid
+	key := ref + "\x00" + head
+	if r, ok := e.releaseCache[key]; ok {
+		return r
 	}
-	tip, ok := e.tip(ref)
-	if !ok || tip == pr.HeadRefOid {
-		return true
+	r := true
+	// IsCommit takes only a hex id, so the forge's text never reaches git
+	// as an option.
+	if tip, ok := e.tip(ref); ok && tip != head && e.IsCommit(head) {
+		_, err := git(e.Root, "merge-base", "--is-ancestor", tip, head)
+		r = err == nil
 	}
-	_, err := git(e.Root, "merge-base", "--is-ancestor", tip, pr.HeadRefOid)
-	return err == nil
+	if e.releaseCache == nil {
+		e.releaseCache = map[string]bool{}
+	}
+	e.releaseCache[key] = r
+	return r
 }
 
 // Show reads path as ref holds it: a file's content from the engine's
@@ -1040,9 +1052,13 @@ func (e *Engine) Of(id string) (s State, err error) {
 		ref, name = "", ""
 	} else if pr != nil && !open {
 		// Commits past the request's head: the branch still claims, and
-		// no pull request carries them yet (BUG-036).
+		// no pull request carries them yet (BUG-036). A merged request's
+		// branch reads as one with none; a closed one stays, the owner's
+		// release of a done the branch says (below).
 		s.Notes = append(s.Notes, strings.ToLower(pr.State)+" "+pr.URL+" ended at "+short(pr.HeadRefOid)+"; the branch has commits past it")
-		pr = nil
+		if pr.State == "MERGED" {
+			pr = nil
+		}
 	}
 	noForge := e.Adapter.Forge == "none"
 	s.Branch = name
