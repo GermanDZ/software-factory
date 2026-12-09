@@ -60,18 +60,19 @@ func statusRow(t *testing.T, w string, env []string, args ...string) string {
 func TestDoneOnItsBranchUnaskedOnTheBinary(t *testing.T) {
 	t.Parallel()
 
-	t.Run("BUG-021 AC-1: factory status with a gh that fails lists an item done only on its branch as verified, next sf-ship, saying the lookup failed", func(t *testing.T) {
+	// Since BUG-041 (D-196) a failed lookup leaves no next step.
+	t.Run("BUG-021 AC-1: factory status with a gh that fails lists an item done only on its branch as verified, saying the lookup failed, with no next step since BUG-041", func(t *testing.T) {
 		w, wt, _ := doneOnBranch(t)
 		toolsGit(t, wt, "push", "-q")
 		env, logFile := failingGH(t)
 		row := statusRow(t, w, env, "status")
-		for _, want := range []string{"verified", "sf-ship", "pull request lookup failed"} {
+		for _, want := range []string{"verified", "pull request lookup failed"} {
 			if !strings.Contains(row, want) {
 				t.Errorf("T-1's row lacks %q:\n%s", want, row)
 			}
 		}
-		if f := strings.Fields(row); len(f) < 3 || f[1] != "verified" {
-			t.Errorf("T-1 does not read verified:\n%s", row)
+		if f := strings.Fields(row); len(f) < 3 || f[1] != "verified" || f[2] != "none" {
+			t.Errorf("T-1 does not read verified, next none:\n%s", row)
 		}
 		if log := shipRead(t, logFile); !strings.Contains(log, "pr list") {
 			t.Errorf("the forge was not asked for the branch's pull request:\n%s", log)

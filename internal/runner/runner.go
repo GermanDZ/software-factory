@@ -717,6 +717,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	var out []Result
 	skip := map[string]bool{}
 	waitNoted := map[string]bool{}  // held items whose waits line printed: not skip, so a drained queue starts them (T-090)
+	unreadNoted := map[string]bool{} // items whose forge-unread line printed (BUG-041)
 	heldNoted := map[string]bool{}  // items a live run holds whose line printed (BUG-039)
 	stuckNoted := map[string]bool{} // items an earlier run left stuck whose line printed (BUG-040)
 	spent := 0.0
@@ -794,6 +795,12 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				if !waitNoted[h] { // once per run, however many passes hold it
 					r.logf("%s", p.waits(h))
 					waitNoted[h] = true
+				}
+			}
+			for _, u := range p.unread {
+				if !unreadNoted[u.id] { // once per run, as a held item's line
+					r.logf("%s waits: the forge could not be read (%s); no session starts on it until it answers", u.id, u.note)
+					unreadNoted[u.id] = true
 				}
 			}
 			id = p.id
@@ -1112,7 +1119,13 @@ type picked struct {
 	id                     string
 	held                   []string
 	queue, inFlight, limit int
+	// unread are the items with a branch whose pull request lookup failed,
+	// in All's order: the engine gives them no next step (BUG-041).
+	unread []unread
 }
+
+// unread is an item the forge could not be read for, with the engine's note.
+type unread struct{ id, note string }
 
 // waits is the line a held item prints once per run.
 func (p picked) waits(id string) string {
@@ -1143,12 +1156,16 @@ func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	if err != nil {
 		return picked{}, err
 	}
+	var p picked
 	for _, s := range all {
 		if s.Branch != "" && strings.HasPrefix(s.Next, "sf-") && !skip[s.ID] {
-			return picked{id: s.ID}, nil
+			p.id = s.ID
+			return p, nil
+		}
+		if note, ok := state.LookupFailed(s); ok && s.Branch != "" && s.Next == "none" {
+			p.unread = append(p.unread, unread{s.ID, note})
 		}
 	}
-	var p picked
 	full := false
 	if p.limit = e.Adapter.PersonQueue; p.limit > 0 {
 		for _, s := range all { // the whole list: personLast moved them to its end

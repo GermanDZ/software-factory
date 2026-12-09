@@ -138,7 +138,7 @@ func (e *Engine) decisionOf(d Decision) (s State) {
 	if ref != "" && e.LookupPR != nil {
 		short := strings.TrimPrefix(ref, "origin/")
 		if pr, err := e.LookupPR(short); err != nil {
-			s.Notes = append(s.Notes, "pull request lookup failed: "+err.Error())
+			s.Notes = append(s.Notes, LookupFailedNote+err.Error())
 		} else if pr != nil && pr.State == "OPEN" {
 			s.PR = pr.URL
 		} else if pr != nil {
