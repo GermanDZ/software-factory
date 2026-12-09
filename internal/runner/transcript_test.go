@@ -125,6 +125,40 @@ func TestTranscriptIsKept(t *testing.T) {
 		}
 	})
 
+	t.Run("T-124 AC-1: a session that ends before its result event still has its stream kept and named", func(t *testing.T) {
+		t.Parallel()
+		r, stream := transcriptRunner(t)
+		cut := strings.Join(strings.Split(transcriptStream, "\n")[:4], "\n") + "\n" // init and the first tool call, no result
+		if err := os.WriteFile(stream, []byte(cut), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(filepath.Dir(stream), "claude-cut")
+		if err := os.WriteFile(fake, []byte("#!/bin/sh\ncat > /dev/null\ncat \"$FAKE_STREAM\"\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r.Claude = fake
+		if _, err := r.Step("BUG-1", ""); err != nil {
+			t.Fatal(err)
+		}
+		p, _ := r.LogPath()
+		b, err := readEndedFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l Entry
+		if err := json.Unmarshal(bytes.TrimSpace(b), &l); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		if l.Outcome != "stuck" || l.Transcript == "" {
+			t.Fatalf("line %+v, want stuck with its transcript named", l)
+		}
+		dir, _ := r.logDir()
+		kept, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(l.Transcript)))
+		if err != nil || string(kept) != cut {
+			t.Errorf("kept %q (%v), want the cut stream", kept, err)
+		}
+	})
+
 	t.Run("T-124 AC-2: the run log line's cost, turns and tokens are the final result's", func(t *testing.T) {
 		t.Parallel()
 		r, _ := transcriptRunner(t)

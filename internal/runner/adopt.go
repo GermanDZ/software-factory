@@ -94,9 +94,9 @@ func (r *Runner) Adopt(o AdoptOptions) (*AdoptResult, error) {
 	sess, runErr := r.claude(a, wt, st, prompt, "", "adopt")
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes, Worktree: wt}
+	entry.Transcript = transcriptOf(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Transcript = sess.Transcript
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {

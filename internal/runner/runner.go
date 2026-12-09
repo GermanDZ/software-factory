@@ -105,9 +105,6 @@ type Session struct {
 	Transcript string `json:"-"`
 }
 
-// sessionJSON decodes a session's result. Its api_error_status is nil
-// when null, absent or not a number: a field the CLI changes must not lose
-// the session's id and cost (BUG-012).
 // resultJSON reads a session's result from what claude printed: with
 // --output-format stream-json, the last line whose type is result; a
 // single object with no type, or of type result, is that result itself
@@ -126,6 +123,7 @@ func resultJSON(b []byte, s *Session) error {
 	lines := bytes.Split(b, []byte("\n"))
 	for i := len(lines) - 1; i >= 0; i-- {
 		l := bytes.TrimSpace(lines[i])
+		head.Type = ""
 		if json.Unmarshal(l, &head) == nil && head.Type == "result" {
 			return sessionJSON(l, s)
 		}
@@ -133,6 +131,9 @@ func resultJSON(b []byte, s *Session) error {
 	return fmt.Errorf("the session printed no result event")
 }
 
+// sessionJSON decodes a session's result. Its api_error_status is nil
+// when null, absent or not a number: a field the CLI changes must not lose
+// the session's id and cost (BUG-012).
 func sessionJSON(b []byte, s *Session) error {
 	var raw struct {
 		Session
@@ -471,10 +472,10 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Tools = before
 		}
 		lastReport := prev // what the session reported before this attempt
+		entry.Transcript = transcriptOf(sess, runErr)
 		if sess != nil {
 			sessionID = sess.ID
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
-			entry.Transcript = sess.Transcript
 			res.CostUSD += entry.CostUSD
 			if now := sess.tokens(); now != nil {
 				t := attemptTokens(*now, sessionTokens)
@@ -1296,9 +1297,9 @@ func (r *Runner) Inception(input string) error {
 	sess, runErr := r.claude(a, r.Root, st, b.String(), "", "inception")
 	promptBytes := b.Len()
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	entry.Transcript = transcriptOf(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Transcript = sess.Transcript
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
@@ -1404,9 +1405,9 @@ func (r *Runner) file(text string) (filing, error) {
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "file")
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
+	entry.Transcript = transcriptOf(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
-		entry.Transcript = sess.Transcript
 		entry.Tokens = sess.tokens()
 	}
 	if runErr != nil {
@@ -1714,6 +1715,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 		// The stream holds every tool's output, what files and commands
 		// printed among it: readable by the operator alone.
 		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o700)
+		_ = os.Chmod(filepath.Join(logDir, "sessions"), 0o700) // made 0755 before T-124
 		if os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o600) == nil {
 			transcript = "sessions/" + name
 		}
@@ -1722,12 +1724,12 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	var s Session
 	if jerr := resultJSON(stdout.Bytes(), &s); jerr != nil {
 		if ended != nil {
-			return nil, withStderr(ended, stderr.String())
+			return nil, kept(withStderr(ended, stderr.String()), transcript)
 		}
 		if err == nil {
 			err = fmt.Errorf("claude printed no JSON result: %v", jerr)
 		}
-		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, kept(fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())), transcript)
 	}
 	s.Transcript = transcript
 	if ended != nil {
@@ -1736,6 +1738,38 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 		return &s, withStderr(ended, stderr.String())
 	}
 	return &s, sessionError(err, &s, stderr.String())
+}
+
+// keptError is a session that printed no result, with the stream the
+// runner kept of it, so its run log line still names it (T-124). Its text
+// is err's alone.
+type keptError struct {
+	err        error
+	transcript string
+}
+
+func (e *keptError) Error() string { return e.err.Error() }
+func (e *keptError) Unwrap() error { return e.err }
+
+// kept wraps err with the transcript, when one was written.
+func kept(err error, transcript string) error {
+	if transcript == "" {
+		return err
+	}
+	return &keptError{err: err, transcript: transcript}
+}
+
+// transcriptOf is the kept stream of a session: its result's, or, for one
+// that printed no result, its error's (T-124).
+func transcriptOf(sess *Session, err error) string {
+	if sess != nil {
+		return sess.Transcript
+	}
+	var k *keptError
+	if errors.As(err, &k) {
+		return k.transcript
+	}
+	return ""
 }
 
 // withStderr adds stderr's last line to what ended a session, so a timed
