@@ -54,7 +54,7 @@ flowchart LR
 | `claude` | `PATH` (`Runner.Claude`) | Headless sessions, `--output-format stream-json --verbose`, kept whole under `.git/factory/sessions/` and pruned after `session.keep_days` (T-124). Cost is charged to the owner's account; `session.max_budget_usd` and `run --budget` bound it; `session.timeout` (2h when unset) bounds each session's time, ending its process group (T-110). |
 | The remote | `origin`, GitHub here | Branches are claims; the adapter's `base` (`origin/main` here) is the ref the engine and the adapter are read from. |
 | CI | `factory gate` on the owner's machine; `.github/workflows/check.yml` (`ubuntu-latest`, Go from `go.mod`) on `workflow_dispatch` only | The gate of record is local: `factory gate` runs `make check` in the item's worktree, then `make smoke` (the built binary against a temporary repository, T-018), and commits `gate.md`, `gate.log` and `smoke.log`, signed when the operator's git signs; `factory pr` posts it as the `factory/gate` commit status. Actions starts no job on this account (billing), so `check.yml` runs only by hand: full history fetched; its `git config --global` identity does not reach the tests, whose `GIT_CONFIG_GLOBAL` is testgit's file, which refuses a host-derived identity (`user.useConfigOnly`), so every fixture that commits sets its own (BUG-027, D-172). |
-| Releases | `.github/workflows/release.yml` on a pushed `v*` tag; GitHub releases of `GermanDZ/software-factory` | Refuses a tag that is not `v` plus `.claude-plugin/plugin.json`'s `version`; then `make check`, `make dist VERSION=<tag>`, and `gh release create` with `factory_darwin_arm64` and `factory_linux_amd64`. Only the owner pushes the tag (D-015). Actions pinned to commit SHAs. |
+| Releases | `.github/workflows/release.yml` on a pushed `v*` tag; GitHub releases of `GermanDZ/software-factory` | Refuses a tag that is not `v` plus `.claude-plugin/plugin.json`'s `version`; then `make check`, `make dist VERSION=<tag>`, and `gh release create` with `factory_darwin_arm64`, `factory_linux_amd64` and their `SHA256SUMS` (D-200). Only the owner pushes the tag (D-015). Actions pinned to commit SHAs. |
 
 ## Trust boundaries
 
@@ -105,4 +105,4 @@ flowchart LR
 
 - Single machine: two machines running `factory run` on one repository are coordinated only by pushed branches.
 - The run log is per clone; cost and cycle time across machines need the logs gathered by hand (T-004 reports one clone).
-- macOS and Linux are what is used; Windows is untested. Releases ship darwin/arm64 and linux/amd64 only, unsigned and without checksums (D-015).
+- macOS and Linux are what is used; Windows is untested. Releases ship darwin/arm64 and linux/amd64 only, unsigned; `SHA256SUMS` beside them is a checksum, not a signature: it catches a corrupt download, not a replaced release (D-015, D-200).

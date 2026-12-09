@@ -46,7 +46,7 @@ make check        # gofmt, go vet, go test ./..., build
 make skills       # regenerate skills/ after editing steps/
 make roadmap      # this repository's items, with their derived state
 make next-id P=T  # the next free item id (BUG, D likewise)
-make dist         # dist/factory_darwin_arm64 and dist/factory_linux_amd64, version from git describe
+make dist         # dist/factory_darwin_arm64, dist/factory_linux_amd64 and dist/SHA256SUMS, version from git describe
 ```
 
 `step`, `run` and `inception` pass the plugin to each session: from `FACTORY_PLUGIN_DIR`, else this checkout when the binary is `bin/factory`, else the copy installed in Claude Code (below). With none, they stop before starting a session and say so (D-014).
@@ -77,4 +77,4 @@ Install a release's binary and plugin together: the skills come from the plugin,
 
 ### Release
 
-The owner bumps `"version"` in `.claude-plugin/plugin.json`, merges, then pushes the tag `v<that version>`. `.github/workflows/release.yml` refuses any other tag, runs `make check` and `make dist`, and attaches the binaries to a GitHub release. No session pushes a tag.
+The owner bumps `"version"` in `.claude-plugin/plugin.json`, merges, then pushes the tag `v<that version>`. `.github/workflows/release.yml` refuses any other tag, runs `make check` and `make dist`, and attaches the binaries and `SHA256SUMS` to a GitHub release. No session pushes a tag.
