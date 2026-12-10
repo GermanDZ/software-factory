@@ -52,19 +52,68 @@ type Board struct {
 
 // Group is one milestone: its id, the name and sentence the adapter's
 // milestones: gives it (Named false when it gives none, T-133, D-203 §1),
-// and its squares.
+// and its items under the four headings, an empty one left out (§3).
 type Group struct {
 	Milestone      string
 	Name, Delivers string
 	Named          bool
-	Squares        []Square
+	Sections       []Section
 }
 
-// Square is one item: its id, title, state and the mark that state shows.
-type Square struct {
-	ID, Title string
-	State     state.Name
-	Mark      string
+// Section is one of a group's four headings and its items in id order.
+type Section struct {
+	Key, Heading string
+	Items        []Entry
+}
+
+// Entry is one item as a group lists it: its title, the words of where
+// it stands (phaseOf), and its id.
+type Entry struct {
+	ID, Title, Words string
+}
+
+// sections are the group's headings in the page's order (D-203 §2).
+var sections = []struct{ Key, Heading string }{
+	{"ready", "Ready"}, {"progress", "In progress"}, {"coming", "Coming next"}, {"held", "Blocked or on hold"},
+}
+
+// phaseOf is the one place a state becomes words (T-133, D-203 §2): the
+// section a row is listed under and the words after its title. waitsOn
+// is a blocked row's undone dependencies by title. A try row and a
+// decision's are no item: "".
+func phaseOf(st state.State, waitsOn []string) (section, words string) {
+	switch st.State {
+	case state.Try, state.Proposed, state.Judged, state.Decided:
+		return "", ""
+	case state.Done:
+		return "ready", ""
+	case state.Parked:
+		return "held", "on hold"
+	case state.Blocked:
+		if len(waitsOn) == 0 {
+			return "held", "waits on another item"
+		}
+		return "held", "waits on " + strings.Join(waitsOn, " and ")
+	case state.NeedsOwner, state.NeedsPerson:
+		return "held", "waiting on the owner's call"
+	}
+	if st.Next == "owner" || st.Next == "person" {
+		return "held", "waiting on the owner's call"
+	}
+	switch st.State {
+	case state.Ready:
+		return "coming", ""
+	case state.Unready:
+		return "coming", "being specified"
+	case state.Claimed, state.Questioned, state.Planned, state.Filing:
+		return "progress", "being planned"
+	case state.Building, state.Refuted:
+		return "progress", "being built"
+	case state.Built, state.Verified:
+		return "progress", "being checked"
+	}
+	// shipped, commented, conflicted: never read offline (D-191 §3).
+	return "progress", "waiting to be merged"
 }
 
 // Count is how many squares carry a mark.
@@ -168,8 +217,12 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		}
 	}
 
-	// Squares, grouped by milestone.
-	groups := map[string][]Square{}
+	// Items, grouped by milestone, each under its section.
+	type row struct {
+		Entry
+		section string
+	}
+	groups := map[string][]row{}
 	counts := map[string]int{}
 	var noFiled, noDone int
 	for _, it := range v.Items {
@@ -184,7 +237,22 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		if ms == "" {
 			ms = "no milestone"
 		}
-		groups[ms] = append(groups[ms], Square{ID: it.ID, Title: it.Title, State: it.State.State, Mark: m})
+		var waits []string
+		if it.State.State == state.Blocked {
+			for _, dep := range e.Items[it.ID].DependsOn {
+				if st, ok := rowState(v, dep); ok && st == state.Done {
+					continue
+				}
+				t := dep
+				if d, ok := e.Items[dep]; ok && d.Title != "" {
+					t = d.Title
+				}
+				waits = append(waits, t)
+			}
+		}
+		if sec, words := phaseOf(it.State, waits); sec != "" {
+			groups[ms] = append(groups[ms], row{Entry{ID: it.ID, Title: it.Title, Words: words}, sec})
+		}
 		counts[m]++
 		if _, ok := filed[it.ID]; !ok {
 			noFiled++
@@ -205,22 +273,30 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		return names[i] < names[j]
 	})
 	for _, ms := range names {
-		sq := groups[ms]
-		list := make([]items.Item, len(sq))
-		for i, s := range sq {
-			list[i] = items.Item{ID: s.ID}
+		rows := groups[ms]
+		list := make([]items.Item, len(rows))
+		for i, r := range rows {
+			list[i] = items.Item{ID: r.ID}
 		}
 		items.Sort(list, []string{"id"})
-		at := map[string]Square{}
-		for _, s := range sq {
-			at[s.ID] = s
+		at := map[string]row{}
+		for _, r := range rows {
+			at[r.ID] = r
 		}
 		g := Group{Milestone: ms}
 		if m, ok := e.Adapter.Milestone(ms); ok {
 			g.Name, g.Delivers, g.Named = m.Name, m.Delivers, true
 		}
-		for _, it := range list {
-			g.Squares = append(g.Squares, at[it.ID])
+		for _, sec := range sections {
+			x := Section{Key: sec.Key, Heading: sec.Heading}
+			for _, it := range list {
+				if r := at[it.ID]; r.section == sec.Key {
+					x.Items = append(x.Items, r.Entry)
+				}
+			}
+			if len(x.Items) > 0 {
+				g.Sections = append(g.Sections, x)
+			}
 		}
 		b.Groups = append(b.Groups, g)
 	}

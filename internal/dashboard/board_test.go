@@ -195,7 +195,6 @@ func boardRun(t *testing.T, f *boardFix, env []string, args ...string) string {
 }
 
 var (
-	squareRe    = regexp.MustCompile(`<li class="sq m-[a-z]+" data-id="([^"]+)" data-mark="([a-z]+)"`)
 	groupRe     = regexp.MustCompile(`data-milestone="([^"]+)"`)
 	tableRe     = regexp.MustCompile(`(?s)<table data-list="([a-z]+)">(.*?)</table>`)
 	rowIDRe     = regexp.MustCompile(`<tr data-id="([^"]+)"`)
@@ -247,11 +246,13 @@ func TestBoard(t *testing.T) {
 		if stdout != page {
 			t.Errorf("stdout differs from the --out file")
 		}
-		// Each square sits in the group opened last before it.
+		// Each item's entry sits in the group opened last before it, under
+		// the heading its mark reads as since D-203 §3 (T-133).
 		groups := groupRe.FindAllStringSubmatchIndex(page, -1)
 		seen := map[string]int{}
-		for _, m := range squareRe.FindAllStringSubmatchIndex(page, -1) {
-			id, mark := page[m[2]:m[3]], page[m[4]:m[5]]
+		sectionOf := map[string]string{"done": "ready", "flight": "progress", "ready": "coming", "blocked": "held", "person": "held", "parked": "held", "unready": "coming"}
+		for _, m := range entryRe.FindAllStringSubmatchIndex(page, -1) {
+			id, section := page[m[2]:m[3]], page[m[4]:m[5]]
 			seen[id]++
 			group := ""
 			for _, g := range groups {
@@ -259,8 +260,8 @@ func TestBoard(t *testing.T) {
 					group = page[g[2]:g[3]]
 				}
 			}
-			if want := f.marks[id]; mark != want {
-				t.Errorf("%s: mark %q, want %q", id, mark, want)
+			if want := sectionOf[f.marks[id]]; section != want {
+				t.Errorf("%s: under %q, want %q (its mark %s)", id, section, want, f.marks[id])
 			}
 			if want := f.ms[id]; group != want {
 				t.Errorf("%s: in group %q, want %q", id, group, want)
@@ -268,12 +269,12 @@ func TestBoard(t *testing.T) {
 		}
 		for id := range f.marks {
 			if seen[id] != 1 {
-				t.Errorf("%s: %d squares, want 1", id, seen[id])
+				t.Errorf("%s: %d entries, want 1", id, seen[id])
 			}
 		}
 		for id := range seen {
 			if _, ok := f.marks[id]; !ok {
-				t.Errorf("a square for %s, which is no item", id)
+				t.Errorf("an entry for %s, which is no item", id)
 			}
 		}
 		if got := len(groups); got != 3 {

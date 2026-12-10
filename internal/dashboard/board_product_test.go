@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // productAdapter names M1 and not M2 (T-133, D-203 §1).
@@ -215,6 +217,138 @@ func TestBoardProduct(t *testing.T) {
 		}
 		if !strings.Contains(text(m2), "the adapter gives this milestone no name") {
 			t.Errorf("M2's group does not say the adapter gives it no name:\n%s", m2)
+		}
+	})
+
+	t.Run("T-133 AC-2: a milestone's group lists every item by its title under ready, in progress, coming next and blocked or on hold, each in-progress item with its step in words and each blocked one with why in words", func(t *testing.T) {
+		t.Parallel()
+		f := productRepo(t)
+		page := productBoard(t, f)
+		groups := groupsOf(page)
+		headings := map[string]string{"ready": "Ready", "progress": "In progress", "coming": "Coming next", "held": "Blocked or on hold"}
+		for id, want := range f.section {
+			g := groups[f.ms[id]]
+			ms := entryRe.FindAllStringSubmatchIndex(g, -1)
+			var found [][]int
+			for _, m := range ms {
+				if g[m[2]:m[3]] == id {
+					found = append(found, m)
+				}
+			}
+			if len(found) != 1 {
+				t.Errorf("%s: %d entries in %s's group, want 1", id, len(found), f.ms[id])
+				continue
+			}
+			m := found[0]
+			if got := g[m[4]:m[5]]; got != want {
+				t.Errorf("%s: under %q, want %q", id, got, want)
+			}
+			// The heading opened last before the entry is its section's.
+			heading := ""
+			for _, h := range phaseHeadRe.FindAllStringSubmatchIndex(g[:m[0]], -1) {
+				heading = text(g[h[2]:h[3]])
+			}
+			if heading != headings[want] {
+				t.Errorf("%s: under the heading %q, want %q", id, heading, headings[want])
+			}
+			entry := g[m[0]:]
+			entry, _, _ = strings.Cut(entry, "</li>")
+			title := text(titleRe.FindString(entry))
+			words := text(wordsRe.FindString(entry))
+			if title != f.titles[id] {
+				t.Errorf("%s: title %q, want %q", id, title, f.titles[id])
+			}
+			if words != f.words[id] {
+				t.Errorf("%s: words %q, want %q", id, words, f.words[id])
+			}
+			if !strings.HasPrefix(text(entry), f.titles[id]) || !strings.HasSuffix(text(entry), id) {
+				t.Errorf("%s: the entry reads %q, want its title first and its id last", id, text(entry))
+			}
+			if bad := engineWord(words); bad != "" {
+				t.Errorf("%s: words %q name %q", id, words, bad)
+			}
+		}
+		// Every item is in its group, and nothing else is.
+		n := 0
+		for _, g := range groups {
+			n += len(entryRe.FindAllString(g, -1))
+		}
+		if n != len(f.section) {
+			t.Errorf("%d entries on the page, want %d", n, len(f.section))
+		}
+	})
+}
+
+var (
+	entryRe     = regexp.MustCompile(`<li class="entry" data-id="([^"]+)" data-section="([a-z]+)"`)
+	phaseHeadRe = regexp.MustCompile(`(?s)<h4>(.*?)</h4>`)
+	titleRe     = regexp.MustCompile(`(?s)<span class="title">.*?</span>`)
+	wordsRe     = regexp.MustCompile(`(?s)<span class="words">.*?</span>`)
+)
+
+// engineWord is the state name or step words names, "" when none: words
+// that are a state name, hold a hyphenated one, or name a skill.
+func engineWord(words string) string {
+	if strings.Contains(words, "sf-") {
+		return "sf-"
+	}
+	for _, n := range state.Names() {
+		if words == string(n) || (strings.Contains(string(n), "-") && strings.Contains(words, string(n))) {
+			return string(n)
+		}
+	}
+	return ""
+}
+
+func TestBoardPhases(t *testing.T) {
+	t.Parallel()
+	t.Run("T-133 AC-2: every item state has a section and words, and no words name a state or a step", func(t *testing.T) {
+		t.Parallel()
+		none := map[state.Name]bool{state.Try: true, state.Proposed: true, state.Judged: true, state.Decided: true}
+		for _, n := range state.Names() {
+			sec, words := phaseOf(state.State{State: n, Next: "sf-build"}, []string{"Lists can be sorted by shop"})
+			if none[n] {
+				if sec != "" {
+					t.Errorf("%s: section %q, want none", n, sec)
+				}
+				continue
+			}
+			switch sec {
+			case "ready", "coming":
+			case "progress", "held":
+				if words == "" {
+					t.Errorf("%s: %s with no words", n, sec)
+				}
+			default:
+				t.Errorf("%s: section %q", n, sec)
+			}
+			if bad := engineWord(words); bad != "" {
+				t.Errorf("%s: words %q name %q", n, words, bad)
+			}
+		}
+		for _, c := range []struct {
+			st        state.State
+			waits     []string
+			sec, want string
+		}{
+			{state.State{State: state.Done}, nil, "ready", ""},
+			{state.State{State: state.Building}, nil, "progress", "being built"},
+			{state.State{State: state.Refuted}, nil, "progress", "being built"},
+			{state.State{State: state.Planned}, nil, "progress", "being planned"},
+			{state.State{State: state.Verified}, nil, "progress", "being checked"},
+			{state.State{State: state.Shipped}, nil, "progress", "waiting to be merged"},
+			{state.State{State: state.Ready}, nil, "coming", ""},
+			{state.State{State: state.Unready}, nil, "coming", "being specified"},
+			{state.State{State: state.Blocked}, []string{"A", "B"}, "held", "waits on A and B"},
+			{state.State{State: state.NeedsPerson}, nil, "held", "waiting on the owner's call"},
+			{state.State{State: state.NeedsOwner, Next: "sf-judge-owner"}, nil, "held", "waiting on the owner's call"},
+			{state.State{State: state.Planned, Next: "owner"}, nil, "held", "waiting on the owner's call"},
+			{state.State{State: state.Parked}, nil, "held", "on hold"},
+		} {
+			sec, words := phaseOf(c.st, c.waits)
+			if sec != c.sec || words != c.want {
+				t.Errorf("%s (next %q): %s %q, want %s %q", c.st.State, c.st.Next, sec, words, c.sec, c.want)
+			}
 		}
 	})
 }
