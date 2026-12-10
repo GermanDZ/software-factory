@@ -57,13 +57,19 @@ type Group struct {
 	Milestone      string
 	Name, Delivers string
 	Named          bool
-	Sections       []Section
+	// None is the group of items with no milestone: field, which the
+	// adapter cannot name.
+	None     bool
+	Sections []Section
 	// Counts are how many of its items each section holds, by key, and
 	// Recent the titles of up to recentRows of its items ready most
 	// recently, newest first (D-203 §4).
 	Counts map[string]int
 	Recent []string
 }
+
+// noMilestone is the group of the items with no milestone: field.
+const noMilestone = "no milestone"
 
 // recentRows is how many titles a milestone's summary names as ready
 // lately (D-203 §4).
@@ -244,14 +250,13 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		}
 		ms := e.Items[it.ID].Milestone
 		if ms == "" {
-			ms = "no milestone"
+			ms = noMilestone
 		}
+		// The engine's own list of what a blocked row waits on: a
+		// dependency counts once the base holds it done (BUG-032).
 		var waits []string
 		if it.State.State == state.Blocked {
-			for _, dep := range e.Items[it.ID].DependsOn {
-				if st, ok := rowState(v, dep); ok && st == state.Done {
-					continue
-				}
+			for _, dep := range it.State.Waiting {
 				t := dep
 				if d, ok := e.Items[dep]; ok && d.Title != "" {
 					t = d.Title
@@ -292,7 +297,7 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		for _, r := range rows {
 			at[r.ID] = r
 		}
-		g := Group{Milestone: ms, Counts: map[string]int{}}
+		g := Group{Milestone: ms, Counts: map[string]int{}, None: ms == noMilestone && e.Items[rows[0].ID].Milestone == ""}
 		if m, ok := e.Adapter.Milestone(ms); ok {
 			g.Name, g.Delivers, g.Named = m.Name, m.Delivers, true
 		}

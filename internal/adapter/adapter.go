@@ -187,6 +187,8 @@ func (a *Adapter) checkMilestones(name string) error {
 		switch {
 		case strings.TrimSpace(m.ID) == "":
 			return fmt.Errorf("%s: milestones[%d].id is empty: each milestone names its id as items write it", name, i)
+		case strings.TrimSpace(m.ID) != m.ID:
+			return fmt.Errorf("%s: milestones[%d].id %q has spaces around it: write it as items write it", name, i, m.ID)
 		case strings.TrimSpace(m.Name) == "":
 			return fmt.Errorf("%s: milestones[%d].name is empty: each milestone has a name", name, i)
 		case seen[m.ID]:

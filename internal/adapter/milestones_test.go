@@ -38,6 +38,7 @@ func TestMilestones(t *testing.T) {
 			{"milestones: [{id: M1}]", "milestones[0].name is empty"},
 			{"milestones: [{id: M1, name: x}, {id: ' '}]", "milestones[1].id is empty"},
 			{"milestones: [{id: M1, name: x}, {id: M1, name: y}]", "milestones[1].id M1 is given twice"},
+			{"milestones: [{id: 'M1 ', name: x}]", "milestones[0].id \"M1 \" has spaces around it"},
 		} {
 			_, err := Parse([]byte(c.text), "factory.yml")
 			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.HasPrefix(err.Error(), "factory.yml: ") {

@@ -50,7 +50,7 @@ table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px so
 <p class="muted">{{.Base}}{{if .Tip}} at {{.Tip}}{{end}}, read {{.Day}}</p>
 
 <ul class="summaries">
-{{range .Groups}}<li class="summary" data-summary="{{.Milestone}}"><span class="name">{{if .Named}}{{.Name}} <span class="muted id">{{.Milestone}}</span>{{else}}{{.Milestone}}{{end}}</span>
+{{range .Groups}}<li class="summary" data-summary="{{.Milestone}}"><span class="name">{{if .Named}}{{.Name}} <span class="muted id">{{.Milestone}}</span>{{else if .None}}Not in a milestone{{else}}{{.Milestone}}{{end}}</span>
 <span class="n n-ready" data-n="ready"><b>{{index .Counts "ready"}}</b> ready</span> <span class="n n-progress" data-n="progress"><b>{{index .Counts "progress"}}</b> in progress</span> <span class="n n-coming" data-n="coming"><b>{{index .Counts "coming"}}</b> coming next</span> <span class="n n-held" data-n="held"><b>{{index .Counts "held"}}</b> blocked or on hold</span>
 {{with .Recent}}<span class="lately muted">Ready lately: {{range $i, $t := .}}{{if $i}}; {{end}}<span class="recent">{{$t}}</span>{{end}}</span>{{end}}</li>
 {{end}}</ul>
@@ -59,6 +59,7 @@ table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px so
 {{range .Groups}}<section class="group" data-milestone="{{.Milestone}}">
 {{if .Named}}<h3>{{.Name}} <span class="muted id">{{.Milestone}}</span></h3>
 {{with .Delivers}}<p class="delivers">{{.}}</p>{{end}}
+{{else if .None}}<h3>Not in a milestone</h3>
 {{else}}<h3>{{.Milestone}}</h3>
 <p class="muted delivers" data-unnamed>the adapter gives this milestone no name</p>
 {{end}}{{range .Sections}}{{$key := .Key}}<section class="phase" data-section="{{.Key}}">

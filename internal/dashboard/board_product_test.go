@@ -375,6 +375,45 @@ func TestBoardProduct(t *testing.T) {
 		}
 		selfContained(t, page)
 	})
+	t.Run("T-133 AC-2: a blocked item waits on the title of a dependency done on its branch and not yet on the base, and an item with no milestone is not called an unnamed milestone", func(t *testing.T) {
+		t.Parallel()
+		f := productRepo(t)
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", args...)
+			cmd.Dir = f.dir
+			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		write(t, f.dir, "docs/work-items/T-10.md", strings.Replace(productItem("T-10", "Lists can be shared with a neighbour", "pending", "M1", ""), "milestone: M1\n", "", 1))
+		git("add", "-A")
+		git("commit", "-qm", "file T-10")
+		git("push", "-q", "origin", "main")
+		// T-4 is done on its branch, its pull request not merged.
+		git("switch", "-q", "-c", "feat/T-4-w")
+		write(t, f.dir, "docs/work-items/T-4.md", productItem("T-4", f.titles["T-4"], "done", "M1", ""))
+		write(t, f.dir, "w.go", "package w\n")
+		git("add", "-A")
+		git("commit", "-qm", "feat(T-4): w")
+		git("push", "-q", "-u", "origin", "feat/T-4-w")
+		git("switch", "-q", "main")
+		page := productBoard(t, f)
+		g := groupsOf(page)
+		_, entry, _ := strings.Cut(g["M1"], `data-id="T-5"`)
+		entry, _, _ = strings.Cut(entry, "</li>")
+		if got := text(wordsRe.FindString(entry)); got != "waits on "+f.titles["T-4"] {
+			t.Errorf("T-5's words %q, want it to wait on T-4's title", got)
+		}
+		none, ok := g["no milestone"]
+		if !ok || !strings.Contains(none, `data-id="T-10"`) {
+			t.Fatalf("T-10 is not in a group of items with no milestone: %v", ok)
+		}
+		if strings.Contains(none, "no name") {
+			t.Errorf("the group of items with no milestone says the adapter gives it no name")
+		}
+	})
 }
 
 var (
