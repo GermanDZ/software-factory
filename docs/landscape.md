@@ -255,6 +255,57 @@ Tejas Kumar, *AI Software Factories Were a Mistake: We're Not There Yet* (tej.as
 - **"Done means I used it" for every item.** It holds for `[tried]` criteria only; a mark on a criterion a test could reach from outside is a judge's finding (D-085).
 - **A manager between the agents and the person.** He and a friend conclude the factory lacks "middle agent management": knowing what is really done, deciding the small things, and bringing one clear question. Those are the engine's derived state, the owner judge and T-091, each a file in the repository and none a role that holds state.
 
+## Eighth read, 2026-12-10: principles with thresholds, and the tools that measure them
+
+Read: Robert C. Martin's `ub-mode` (github.com/unclebob/ub-mode at 3da62bf, 2026-11-02), one skill file of 152 lines; its companion tools crapper, dryer and mutator (Python, written since 2026-09-30) and uml-viewer (Clojure, a desktop diagram viewer); and the plugin ub-mode says it was cut down from, Lauren Tan's pstack (github.com/cursor/plugins at d618077, 2026-12-10). The three tools were run on a copy of this repository at 57623848. pstack was read by a subagent against this document and the steps; the passages quoted in T-138 and T-139 were checked in its files, and the rest of what is said of pstack below is that subagent's report.
+
+### What it describes
+
+ub-mode orders every change in three parts. "First make it work" is design advice in one or two lines per principle (the data shape before the logic, the failing test first, subtract before you add, illegal states made impossible). "Then make it right" has the only rules with a number: every function under CRAP 10 (crapper), no pair of functions at a structural similarity of 0.8 or more (dryer), and for mutation testing "cover the uncovered, kill the survivors, delete dead code" (mutator). "Practice" asks for a log of every action, a small context, small commits and a push to the main line at the end.
+
+pstack is the larger source: a skill that routes a request to one of its playbooks (bug fix, feature, refactoring, eval, shipping, a run overnight), about two dozen principle skills, and review skills that send a change to several adversaries on different models.
+
+### What the tools say about this repository
+
+| Tool | What it measures | On this repository |
+|---|---|---|
+| crapper | complexity² × (1 − coverage)³ + complexity, per function | 165 of 986 functions have a complexity of 10 or more, so their score is 10 or more whatever the tests cover: `proc.run` 147, `brief.Build` 91, `Runner.Run` 73, `Engine.Of` 66 |
+| dryer | pairs of functions whose normalised syntax trees match | 30 pairs at its default 0.82, 25 of them at 1.0, in 12 seconds. The three opened were copies: one `git` helper in `internal/adapter`, `internal/runner` and `internal/state`, and `checkReview` beside `checkVerify` in the adapter |
+| mutator | whether the tests fail when an operator or a constant is changed | `internal/items/items.go`: 60 sites, 34 seconds, 41 killed, 18 survived, 1 on an uncovered line. The whole repository has 7,235 sites |
+
+Three things the run showed that their READMEs do not say:
+
+- Four of the 18 survivors cannot be killed: in `items.Sort`, `x < y` inside `if x != y` behaves the same as `x <= y`. A rule to kill every survivor has no end.
+- mutator runs only the tests of the mutated file's own package, and its `--changed` reads `git status`, whole files of the working tree. It cannot say which criterion's test killed a mutant, or mutate the lines a branch changed against its base.
+- crapper sums a Go coverage profile's blocks without merging them. This repository's coverage of `internal/` comes mostly from other packages' tests, which needs `-coverpkg=./...`, and that profile repeats each block once per test binary: crapper read `brief.Build` as 9.1% covered where `go tool cover` reads 86.2%. The install of all three fails today with `tree-sitter-language-pack` 2.1.0 and works with it pinned to 1.29.0.
+
+### What it shows about this factory
+
+The numbers ub-mode enforces are gates, and D-001 holds: a threshold a session must meet before it may finish is a fence, here set by a tool that miscounts this repository's coverage and at a level 165 existing functions fail. The same numbers as a report are a different thing. T-120 already asks for mutants as a column in the evidence, with no threshold and no routing, and the equivalent mutants above are the reason that scope is right.
+
+Most of pstack's verification is already here: a verdict only from someone who did not write the change (D-005), evidence from the system and not from the test's own values (`build.md`), a decision the agent can undo taken and recorded (D-054), lessons written into rules by the retrospective (D-050), forge text read as data (T-040). What it has that the steps lack is small and is filed below.
+
+### Filed
+
+- **A finding says how it was shown** (T-138). pstack's reviewers report "the exact command, the output it printed", and leave out what they did not run. The tests judge's finding names a file, a failure and a fix, and not whether anything was run. The judge keeps a finding from reading alone and labels it.
+- **A refuted cause's changes are reverted** (T-139). pstack's bug-fix playbook: a guard that "might help" is a hypothesis and does not ship. The build step asks for the cause before the fix and says nothing of a cause that turns out wrong.
+- **A note on T-120**: what the mutation run measured, mutator's Go operators for this repository's own mutator, and why the tool itself does not fit `commands.mutants`.
+
+### Not yet, worth doing
+
+- **The copies dryer found.** A chore that reads the 30 pairs once and merges those no package boundary explains; the three opened were plain copies. Run once by hand, not a rule a build must meet.
+- **Rules for comparing arms.** pstack's eval playbook freezes the variants, tasks, grading and the threshold to promote before the run, adds a negative-control task, swaps the order of a pairwise comparison across two passes, and checks whether the winner is only the longer answer. `make judge-eval` compares arms on frozen cases (T-071) with none of these written down.
+- **Complexity beside the bugs.** The sixth read's "enough bugs in one area means an architecture problem" needs an area's bugs counted; a function's complexity beside that count would say where a rebuild pays. The four functions named above are the engine's routing, the brief and the runner.
+
+### Not taken
+
+- **CRAP under 10, similarity under 0.8, every survivor killed, as rules of the build**: gates (D-001, and "Gates in the engine" below).
+- **crapper, dryer and mutator as dependencies**: Python and tree-sitter beside a Go repository, an install that breaks on an unpinned package, and a coverage reader that is wrong here. The operator list is what T-120 takes.
+- **uml-viewer**: a viewer for one person at a desk; the board and the dashboard already show this factory's state.
+- **A panel of reviewers on several models, candidates built in parallel and grafted** (pstack's `interrogate` and `arena`): D-019 §5 and the fifth read's "second, costlier reviewer" hold.
+- **Stacked pull requests landed as a run, and loops inside the agent with wake timers**: an item is one pull request (sixth read), and schedules are the platform's (D-019 §1).
+- **A push to the main line at the end, and a log of every action**: branches and pull requests (process.md §3), and the run log with each session's transcript.
+
 ## Rejected, and why
 
 - **State held by an orchestrator** (Factory Missions, InterCode's planner agent): state here is derived from git on every read, so stopping the engine loses nothing.
