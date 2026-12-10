@@ -195,7 +195,6 @@ func boardRun(t *testing.T, f *boardFix, env []string, args ...string) string {
 }
 
 var (
-	squareRe    = regexp.MustCompile(`<li class="sq m-[a-z]+" data-id="([^"]+)" data-mark="([a-z]+)"`)
 	groupRe     = regexp.MustCompile(`data-milestone="([^"]+)"`)
 	tableRe     = regexp.MustCompile(`(?s)<table data-list="([a-z]+)">(.*?)</table>`)
 	rowIDRe     = regexp.MustCompile(`<tr data-id="([^"]+)"`)
@@ -247,11 +246,13 @@ func TestBoard(t *testing.T) {
 		if stdout != page {
 			t.Errorf("stdout differs from the --out file")
 		}
-		// Each square sits in the group opened last before it.
+		// Each item's entry sits in the group opened last before it, under
+		// the heading its mark reads as since D-203 §3 (T-133).
 		groups := groupRe.FindAllStringSubmatchIndex(page, -1)
 		seen := map[string]int{}
-		for _, m := range squareRe.FindAllStringSubmatchIndex(page, -1) {
-			id, mark := page[m[2]:m[3]], page[m[4]:m[5]]
+		sectionOf := map[string]string{"done": "ready", "flight": "progress", "ready": "coming", "blocked": "held", "person": "held", "parked": "held", "unready": "coming"}
+		for _, m := range entryRe.FindAllStringSubmatchIndex(page, -1) {
+			id, section := page[m[2]:m[3]], page[m[4]:m[5]]
 			seen[id]++
 			group := ""
 			for _, g := range groups {
@@ -259,8 +260,8 @@ func TestBoard(t *testing.T) {
 					group = page[g[2]:g[3]]
 				}
 			}
-			if want := f.marks[id]; mark != want {
-				t.Errorf("%s: mark %q, want %q", id, mark, want)
+			if want := sectionOf[f.marks[id]]; section != want {
+				t.Errorf("%s: under %q, want %q (its mark %s)", id, section, want, f.marks[id])
 			}
 			if want := f.ms[id]; group != want {
 				t.Errorf("%s: in group %q, want %q", id, group, want)
@@ -268,12 +269,12 @@ func TestBoard(t *testing.T) {
 		}
 		for id := range f.marks {
 			if seen[id] != 1 {
-				t.Errorf("%s: %d squares, want 1", id, seen[id])
+				t.Errorf("%s: %d entries, want 1", id, seen[id])
 			}
 		}
 		for id := range seen {
 			if _, ok := f.marks[id]; !ok {
-				t.Errorf("a square for %s, which is no item", id)
+				t.Errorf("an entry for %s, which is no item", id)
 			}
 		}
 		if got := len(groups); got != 3 {
@@ -416,17 +417,7 @@ func TestBoard(t *testing.T) {
 	t.Run("T-132 AC-4: the page loads nothing from outside itself and defines light and dark colours", func(t *testing.T) {
 		t.Parallel()
 		f := boardRepo(t)
-		page := boardRun(t, f, nil, "board")
-		for _, re := range []string{`(?i)<script[^>]*\bsrc`, `(?i)<link\b`, `(?i)@import`, `(?i)url\(\s*['"]?\s*(https?:|//)`} {
-			if m := regexp.MustCompile(re).FindString(page); m != "" {
-				t.Errorf("the page loads from outside: %q", m)
-			}
-		}
-		for _, s := range []string{"prefers-color-scheme: light", "prefers-color-scheme: dark"} {
-			if !strings.Contains(page, s) {
-				t.Errorf("no %q", s)
-			}
-		}
+		selfContained(t, boardRun(t, f, nil, "board"))
 	})
 
 	t.Run("T-132 AC-4: factory board starts no server, writes no run log line and asks no forge", func(t *testing.T) {
@@ -462,6 +453,22 @@ func TestBoard(t *testing.T) {
 			t.Errorf("the run log changed (%v)", err)
 		}
 	})
+}
+
+// selfContained fails when page loads anything from outside itself or
+// lacks light and dark colours (T-132 AC-4, and T-133 AC-4 on its page).
+func selfContained(t *testing.T, page string) {
+	t.Helper()
+	for _, re := range []string{`(?i)<script[^>]*\bsrc`, `(?i)<link\b`, `(?i)@import`, `(?i)url\(\s*['"]?\s*(https?:|//)`} {
+		if m := regexp.MustCompile(re).FindString(page); m != "" {
+			t.Errorf("the page loads from outside: %q", m)
+		}
+	}
+	for _, s := range []string{"prefers-color-scheme: light", "prefers-color-scheme: dark"} {
+		if !strings.Contains(page, s) {
+			t.Errorf("no %q", s)
+		}
+	}
 }
 
 func TestBoardMarks(t *testing.T) {

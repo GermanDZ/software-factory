@@ -7,66 +7,88 @@
 <style>
 @media (prefers-color-scheme: light) {
   :root { --bg: #fbfaf7; --fg: #1d1d1b; --muted: #6b6a66; --line: #dedcd5; --card: #ffffff;
-    --done: #2f7d4f; --flight: #2f62b8; --ready: #8a6d00; --blocked: #b5502b; --person: #a2337a; --unready: #7a5cc2; --parked: #9a9891;
+    --ready: #2f7d4f; --progress: #2f62b8; --coming: #8a6d00; --held: #b5502b;
     --filed: #2f62b8; --donel: #2f7d4f; --bar: #b5502b; }
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #15161a; --fg: #e9e8e3; --muted: #9d9c97; --line: #34353b; --card: #1d1e23;
-    --done: #5fbf85; --flight: #6f9be8; --ready: #e0c14f; --blocked: #ec8a63; --person: #e07ab9; --unready: #a991f0; --parked: #6d6c68;
+    --ready: #5fbf85; --progress: #6f9be8; --coming: #e0c14f; --held: #ec8a63;
     --filed: #6f9be8; --donel: #5fbf85; --bar: #ec8a63; }
 }
-body { background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 1080px; padding: 16px; }
-h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 24px 0 8px; }
-.muted { color: var(--muted); }
-.counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
-.counts li { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
-.counts b { font-size: 18px; display: block; }
-.group { margin: 8px 0 14px; } .group h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); }
-.squares { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.sq { width: 54px; height: 30px; border-radius: 4px; font-size: 11px; display: flex; align-items: center; justify-content: center; color: #fff; }
-.m-done { background: var(--done); } .m-flight { background: var(--flight); } .m-ready { background: var(--ready); }
-.m-blocked { background: var(--blocked); } .m-person { background: var(--person); } .m-unready { background: var(--unready); }
-.m-parked { background: var(--parked); }
-.legend .sq { display: inline-flex; width: 14px; height: 14px; vertical-align: middle; margin-right: 4px; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 16px; }
+h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 28px 0 8px; }
+.muted { color: var(--muted); } .id { font-size: 11px; font-weight: normal; }
+.summaries { margin: 12px 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.summary { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.summary .name { font-weight: 600; display: block; }
+.n { margin-right: 10px; white-space: nowrap; } .n b { font-size: 16px; }
+.n-ready b { color: var(--ready); } .n-progress b { color: var(--progress); } .n-coming b { color: var(--coming); } .n-held b { color: var(--held); }
+.lately { display: block; margin-top: 4px; }
+.group { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; padding: 12px 14px; }
+.group h3 { font-size: 17px; margin: 0; } .delivers { margin: 2px 0 8px; }
+.phase h4 { font-size: 13px; margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
+.phase[data-section=ready] h4 { color: var(--ready); } .phase[data-section=progress] h4 { color: var(--progress); }
+.phase[data-section=coming] h4 { color: var(--coming); } .phase[data-section=held] h4 { color: var(--held); }
+.entries { margin: 0; padding-left: 18px; } .entry { margin: 2px 0; }
+.words { color: var(--muted); font-style: italic; } .words::before { content: "— "; }
 svg { background: var(--card); border: 1px solid var(--line); border-radius: 6px; width: 100%; height: auto; }
 .l-filed { fill: none; stroke: var(--filed); stroke-width: 2; } .l-done { fill: none; stroke: var(--donel); stroke-width: 2; }
 .p-filed { fill: var(--filed); } .p-done { fill: var(--donel); } .bar { fill: var(--bar); }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .axis { fill: var(--muted); font-size: 10px; }
+details { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 8px; } summary { cursor: pointer; color: var(--muted); }
+.counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.counts li { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.counts b { font-size: 18px; display: block; }
 table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
-.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .wrap { overflow-x: auto; }
 </style>
 </head>
 <body>
 <h1>Factory board</h1>
 <p class="muted">{{.Base}}{{if .Tip}} at {{.Tip}}{{end}}, read {{.Day}}</p>
-{{range .Notes}}<p class="muted">note: {{.}}</p>{{end}}
 
+<ul class="summaries">
+{{range .Groups}}<li class="summary" data-summary="{{.Milestone}}"><span class="name">{{if .Named}}{{.Name}} <span class="muted id">{{.Milestone}}</span>{{else if .None}}Not in a milestone{{else}}{{.Milestone}}{{end}}</span>
+<span class="n n-ready" data-n="ready"><b>{{index .Counts "ready"}}</b> ready</span> <span class="n n-progress" data-n="progress"><b>{{index .Counts "progress"}}</b> in progress</span> <span class="n n-coming" data-n="coming"><b>{{index .Counts "coming"}}</b> coming next</span> <span class="n n-held" data-n="held"><b>{{index .Counts "held"}}</b> blocked or on hold</span>
+{{with .Recent}}<span class="lately muted">Ready lately: {{range $i, $t := .}}{{if $i}}; {{end}}<span class="recent">{{$t}}</span>{{end}}</span>{{end}}</li>
+{{end}}</ul>
+
+<h2>Milestones</h2>
+{{range .Groups}}<section class="group" data-milestone="{{.Milestone}}">
+{{if .Named}}<h3>{{.Name}} <span class="muted id">{{.Milestone}}</span></h3>
+{{with .Delivers}}<p class="delivers">{{.}}</p>{{end}}
+{{else if .None}}<h3>Not in a milestone</h3>
+{{else}}<h3>{{.Milestone}}</h3>
+<p class="muted delivers" data-unnamed>the adapter gives this milestone no name</p>
+{{end}}{{range .Sections}}{{$key := .Key}}<section class="phase" data-section="{{.Key}}">
+<h4>{{.Heading}}</h4>
+<ul class="entries">
+{{range .Items}}<li class="entry" data-id="{{.ID}}" data-section="{{$key}}"><span class="title">{{.Title}}</span>{{with .Words}} <span class="words">{{.}}</span>{{end}} <span class="muted id">{{.ID}}</span></li>
+{{end}}</ul>
+</section>
+{{end}}</section><!-- group -->
+{{end}}
+
+<h2>Planned and ready, running totals</h2>
+<div class="wrap">
+<svg class="chart" data-chart="totals" viewBox="0 0 {{.Lines.Width}} {{.Lines.Height}}" role="img" aria-label="items planned and ready by day">
+<text class="axis" x="4" y="12">{{.Lines.Max}}</text>
+{{if .Lines.Points}}<polyline class="l-filed" points="{{.Lines.Filed}}"/>
+<polyline class="l-done" points="{{.Lines.Done}}"/>
+{{end}}{{range .Lines.Points}}<g data-day="{{.Day.Date}}" data-filed="{{.Day.Filed}}" data-done="{{.Day.Done}}"><title>{{.Day.Date}}: {{.Day.Filed}} planned, {{.Day.Done}} ready</title><circle class="p-filed" cx="{{.X}}" cy="{{.Y}}" r="2"/><circle class="p-done" cx="{{.X}}" cy="{{.Y2}}" r="2"/></g>
+{{end}}</svg>
+</div>
+<p class="muted"><span class="key" style="background:var(--filed)"></span> planned <span class="key" style="background:var(--donel)"></span> ready{{with .Days}} · {{(index . 0).Date}} to {{$.Day}}{{end}}</p>
+
+<details>
+<summary>For the factory's owner</summary>
+{{range .Notes}}<p class="muted">note: {{.}}</p>{{end}}
 <ul class="counts">
 {{range .Counts}}<li data-count="{{.Mark}}"><b>{{.N}}</b>{{.Name}}</li>
 {{end}}<li data-spend="{{printf "%.2f" .SpendUSD}}"><b>{{usd .SpendUSD}}</b>session spend</li>
 </ul>
-
-<h2>Items by milestone</h2>
-<p class="legend muted">{{range .Counts}}<span><span class="sq m-{{.Mark}}"></span>{{.Name}}</span> {{end}}</p>
-{{range .Groups}}<section class="group" data-milestone="{{.Milestone}}">
-<h3>{{.Milestone}}</h3>
-<ul class="squares">
-{{range .Squares}}<li class="sq m-{{.Mark}}" data-id="{{.ID}}" data-mark="{{.Mark}}" title="{{.ID}} {{.State}}: {{.Title}}">{{.ID}}</li>
-{{end}}</ul>
-</section>
-{{end}}
-
-<h2>Items filed and done, running totals</h2>
-<div class="wrap">
-<svg class="chart" data-chart="totals" viewBox="0 0 {{.Lines.Width}} {{.Lines.Height}}" role="img" aria-label="items filed and done by day">
-<text class="axis" x="4" y="12">{{.Lines.Max}}</text>
-{{if .Lines.Points}}<polyline class="l-filed" points="{{.Lines.Filed}}"/>
-<polyline class="l-done" points="{{.Lines.Done}}"/>
-{{end}}{{range .Lines.Points}}<g data-day="{{.Day.Date}}" data-filed="{{.Day.Filed}}" data-done="{{.Day.Done}}"><title>{{.Day.Date}}: {{.Day.Filed}} filed, {{.Day.Done}} done</title><circle class="p-filed" cx="{{.X}}" cy="{{.Y}}" r="2"/><circle class="p-done" cx="{{.X}}" cy="{{.Y2}}" r="2"/></g>
-{{end}}</svg>
-</div>
-<p class="muted"><span class="sq m-flight" style="display:inline-block;width:10px;height:10px"></span> filed <span class="sq m-done" style="display:inline-block;width:10px;height:10px"></span> done{{with .Days}} · {{(index . 0).Date}} to {{$.Day}}{{end}}</p>
 
 <h2>Session spend per day</h2>
 <div class="wrap">
@@ -100,5 +122,6 @@ table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px so
 {{end}}</table>
 </section>
 </div>
+</details>
 </body>
 </html>

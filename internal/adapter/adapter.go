@@ -137,6 +137,12 @@ type Adapter struct {
 	// read at Base, and how a study walks them (T-077, D-140, D-141). nil, a bare
 	// `product:` included, is none; Parse refuses a set product with no dir.
 	Product *Product `yaml:"product"`
+	// Milestones names the milestones items write in their milestone:
+	// field, each with a name and a sentence of what it delivers (T-133,
+	// D-203 §1). Only factory board reads it: no state, row or route
+	// does (D-001). Parse refuses an entry with no id or no name and an
+	// id given twice.
+	Milestones []Milestone `yaml:"milestones"`
 
 	// ReadAt is the full remote-tracking ref FromBase and FromBaseIn read
 	// this adapter at, and Read its bytes there (T-100): factory brief
@@ -152,6 +158,45 @@ type Adapter struct {
 	// (BUG-038, D-193): a note, never an error, since a newer release may
 	// read them and the adapter comes from the base.
 	Unknown []string `yaml:"-"`
+}
+
+// Milestone is one entry of the adapter's milestones: (T-133, D-203 §1):
+// its id as items write it, its name, and one sentence of what it
+// delivers, in product words; Delivers may be empty.
+type Milestone struct {
+	ID       string `yaml:"id"`
+	Name     string `yaml:"name"`
+	Delivers string `yaml:"delivers"`
+}
+
+// Milestone is the adapter's entry for the milestone id, if it names one.
+func (a *Adapter) Milestone(id string) (Milestone, bool) {
+	for _, m := range a.Milestones {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return Milestone{}, false
+}
+
+// checkMilestones refuses a milestones: entry with no id or no name, and
+// an id given twice, naming the entry by its index (D-203 §1).
+func (a *Adapter) checkMilestones(name string) error {
+	seen := map[string]bool{}
+	for i, m := range a.Milestones {
+		switch {
+		case strings.TrimSpace(m.ID) == "":
+			return fmt.Errorf("%s: milestones[%d].id is empty: each milestone names its id as items write it", name, i)
+		case strings.TrimSpace(m.ID) != m.ID:
+			return fmt.Errorf("%s: milestones[%d].id %q has spaces around it: write it as items write it", name, i, m.ID)
+		case strings.TrimSpace(m.Name) == "":
+			return fmt.Errorf("%s: milestones[%d].name is empty: each milestone has a name", name, i)
+		case seen[m.ID]:
+			return fmt.Errorf("%s: milestones[%d].id %s is given twice", name, i, m.ID)
+		}
+		seen[m.ID] = true
+	}
+	return nil
 }
 
 // Product is the adapter's product: (T-077, D-141 §1, from D-140 §4, §5.6, §6).
@@ -615,6 +660,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, err
 	}
 	if err := a.checkProduct(name); err != nil {
+		return nil, err
+	}
+	if err := a.checkMilestones(name); err != nil {
 		return nil, err
 	}
 	return &a, nil
