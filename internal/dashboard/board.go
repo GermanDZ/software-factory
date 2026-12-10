@@ -50,10 +50,14 @@ type Board struct {
 	Notes      []string
 }
 
-// Group is one milestone's squares.
+// Group is one milestone: its id, the name and sentence the adapter's
+// milestones: gives it (Named false when it gives none, T-133, D-203 §1),
+// and its squares.
 type Group struct {
-	Milestone string
-	Squares   []Square
+	Milestone      string
+	Name, Delivers string
+	Named          bool
+	Squares        []Square
 }
 
 // Square is one item: its id, title, state and the mark that state shows.
@@ -212,6 +216,9 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 			at[s.ID] = s
 		}
 		g := Group{Milestone: ms}
+		if m, ok := e.Adapter.Milestone(ms); ok {
+			g.Name, g.Delivers, g.Named = m.Name, m.Delivers, true
+		}
 		for _, it := range list {
 			g.Squares = append(g.Squares, at[it.ID])
 		}

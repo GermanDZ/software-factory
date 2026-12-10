@@ -50,11 +50,14 @@ table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px so
 <h2>Items by milestone</h2>
 <p class="legend muted">{{range .Counts}}<span><span class="sq m-{{.Mark}}"></span>{{.Name}}</span> {{end}}</p>
 {{range .Groups}}<section class="group" data-milestone="{{.Milestone}}">
-<h3>{{.Milestone}}</h3>
-<ul class="squares">
+{{if .Named}}<h3>{{.Name}} <span class="muted id">{{.Milestone}}</span></h3>
+{{with .Delivers}}<p class="delivers">{{.}}</p>{{end}}
+{{else}}<h3>{{.Milestone}}</h3>
+<p class="muted" data-unnamed>the adapter gives this milestone no name</p>
+{{end}}<ul class="squares">
 {{range .Squares}}<li class="sq m-{{.Mark}}" data-id="{{.ID}}" data-mark="{{.Mark}}" title="{{.ID}} {{.State}}: {{.Title}}">{{.ID}}</li>
 {{end}}</ul>
-</section>
+</section><!-- group -->
 {{end}}
 
 <h2>Items filed and done, running totals</h2>

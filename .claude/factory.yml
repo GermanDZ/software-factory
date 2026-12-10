@@ -57,6 +57,21 @@ read_first:
     - docs/process.md#seeds
 forge: github
 merge: self  # the ship step merges green work (T-035, D-054 §6, D-071)
+# The milestones items name, by name and what each delivers (T-133, D-203):
+# only factory board reads them, from docs/vision.md's Milestones.
+milestones:
+  - id: M1
+    name: The factory proves itself
+    delivers: Work items go from ready to shipped through the factory's own steps, on this repository, a pinned benchmark and a real one.
+  - id: M2
+    name: Adoption
+    delivers: Other repositories run their process through the factory, with no copy of the process of their own.
+  - id: M3
+    name: Verification
+    delivers: The checks that judge a change sit out of the change's reach, and every merge says how it was verified.
+  - id: M4
+    name: Product feedback
+    delivers: The factory reads a product as its users would, and what it finds comes back as work.
 # The product's personas, journeys and studies (T-077, D-140, D-147). filings
 # is unset, so a study files nothing (observe, D-140 §6): the owner raises it.
 product: {dir: docs/product}
