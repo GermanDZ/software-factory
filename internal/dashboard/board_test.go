@@ -417,17 +417,7 @@ func TestBoard(t *testing.T) {
 	t.Run("T-132 AC-4: the page loads nothing from outside itself and defines light and dark colours", func(t *testing.T) {
 		t.Parallel()
 		f := boardRepo(t)
-		page := boardRun(t, f, nil, "board")
-		for _, re := range []string{`(?i)<script[^>]*\bsrc`, `(?i)<link\b`, `(?i)@import`, `(?i)url\(\s*['"]?\s*(https?:|//)`} {
-			if m := regexp.MustCompile(re).FindString(page); m != "" {
-				t.Errorf("the page loads from outside: %q", m)
-			}
-		}
-		for _, s := range []string{"prefers-color-scheme: light", "prefers-color-scheme: dark"} {
-			if !strings.Contains(page, s) {
-				t.Errorf("no %q", s)
-			}
-		}
+		selfContained(t, boardRun(t, f, nil, "board"))
 	})
 
 	t.Run("T-132 AC-4: factory board starts no server, writes no run log line and asks no forge", func(t *testing.T) {
@@ -463,6 +453,22 @@ func TestBoard(t *testing.T) {
 			t.Errorf("the run log changed (%v)", err)
 		}
 	})
+}
+
+// selfContained fails when page loads anything from outside itself or
+// lacks light and dark colours (T-132 AC-4, and T-133 AC-4 on its page).
+func selfContained(t *testing.T, page string) {
+	t.Helper()
+	for _, re := range []string{`(?i)<script[^>]*\bsrc`, `(?i)<link\b`, `(?i)@import`, `(?i)url\(\s*['"]?\s*(https?:|//)`} {
+		if m := regexp.MustCompile(re).FindString(page); m != "" {
+			t.Errorf("the page loads from outside: %q", m)
+		}
+	}
+	for _, s := range []string{"prefers-color-scheme: light", "prefers-color-scheme: dark"} {
+		if !strings.Contains(page, s) {
+			t.Errorf("no %q", s)
+		}
+	}
 }
 
 func TestBoardMarks(t *testing.T) {

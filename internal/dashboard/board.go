@@ -58,7 +58,16 @@ type Group struct {
 	Name, Delivers string
 	Named          bool
 	Sections       []Section
+	// Counts are how many of its items each section holds, by key, and
+	// Recent the titles of up to recentRows of its items ready most
+	// recently, newest first (D-203 §4).
+	Counts map[string]int
+	Recent []string
 }
+
+// recentRows is how many titles a milestone's summary names as ready
+// lately (D-203 §4).
+const recentRows = 3
 
 // Section is one of a group's four headings and its items in id order.
 type Section struct {
@@ -283,7 +292,7 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 		for _, r := range rows {
 			at[r.ID] = r
 		}
-		g := Group{Milestone: ms}
+		g := Group{Milestone: ms, Counts: map[string]int{}}
 		if m, ok := e.Adapter.Milestone(ms); ok {
 			g.Name, g.Delivers, g.Named = m.Name, m.Delivers, true
 		}
@@ -297,6 +306,19 @@ func ReadBoard(e *state.Engine, entries []runner.Entry, now time.Time, loc *time
 			if len(x.Items) > 0 {
 				g.Sections = append(g.Sections, x)
 			}
+			g.Counts[sec.Key] = len(x.Items)
+		}
+		var recent []row // in id order, so a tie stays in it
+		for _, it := range list {
+			if r := at[it.ID]; r.section == "ready" {
+				if _, ok := done[r.ID]; ok {
+					recent = append(recent, r)
+				}
+			}
+		}
+		sort.SliceStable(recent, func(i, j int) bool { return done[recent[i].ID].After(done[recent[j].ID]) })
+		for _, r := range recent[:min(len(recent), recentRows)] {
+			g.Recent = append(g.Recent, r.Title)
 		}
 		b.Groups = append(b.Groups, g)
 	}

@@ -277,9 +277,116 @@ func TestBoardProduct(t *testing.T) {
 			t.Errorf("%d entries on the page, want %d", n, len(f.section))
 		}
 	})
+	t.Run("T-133 AC-3: the page opens with a summary per milestone, its name, its four counts and the titles ready most recently, and outside its one details section holds no dollar amount, estimate, due day, decision id, step name or run-log term", func(t *testing.T) {
+		t.Parallel()
+		f := productRepo(t)
+		page := productBoard(t, f)
+		sums := summaryRe.FindAllStringSubmatchIndex(page, -1)
+		first := groupOpenRe.FindStringIndex(page)
+		if len(sums) != 2 || first == nil || sums[len(sums)-1][0] > first[0] {
+			t.Fatalf("%d summaries before the first group, want 2 (M1, M2)", len(sums))
+		}
+		want := map[string]map[string]int{"M1": {}, "M2": {}}
+		for id, sec := range f.section {
+			want[f.ms[id]][sec]++
+		}
+		for i, m := range sums {
+			ms := page[m[2]:m[3]]
+			end := len(page)
+			if i+1 < len(sums) {
+				end = sums[i+1][0]
+			}
+			sum, _, _ := strings.Cut(page[m[0]:end], "</li>")
+			for _, sec := range []string{"ready", "progress", "coming", "held"} {
+				c := regexp.MustCompile(`data-n="` + sec + `"><b>(\d+)</b>`).FindStringSubmatch(sum)
+				if c == nil || c[1] != fmt.Sprint(want[ms][sec]) {
+					t.Errorf("%s: %s count %v, want %d", ms, sec, c, want[ms][sec])
+				}
+			}
+			name := map[string]string{"M1": "Shared shopping lists", "M2": "M2"}[ms]
+			if !strings.HasPrefix(text(sum), name+" ") {
+				t.Errorf("%s: the summary reads %q, want its name %q first", ms, text(sum), name)
+			}
+			var recent []string
+			for _, r := range recentRe.FindAllStringSubmatch(sum, -1) {
+				recent = append(recent, text(r[1]))
+			}
+			wantRecent := map[string][]string{"M1": {f.titles["T-9"], f.titles["T-1"]}, "M2": nil}[ms]
+			if strings.Join(recent, "|") != strings.Join(wantRecent, "|") {
+				t.Errorf("%s: ready lately %q, want %q (newest first)", ms, recent, wantRecent)
+			}
+		}
+		if n := strings.Count(page, "<details"); n != 1 {
+			t.Fatalf("%d <details> sections, want 1", n)
+		}
+		before, rest, _ := strings.Cut(page, "<details")
+		inside, after, ok := strings.Cut(rest, "</details>")
+		if !ok {
+			t.Fatalf("the details section is not closed")
+		}
+		for _, re := range internalsRe {
+			for _, part := range []string{before, after} {
+				if m := re.FindString(part); m != "" {
+					t.Errorf("outside the details section the page holds %q (%s)", m, re)
+				}
+			}
+		}
+		// The split is real: the fixture's spend and decision are inside.
+		for _, s := range []string{`data-spend="4.00"`, `$4.00`, `D-1`} {
+			if !strings.Contains(inside, s) {
+				t.Errorf("the details section holds no %q", s)
+			}
+		}
+	})
+
+	t.Run("T-133 AC-4: the spend per day, the open queue with its estimates and the latest decisions are inside one closed details section, the page holds no script and loads nothing from outside itself", func(t *testing.T) {
+		t.Parallel()
+		f := productRepo(t)
+		page := productBoard(t, f)
+		details := regexp.MustCompile(`(?s)<details([^>]*)>(.*?)</details>`).FindAllStringSubmatch(page, -1)
+		if len(details) != 1 {
+			t.Fatalf("%d details sections, want 1", len(details))
+		}
+		if regexp.MustCompile(`\bopen\b`).MatchString(details[0][1]) {
+			t.Errorf("the details section opens itself: <details%s>", details[0][1])
+		}
+		inside := details[0][2]
+		if !strings.Contains(inside, "<summary>") {
+			t.Errorf("the details section has no summary line to open it by")
+		}
+		if strings.Contains(strings.ToLower(page), "<script") {
+			t.Errorf("the page holds a script")
+		}
+		if svg := svgRe.FindAllStringSubmatch(inside, -1); len(svg) != 1 || svg[0][1] != "spend" {
+			t.Errorf("the spend chart is not inside the details section: %v", svg)
+		}
+		if !spendRe.MatchString(inside) {
+			t.Errorf("the spend is not inside the details section")
+		}
+		lists := tables(inside)
+		if strings.Join(lists["open"], ",") != "D-1,T-4,T-8" {
+			t.Errorf("open queue inside the details section %v, want D-1, T-4, T-8", lists["open"])
+		}
+		if !rowCostRe.MatchString(inside) {
+			t.Errorf("the open queue inside the details section carries no estimate")
+		}
+		if strings.Join(lists["decisions"], ",") != "D-1" {
+			t.Errorf("decisions inside the details section %v, want D-1", lists["decisions"])
+		}
+		selfContained(t, page)
+	})
 }
 
 var (
+	summaryRe   = regexp.MustCompile(`<li class="summary" data-summary="([^"]+)"`)
+	recentRe    = regexp.MustCompile(`(?s)<span class="recent">(.*?)</span>`)
+	internalsRe = []*regexp.Regexp{
+		regexp.MustCompile(`\$\s*\d`),
+		regexp.MustCompile(`\bD-\d+`),
+		regexp.MustCompile(`sf-`),
+		regexp.MustCompile(`(?i)\b(sessions?|spend|spent|costs?|estimates?|due)\b`),
+		regexp.MustCompile(`(?i)\best\.`),
+	}
 	entryRe     = regexp.MustCompile(`<li class="entry" data-id="([^"]+)" data-section="([a-z]+)"`)
 	phaseHeadRe = regexp.MustCompile(`(?s)<h4>(.*?)</h4>`)
 	titleRe     = regexp.MustCompile(`(?s)<span class="title">.*?</span>`)

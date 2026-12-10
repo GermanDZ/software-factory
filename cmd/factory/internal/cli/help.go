@@ -27,7 +27,7 @@ var Summaries = map[string]string{
 	"tools":        "lists every tool name, where the tool it runs comes from, and what it hides",
 	"version":      "prints this factory's release",
 	"dashboard":    "serves a page of the items, decisions and runs on 127.0.0.1, read fresh on each request",
-	"board":        "writes one self-contained HTML page of the factory at a glance (items by milestone, totals and spend by day, the queue, merges, decisions) to --out or stdout, read offline",
+	"board":        "writes one self-contained HTML page of the factory at a glance (each milestone by name with its items ready, in progress, coming next and blocked; for the owner, spend by day, the queue, merges, decisions) to --out or stdout, read offline",
 	"journeys":     "lists the product's journeys with their personas and expectations, and the walks a study would run",
 	"study-design": "runs one session that writes the product's personas and journeys onto a dated branch for the owner to merge",
 	"walk":         "runs one session that walks one journey as one persona on a staged product and records what it saw",
