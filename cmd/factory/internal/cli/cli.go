@@ -643,7 +643,7 @@ func (p *proc) run(args []string) error {
 			fmt.Fprintln(p.stdout, tools.Usage(rest[0]))
 			return nil
 		}
-		return tools.Run(reg, tools.Env{Engine: e, Stdout: p.stdout, Stderr: p.stderr, Environ: p.env}, rest[0], rest[1:])
+		return tools.Run(reg, tools.Env{Engine: e, Stdout: p.stdout, Stderr: p.stderr, Environ: p.env, Step: brief.ToolStep}, rest[0], rest[1:])
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }

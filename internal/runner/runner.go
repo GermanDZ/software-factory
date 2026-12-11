@@ -677,7 +677,7 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 			if r.Tools != nil {
 				reg = r.Tools(e.Adapter)
 			}
-			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ}
+			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ, Step: brief.ToolStep}
 			return tools.Run(reg, env, name, []string{id})
 		}()
 		var exit *exec.ExitError

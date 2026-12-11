@@ -127,7 +127,7 @@ The factory moves the known parts into **tools**: named, deterministic operation
 | `evidence <ID>` | the table of every `AC-n`, the test that names it by file:line, its result at the sha, and its result on the base's code with the branch's tests over it (`On base`) | the table the ship session types |
 | `pr <ID>` | push and open the pull request from the template with the evidence, or write `shipped.md` with no forge | ship step 5 |
 | `done <ID>` | `status: done` in the item, committed | ship step 4 |
-| `verdict <ID> <judge>` | the verdict file's frontmatter from the judge's output, with the sha | a judge writing frontmatter |
+| `verdict <ID> <judge>` | the verdict file from the judge's answer (`judgments/<judge>.answer.json`: its verdict, a body, its findings with their severities), the frontmatter and the sha filled, committed; the tests judge's alone so far (T-112, D-205) | a judge writing and committing the file |
 
 A step's body calls a tool as `{{tool "claim"}}`, which renders to the command to run (`factory claim T-7`), and a step's frontmatter may name tools the runner runs itself: `before: [claim]`, `after: [gate, evidence, pr]`. The session is left with the part that needs a model: reading the code, writing the plan, writing the tests, fixing what the reviewer found. The ship step shrinks to the review and the fixes; a bug fix's session never types a git command.
 

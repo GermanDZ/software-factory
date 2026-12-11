@@ -47,10 +47,19 @@ type Env struct {
 	// the checkout factory runs in (the toplevel of --repo). Dir is where the
 	// tool runs: the item's worktree when it exists, else Root.
 	Root, Here, Dir string
+	// Step is a step of the library by name: its blob hash and its
+	// frontmatter's model and effort, for a tool that writes what a judge
+	// was judged by (verdict, T-112). The callers give brief.ToolStep;
+	// tools cannot import the steps package, whose tests import tools.
+	Step func(name string) (StepFields, error)
 	// wts is the git worktree list Run read once for this run (T-086); nil
 	// when Run did not fill the Env, and the tool asks git.
 	wts []worktreeEntry
 }
+
+// StepFields are what a tool reads of a step: its Hash (steps.Step.Hash)
+// and its frontmatter's model and effort, before the adapter's models:.
+type StepFields struct{ Hash, Model, Effort string }
 
 // Args is what a tool takes after its name: one work item the engine
 // knows (Item, D-012 §7), or what its own Check accepts.
@@ -158,7 +167,7 @@ func Usage(name string) string {
 }
 
 // builtIns are the tools the engine ships.
-var builtIns = []Tool{noop{}, nextID{}, newFile{}, claim{}, done{}, gate{}, evidence{}, pr{}, push{}, openPR{}, replies{}, mergeTool{}, sweep{}}
+var builtIns = []Tool{noop{}, nextID{}, newFile{}, claim{}, done{}, gate{}, evidence{}, pr{}, push{}, openPR{}, replies{}, mergeTool{}, sweep{}, verdict{}}
 
 // New is the registry for a repository with adapter a, the PATH-style list
 // path, and factory's own commands, which win over any tool of their name.
