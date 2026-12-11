@@ -13,14 +13,14 @@ import (
 // git runs git in dir for a built-in tool and returns its stdout. Every
 // value goes in as its own argument, never through a shell, so a branch or
 // file name is data whatever it holds (D-012 §2). The error carries git's
-// stderr.
+// stderr. It runs no hook (noHooks, BUG-034).
 func git(dir string, args ...string) ([]byte, error) {
 	return gitInput(dir, nil, args...)
 }
 
 // gitInput is git with stdin, as git runs it.
 func gitInput(dir string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", append(noHooks[:len(noHooks):len(noHooks)], args...)...)
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stderr bytes.Buffer
@@ -31,6 +31,14 @@ func gitInput(dir string, stdin []byte, args ...string) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// noHooks goes before every git command a tool starts: core.hooksPath at
+// /dev/null turns off every hook, the ones --no-verify leaves (post-merge,
+// post-checkout, reference-transaction) included. A session may run git
+// config in a worktree, and the setting reaches every worktree of the
+// clone; a hook it planted would run with the operator's credentials at
+// the next commit, merge or push a tool makes (BUG-034, D-204).
+var noHooks = []string{"-c", "core.hooksPath=/dev/null"}
 
 // remoteName is what a remote's name may be to reach git as an argument:
 // no leading '-', so git cannot read it as an option.

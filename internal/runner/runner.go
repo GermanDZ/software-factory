@@ -2077,8 +2077,11 @@ func (r *Runner) record(e Entry) {
 	f.Write(append(b, '\n'))
 }
 
+// gitOut runs git in dir for the runner, with every hook off, as the
+// tools' git does (BUG-034, D-204): a worktree add runs post-checkout, and a
+// session may have set core.hooksPath for the whole clone.
 func gitOut(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
