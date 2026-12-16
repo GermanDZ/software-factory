@@ -1282,9 +1282,17 @@ func (e *Engine) Of(id string) (s State, err error) {
 	s.Missing = e.missing(ref, id, it.Untried())
 	s.Tried = it.Tried()
 	// A current spec-mismatch build stop is read first on the branch,
-	// whatever it holds: only done and parked, above, win (T-070, D-116 §4).
+	// whatever it holds: only done and parked, above, and a dependency not
+	// done on the base before work starts, win (T-070, D-116 §4).
 	stop := e.stopped(&s, ref, id)
 	switch {
+	case !work && !open && len(s.Waiting) > 0:
+		// A claim with no work yet waits on its dependencies as an
+		// unclaimed item does: filing, claiming, judging or planning it
+		// would start sessions on code that is not there (BUG-046).
+		// Work already started is not taken back, below (D-206).
+		s.State = Blocked
+		s.Missing = nil
 	case stop:
 		// The judge_rounds-th stop in a row on unchanged criteria goes to
 		// the owner judge, not to another revise (T-076, D-138).

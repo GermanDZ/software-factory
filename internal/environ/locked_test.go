@@ -44,7 +44,9 @@ func TestLocked(t *testing.T) {
 			return false
 		}
 		var keys, plain, wantPlain []string
-		for _, kv := range in.env {
+		// A nil env is the process's environment, as Locked reads it (Of):
+		// the generator draws one about once in 400 inputs.
+		for _, kv := range Of(in.env) {
 			k, _, _ := strings.Cut(kv, "=")
 			if !slices.Contains(CredentialVars, k) && !strings.HasPrefix(k, "GIT_") && k != "GH_CONFIG_DIR" {
 				wantPlain = append(wantPlain, kv)

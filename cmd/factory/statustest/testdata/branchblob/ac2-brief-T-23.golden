@@ -2,7 +2,7 @@ exit: 0
 --- stdout
 # sf-plan T-23: T-23 title
 
-You are one session doing one step. When you finish, `factory state T-23` must read planned, needs-owner or questioned; the engine checks that from the repository, not from your report.
+You are one session doing one step. When you finish, `factory state T-23` must read planned, needs-owner, questioned or blocked; the engine checks that from the repository, not from your report.
 
 The end of your turn is the end of this session: nobody answers a question you end it on, and nothing you leave running reports back. Run each check in the foreground with a timeout long enough for it (the Bash tool takes up to 600000 ms), never in the background, and never end your turn waiting on a background task or a Monitor.
 

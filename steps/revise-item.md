@@ -8,7 +8,7 @@ effort: medium
 from: [unready]
 before: [claim]
 after: [push]
-to: [ready, claimed, planned, building, built, verified, refuted, shipped, commented, conflicted]
+to: [ready, claimed, planned, building, built, verified, refuted, shipped, commented, conflicted, blocked]
 reads: [item, decisions, items, read_first]
 source: kaze-webapp .claude/skills/sf-item, its criteria section (2026-11-07); steps/item.md (T-003) and D-035 §4 for questions and draft decisions in the item's Notes; D-005 §5; T-008's plan
 judgment:
