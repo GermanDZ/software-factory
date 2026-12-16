@@ -2,6 +2,7 @@ package state
 
 import (
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -69,13 +70,19 @@ func (e *Engine) ItemFile(ref, id string) (string, bool) {
 	return fs[0], true
 }
 
-// ItemPath is id's file at ref, else the name an item of id would have,
-// <items_dir>/<ID>.md, for a read that finds nothing either way.
+// ItemPath is id's file at ref; with none there, the name an item of id
+// would have, <items_dir>/<ID>.md, for a read that then finds nothing. With
+// two or more it is a path under the item's own directory that holds no
+// file, so a read finds nothing and never takes one of them (D-208 §3).
 func (e *Engine) ItemPath(ref, id string) string {
-	if f, ok := e.ItemFile(ref, id); ok {
-		return f
+	fs := e.ItemFiles(ref, id)
+	switch len(fs) {
+	case 0:
+		return e.Adapter.ItemsDir + "/" + id + ".md"
+	case 1:
+		return fs[0]
 	}
-	return e.Adapter.ItemsDir + "/" + id + ".md"
+	return e.Adapter.ItemsDir + "/" + id + "/" + id + ".md: " + strconv.Itoa(len(fs)) + " files"
 }
 
 // sameFiles: ref a and ref b hold the same files of id, by path and blob.

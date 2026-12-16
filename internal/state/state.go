@@ -972,6 +972,11 @@ func (e *Engine) Tip(id string) string {
 		return ""
 	}
 	file := e.ItemPath(e.Adapter.Base, id)
+	if len(e.ItemFiles(e.Adapter.Base, id)) > 1 {
+		// Two files for one id (D-208 §3): the items directory's tree, so
+		// a fix to either file moves it.
+		file = e.itemDir()
+	}
 	if d, ok := e.Decisions[id]; ok {
 		file = d.Path // a decision with no judge branch: its own file
 	}
