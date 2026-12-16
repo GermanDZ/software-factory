@@ -5,6 +5,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/items"
 )
 
 // done is the built-in done <ID> (D-018 §6): status: done in the item on
@@ -28,7 +30,20 @@ func (done) Run(env Env) error {
 	if err != nil {
 		return err
 	}
-	rel := path.Join(env.Engine.Adapter.ItemsDir, id+".md")
+	// The worktree's own file of the item, <ID>.md or <ID>-<slug>.md
+	// (T-141, D-208): none or two is an error, and nothing is committed.
+	dir := env.Engine.Adapter.ItemsDir
+	fs, err := items.FileIn(filepath.Join(wt, filepath.FromSlash(dir)), id)
+	if err != nil {
+		return err
+	}
+	if len(fs) != 1 {
+		if len(fs) == 0 {
+			return fmt.Errorf("no file for %s in %s", id, filepath.Join(wt, filepath.FromSlash(dir)))
+		}
+		return items.Duplicate(id, fs)
+	}
+	rel := path.Join(dir, filepath.Base(fs[0]))
 	if err := clean(wt, rel); err != nil {
 		return err
 	}

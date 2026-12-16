@@ -239,7 +239,7 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 		return Evidence{}, err
 	}
 	sha := strings.TrimSpace(string(out))
-	raw, err := showAt(env, wt, sha, path.Join(a.ItemsDir, id+".md"))
+	raw, err := showAt(env, wt, sha, env.Engine.ItemPath(sha, id))
 	if err != nil {
 		return Evidence{}, err
 	}
