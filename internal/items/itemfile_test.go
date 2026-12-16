@@ -77,12 +77,12 @@ func TestSlug(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("abcdefghi ", 8) // 80 characters, a word boundary every 10
 	for title, want := range map[string]string{
-		"Export orders as CSV":         "export-orders-as-csv",
+		"Export orders as CSV":        "export-orders-as-csv",
 		"  --Ünïcode & spaces!! 2x  ": "n-code-spaces-2x",
-		"":                             "",
-		"!!!":                          "",
-		long:                           "abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi",
-		strings.Repeat("x", 60):        strings.Repeat("x", 50),
+		"":                            "",
+		"!!!":                         "",
+		long:                          "abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi",
+		strings.Repeat("x", 60):       strings.Repeat("x", 50),
 	} {
 		if got := Slug(title); got != want {
 			t.Errorf("Slug(%q) = %q, want %q", title, got, want)
