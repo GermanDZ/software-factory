@@ -16,7 +16,6 @@ import (
 	"unicode"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
-	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/release"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
@@ -885,8 +884,7 @@ func decisionReads(e *state.Engine, id string) []string {
 		if strings.HasPrefix(other, "D-") || strings.HasPrefix(other, "AC-") {
 			continue
 		}
-		if fs, _ := items.FileIn(a.ItemsDir, other); len(fs) == 1 {
-			p := fs[0]
+		if p, ok := e.ItemFile(a.Base, other); ok {
 			add(p)
 			if plan := a.ItemsDir + "/" + other + "/plan.md"; isFile(plan) {
 				add(plan)
