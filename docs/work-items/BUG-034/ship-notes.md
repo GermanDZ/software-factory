@@ -1,3 +1,13 @@
+## Summary
+
+BUG-034: every git command the tools and the runner start runs with `-c core.hooksPath=/dev/null` (the helpers `git`/`gitInput`, the steer's index-file git, `runner.gitOut`), and `cli`'s fetches pass it too. Hooks planted by a session, or the operator's own, never run in a factory commit, merge, worktree add, fetch or push (D-204).
+
+Ship round: the tests judge's verdict held at 7b84e83 (pass); its one Nit (the per-call `-c core.hooksPath=/dev/null` in `merge.go`, `push.go`, `runner.go` doubled by the helper) is fixed. The build's earlier follow-up commit also made `cli`'s three fetches hook-free and updated D-204, the gotcha and the development view. Merging origin/main broke BUG-030's AC-3 test, which raced a claim through a client `pre-push` hook that the claim now rightly never runs; it now races through a `git` wrapper on the binary's PATH. `/code-review` was not run: the commits since the verdict are a one-line-each cleanup, the fetch change and a test.
+
+Test plan: `make check` (lint, every test, build) after the merge.
+
+Gotchas: a test that needs a client hook to fire during a factory command cannot use one any more; use a `git` wrapper on PATH (`claimtest`'s BUG-030 AC-3) or a hook on origin.
+
 ## Not checked
 
 - Important: config other than `core.hooksPath` that makes the tools' git run a program (`core.fsmonitor`, a `filter.<x>` or `merge.<x>.driver` with the branch's `.gitattributes`, `gpg.program` with `commit.gpgsign`, `core.sshCommand`) is not turned off: the item's scope is hooks, and closing these is its own item (D-204 §4), filed from this note.
