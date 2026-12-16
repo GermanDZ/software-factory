@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// groupClaimItem is a feature item in group billing-export.
-func groupClaimItem(id string) string {
+// itemBaseClaimItem is a feature item in group billing-export.
+func itemBaseClaimItem(id string) string {
 	return "---\nid: " + id + "\ntitle: \"" + id + "\"\nstatus: pending\nkind: feature\npriority: high\ngroup: billing-export\nacceptance: [\"AC-1 x\"]\n---\n\n# " + id + "\n"
 }
 
@@ -15,8 +15,8 @@ func TestClaimItemBase(t *testing.T) {
 	t.Run("T-140 AC-1: claim makes a missing group branch from create_from and pushes it, then branches the item from the group's branch", func(t *testing.T) {
 		t.Parallel()
 		w, _ := claimRepo(t, "judges: [questions, tests]\nitem_base:\n  field: group\n  ref: \"origin/integration/{value}\"\n  pattern: '^[a-z0-9-]+$'\n  create_from: origin/stable\n", map[string]string{
-			"T-1": groupClaimItem("T-1"),
-			"T-2": groupClaimItem("T-2"),
+			"T-1": itemBaseClaimItem("T-1"),
+			"T-2": itemBaseClaimItem("T-2"),
 		})
 		// stable is main and one commit: the group's branch must start there.
 		toolsGit(t, w, "switch", "-q", "-c", "stable")
@@ -48,7 +48,7 @@ func TestClaimItemBase(t *testing.T) {
 
 		// A second item in the group, and one filed on main after the group's
 		// branch was made: both start at the group's branch, which stays.
-		toolsWrite(t, w, "docs/work-items/T-3.md", groupClaimItem("T-3"), 0o644)
+		toolsWrite(t, w, "docs/work-items/T-3.md", itemBaseClaimItem("T-3"), 0o644)
 		toolsGit(t, w, "add", "-A")
 		toolsGit(t, w, "commit", "-qm", "docs(T-3): file")
 		toolsGit(t, w, "push", "-q", "origin", "main")
