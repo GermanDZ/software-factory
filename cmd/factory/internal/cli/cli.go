@@ -194,7 +194,7 @@ func (p *proc) run(args []string) error {
 	}
 	// Fetch first, so the adapter and a --base ref are read as origin has them.
 	if *fetch {
-		cmd := environ.Command(p.env, "git", "fetch", "--quiet", "--prune", "origin")
+		cmd := environ.Command(p.env, "git", "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--prune", "origin")
 		cmd.Dir, cmd.Stderr = *repo, p.stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("git fetch: %w", err)
@@ -458,7 +458,7 @@ func (p *proc) run(args []string) error {
 		ctx, stop := signal.NotifyContext(p.ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		d := &dashboard.Server{Engine: r.Engine, Runner: r, Fetch: func() error {
-			cmd := environ.Command(p.env, "git", "fetch", "--quiet", "--prune", "origin")
+			cmd := environ.Command(p.env, "git", "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--prune", "origin")
 			cmd.Dir = *repo
 			out, err := cmd.CombinedOutput()
 			if err != nil {

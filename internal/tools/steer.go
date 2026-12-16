@@ -35,7 +35,7 @@ func CommitOnRef(dir, ref string, edits []FileEdit, msg string) (string, error) 
 	os.Remove(idx.Name()) // git makes it
 	defer os.Remove(idx.Name())
 	run := func(stdin []byte, args ...string) (string, error) {
-		cmd := exec.Command("git", args...)
+		cmd := exec.Command("git", append(noHooks[:len(noHooks):len(noHooks)], args...)...)
 		cmd.Dir, cmd.Env, cmd.Stdin = dir, append(os.Environ(), "GIT_INDEX_FILE="+idx.Name()), bytes.NewReader(stdin)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
