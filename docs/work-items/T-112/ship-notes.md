@@ -2,7 +2,7 @@
 
 ## Summary
 
-`factory verdict` writes and commits the tests judge's verdict from the judge's JSON answer; the tests judge step lists `after: [verdict, push]` and commits nothing. The tests judge passed this head's code (f3fdd7b) with no findings, and no commit outside `docs/work-items` has landed since, so no `/code-review` ran in ship. The branch changes `steps/judge-tests.md`, a `checks:` path, explained by D-205.
+`factory verdict` writes and commits the tests judge's verdict from the judge's JSON answer; the tests judge step lists `after: [verdict, push]` and commits nothing. The tests judge passed this head's code twice (f3fdd7b, then d9b9333 after the test-only fix) with no findings, and no commit outside `docs/work-items` has landed since d9b9333, so no `/code-review` ran in ship. The repository has no pull request template. The branch changes `steps/judge-tests.md`, a `checks:` path, explained by D-205.
 
 Test plan: merged origin/main cleanly, `make check TEST_P=8 TEST_PARALLEL=8` green at the merged head.
 
