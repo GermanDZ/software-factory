@@ -23,7 +23,7 @@ One file per item: `docs/work-items/<ID>.md` or `docs/work-items/<ID>-<slug>.md`
 | `reads` | no | paths or `path#heading` sections every step of this item reads first, for an item with no plan to name them (not a step file's `reads`, which names parts of a brief) |
 | the field `item_base.field` names | no | only where the adapter sets `item_base`: the item's group, whose branch becomes the item's base (its branch starts there, its pull request goes into it, its done is read there; T-140, D-207) |
 
-`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`), which runs `factory next-id`, gives the next free id, reading every branch's files and every worktree; `bin/factory new item|plan|decision <ID>` writes the file from its template. `bin/factory claim <ID>` makes the branch from the base in the item's worktree, sets `status: in-progress`, commits and pushes: a pushed branch is the claim. Run again, it names the branch that claims the item and changes nothing.
+`make roadmap` prints every item with its derived state and next step. `make next-id P=T` (or `BUG`, `D`), which runs `factory next-id`, gives the next free id, reading every branch's files and every worktree; `bin/factory new item|plan|decision <ID>` writes the file from its template; `new item` names it `<ID>.md`, or `<ID>-<slug>.md` (the slug from the title) when the adapter sets `item_file: "{id}-{slug}"` (T-141, D-208). `bin/factory claim <ID>` makes the branch from the base in the item's worktree, sets `status: in-progress`, commits and pushes: a pushed branch is the claim. Run again, it names the branch that claims the item and changes nothing.
 
 ## 2. Criteria are named by tests
 

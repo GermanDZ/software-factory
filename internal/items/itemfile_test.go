@@ -72,3 +72,35 @@ func TestLoadDuplicate(t *testing.T) {
 		t.Errorf("FileIn of a missing dir = %v, %v", fs, err)
 	}
 }
+
+func TestSlug(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("abcdefghi ", 8) // 80 characters, a word boundary every 10
+	for title, want := range map[string]string{
+		"Export orders as CSV":         "export-orders-as-csv",
+		"  --Ünïcode & spaces!! 2x  ": "n-code-spaces-2x",
+		"":                             "",
+		"!!!":                          "",
+		long:                           "abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi",
+		strings.Repeat("x", 60):        strings.Repeat("x", 50),
+	} {
+		if got := Slug(title); got != want {
+			t.Errorf("Slug(%q) = %q, want %q", title, got, want)
+		}
+	}
+	// Whatever the title, the slug is short, clean, and reads back as the id.
+	prop := func(title string) bool {
+		s := Slug(title)
+		if len(s) > MaxSlug || strings.HasPrefix(s, "-") || strings.HasSuffix(s, "-") || strings.Contains(s, "--") {
+			return false
+		}
+		if s == "" {
+			return true
+		}
+		id, ok := IDOf("T-7-" + s + ".md")
+		return ok && id == "T-7"
+	}
+	if err := quick.Check(prop, nil); err != nil {
+		t.Error(err)
+	}
+}

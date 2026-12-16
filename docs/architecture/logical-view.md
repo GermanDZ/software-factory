@@ -172,6 +172,7 @@ The order inside `Engine.Of` is the contract: status first, then (with no branch
 | Field | Default | Meaning |
 |---|---|---|
 | `items_dir` | `docs/work-items` | Where items and their plans live. Cleaned once by `adapter.Parse` (no `./`, no trailing slash; `.` stays `.`), so `docs/work-items/` reads as `docs/work-items` (BUG-038, D-193). |
+| `item_file` | `{id}` (`adapter.ItemFileID`) | The name `factory new item` gives an item's file: `{id}` writes `<ID>.md`, `{id}-{slug}` (`adapter.ItemFileSlug`) writes `<ID>-<slug>.md`, the slug `items.Slug` of the title (lower-case, runs outside `a-z0-9` one `-`, at most `items.MaxSlug`, 50, characters cut at a `-`), and `<ID>.md` when the title gives no slug (T-141, D-208 §4, §5). `adapter.Parse` refuses any other value, naming `adapter.ItemFiles`. The engine reads both forms whatever it says; `new item` refuses an id the checkout already holds a file for. |
 | `base` | origin's default branch on the remote's copy (`origin/main` in code) | The ref everything is read from and compared with. Must name a commit and not start with `-`. |
 | `test_globs` | none | Pathspecs searched for `<ID> AC-n`; without them nothing is ever `built`. |
 | `order` | `[priority, id]` | Sort keys for `status`, `next` and `run`: any of `milestone`, `priority`, `id`. |

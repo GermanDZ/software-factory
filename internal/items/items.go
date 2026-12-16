@@ -129,6 +129,26 @@ func IDOf(name string) (string, bool) {
 	return m[1], true
 }
 
+// MaxSlug is the longest slug Slug makes (D-208 §4).
+const MaxSlug = 50
+
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Slug is an item file's slug from its title (D-208 §4): lower-case, every
+// run of characters outside a-z0-9 one -, trimmed of -, and cut to at most
+// MaxSlug characters at the last - within them, or hard at MaxSlug when
+// the first word is longer. "" when the title has no letter or digit.
+func Slug(title string) string {
+	s := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(title), "-"), "-")
+	if len(s) <= MaxSlug {
+		return s
+	}
+	if i := strings.LastIndex(s[:MaxSlug+1], "-"); i > 0 {
+		return s[:i]
+	}
+	return strings.Trim(s[:MaxSlug], "-")
+}
+
 // Duplicate is the error of an id two or more files hold at one ref: the
 // engine never picks one (T-141, D-208 §3).
 func Duplicate(id string, paths []string) error {
