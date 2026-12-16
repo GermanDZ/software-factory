@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -143,7 +144,16 @@ type Adapter struct {
 	// does (D-001). Parse refuses an entry with no id or no name and an
 	// id given twice.
 	Milestones []Milestone `yaml:"milestones"`
+	// ItemBase takes an item's base from a front-matter field of its own,
+	// so a group of items ships into one integration branch (T-140, D-207).
+	// Read only from origin's default branch's adapter: a base: hop's copy
+	// is ignored (D-010 §2). nil is off: every item reads Base.
+	ItemBase *ItemBase `yaml:"item_base"`
 
+	// Home is the default base's full ref: Base as the command resolved it
+	// before any item's own base replaced it in a copy of the adapter
+	// (T-140). state.NewIn sets it when empty.
+	Home string `yaml:"-"`
 	// ReadAt is the full remote-tracking ref FromBase and FromBaseIn read
 	// this adapter at, and Read its bytes there (T-100): factory brief
 	// compares them with the checkout's file. DefaultRead is the default
@@ -158,6 +168,106 @@ type Adapter struct {
 	// (BUG-038, D-193): a note, never an error, since a newer release may
 	// read them and the adapter comes from the base.
 	Unknown []string `yaml:"-"`
+}
+
+// ItemBase is the adapter's item_base: (T-140, D-207 §1, §2).
+type ItemBase struct {
+	// Field is the item's front-matter key whose value names its group.
+	Field string `yaml:"field"`
+	// Ref is the group's ref, {value} standing for the field's value once:
+	// origin/integration/{value}. It starts with the base's remote.
+	Ref string `yaml:"ref"`
+	// Pattern is a Go regexp the value must match: the value becomes part
+	// of a ref's name.
+	Pattern string `yaml:"pattern"`
+	// CreateFrom is the ref claim makes a missing group branch from; the
+	// adapter's base when empty.
+	CreateFrom string `yaml:"create_from"`
+}
+
+// itemFieldRe is the form of item_base.field: a lower-case YAML key.
+var itemFieldRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// ItemFields are the yaml names of items.Item's own fields, which
+// item_base.field must not name. Kept here, not read from the items
+// package, which imports nothing of the adapter's; a test holds them equal.
+var ItemFields = []string{"id", "title", "status", "kind", "priority", "milestone", "depends_on", "acceptance", "reads", "issue", "finding"}
+
+// checkItemBase refuses an item_base the engine could not read safely
+// (D-207 §2).
+func (a *Adapter) checkItemBase(name string) error {
+	ib := a.ItemBase
+	if ib == nil {
+		return nil
+	}
+	switch {
+	case !itemFieldRe.MatchString(ib.Field):
+		return fmt.Errorf("%s: item_base.field %q must be a lower-case key, [a-z][a-z0-9_]*", name, ib.Field)
+	case slices.Contains(ItemFields, ib.Field):
+		return fmt.Errorf("%s: item_base.field %q is an item's own field", name, ib.Field)
+	case strings.Count(ib.Ref, "{value}") != 1:
+		return fmt.Errorf("%s: item_base.ref %q must hold {value} once", name, ib.Ref)
+	case !strings.HasPrefix(ib.Ref, "origin/"):
+		return fmt.Errorf("%s: item_base.ref %q must start with origin/: claim pushes the group's branch there", name, ib.Ref)
+	case strings.TrimSpace(ib.Pattern) == "":
+		return fmt.Errorf("%s: item_base.pattern is empty: the value becomes part of a ref's name", name)
+	case strings.HasPrefix(ib.CreateFrom, "-"):
+		return fmt.Errorf("%s: item_base.create_from %q is not a ref", name, ib.CreateFrom)
+	}
+	if _, err := regexp.Compile(ib.Pattern); err != nil {
+		return fmt.Errorf("%s: item_base.pattern %q does not compile: %v", name, ib.Pattern, err)
+	}
+	return nil
+}
+
+// GroupRef is the full ref item_base.ref names for value, refs/remotes/
+// first, or an error saying why value cannot name one: it fails pattern,
+// or the ref is no ref name git takes, or it is the default branch
+// (D-207 §3). It never falls back to Base.
+func (a *Adapter) GroupRef(value string) (string, error) {
+	ib := a.ItemBase
+	re, err := regexp.Compile(ib.Pattern)
+	if err != nil {
+		return "", err
+	}
+	if !re.MatchString(value) {
+		return "", fmt.Errorf("does not match item_base.pattern %s", ib.Pattern)
+	}
+	short := strings.Replace(ib.Ref, "{value}", value, 1)
+	if strings.HasPrefix(short, "-") {
+		return "", fmt.Errorf("makes %q, which git would read as an option", short)
+	}
+	full := "refs/remotes/" + short
+	if err := CheckRefFormat(full); err != nil {
+		return "", fmt.Errorf("makes %q, not a ref name: %v", short, err)
+	}
+	home := a.Home
+	if home == "" {
+		home = a.Base
+	}
+	if full == home || full == "refs/remotes/"+Short(home) || short == Short(a.Base) {
+		return "", fmt.Errorf("makes %s, the default branch: a group item never ships straight into it", short)
+	}
+	return full, nil
+}
+
+// CheckRefFormat refuses a ref name git check-ref-format refuses, in Go so
+// that reading an item starts no process (T-140).
+func CheckRefFormat(ref string) error {
+	if ref == "" || strings.HasSuffix(ref, "/") || strings.HasSuffix(ref, ".") || strings.Contains(ref, "..") || strings.Contains(ref, "@{") || strings.Contains(ref, "//") || ref == "@" {
+		return fmt.Errorf("%q is not a valid ref name", ref)
+	}
+	for _, r := range ref {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) {
+			return fmt.Errorf("%q holds %q", ref, r)
+		}
+	}
+	for _, c := range strings.Split(ref, "/") {
+		if c == "" || strings.HasPrefix(c, ".") || strings.HasSuffix(c, ".lock") {
+			return fmt.Errorf("%q has a component %q git refuses", ref, c)
+		}
+	}
+	return nil
 }
 
 // Milestone is one entry of the adapter's milestones: (T-133, D-203 §1):
@@ -665,6 +775,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	if err := a.checkMilestones(name); err != nil {
 		return nil, err
 	}
+	if err := a.checkItemBase(name); err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 
@@ -988,6 +1101,7 @@ func fromDefault(b []byte, def string, resolve func(string) (string, error), at 
 		return nil, err
 	}
 	h.Base = full
+	h.ItemBase = a.ItemBase // the default branch's alone (D-010 §2, D-207 §1)
 	h.ReadAt, h.Read, h.DefaultRead = full, hb, b
 	return h, nil
 }

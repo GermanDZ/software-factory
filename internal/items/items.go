@@ -42,6 +42,25 @@ type Item struct {
 	// empty for none (T-081). Like Issue it is read, never routed on; only
 	// its form is checked, by Parse.
 	Finding string `yaml:"finding,omitempty"`
+	// Fields are the frontmatter keys no field above reads, as YAML
+	// decoded them: the adapter's item_base.field names one of them, the
+	// item's group (T-140). Nil when there are none.
+	Fields map[string]any `yaml:",inline" json:"-"`
+}
+
+// Field is the text of the frontmatter key name when it holds a scalar:
+// false when the item has no such key or it is null; an error when it is
+// a list or a mapping, which names no one value (T-140).
+func (it Item) Field(name string) (string, bool, error) {
+	v, ok := it.Fields[name]
+	if !ok || v == nil {
+		return "", false, nil
+	}
+	switch v.(type) {
+	case []any, map[string]any, map[any]any:
+		return "", true, fmt.Errorf("%s is a list or a mapping, not one value", name)
+	}
+	return fmt.Sprint(v), true, nil
 }
 
 // FindingRe is the form of an item's finding: a study's date and a

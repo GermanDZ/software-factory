@@ -117,6 +117,9 @@ type State struct {
 	Criterion string   `json:"criterion,omitempty"`
 	Notes     []string `json:"notes,omitempty"`
 	Priority  string   `json:"priority,omitempty"`
+	// Base is the item's own base, short (origin/integration/x), when the
+	// adapter's item_base gives it one other than the default (T-140).
+	Base string `json:"base,omitempty"`
 	// GateBehind is how many of the base's commits the gate record's sha
 	// has not seen, for an item with an open pull request and work; 0
 	// when the gate ran at the base's tip or there is no usable record. A
@@ -282,6 +285,13 @@ type Engine struct {
 	namedOK   bool
 	// tries is the base's try records, read once (Engine.tryIndex, T-091).
 	tries *tryIndex
+	// refs is the command's refs listing, kept for sub-engines (T-140).
+	refs *adapter.Refs
+	// parent is the engine a sub-engine was built from, for an item whose
+	// base is a group's branch (T-140); nil on the command's engine.
+	parent *Engine
+	// subs are the sub-engines built so far, by full base ref.
+	subs map[string]*Engine
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -318,6 +328,9 @@ func NewIn(root string, a *adapter.Adapter, lookup PRLookup, list PRList, refs *
 		return nil, err
 	}
 	a.Base = full
+	if a.Home == "" {
+		a.Home = full
+	}
 	e, err := load(root, a, lookup, list, cat, refs)
 	if err != nil {
 		cat.Close()
@@ -372,7 +385,7 @@ func load(root string, a *adapter.Adapter, lookup PRLookup, list PRList, cat *gi
 	for k, v := range its {
 		base[k] = v
 	}
-	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, ListPRs: list, branches: brs, cat: cat, tips: tips, upstreams: upstreams}
+	e := &Engine{Root: root, Adapter: a, Items: its, BaseItems: base, Broken: broken, LookupPR: lookup, ListPRs: list, branches: brs, cat: cat, tips: tips, upstreams: upstreams, refs: refs}
 	e.overlayBranches()
 	if err := e.loadDecisions(); err != nil {
 		return nil, err
@@ -988,6 +1001,9 @@ type prListing struct {
 // hold is asked on its own only when the listing stopped at its bound
 // (T-122).
 func (e *Engine) lookupPR(name string) (*PR, error) {
+	if e.parent != nil {
+		return e.parent.lookupPR(name) // one listing per command (T-122, T-140)
+	}
 	if a, ok := e.prCache[name]; ok {
 		return a.pr, a.err
 	}
@@ -1121,8 +1137,8 @@ func (e *Engine) Known(id string) error {
 	return fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
 }
 
-// Of derives one item's state.
-func (e *Engine) Of(id string) (s State, err error) {
+// of derives one item's state against the engine's own base.
+func (e *Engine) of(id string) (s State, err error) {
 	if d, ok := e.Decisions[id]; ok {
 		return e.decisionOf(d), nil
 	}
