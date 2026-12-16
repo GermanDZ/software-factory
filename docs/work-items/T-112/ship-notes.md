@@ -6,7 +6,9 @@
 
 Test plan: merged origin/main cleanly, `make check TEST_P=8 TEST_PARALLEL=8` green at the merged head.
 
-Gotchas: a judge's answer file is removed by the tool whether it writes or refuses, so a refused answer must be written again.
+The gate then failed on `TestDoneItemsCriteriaAreNamedByTests`: AC-3's name sat in a table, not on a `t.Run` line, so it moved into the `t.Run` call (`cmd/factory/sessiontest/verdict_test.go`). That test-only commit is outside `docs/work-items`, so the tests judge reads this head again.
+
+Gotchas: a done item's criterion name must sit on the `t.Run(` line itself, not in a table the line reads; a judge's answer file is removed by the tool whether it writes or refuses, so a refused answer must be written again.
 
 ## Not checked
 

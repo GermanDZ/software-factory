@@ -41,10 +41,10 @@ func TestVerdictAfterTheJudge(t *testing.T) {
 	t.Parallel()
 	const branch = "feat/T-1-a-feature"
 	for _, c := range []struct{ name, want, answer string }{
-		{"T-112 AC-3: a tests judge session that writes only a pass answer moves a built item to verified, and the branch is pushed after it", "verified", `{"verdict":"pass","body":"## Criteria\n\n| AC | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |","findings":[]}`},
-		{"T-112 AC-3: a tests judge session that writes only a fail answer moves a built item to refuted, and the branch is pushed after it", "refuted", `{"verdict":"fail","body":"## Criteria\n\n| AC | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |","findings":[{"severity":"Important","text":"a/one_test.go:1: asserts nothing; assert the output"}]}`},
+		{"a tests judge session that writes only a pass answer moves a built item to verified, and the branch is pushed after it", "verified", `{"verdict":"pass","body":"## Criteria\n\n| AC | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |","findings":[]}`},
+		{"a tests judge session that writes only a fail answer moves a built item to refuted, and the branch is pushed after it", "refuted", `{"verdict":"fail","body":"## Criteria\n\n| AC | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |","findings":[{"severity":"Important","text":"a/one_test.go:1: asserts nothing; assert the output"}]}`},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run("T-112 AC-3: "+c.name, func(t *testing.T) {
 			t.Parallel()
 			repo := plugRepo(t)
 			cfg := filepath.Join(t.TempDir(), "factory.yml")
