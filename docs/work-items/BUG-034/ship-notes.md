@@ -1,0 +1,5 @@
+## Not checked
+
+- Important: config other than `core.hooksPath` that makes the tools' git run a program (`core.fsmonitor`, a `filter.<x>` or `merge.<x>.driver` with the branch's `.gitattributes`, `gpg.program` with `commit.gpgsign`, `core.sshCommand`) is not turned off: the item's scope is hooks, and closing these is its own item (D-204 §4), filed from this note.
+- Nit: no test plants hooks for the steer's index-file git (`CommitOnRef`, `internal/tools/steer.go`) or the runner's inbox push and study fetches; each goes through the same helper the tested commands use (`noHooks`, `gitOut`), so a rewrite that bypasses the helper would go unseen.
+- Nit: AC-3's fake adopt session keeps its own git off hooks by rewriting three commands in `adoptFake`; a git command added to `adoptFake` later would leave a marker of the session's own and fail the test for a reason outside BUG-034. Setting `GIT_CONFIG_COUNT` in the fake instead would clash with the locked environment's own `GIT_CONFIG_COUNT` entries.

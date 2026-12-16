@@ -32,4 +32,23 @@ func TestClaimRunsNoHooks(t *testing.T) {
 			t.Errorf("hooks ran during factory claim:\n%s", strings.Join(ran, "\n"))
 		}
 	})
+
+	t.Run("factory --fetch fetches with no hook", func(t *testing.T) {
+		t.Parallel()
+		w, v := claimRepo(t, "", map[string]string{"T-1": claimItem("T-1", "Hooked", "pending", "feature")})
+		toolsWrite(t, v, "later.txt", "later\n", 0o644)
+		toolsGit(t, v, "add", "-A")
+		toolsGit(t, v, "commit", "-qm", "later on main")
+		toolsGit(t, v, "push", "-q", "origin", "main")
+		marks := factorytest.MarkHooks(t, w)
+		if out, errs, err := toolsRun(bin, w, "--offline", "--fetch", "status"); err != nil {
+			t.Fatalf("factory --fetch status: %v\n%s%s", err, out, errs)
+		}
+		if claimGit(w, "rev-parse", "origin/main") != claimGit(v, "rev-parse", "HEAD") {
+			t.Fatal("--fetch did not fetch origin's later commit")
+		}
+		if ran := factorytest.HookMarks(t, marks); len(ran) != 0 {
+			t.Errorf("hooks ran during factory --fetch:\n%s", strings.Join(ran, "\n"))
+		}
+	})
 }

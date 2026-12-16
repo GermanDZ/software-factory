@@ -54,8 +54,8 @@ func PushBranch(dir, base, branch string, out interface{ Write([]byte) (int, err
 		return err
 	}
 	// A session could have written a pre-push hook into the shared .git:
-	// the runner's push, which holds the operator's credentials, runs none.
-	if _, err := git(dir, "-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-verify", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
+	// git runs no hook (noHooks, BUG-034), and --no-verify says so here.
+	if _, err := git(dir, "push", "--quiet", "--no-verify", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 		return fmt.Errorf("push %s to %s: %w", branch, remote, err)
 	}
 	if _, err := git(dir, "fetch", "--quiet", remote); err != nil {

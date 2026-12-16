@@ -31,7 +31,7 @@ func (p *proc) overrule(r *runner.Runner, repo, base string, args []string, offl
 	if err != nil {
 		return err
 	}
-	cmd := environ.Command(p.env, "git", "fetch", "--quiet", "--prune", "--end-of-options", remote)
+	cmd := environ.Command(p.env, "git", "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--prune", "--end-of-options", remote)
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("git fetch: %w: %s", err, strings.TrimSpace(string(out)))
