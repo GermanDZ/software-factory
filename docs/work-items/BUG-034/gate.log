@@ -1,0 +1,41 @@
+go vet ./...
+nice -n 10 go test -count=1 -p 2 -parallel 4 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	7.150s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	25.308s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	35.631s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	49.399s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	47.949s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	36.787s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	50.819s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.069s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.014s
+ok  	github.com/GermanDZ/software-factory/internal/brief	7.913s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	19.049s
+--- FAIL: TestLocked (0.00s)
+    --- FAIL: TestLocked/the_locked_environment_holds_no_credential,_every_plain_variable_in_order,_and_the_push_lock_last_whatever_came_in (0.00s)
+        locked_test.go:76: #92: failed on input environ.lockedInput{env:[]string(nil)}
+FAIL
+FAIL	github.com/GermanDZ/software-factory/internal/environ	0.015s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.207s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.909s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.559s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.008s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.144s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	150.657s
+ok  	github.com/GermanDZ/software-factory/internal/state	50.584s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.964s
+ok  	github.com/GermanDZ/software-factory/internal/tools	3.021s
+ok  	github.com/GermanDZ/software-factory/steps	0.189s
+ok  	github.com/GermanDZ/software-factory/tools/bench	16.773s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	29.863s
+?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/process	45.064s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	2.737s
+ok  	github.com/GermanDZ/software-factory/tools/stage	6.498s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.544s
+FAIL
+make: *** [test] Error 1
