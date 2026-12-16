@@ -71,9 +71,14 @@ func (e *Engine) For(id string) (*Engine, error) {
 	if e.parent != nil || e.Adapter.ItemBase == nil {
 		return e, nil
 	}
-	base, _, err := e.ItemBase(id)
+	base, note, err := e.ItemBase(id)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	if note != "" {
+		// A tool never falls back to the default base: it would ship a
+		// group item straight into it (D-207 §3).
+		return nil, fmt.Errorf("%s: %s; fetch it, or run factory claim %s to make it", id, note, id)
 	}
 	return e.sub(base, id)
 }

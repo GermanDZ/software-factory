@@ -154,6 +154,9 @@ type Adapter struct {
 	// before any item's own base replaced it in a copy of the adapter
 	// (T-140). state.NewIn sets it when empty.
 	Home string `yaml:"-"`
+	// Default is origin's default branch's full ref, as FromBase read it;
+	// empty for an adapter from a file. item_base never names it (T-140).
+	Default string `yaml:"-"`
 	// ReadAt is the full remote-tracking ref FromBase and FromBaseIn read
 	// this adapter at, and Read its bytes there (T-100): factory brief
 	// compares them with the checkout's file. DefaultRead is the default
@@ -245,7 +248,8 @@ func (a *Adapter) GroupRef(value string) (string, error) {
 	if home == "" {
 		home = a.Base
 	}
-	if full == home || full == "refs/remotes/"+Short(home) || short == Short(a.Base) {
+	// Never a.Base itself: a sub-engine's adapter has the group as its base.
+	if full == home || (a.Default != "" && full == a.Default) || full == "refs/remotes/origin/HEAD" {
 		return "", fmt.Errorf("makes %s, the default branch: a group item never ships straight into it", short)
 	}
 	return full, nil
@@ -1083,7 +1087,7 @@ func fromDefault(b []byte, def string, resolve func(string) (string, error), at 
 	if yaml.Unmarshal(b, &raw) == nil && raw.Base == "" {
 		a.Base = def
 	}
-	a.ReadAt, a.Read = defFull, b
+	a.ReadAt, a.Read, a.Default = defFull, b, defFull
 	if a.Base == def {
 		a.Base = defFull
 		return a, nil
@@ -1101,7 +1105,7 @@ func fromDefault(b []byte, def string, resolve func(string) (string, error), at 
 		return nil, err
 	}
 	h.Base = full
-	h.ItemBase = a.ItemBase // the default branch's alone (D-010 §2, D-207 §1)
+	h.ItemBase, h.Default = a.ItemBase, defFull // the default branch's alone (D-010 §2, D-207 §1)
 	h.ReadAt, h.Read, h.DefaultRead = full, hb, b
 	return h, nil
 }

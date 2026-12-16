@@ -60,7 +60,22 @@ func TestGroupRef(t *testing.T) {
 	if _, err := a.GroupRef("Bad Value"); err == nil || !strings.Contains(err.Error(), "pattern") {
 		t.Errorf("a value failing the pattern: %v", err)
 	}
+	// An engine on the group's own ref (a sub-engine's adapter, merge's
+	// fresh engine) still reads its group (code review, T-140).
+	g := *a
+	g.Base = "refs/remotes/origin/integration/billing-export"
+	if _, err := g.GroupRef("billing-export"); err != nil {
+		t.Errorf("GroupRef on the group's own engine: %v", err)
+	}
 	a.ItemBase.Ref, a.ItemBase.Pattern = "origin/{value}", "^.+$"
+	// Under a base: hop the default branch is refused too, and origin/HEAD.
+	h := *a
+	h.Base, h.Home, h.Default = "refs/remotes/origin/dev", "refs/remotes/origin/dev", "refs/remotes/origin/main"
+	for _, v := range []string{"main", "HEAD", "dev"} {
+		if _, err := h.GroupRef(v); err == nil {
+			t.Errorf("GroupRef(%q) under a hop should be refused", v)
+		}
+	}
 	for _, v := range []string{"main", "a..b", "x.lock", "a b", "a/", "a~b"} {
 		if _, err := a.GroupRef(v); err == nil {
 			t.Errorf("GroupRef(%q) should be refused", v)

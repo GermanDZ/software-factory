@@ -132,7 +132,10 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	isDecision := e.IsDecision(id)
-	itemText, _ := e.Show(ref, a.ItemsDir+"/"+id+".md")
+	itemText, ok := e.Show(ref, a.ItemsDir+"/"+id+".md")
+	if !ok && a.Home != "" && a.Home != ref {
+		itemText, _ = e.Show(a.Home, a.ItemsDir+"/"+id+".md") // filed after its group's branch was cut (T-140)
+	}
 	planText, hasPlan := e.Show(ref, a.ItemsDir+"/"+id+"/plan.md")
 	if !hasPlan && ref != a.Base {
 		planText, hasPlan = e.Show(a.Base, a.ItemsDir+"/"+id+"/plan.md")

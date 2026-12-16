@@ -34,6 +34,9 @@ func TestClaimItemBase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("factory claim T-1: %v\n%s%s", err, out, errs)
 		}
+		if strings.Contains(out, "state unready") {
+			t.Errorf("the claimed group item reads unready:\n%s", out)
+		}
 		group := strings.Fields(claimGit(w, "ls-remote", "origin", "refs/heads/integration/billing-export"))
 		if len(group) == 0 || group[0] != stable {
 			t.Fatalf("the remote's integration/billing-export: want %s (create_from), got %v\n%s", stable, group, out)

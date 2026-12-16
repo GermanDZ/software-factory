@@ -88,10 +88,18 @@ func (claim) Run(env Env) error {
 	if group != "" {
 		fetch = append([]string{"-c", "remote." + remote + ".fetch=+refs/heads/" + groupBranch + "*:refs/remotes/" + remote + "/" + groupBranch + "*"}, fetch...)
 	}
+	// The group's ref is kept: every later command reads the item against
+	// it, and one missing reads as no group branch (code review, T-140).
+	// create_from's is dropped again, read only here.
+	from := ""
+	if group != "" && a.ItemBase.CreateFrom != "" {
+		from = strings.TrimPrefix(adapter.Short(a.ItemBase.CreateFrom), remote+"/")
+		fetch = append([]string{"-c", "remote." + remote + ".fetch=+refs/heads/" + from + ":refs/remotes/" + remote + "/" + from}, fetch...)
+	}
 	if _, err := git(env.Root, fetch...); err != nil {
 		return err
 	}
-	defer dropUnmapped(env.Root, remote, id, groupBranch)
+	defer dropUnmapped(env.Root, remote, id, from)
 	e, err := state.New(env.Root, &a, nil)
 	if err != nil {
 		return err
@@ -320,7 +328,7 @@ func dropUnmapped(root, remote, id string, extra ...string) {
 	}
 	for _, b := range extra {
 		if b != "" {
-			args = append(args, prefix+b+"*")
+			args = append(args, prefix+b)
 		}
 	}
 	refs, err := git(root, args...)
