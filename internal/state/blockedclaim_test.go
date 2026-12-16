@@ -134,4 +134,26 @@ func TestBlockedClaim(t *testing.T) {
 			t.Fatalf("dependency done: state %s, next %s, waiting %v, want claimed, sf-judge-spec", s.State, s.Next, s.Waiting)
 		}
 	})
+
+	t.Run("a build stop on an item whose dependency is not done reads blocked, then the stop once the dependency is done (D-206)", func(t *testing.T) {
+		t.Parallel()
+		r := blockedRepo(t)
+		r.git("switch", "-q", "docs/T-2-file")
+		r.write("docs/work-items/T-2.md", item("T-2", "in-progress", "feature", "T-1", "AC-1"))
+		r.commit("claim")
+		blob := r.out("hash-object", "docs/work-items/T-2.md")
+		r.write("docs/work-items/T-2/stop.md", stopRecord("spec-mismatch", blob, "AC-1 needs code T-1 adds (x.go:3)"))
+		r.commit("docs(T-2): build stopped")
+		r.git("push", "-q")
+		r.git("switch", "-q", "main")
+		blockedOn(t, r.state(r.parsed("judges: [spec, questions, tests]\n"), "T-2"))
+
+		r.write("docs/work-items/T-1.md", item("T-1", "done", "feature", "", "AC-1"))
+		r.commit("T-1 done")
+		r.git("push", "-q", "origin", "main")
+		s := r.state(r.parsed("judges: [spec, questions, tests]\n"), "T-2")
+		if s.State != Unready || s.Next != "sf-revise-item" {
+			t.Fatalf("dependency done: state %s, next %s, want unready, sf-revise-item", s.State, s.Next)
+		}
+	})
 }
