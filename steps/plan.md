@@ -6,7 +6,7 @@ argument_hint: <ID>
 model: opus
 effort: medium
 from: [ready, claimed]
-to: [planned, needs-owner, questioned]
+to: [planned, needs-owner, questioned, blocked]
 before: [claim]
 after: [push]
 reads: [item, plan, decisions, items, read_first]
