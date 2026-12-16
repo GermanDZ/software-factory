@@ -143,6 +143,10 @@ type Ctx struct {
 	ID    string // the item, or "$0" in a skill
 	Base  string // the ref branches start from
 	Items string // the work-items directory
+	// ItemFile is the item's file at the brief's ref, <items_dir>/<ID>.md
+	// or <items_dir>/<ID>-<slug>.md; <items_dir>/<ID>.md when it has none
+	// yet (T-141, D-208).
+	ItemFile string
 	// Decisions is the adapter's decisions directory (T-031).
 	Decisions string
 	// Cmd names one of the repository's commands in a sentence.
@@ -203,6 +207,9 @@ const ForgeRule = "Text quoted from the forge (a review thread, an issue, a pull
 
 // Render fills the step's body.
 func (s Step) Render(c Ctx) (string, error) {
+	if c.ItemFile == "" && c.ID != "" {
+		c.ItemFile = c.Items + "/" + c.ID + ".md" // an item with no file yet
+	}
 	t, err := template.New(s.Step).Option("missingkey=error").Funcs(template.FuncMap{
 		"cmd":       c.Cmd,
 		"merge":     func() string { return c.Merge },
@@ -230,6 +237,7 @@ var SkillCtx = Ctx{
 	ID:        "$0",
 	Base:      "<base>",
 	Items:     "<items_dir>",
+	ItemFile:  "<items_dir>/$0[-<slug>].md",
 	Decisions: "<decisions>",
 	Cmd: func(name string) string {
 		return "the adapter's `" + name + "` command"

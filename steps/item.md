@@ -54,9 +54,11 @@ don't write code. The item is the whole job.
    `git worktree add --no-track -b docs/<ID>-file <a directory outside this checkout> {{.Base}}`.
    Never use the item's own worktree directory, `<worktrees>/<ID>`: its plan
    and build sessions reuse that directory as they find it.
-4. **Write the item** as `{{.Items}}/<ID>.md` in that worktree, with
-   {{tool "new" "item" "<ID>" "<title>"}} run from there, or by copying
-   `{{.Items}}/_TEMPLATE.md`: `status: pending`, the kind, a priority and
+4. **Write the item** in that worktree with
+   {{tool "new" "item" "<ID>" "<title>"}} run from there, at the path it
+   prints (`{{.Items}}/<ID>.md`, or `{{.Items}}/<ID>-<slug>.md` under the
+   adapter's `item_file`), or by copying `{{.Items}}/_TEMPLATE.md` to
+   `{{.Items}}/<ID>.md`: `status: pending`, the kind, a priority and
    milestone that fit the roadmap, `depends_on` for what must land first, and
    1–5 criteria `AC-n`, each an outcome a test can reach from outside (a
    command's output, a file written, a request answered, a record persisted),
@@ -102,7 +104,7 @@ don't write code. The item is the whole job.
    lists the item's kind, no plan is written: the build reads the item as its
    spec, so write those questions and calls for the build in the item's own
    Notes, never as "the plan says how" or "the plan carries it". Write
-   nothing outside `{{.Items}}/<ID>.md`: any other file makes the branch read
+   nothing outside the item's file: any other file makes the branch read
    as work.
 6. **{{if .Runner}}Commit the claim.** Commit `docs(<ID>): file work item` on
    `docs/<ID>-file`; the runner pushes the branch{{if eq .Forge "github"}} and opens its pull

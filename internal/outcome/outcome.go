@@ -185,7 +185,7 @@ func Reworks(subject, id string) bool {
 // committer date, then id. merged are the forge's merged pull requests;
 // with none, each row's PR, Hours and After stay nil.
 func Rows(e *state.Engine, merged []PR) ([]Row, error) {
-	base, dir := e.Adapter.Base, e.Adapter.ItemsDir
+	base := e.Adapter.Base
 	byMerge := make(map[string]*PR, len(merged))
 	for i := range merged {
 		if oid := merged[i].MergeCommit.OID; oid != "" {
@@ -197,7 +197,7 @@ func Rows(e *state.Engine, merged []PR) ([]Row, error) {
 		if it.Status != "done" {
 			continue
 		}
-		m, when, err := doneAt(e, base, dir+"/"+id+".md")
+		m, when, err := doneAt(e, base, e.ItemPath(base, id))
 		if err != nil {
 			return nil, err
 		}

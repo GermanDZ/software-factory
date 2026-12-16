@@ -1655,7 +1655,7 @@ func (r *Runner) pushedFor(e *state.Engine, id string) bool {
 		if ref == "refs/remotes/origin/HEAD" || !named.MatchString(short) {
 			continue
 		}
-		if _, ok := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md"); ok {
+		if len(e.ItemFiles(ref, id)) > 0 {
 			return true
 		}
 	}

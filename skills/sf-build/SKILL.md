@@ -74,7 +74,7 @@ When you find that a criterion or the scope contradicts the code (an API it
 assumes does not exist, a criterion current behaviour already contradicts),
 don't build something other than what the criteria say: stop with a typed
 record. Write <items_dir>/$0/stop.md with frontmatter `kind: spec-mismatch`
-and `sha:` the item file's blob (`git hash-object <items_dir>/$0.md`, run in
+and `sha:` the item file's blob (`git hash-object <items_dir>/$0[-<slug>].md`, run in
 the worktree once every edit to the item is committed, so it is the blob the
 engine reads), and a body whose findings are
 written as `- ` lines: what you found, with `file:line`; why you stopped; and

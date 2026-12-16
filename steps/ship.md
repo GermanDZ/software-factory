@@ -172,7 +172,7 @@ the pull request is the owner's: never merge it.
    `{{.Items}}/{{.ID}}/ship-notes.md`; the runner's `pr` still opens the pull request, unmerged, with that reason in its body. Say so in your report.
    Otherwise the item is done. Run {{tool "done"}} (it commits, locally) before the runner's `pr` and before
    any merge (`merge: self`). Never merge, or fast-forward the base, while
-   `{{.Items}}/{{.ID}}.md` on the branch does not read `status: done`: a
+   `{{.ItemFile}}` on the branch does not read `status: done`: a
    merged branch no longer claims its item, so an item merged `in-progress`
    reads `ready` on {{.Base}} and sends a judge or a second ship onto shipped
    work (BUG-019).{{end}}
@@ -195,7 +195,7 @@ the pull request is the owner's: never merge it.
    stays open, unmerged, with that reason in its body{{end}}. Say so in your report.
    Otherwise the item is done. Run {{tool "done"}} before {{tool "pr"}} and before
    any merge (`merge: self`). Never merge, or fast-forward the base, while
-   `{{.Items}}/{{.ID}}.md` on the branch does not read `status: done`: a
+   `{{.ItemFile}}` on the branch does not read `status: done`: a
    merged branch no longer claims its item, so an item merged `in-progress`
    reads `ready` on {{.Base}} and sends a judge or a second ship onto shipped
    work (BUG-019).{{end}}

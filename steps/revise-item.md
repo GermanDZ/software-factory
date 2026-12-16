@@ -20,7 +20,7 @@ judgment:
 ---
 
 The spec judge failed {{.ID}}, or a build stopped on it. Rewrite the item,
-{{.Items}}/{{.ID}}.md, from the findings, so the judge can pass it.
+{{.ItemFile}}, from the findings, so the judge can pass it.
 
 {{if .Runner}}The runner claimed it before this session: you are in its worktree, on its branch. Work there.{{else}}If no branch claims the item, claim it: {{tool "claim"}}. It makes the branch,
 the worktree and the pushed claim, or says which branch already claims it and

@@ -126,7 +126,7 @@ func Merges(e *state.Engine) ([]Merge, error) {
 			m.Head = parents[1]
 		}
 		for _, id := range IDs(m.Subject) {
-			if _, ok := e.Show(m.SHA, dir+"/"+id+".md"); ok {
+			if len(e.ItemFiles(m.SHA, id)) > 0 {
 				id := id
 				m.Item = &id
 				break

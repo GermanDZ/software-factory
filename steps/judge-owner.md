@@ -144,7 +144,7 @@ Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
 `effort: {{.Effort}}` with the values given (T-039), `verdict: answered` (or `person` when you kept one), the reasons and the files
 you read, and `sha` the blob, **after your last edit**, of the file whose
 questions you answered: `git hash-object {{.Items}}/{{.ID}}/plan.md` for the
-questions judge's, `git hash-object {{.Items}}/{{.ID}}.md` for the spec
+questions judge's, `git hash-object {{.ItemFile}}` for the spec
 judge's. Commit as `docs({{.ID}}): owner judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Then
 `factory state {{.ID}}` reads `planned` (or `claimed` or `ready`, next
 `sf-judge-spec`), or `needs-person`.
@@ -242,7 +242,7 @@ round's findings under its round and the sha its verdict judged. Read what was t
 Write {{.Items}}/{{.ID}}/judgments/owner.md with `judge: owner`,
 `step_hash: {{.StepHash}}`, `release: {{.Release}}`, `model: {{.Model}}` and
 `effort: {{.Effort}}` with the values given (T-039), `verdict: answered` (or `person`), the reasons and the files you read, and
-`sha` `git hash-object {{.Items}}/{{.ID}}.md` after your last edit (the spec
+`sha` `git hash-object {{.ItemFile}}` after your last edit (the spec
 loop) or the commit the last failed tests verdict names (the tests loop).
 The engine counts the rounds again from your verdict's commit, so the item
 gets the full number of rounds before it comes back. Commit as
@@ -295,7 +295,7 @@ the person edits the item file, which makes the stop stale.
    instead, which is option 2.
 
 Write {{.Items}}/{{.ID}}/judgments/owner.md as above (its template, with the four sections of a `person`), `verdict: answered`
-(or `person`), with `sha` `git hash-object {{.Items}}/{{.ID}}.md` after your
+(or `person`), with `sha` `git hash-object {{.ItemFile}}` after your
 last edit. The engine counts the stops again from your verdict's commit, so
 the build gets the full number of stops before the item comes back. Commit
 as `docs({{.ID}}): owner judged`{{if .Runner}}; the runner pushes the branch after the session (you hold no credentials to push).{{else}} and push.{{end}} Then `factory state {{.ID}}`

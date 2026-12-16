@@ -140,4 +140,33 @@ func TestItemFile(t *testing.T) {
 			t.Errorf("T-012 reads %+v, want unready naming both files", r)
 		}
 	})
+
+	t.Run("T-141 AC-4: an item renamed on its branch keeps the state the branch earns, and status and brief read the branch's file", func(t *testing.T) {
+		t.Parallel()
+		w := itemFileClaimed(t, "T-012-old.md", "T-012-new.md")
+		kept := itemFileStatus(t, itemFileClaimed(t, "T-012-old.md", ""))["T-012"]
+		r := itemFileStatus(t, w)["T-012"]
+		if r.State != "planned" || r.Next != "sf-build" || r.Title != "Export orders as CSV, renamed" {
+			t.Errorf("the renamed T-012 reads %+v, want planned, sf-build and the branch's title", r)
+		}
+		if r.State != kept.State || r.Next != kept.Next || !reflect.DeepEqual(r.Notes, kept.Notes) {
+			t.Errorf("the renamed T-012 reads %+v, unrenamed %+v", r, kept)
+		}
+		out, errs, code := factorytest.ShipRun(t, w, nil, "--offline", "brief", "T-012")
+		if code != 0 {
+			t.Fatalf("factory brief exited %d:\n%s%s", code, out, errs)
+		}
+		for _, want := range []string{
+			"## The item (`docs/work-items/T-012-new.md` at ",
+			"title: \"Export orders as CSV, renamed\"",
+			"git hash-object docs/work-items/T-012-new.md",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the brief lacks %q", want)
+			}
+		}
+		if strings.Contains(out, "T-012-old.md") {
+			t.Errorf("the brief names the base's old file")
+		}
+	})
 }

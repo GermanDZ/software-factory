@@ -16,7 +16,7 @@ in, plus the item, its plan and the decisions it cites, and what to read first:
 the adapter's `read_first` for this step, the item's `reads` and, after the plan,
 the plan's `## Read first`. Without `factory`, read those lists yourself.
 
-Judge whether $0, <items_dir>/$0.md, is good enough to plan or build.
+Judge whether $0, <items_dir>/$0[-<slug>].md, is good enough to plan or build.
 You read; you do not rewrite. A fail sends the item to a session that
 rewrites it from your findings, so each finding must say what to change.
 
@@ -80,7 +80,7 @@ effort: <the effort that factory brief $0 --step judge-spec --json prints>
 Put the five points in the table, never as bullets: every line of the body that
 starts with `- ` or `* ` is read as a finding, and a fail carries them to the
 next session as its notes. Set `sha:` to the output of
-`git hash-object <items_dir>/$0.md`, run after the claim commit: the
+`git hash-object <items_dir>/$0[-<slug>].md`, run after the claim commit: the
 verdict holds for the item as it is, and any later edit to it makes the verdict
 stale, so the judge runs again after a rewrite.
 
