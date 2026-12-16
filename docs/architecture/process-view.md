@@ -96,6 +96,8 @@ sequenceDiagram
 
 `factory step T-7` (`runner.Step`). Before it, `cmd/factory` finds the plugin (`withPlugin`): `FACTORY_PLUGIN_DIR`, the checkout, or Claude Code's `installed_plugins.json`; with none, the command fails here, before any worktree or session (D-014). `run`, `inception` and `file` do the same. Then `runner.Step` checks the models (`checkModels`): a `models:` key that names no step, or a judge step whose model, after the adapter's `models:`, ranks below the step it judges (`steps.CheckOrder`), fails the command before the brief, the worktree or any session (D-006 §2, D-040).
 
+**An item with a base of its own** (T-140, D-207). `tools.run` hands every item tool but `open-pr` the engine on the item's base (`Engine.For`), so `gate`, `pr`, `merge`, `evidence`, `{base}` and `FACTORY_BASE` name the group's branch; `brief.Build` and the runner's `worktree` do the same. `factory claim` reads the item's group ref from the command's engine, adds it to its one fetch as a pattern refspec (`dropUnmapped` drops it again in a `--single-branch` clone), makes a missing one from `item_base.create_from` (the base when empty) by pushing that commit as the branch, never forced (`makeGroup`; a push another clone won is followed by the fetch), builds the engine again, and branches the item from the group's ref, adding the default branch's copy of the item's file when the group's branch lacks it.
+
 ```mermaid
 sequenceDiagram
     participant R as runner

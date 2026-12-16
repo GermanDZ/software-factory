@@ -1995,6 +1995,9 @@ func checkSession(s adapter.Session, extra []string) (kept, dropped []string, er
 // at the base for the session to claim in (factory claim switches it onto
 // the branch).
 func (r *Runner) worktree(e *state.Engine, id string) (string, error) {
+	if f, err := e.For(id); err == nil {
+		e = f // the item's own base (T-140)
+	}
 	_, branch := e.Ref(id)
 	return tools.Worktree(r.Root, e.Adapter, r.Environ, id, branch)
 }

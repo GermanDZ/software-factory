@@ -63,6 +63,12 @@ type File struct {
 // Build renders the brief for id. stepName is a step (build) or skill
 // (sf-build); empty means the step the engine says is next.
 func Build(e *state.Engine, id, stepName string) (*Brief, error) {
+	// The item's own base names its branch's start, its gate and its pull
+	// request in the brief (T-140, D-207); a refused field reads unready
+	// through Of on the command's engine.
+	if f, err := e.For(id); err == nil {
+		e = f
+	}
 	s, err := e.Of(id)
 	if err != nil {
 		return nil, err
