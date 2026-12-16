@@ -201,7 +201,7 @@ func mergeNoForge(env Env, id, branch string, say func(string, ...any) error) er
 		return say("%s's gate record on %s does not pass; not merged", id, branch)
 	}
 	base := strings.TrimPrefix(e.Adapter.Base, "refs/remotes/"+remote+"/")
-	if _, err := git(env.Root, "-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-verify", remote, ref+":refs/heads/"+base); err != nil {
+	if _, err := git(env.Root, "push", "--quiet", "--no-verify", remote, ref+":refs/heads/"+base); err != nil {
 		return err
 	}
 	if _, err := git(env.Root, "fetch", "--quiet", remote); err != nil {

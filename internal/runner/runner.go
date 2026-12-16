@@ -1355,7 +1355,7 @@ func (r *Runner) Inception(input string) error {
 	// The session holds no credentials (T-041): the runner pushes what it
 	// committed to the base, before the check reads origin.
 	r.toolFunc(&entry, "push", func(io.Writer) error {
-		_, err := gitOut(r.Root, "-c", "core.hooksPath=/dev/null", "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/"+branch)
+		_, err := gitOut(r.Root, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/"+branch)
 		return err
 	})
 	// The check: an adapter on the base, and items the engine can read.
@@ -2077,8 +2077,11 @@ func (r *Runner) record(e Entry) {
 	f.Write(append(b, '\n'))
 }
 
+// gitOut runs git in dir for the runner, with every hook off, as the
+// tools' git does (BUG-034, D-204): a worktree add runs post-checkout, and a
+// session may have set core.hooksPath for the whole clone.
 func gitOut(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

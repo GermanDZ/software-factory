@@ -2,6 +2,7 @@ package claimtest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -293,10 +294,16 @@ func TestClaim(t *testing.T) {
 	t.Run("BUG-030 AC-3: a clone that loses the claim race keeps no branch or worktree, and is told the origin already holds the item's branch and to claim again to see who", func(t *testing.T) {
 		w, v := claimRepo(t, "", map[string]string{"T-2": claimItem("T-2", "Raced", "pending", "feature")})
 		const b = "feat/T-2-raced"
-		// v's push runs w's claim first, as if w had pushed a moment earlier.
-		hook := "#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\ncd '" + w + "' && '" + bin + "' --offline claim T-2 >/dev/null 2>&1\nexit 0\n"
-		toolsWrite(t, v, ".git/hooks/pre-push", hook, 0o755)
-		_, errs, err := toolsRun(bin, v, "--offline", "claim", "T-2")
+		// v's push runs w's claim first, as if w had pushed a moment earlier:
+		// a git on v's PATH, since the claim runs no client hook (BUG-034).
+		realGit, lerr := exec.LookPath("git")
+		if lerr != nil {
+			t.Fatal(lerr)
+		}
+		wrap := t.TempDir()
+		script := "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = push ] && [ ! -e '" + wrap + "/raced' ]; then : > '" + wrap + "/raced'; (cd '" + w + "' && PATH='" + os.Getenv("PATH") + "' '" + bin + "' --offline claim T-2 >/dev/null 2>&1); fi; done\nexec '" + realGit + "' \"$@\"\n"
+		toolsWrite(t, wrap, "git", script, 0o755)
+		_, errs, err := toolsRunPath(bin, v, wrap, "--offline", "claim", "T-2")
 		if err == nil {
 			t.Fatalf("v's claim after w's succeeded: %q", errs)
 		}
@@ -304,9 +311,6 @@ func TestClaim(t *testing.T) {
 			if !strings.Contains(errs, want) {
 				t.Errorf("v's claim after w's lacks %q:\n%s", want, errs)
 			}
-		}
-		if os.Remove(filepath.Join(v, ".git/hooks/pre-push")) != nil {
-			t.Fatal("removing the hook")
 		}
 		if claimGit(v, "rev-parse", "--verify", "-q", "refs/heads/"+b) != "" {
 			t.Errorf("v kept its own %s after the refused push", b)
