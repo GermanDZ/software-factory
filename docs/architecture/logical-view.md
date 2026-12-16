@@ -72,11 +72,11 @@ classDiagram
 
 ## Work items
 
-`items.Item`, one file `<items_dir>/<ID>.md` with YAML frontmatter ([process.md §1](../process.md#1-work-items) is the authoring rule):
+`items.Item`, one file `<items_dir>/<ID>.md` or `<items_dir>/<ID>-<slug>.md` with YAML frontmatter (T-141, D-208: `items.IDOf` reads the id from the name, up to the first `-` after the number, so `T-1-x.md` is `T-1`; every read finds the file by id at its ref through `Engine.ItemFiles`, `ItemFile` and `ItemPath`, memoised per items-directory tree, or `items.FilesAt` and `items.FileIn`; two files for one id at a ref are `items.Duplicate`, the item `unready` there with a note naming both, never one picked) ([process.md §1](../process.md#1-work-items) is the authoring rule):
 
 | Field | Meaning to the engine |
 |---|---|
-| `id` | Must equal the file name, or be absent and take it: `items.ParseAs` reads `<ID>.md` as `<ID>` and makes another id the file's parse error, so the file reads `unready` under its own name (the `Broken` path) and the item of that id is its own file's, whatever order they are read in (BUG-042). A branch belongs to it when the id is a whole segment of the branch name. |
+| `id` | Must equal the file name's id, or be absent and take it: `items.ParseAs` reads `<ID>.md` and `<ID>-<slug>.md` as `<ID>` and makes another id the file's parse error, so the file reads `unready` under its own name (the `Broken` path) and the item of that id is its own file's, whatever order they are read in (BUG-042). A branch belongs to it when the id is a whole segment of the branch name. |
 | `title` | Shown, never interpreted. |
 | `status` | One of `items.Statuses` (`pending`, `in-progress`, `done`, `parked`); `items.Parse` makes another value, an empty one included, a parse error naming it and the four, so the item reads `unready` (BUG-042). `done` and `parked` end derivation early (`done` only when no open pull request carries the item, and, with a forge that answered it holds no pull request for the branch, or that was not asked (`--offline`) or failed, only once the base says `done` too: otherwise derivation goes on and a note says it is not shipped, or that the forge did not answer, D-048, D-137). The base's `done` or `parked` wins over a stale claiming branch, one that forked before the base's last change to the item's file and that no open pull request carries (`Engine.stale`, D-077): the branch claims nothing, so the item reads the base's state, and a note names the branch. `pending` and `in-progress` are otherwise ignored: a pushed branch is the claim, not the status. |
 | `kind` | `chore` may have no criteria; kinds in `skip_plan_kinds` go from `ready` or `claimed` to `sf-build`. |

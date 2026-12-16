@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"testing/quick"
+
+	"github.com/GermanDZ/software-factory/internal/items"
 )
 
 // T-086: the engine answers merged, ahead, the overlay's diff and the
@@ -17,7 +19,7 @@ import (
 // repository.
 
 // diffItems is the overlay's old read: git diff --name-only base...b, kept
-// to the item files the branch's name carries.
+// to the ids of the item files the branch's name carries.
 func diffItems(r *repo, e *Engine, b string) []string {
 	r.t.Helper()
 	out, err := git(r.dir, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
@@ -27,9 +29,9 @@ func diffItems(r *repo, e *Engine, b string) []string {
 	short := strings.TrimPrefix(b, "origin/")
 	var fs []string
 	for _, f := range strings.Fields(string(out)) {
-		m := itemFileRe.FindStringSubmatch(path.Base(f))
-		if path.Dir(f) == "docs/work-items" && m != nil && slices.ContainsFunc(branchIDRe.FindAllStringSubmatch(short, -1), func(s []string) bool { return s[1] == m[1] }) {
-			fs = append(fs, f)
+		id, ok := items.IDOf(path.Base(f))
+		if path.Dir(f) == "docs/work-items" && ok && !slices.Contains(fs, id) && slices.ContainsFunc(branchIDRe.FindAllStringSubmatch(short, -1), func(s []string) bool { return s[1] == id }) {
+			fs = append(fs, id)
 		}
 	}
 	return fs
@@ -108,7 +110,7 @@ func TestBatchedReads(t *testing.T) {
 		if got := e.Items["T-1"].Status; got != "pending" {
 			t.Errorf("T-1 reads %q from the unrelated branch, want the base's pending", got)
 		}
-		if got := e.changedItems("feat/T-1-other", "feat/T-1-other", "docs/work-items"); len(got) != 0 || diffItems(r, e, "feat/T-1-other") != nil {
+		if got := e.changedItems("feat/T-1-other", "feat/T-1-other"); len(got) != 0 || diffItems(r, e, "feat/T-1-other") != nil {
 			t.Errorf("changed %v; git diff fails here and reads none", got)
 		}
 	})
@@ -128,7 +130,7 @@ func TestBatchedReads(t *testing.T) {
 		r.git("push", "-q", "origin", "main")
 		e := r.engine(nil)
 		for _, b := range []string{"feat/T-1-x", "origin/feat/T-1-x"} {
-			if got, want := e.changedItems(b, strings.TrimPrefix(b, "origin/"), "docs/work-items"), diffItems(r, e, b); !reflect.DeepEqual(got, want) {
+			if got, want := e.changedItems(b, strings.TrimPrefix(b, "origin/")), diffItems(r, e, b); !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: changed %v, git diff lists %v", b, got, want)
 			}
 		}
@@ -168,7 +170,7 @@ func TestBatchedReads(t *testing.T) {
 			t.Fatalf("merge-bases %v, want two", mbs)
 		}
 		for _, b := range []string{"feat/T-1-x", "origin/feat/T-1-x"} {
-			if got, want := e.changedItems(b, strings.TrimPrefix(b, "origin/"), "docs/work-items"), diffItems(r, e, b); !reflect.DeepEqual(got, want) {
+			if got, want := e.changedItems(b, strings.TrimPrefix(b, "origin/")), diffItems(r, e, b); !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: changed %v, git diff lists %v", b, got, want)
 			}
 		}

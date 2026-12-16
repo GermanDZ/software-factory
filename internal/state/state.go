@@ -292,6 +292,9 @@ type Engine struct {
 	parent *Engine
 	// subs are the sub-engines built so far, by full base ref.
 	subs map[string]*Engine
+	// itemNames memoises ItemFiles: per items directory tree, each id's
+	// file names (T-141).
+	itemNames map[string]map[string][]string
 }
 
 // New loads the items and branches of the repository at root. Items are
@@ -436,8 +439,6 @@ func (e *Engine) tip(branch string) (string, bool) {
 	return e.commit(branch)
 }
 
-var itemFileRe = regexp.MustCompile(`^([A-Z]+-\d+)\.md$`)
-
 // branchIDRe finds each id a branch's name carries as a whole segment, the
 // rule claim applies: feat/T-1-x carries T-1; feat/T-12-x does not.
 var branchIDRe = regexp.MustCompile(`(?:^|/)([A-Z]+-\d+)(?:-|$)`)
@@ -445,83 +446,99 @@ var branchIDRe = regexp.MustCompile(`(?:^|/)([A-Z]+-\d+)(?:-|$)`)
 // overlayBranches takes, for each branch, the version of its own item that
 // the branch holds, when that differs from the base's. A version that does
 // not parse makes the item broken; one that does mends a broken base file.
-// Only <items_dir>/<ID>.md is an item, as on the base (items.LoadCat); a
-// deeper <ID>.md never is (D-106). A branch whose copy of every item its
-// name carries is the base's blob changes nothing, so it costs no git diff
-// (T-067): the blob ids come through the engine's cat-file.
+// An item's file is <items_dir>/<ID>.md or <items_dir>/<ID>-<slug>.md, top
+// level only, as on the base (items.LoadCat, D-106, D-208): the overlay
+// compares an id's files, not one path, so a rename on the branch keeps the
+// item, and two files for the id there make it broken. A branch whose
+// files of every item its name carries are the base's changes nothing, so
+// it costs no git diff (T-067): the tree and blob ids come through the
+// engine's cat-file.
 func (e *Engine) overlayBranches() {
 	seen := map[string]bool{}
 	baseTip, _ := e.commit(e.Adapter.Base)
-	dir := path.Clean(strings.Trim(e.Adapter.ItemsDir, "/")) // as git diff names it: ./x is x
-	baseBlobs := map[string]string{}
 	for _, b := range e.branches {
 		short := strings.TrimPrefix(b, "origin/")
 		if t, ok := e.tips[b]; ok && t == baseTip {
 			continue // at the base's tip: it changes nothing
 		}
-		if e.sameItems(b, short, dir, baseBlobs) {
+		if e.sameItems(b, short) {
 			continue // its items are the base's: it changes nothing
 		}
-		for _, f := range e.changedItems(b, short, dir) {
-			m := itemFileRe.FindStringSubmatch(path.Base(f))
-			if m == nil || !regexp.MustCompile(`(^|/)`+regexp.QuoteMeta(m[1])+`(-|$)`).MatchString(short) {
-				continue // only the item the branch is named after
-			}
-			ref, _ := e.branchFor(m[1])
-			if ref != b || seen[m[1]] {
+		for _, id := range e.changedItems(b, short) {
+			ref, _ := e.branchFor(id)
+			if ref != b || seen[id] {
 				continue
 			}
-			body, ok := e.Show(b, f)
-			if !ok {
+			fs := e.ItemFiles(b, id)
+			switch len(fs) {
+			case 0:
 				continue // deleted on the branch
-			}
-			seen[m[1]] = true
-			it, err := items.ParseAs(m[1], body)
-			if err != nil {
-				e.Broken[m[1]] = fmt.Errorf("%s:%s: %w", b, f, err)
-				delete(e.Items, m[1])
+			case 1:
+			default:
+				seen[id] = true
+				e.Broken[id] = fmt.Errorf("%s:%w", b, items.Duplicate(id, fs))
+				delete(e.Items, id)
 				continue
 			}
-			delete(e.Broken, m[1])
-			e.Items[m[1]] = it
+			body, ok := e.Show(b, fs[0])
+			if !ok {
+				continue
+			}
+			seen[id] = true
+			it, err := items.ParseAs(id, body)
+			if err != nil {
+				e.Broken[id] = fmt.Errorf("%s:%s: %w", b, fs[0], err)
+				delete(e.Items, id)
+				continue
+			}
+			delete(e.Broken, id)
+			e.Items[id] = it
 		}
 	}
 }
 
-// changedItems are the <dir>/<ID>.md files branch b changed since it left
-// the base, as git diff --name-only base...b -- items_dir lists them, for
-// each id b's name carries (the only items the overlay reads). It compares
-// each file's blob at the merge-base git diff uses, the first, with b's,
-// through the engine's cat-file (T-086); with no merge-base listed it asks
-// git diff as before, and unrelated histories change nothing.
-func (e *Engine) changedItems(b, short, dir string) []string {
+// changedItems are the ids branch b's name carries whose files b changed
+// since it left the base, as git diff --name-only base...b -- items_dir
+// would list them (the only items the overlay reads). It compares each
+// id's files, paths and blobs, at the merge-base git diff uses, the first,
+// with b's, through the engine's cat-file (T-086); with no merge-base
+// listed it asks git diff as before, and unrelated histories change
+// nothing.
+func (e *Engine) changedItems(b, short string) []string {
+	dir := e.itemDir()
 	mbs, ok := e.mergeBase(b)
 	if !ok {
 		out, err := git(e.Root, "diff", "--name-only", e.Adapter.Base+"..."+b, "--", e.Adapter.ItemsDir)
 		if err != nil {
 			return nil // unrelated history, or a branch git can't compare
 		}
-		var fs []string
+		var ids []string
 		for _, f := range strings.Fields(string(out)) {
-			if path.Dir(f) == dir {
-				fs = append(fs, f) // under an item's directory: not an item (D-106)
+			if path.Dir(f) != dir {
+				continue // under an item's directory: not an item (D-106)
+			}
+			id, ok := items.IDOf(path.Base(f))
+			if ok && carries(short, id) && !slices.Contains(ids, id) {
+				ids = append(ids, id)
 			}
 		}
-		return fs
+		return ids
 	}
 	if len(mbs) == 0 {
 		return nil // unrelated history: git diff fails, and the branch is not read
 	}
-	var fs []string
+	var ids []string
 	for _, m := range branchIDRe.FindAllStringSubmatch(short, -1) {
-		f := dir + "/" + m[1] + ".md"
-		was, err1 := e.blob(mbs[0] + ":" + f)
-		now, err2 := e.blob(b + ":" + f)
-		if err1 != nil || err2 != nil || was != now {
-			fs = append(fs, f)
+		if !e.sameFiles(mbs[0], b, m[1]) {
+			ids = append(ids, m[1])
 		}
 	}
-	return fs
+	return ids
+}
+
+// carries: the branch's short name carries id as a whole segment.
+func carries(short, id string) bool {
+	return regexp.MustCompile(`(^|/)` + regexp.QuoteMeta(id) + `(-|$)`).MatchString(short)
 }
 
 // mergeBase is branch's merge-bases with the base, as one git rev-parse
@@ -621,22 +638,23 @@ func (e *Engine) listMergeBases() (map[string][]string, bool) {
 	return out, true
 }
 
-// sameItems: for every id branch b's name carries, b's <dir>/<ID>.md is
-// the base's blob, or both lack it. A name that carries none changes
-// nothing either. baseBlobs memoises the base's side; a read git fails is
-// not the same, so the diff decides.
-func (e *Engine) sameItems(b, short, dir string, baseBlobs map[string]string) bool {
-	for _, m := range branchIDRe.FindAllStringSubmatch(short, -1) {
-		p := dir + "/" + m[1] + ".md"
-		base, ok := baseBlobs[p]
-		if !ok {
-			var err error
-			if base, err = e.blob(e.Adapter.Base + ":" + p); err != nil {
-				return false
-			}
-			baseBlobs[p] = base
-		}
-		if mine, err := e.blob(b + ":" + p); err != nil || mine != base {
+// sameItems: for every id branch b's name carries, b's files of that id
+// are the base's, by path and blob, or both lack any. A name that carries
+// none changes nothing either, and neither does an items directory whose
+// tree is the base's (one read). A read git fails is not the same, so the
+// diff decides.
+func (e *Engine) sameItems(b, short string) bool {
+	ms := branchIDRe.FindAllStringSubmatch(short, -1)
+	if len(ms) == 0 {
+		return true
+	}
+	mine, err1 := e.dirTree(b)
+	base, err2 := e.dirTree(e.Adapter.Base)
+	if err1 == nil && err2 == nil && mine == base {
+		return true
+	}
+	for _, m := range ms {
+		if !e.sameFiles(b, e.Adapter.Base, m[1]) {
 			return false
 		}
 	}
@@ -805,7 +823,7 @@ func (e *Engine) staleOf(branch, id string) staleBranch {
 	if closed != "done" && closed != "parked" {
 		return staleBranch{}
 	}
-	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	path := e.ItemPath(e.Adapter.Base, id)
 	out, err := git(e.Root, "log", "-1", "--format=%H", "-G^status:", e.Adapter.Base, "--", path)
 	last := strings.TrimSpace(string(out))
 	if err == nil && last == "" {
@@ -953,7 +971,7 @@ func (e *Engine) Tip(id string) string {
 		}
 		return ""
 	}
-	file := path.Join(e.Adapter.ItemsDir, id+".md")
+	file := e.ItemPath(e.Adapter.Base, id)
 	if d, ok := e.Decisions[id]; ok {
 		file = d.Path // a decision with no judge branch: its own file
 	}
@@ -1439,7 +1457,7 @@ func (e *Engine) reportCurrent(s *State, ref, id string) {
 	if ref == "" {
 		ref = e.Adapter.Base
 	}
-	itemPath := e.Adapter.ItemsDir + "/" + id + ".md"
+	itemPath := e.ItemPath(ref, id)
 	planPath := e.Adapter.ItemsDir + "/" + id + "/plan.md"
 	planRef := ref
 	if !e.exists(ref, planPath) {
@@ -1854,7 +1872,7 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 	case !shaRe.MatchString(sha):
 		s.Notes = append(s.Notes, "the spec verdict's sha "+strconv.Quote(v.SHA)+" is not 7 to 64 hex digits: it counts as none")
 		return usual, "sf-judge-spec"
-	case !e.current(sha, ref, e.Adapter.ItemsDir+"/"+id+".md"):
+	case !e.current(sha, ref, e.ItemPath(ref, id)):
 		s.Notes = append(s.Notes, "the spec verdict is stale: the item changed since it was judged")
 		return usual, "sf-judge-spec"
 	case (verdict == "fail" || verdict == "owner") && e.Adapter.Observes("spec"):
@@ -1886,7 +1904,7 @@ func (e *Engine) spec(s *State, usual Name, ref, id string) (Name, string) {
 		s.Notes = append(s.Notes, "the spec judge kept the item for the owner; its findings:")
 		s.Notes = append(s.Notes, findingNotes(v.Findings(), path)...)
 		// e.next names the owner judge, or the owner without one (T-031).
-		return e.owner(s, ref, ref, id, e.Adapter.ItemsDir+"/"+id+".md"), ""
+		return e.owner(s, ref, ref, id, e.ItemPath(ref, id)), ""
 	}
 	s.Notes = append(s.Notes, "the spec verdict is "+strconv.Quote(v.Verdict)+", not pass, fail or owner: it counts as none")
 	return usual, "sf-judge-spec"
@@ -2727,7 +2745,7 @@ var (
 // line (setStatus), does not make the spec verdict read stale for the pull
 // request or for the outcomes; any other edit to the item does.
 func (e *Engine) SpecCurrent(sha, ref, id string) bool {
-	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	path := e.ItemPath(ref, id)
 	if e.current(sha, ref, path) {
 		return true
 	}

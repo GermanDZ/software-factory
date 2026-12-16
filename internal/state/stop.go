@@ -71,7 +71,7 @@ func (e *Engine) stopped(s *State, ref, id string) bool {
 	case !shaRe.MatchString(sha):
 		s.Notes = append(s.Notes, "the build stop's sha "+strconv.Quote(st.SHA)+" is not 7 to 64 hex digits: it counts as none")
 		return false
-	case !e.current(sha, ref, e.Adapter.ItemsDir+"/"+id+".md"):
+	case !e.current(sha, ref, e.ItemPath(ref, id)):
 		s.Notes = append(s.Notes, "the build stop is stale: the item changed since the build stopped")
 		return false
 	}
@@ -101,7 +101,7 @@ func (e *Engine) stopped(s *State, ref, id string) bool {
 func (e *Engine) stopRounds(ref, id string) (rs []Round, person *Verdict, err error) {
 	spath := e.stopPath(id)
 	opath := e.Adapter.ItemsDir + "/" + id + "/judgments/owner.md"
-	ipath := e.Adapter.ItemsDir + "/" + id + ".md"
+	ipath := e.ItemPath(ref, id)
 	vs, err := e.verdictHistory([]string{ref, "--not", e.Adapter.Base}, spath, opath)
 	if err != nil {
 		return nil, nil, err

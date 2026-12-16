@@ -17,6 +17,17 @@ func ClaimItem(id, title, status, kind string) string {
 // holds the adapter (with the tools: map given) and the items given.
 func ClaimRepo(t *testing.T, toolsYAML string, its map[string]string) (w, v string) {
 	t.Helper()
+	files := map[string]string{}
+	for id, body := range its {
+		files[id+".md"] = body
+	}
+	return ClaimRepoFiles(t, toolsYAML, files)
+}
+
+// ClaimRepoFiles is ClaimRepo with the items' files by name under
+// docs/work-items, so an item's file can be <ID>-<slug>.md (T-141).
+func ClaimRepoFiles(t *testing.T, toolsYAML string, files map[string]string) (w, v string) {
+	t.Helper()
 	root := t.TempDir()
 	origin := filepath.Join(root, "o.git")
 	w, v = filepath.Join(root, "w"), filepath.Join(root, "v")
@@ -27,8 +38,8 @@ func ClaimRepo(t *testing.T, toolsYAML string, its map[string]string) (w, v stri
 		ToolsGit(t, d, "config", "user.name", "t")
 	}
 	ToolsWrite(t, w, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+toolsYAML, 0o644)
-	for id, body := range its {
-		ToolsWrite(t, w, "docs/work-items/"+id+".md", body, 0o644)
+	for name, body := range files {
+		ToolsWrite(t, w, "docs/work-items/"+name, body, 0o644)
 	}
 	ToolsGit(t, w, "add", "-A")
 	ToolsGit(t, w, "commit", "-qm", "init")

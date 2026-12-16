@@ -6,11 +6,11 @@ The delivery process for this repository, on one page. It is the process the fac
 
 ## 1. Work items
 
-One file per item: `docs/work-items/<ID>.md`, started from [`_TEMPLATE.md`](work-items/_TEMPLATE.md). A plan goes in `docs/work-items/<ID>/plan.md`.
+One file per item: `docs/work-items/<ID>.md` or `docs/work-items/<ID>-<slug>.md` (T-141, D-208), started from [`_TEMPLATE.md`](work-items/_TEMPLATE.md). A plan goes in `docs/work-items/<ID>/plan.md`.
 
 | Field | Required | Values |
 |---|---|---|
-| `id` | yes | same as the file name: `T-003`, `BUG-001`; a file with none is read under its name, but another id makes the file not parse, so it reads `unready` and never stands in for the item of that id (BUG-042) |
+| `id` | yes | same as the file name's id, the name up to the first `-` after the number (`T-003.md` and `T-003-export-orders.md` are both `T-003`; two files for one id read `unready`, naming both): `T-003`, `BUG-001`; a file with none is read under its name, but another id makes the file not parse, so it reads `unready` and never stands in for the item of that id (BUG-042) |
 | `title` | yes | one line, what changes for whom |
 | `status` | yes | `pending`, `in-progress`, `done`, or `parked`; another value, or none, makes the file not parse, so it reads `unready` (BUG-042) |
 | `kind` | yes | `feature`, `bug`, `chore` |

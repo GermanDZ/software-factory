@@ -25,7 +25,8 @@ const DefaultPath = ".claude/factory.yml"
 
 // Adapter is one repository's factory.yml.
 type Adapter struct {
-	// ItemsDir holds one <ID>.md per work item; <ID>/plan.md is its plan.
+	// ItemsDir holds one <ID>.md or <ID>-<slug>.md per work item (D-208);
+	// <ID>/plan.md is its plan.
 	ItemsDir string `yaml:"items_dir"`
 	// Base is the ref branches are compared with, e.g. origin/main.
 	Base string `yaml:"base"`

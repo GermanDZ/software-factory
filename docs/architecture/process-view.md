@@ -49,10 +49,10 @@ sequenceDiagram
     E->>G: cat-file --batch-command: base:items_dir's tree, then each item's blob (items.LoadCat)
     Note over E: branch tips and upstream tracks come from the command's listing
     loop each branch not at the base's tip
-        E->>G: cat-file --batch-command info: branch: and base:<items_dir>/<ID>.md for each id its name carries (T-067, D-106)
+        E->>G: cat-file --batch-command info: branch:<items_dir> and base:<items_dir> trees, then each id's <items_dir>/<ID>[-slug].md files and blobs for each id its name carries (T-067, D-106, T-141)
         opt one of those blobs differs from the base's
             E->>G: rev-parse base...tip for every listed tip, once (merge-bases, T-086)
-            E->>G: cat-file --batch-command: <merge-base>:<its own item> and branch:<its own item> (overlay)
+            E->>G: cat-file --batch-command: <merge-base> and branch trees, and the branch's one file of its own item (overlay; two files read unready, D-208)
         end
     end
     opt decisions is a directory (T-031)

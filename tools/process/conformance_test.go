@@ -24,7 +24,6 @@ func TestWorkItemsAreWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fileRe := regexp.MustCompile(`^([A-Z]+-\d+)\.md$`)
 	kinds := map[string]bool{"feature": true, "bug": true, "chore": true}
 	statuses := map[string]bool{"pending": true, "in-progress": true, "done": true, "parked": true}
 	priorities := map[string]bool{}
@@ -33,7 +32,8 @@ func TestWorkItemsAreWellFormed(t *testing.T) {
 	}
 	n := 0
 	for _, e := range entries {
-		if e.IsDir() || !fileRe.MatchString(e.Name()) {
+		want, ok := items.IDOf(e.Name())
+		if e.IsDir() || !ok {
 			continue
 		}
 		n++
@@ -46,7 +46,6 @@ func TestWorkItemsAreWellFormed(t *testing.T) {
 			t.Errorf("%s: %v", e.Name(), err)
 			continue
 		}
-		want := fileRe.FindStringSubmatch(e.Name())[1]
 		if it.ID != want {
 			t.Errorf("%s: id is %q", e.Name(), it.ID)
 		}
