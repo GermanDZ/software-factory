@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
@@ -69,18 +70,56 @@ func ClaimBranch(it items.Item) (string, error) {
 func (claim) Run(env Env) error {
 	id := env.Vars.ID
 	a := *env.Engine.Adapter
+	if a.Home != "" {
+		a.Base = a.Home // the default base: the item's own is read below
+	}
 	remote := remoteOf(a.Base)
 	if remote == "" {
 		return fmt.Errorf("base %s is not a remote-tracking branch; claim pushes to the base's remote", a.Base)
 	}
-	if _, err := git(env.Root, claimFetch(remote, id)...); err != nil {
+	// The item's group branch, by the field as the command read it: fetched
+	// with the item's branches, so a --single-branch clone sees it (T-140).
+	group, err := env.Engine.GroupRef(id)
+	if err != nil {
+		return fmt.Errorf("%s: %w: claim makes no branch for it", id, err)
+	}
+	groupBranch := strings.TrimPrefix(group, "refs/remotes/"+remote+"/")
+	fetch := claimFetch(remote, id)
+	if group != "" {
+		fetch = append([]string{"-c", "remote." + remote + ".fetch=+refs/heads/" + groupBranch + "*:refs/remotes/" + remote + "/" + groupBranch + "*"}, fetch...)
+	}
+	// The group's ref is kept: every later command reads the item against
+	// it, and one missing reads as no group branch (code review, T-140).
+	// create_from's is dropped again, read only here.
+	from := ""
+	if group != "" && a.ItemBase.CreateFrom != "" {
+		from = strings.TrimPrefix(adapter.Short(a.ItemBase.CreateFrom), remote+"/")
+		fetch = append([]string{"-c", "remote." + remote + ".fetch=+refs/heads/" + from + ":refs/remotes/" + remote + "/" + from}, fetch...)
+	}
+	if _, err := git(env.Root, fetch...); err != nil {
 		return err
 	}
-	defer dropUnmapped(env.Root, remote, id)
+	defer dropUnmapped(env.Root, remote, id, from)
 	e, err := state.New(env.Root, &a, nil)
 	if err != nil {
 		return err
 	}
+	if group, err = e.GroupRef(id); err != nil {
+		return fmt.Errorf("%s: %w: claim makes no branch for it", id, err)
+	}
+	if group != "" && !hasRef(env.Root, group) {
+		if err := makeGroup(env, &a, remote, group, id); err != nil {
+			return err
+		}
+		if e, err = state.New(env.Root, &a, nil); err != nil {
+			return err
+		}
+	}
+	home, homeBase := e, e.Adapter.Base // a, which e.Adapter points to, is the item's below
+	if e, err = e.For(id); err != nil {
+		return err
+	}
+	a = *e.Adapter
 	s, err := e.Of(id)
 	if err != nil {
 		return err
@@ -164,7 +203,29 @@ func (claim) Run(env Env) error {
 		}
 	}
 
-	changed, err := setStatus(filepath.Join(wt, filepath.FromSlash(rel)), "in-progress")
+	// A group's branch made before the item was filed holds no copy of
+	// its file: the claim adds the default branch's (T-140, D-207 §6).
+	file := filepath.Join(wt, filepath.FromSlash(rel))
+	if _, err := os.Stat(file); os.IsNotExist(err) {
+		body, ok := home.Show(homeBase, rel)
+		if !ok {
+			undo()
+			return fmt.Errorf("%s is not on %s nor %s", rel, adapter.Short(a.Base), adapter.Short(homeBase))
+		}
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			undo()
+			return err
+		}
+		if err := os.WriteFile(file, body, 0o644); err != nil {
+			undo()
+			return err
+		}
+		if _, err := git(wt, "add", "--", rel); err != nil {
+			undo()
+			return err
+		}
+	}
+	changed, err := setStatus(file, "in-progress")
 	if err != nil {
 		undo() // its failures are not reported on this path (T-108's scope)
 		return err
@@ -195,6 +256,37 @@ func (claim) Run(env Env) error {
 	return err
 }
 
+// makeGroup pushes create_from's commit (the adapter's base when unset) as
+// the item's group branch on remote, never forced, and fetches it (T-140,
+// D-207 §6). A push refused because another clone made the branch first is
+// not a failure: the fetch brings the branch it made.
+func makeGroup(env Env, a *adapter.Adapter, remote, group, id string) error {
+	from := a.ItemBase.CreateFrom
+	if from == "" {
+		from = a.Base
+	}
+	full, err := adapter.ResolveBase(env.Root, from)
+	if err != nil {
+		return fmt.Errorf("%s: item_base.create_from: %w", id, err)
+	}
+	sha, err := git(env.Root, "rev-parse", "--verify", "--end-of-options", full+"^{commit}")
+	if err != nil {
+		return err
+	}
+	branch := strings.TrimPrefix(group, "refs/remotes/"+remote+"/")
+	_, perr := git(env.Root, "push", "--quiet", remote, strings.TrimSpace(string(sha))+":refs/heads/"+branch)
+	if _, err := git(env.Root, "fetch", "--quiet", remote, "+refs/heads/"+branch+":"+group); err != nil {
+		if perr != nil {
+			return fmt.Errorf("%s: making %s from %s: %w", id, adapter.Short(group), adapter.Short(full), perr)
+		}
+		return err
+	}
+	if perr == nil {
+		fmt.Fprintf(env.Stdout, "made %s from %s and pushed it\n", adapter.Short(group), adapter.Short(full))
+	}
+	return nil
+}
+
 // claimTypes are the branch types process.md §3 allows; claim's fetch reads
 // each one's branches for the item.
 var claimTypes = []string{"feat", "fix", "chore", "docs"}
@@ -223,7 +315,7 @@ func claimFetch(remote, id string) []string {
 // claim saw would mislead status, sweep and the merge tools (T-107). A
 // clone whose refspec maps them keeps them, as its own fetch would. It is
 // best effort, like claim's undo: a git that fails leaves the refs.
-func dropUnmapped(root, remote, id string) {
+func dropUnmapped(root, remote, id string, extra ...string) {
 	out, _ := git(root, "config", "--get-all", "remote."+remote+".fetch")
 	specs := strings.Fields(string(out))
 	if slices.Contains(specs, "+refs/heads/*:refs/remotes/"+remote+"/*") && !slices.ContainsFunc(specs, func(s string) bool { return strings.HasPrefix(s, "^") }) {
@@ -233,6 +325,11 @@ func dropUnmapped(root, remote, id string) {
 	prefix := "refs/remotes/" + remote + "/"
 	for _, typ := range claimTypes {
 		args = append(args, prefix+typ+"/"+id+"*")
+	}
+	for _, b := range extra {
+		if b != "" {
+			args = append(args, prefix+b)
+		}
 	}
 	refs, err := git(root, args...)
 	if err != nil {

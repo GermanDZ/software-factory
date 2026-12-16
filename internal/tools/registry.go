@@ -290,6 +290,18 @@ func run(r *Registry, env Env, name string, args []string) error {
 		}
 		known = true
 	}
+	// An item tool works against the item's own base (T-140, D-207): the
+	// engine on its group's branch, so Vars.Base, {base} and every read of
+	// the adapter's base name it. open-pr serves filing and judge branches,
+	// which stay on the default branch; claim resolves the base itself, as
+	// it may make the group's branch first.
+	if known && name != "open-pr" && name != "claim" {
+		e, err := env.Engine.For(id)
+		if err != nil {
+			return err
+		}
+		env.Engine = e
+	}
 	a := env.Engine.Adapter
 	env.Args = args
 	env.Vars = Vars{ID: id, Base: a.Base, ItemsDir: a.ItemsDir}

@@ -134,6 +134,23 @@ func (r *sweepRepo) t2Untouched() {
 func TestSweep(t *testing.T) {
 	t.Parallel()
 
+	t.Run("a sweep after a group item is done keeps the group's integration branch (T-140, D-207 §7)", func(t *testing.T) {
+		t.Parallel()
+		r := newSweepRepo(t)
+		sweepGit(t, r.clone, "branch", "integration/billing", "main")
+		sweepGit(t, r.clone, "push", "-q", "origin", "integration/billing")
+		sweepGit(t, r.clone, "fetch", "-q", "origin")
+		if _, _, err := r.sweep(""); err != nil {
+			t.Fatal(err)
+		}
+		if !r.onOrigin("integration/billing") || !r.localRef("refs/heads/integration/billing") {
+			t.Error("the sweep removed the group's branch")
+		}
+		if r.onOrigin("feat/T-1-x") {
+			t.Error("the item's own branch is left: the sweep did not run")
+		}
+	})
+
 	t.Run("T-088 AC-1: a done item merged into the base loses its worktree and its four branches, on one swept line; another item is untouched", func(t *testing.T) {
 		t.Parallel()
 		r := newSweepRepo(t)

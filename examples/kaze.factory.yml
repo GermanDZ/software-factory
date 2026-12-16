@@ -35,3 +35,4 @@ tools:
 # person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait (T-090, D-164); unset or 0: no limit
 # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; a bare `inbox:` is off (T-034)
 # product: {dir: docs/product}   # personas and journeys, read from the base; factory journeys lists them and the walks a study would run (T-077, D-141)
+# item_base: {field: group, ref: "origin/integration/{value}", pattern: '^[a-z0-9-]+$', create_from: origin/main}   # an item's own base from its front-matter field, so a group of items ships into one integration branch; read from the default branch, a bad value reads unready (T-140, D-207); unset: every item on base

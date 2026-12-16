@@ -69,6 +69,7 @@ write application code; the first work item does that.
    # checks: [Makefile, "steps/judge-*.md"]   # the paths that judge a change (the gate's own machinery): a branch that changes one is reported in evidence, the pull request and the tests judge's brief, never gated
    # gate_owner_exit: 3   # the gate's exit that hands the draft to the owner (D-151); needs a forge, refused under forge: none; unset: every non-zero exit fails
    # merge_rubric: docs/merge-rubric.md   # under merge: self with a forge, a merge judge passes or holds each shipped PR by it, read from the base (D-155); refused under merge: owner or forge: none; unset: merge: self merges every green PR
+   # item_base: {field: group, ref: "origin/integration/{value}", pattern: '^[a-z0-9-]+$', create_from: origin/main}   # an item's own base from its front-matter field (here `group:`), so a group of items ships into one short-lived integration branch a person reviews once; read from the default branch; a value the pattern refuses reads unready; unset: every item uses base
    ```
    The commands it names are the ones the first item will create.
 5. **Work items** for the first milestone, M1, `T-001` upward, priorities set,
