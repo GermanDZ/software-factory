@@ -771,7 +771,11 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 		}
 		fmt.Fprintf(&b, "After your turn the factory ran `factory %s %s`, and it failed: %s. %s\n", tool, id, toolErr, fix)
 	}
-	b.WriteString("Finish the step as the brief says, commit, and end your turn. If you cannot, say exactly what blocks you.")
+	if slices.Contains(st.After, "verdict") { // the judge commits nothing; its verdict tool commits (T-112)
+		b.WriteString("Finish the step as the brief says, commit nothing, and end your turn. If you cannot, say exactly what blocks you.")
+	} else {
+		b.WriteString("Finish the step as the brief says, commit, and end your turn. If you cannot, say exactly what blocks you.")
+	}
 	return b.String()
 }
 

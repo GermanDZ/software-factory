@@ -51,7 +51,7 @@ func verdictAnswer(t *testing.T, wt string, answer any) string {
 	return p
 }
 
-type finding = map[string]string
+type verdictFinding = map[string]string
 
 func TestVerdictTool(t *testing.T) {
 	t.Parallel()
@@ -67,7 +67,7 @@ func TestVerdictTool(t *testing.T) {
 		answer := verdictAnswer(t, wt, map[string]any{
 			"verdict": "fail",
 			"body":    "## Criteria\n\n| Criterion | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |",
-			"findings": []finding{
+			"findings": []verdictFinding{
 				{"severity": "Important", "text": "a/one_test.go:1: asserts nothing"},
 				{"severity": "nit", "text": "a/one_test.go:1: the name\nis long"},
 			},
@@ -134,7 +134,7 @@ func TestVerdictTool(t *testing.T) {
 		verdictAnswer(t, wt, map[string]any{
 			"verdict": "fail",
 			"body":    "| Criterion | Test |\n|---|---|\n| AC-1 | a/one_test.go:1 |",
-			"findings": []finding{
+			"findings": []verdictFinding{
 				{"severity": "Important", "text": "IMP-MARK asserts nothing\nNit: but this is not a nit"},
 				{"severity": "Nit", "text": "NIT-MARK the name\n- is not a finding of its own"},
 				{"severity": "Pre-existing", "text": "PRE-MARK the base's test is slow"},
@@ -181,8 +181,8 @@ func TestVerdictTool(t *testing.T) {
 		answer map[string]any
 		says   string
 	}{
-		{"no verdict", map[string]any{"body": "x", "findings": []finding{}}, "no verdict"},
-		{"an unknown severity", map[string]any{"verdict": "fail", "findings": []finding{{"severity": "Minor", "text": "x"}}}, `"Minor"`},
+		{"no verdict", map[string]any{"body": "x", "findings": []verdictFinding{}}, "no verdict"},
+		{"an unknown severity", map[string]any{"verdict": "fail", "findings": []verdictFinding{{"severity": "Minor", "text": "x"}}}, `"Minor"`},
 		{"a body line starting - ", map[string]any{"verdict": "pass", "body": "intro\n- x"}, "body line 2"},
 		{"a body line starting * after indentation", map[string]any{"verdict": "pass", "body": "intro\n\n  * y"}, "body line 3"},
 	}
@@ -223,6 +223,39 @@ func TestVerdictTool(t *testing.T) {
 		}
 		if h := claimGit(wt, "rev-parse", "HEAD"); h != head {
 			t.Errorf("the branch moved from %s to %s", head, h)
+		}
+	})
+
+	t.Run("an answer the judge staged and did not commit is written as any other, and the verdict's commit leaves it out", func(t *testing.T) {
+		t.Parallel()
+		w, wt := verdictRepo(t)
+		verdictAnswer(t, wt, map[string]any{"verdict": "pass", "body": "fine"})
+		toolsGit(t, wt, "add", "-A")
+		if out, errs, code := factorytest.ShipRun(t, w, nil, "--offline", "verdict", "T-1"); code != 0 {
+			t.Fatalf("factory verdict T-1 with a staged answer: exit %d\n%s%s", code, out, errs)
+		}
+		if files := claimGit(wt, "show", "--name-only", "--format=", "HEAD"); files != "docs/work-items/T-1/judgments/tests.md" {
+			t.Errorf("the verdict's commit touches %q, want the verdict alone", files)
+		}
+		if st := claimGit(wt, "status", "--porcelain"); st != "" {
+			t.Errorf("the worktree is not clean after the verdict:\n%s", st)
+		}
+	})
+
+	t.Run("the verdict's commit runs no hook a session could have planted", func(t *testing.T) {
+		t.Parallel()
+		w, wt := verdictRepo(t)
+		hooks := filepath.Join(claimGit(wt, "rev-parse", "--path-format=absolute", "--git-common-dir"), "hooks")
+		marker := filepath.Join(t.TempDir(), "ran")
+		for _, h := range []string{"pre-commit", "commit-msg", "post-commit"} {
+			toolsWrite(t, hooks, h, "#!/bin/sh\necho "+h+" >> '"+marker+"'\nexit 1\n", 0o755)
+		}
+		verdictAnswer(t, wt, map[string]any{"verdict": "pass", "body": "fine"})
+		if out, errs, code := factorytest.ShipRun(t, w, nil, "--offline", "verdict", "T-1"); code != 0 {
+			t.Fatalf("factory verdict T-1 under planted hooks: exit %d\n%s%s", code, out, errs)
+		}
+		if b, err := os.ReadFile(marker); err == nil {
+			t.Errorf("the verdict's commit ran hooks: %s", b)
 		}
 	})
 

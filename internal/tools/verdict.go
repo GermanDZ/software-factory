@@ -264,21 +264,45 @@ func (verdict) Run(env Env) error {
 		return err
 	}
 	paths := []string{rel}
-	// An answer the session committed goes with the verdict's commit.
+	// An answer the session staged leaves the index; one it committed
+	// leaves the tree with the verdict's commit. A path HEAD lacks cannot
+	// be named to git commit.
 	if _, err := git(wt, "ls-files", "--error-unmatch", "--", answerRel); err == nil {
 		if _, err := git(wt, "rm", "--quiet", "--cached", "--ignore-unmatch", "--", answerRel); err != nil {
 			return err
 		}
-		paths = append(paths, answerRel)
+		if _, err := git(wt, "cat-file", "-e", "HEAD:"+answerRel); err == nil {
+			paths = append(paths, answerRel)
+		}
 	}
-	if _, err := git(wt, "add", "--", rel); err != nil {
-		return err
-	}
-	if _, err := git(wt, append([]string{"commit", "--quiet", "-m", "docs(" + id + "): tests judged", "--"}, paths...)...); err != nil {
+	if err := commitVerdict(wt, rel, id, paths); err != nil {
+		undoVerdict(wt, rel)
 		return err
 	}
 	_, err = fmt.Fprintf(env.Stdout, "verdict: %s %s at %s, committed in %s; not pushed\n", id, ans.Verdict, strings.TrimSpace(string(sha))[:12], wt)
 	return err
+}
+
+// commitVerdict stages the verdict and commits paths. It runs no hook:
+// the judge session before it could have written one into the shared
+// .git, and the tool runs with the operator's environment (as push does).
+func commitVerdict(wt, rel, id string, paths []string) error {
+	if _, err := git(wt, "add", "--", rel); err != nil {
+		return err
+	}
+	_, err := git(wt, append([]string{"-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--no-verify", "-m", "docs(" + id + "): tests judged", "--"}, paths...)...)
+	return err
+}
+
+// undoVerdict puts the verdict's path back as HEAD has it after a failed
+// commit, so a retry does not find it as an uncommitted change.
+func undoVerdict(wt, rel string) {
+	_, _ = git(wt, "reset", "--quiet", "--", rel)
+	if _, err := git(wt, "cat-file", "-e", "HEAD:"+rel); err == nil {
+		_, _ = git(wt, "checkout", "--", rel)
+		return
+	}
+	_ = os.Remove(filepath.Join(wt, filepath.FromSlash(rel)))
 }
 
 // trackedClean refuses a worktree whose tracked files have uncommitted
