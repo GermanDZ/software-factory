@@ -223,7 +223,7 @@ func TestHelpFlags(t *testing.T) {
 
 // builtInTools are the built-in tools T-105's criteria name; the tests read
 // the registry's own list and require it to hold at least these.
-var builtInTools = []string{"claim", "done", "evidence", "gate", "merge", "new", "next-id", "noop", "open-pr", "pr", "push", "replies", "sweep"}
+var builtInTools = []string{"claim", "done", "evidence", "gate", "merge", "new", "next-id", "noop", "open-pr", "pr", "push", "replies", "sweep", "verdict"}
 
 // summaryOf is the sentence the code keeps for a command or a built-in tool.
 func summaryOf(name string) string {

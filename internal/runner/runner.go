@@ -677,7 +677,7 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 			if r.Tools != nil {
 				reg = r.Tools(e.Adapter)
 			}
-			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ}
+			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ, Step: brief.ToolStep}
 			return tools.Run(reg, env, name, []string{id})
 		}()
 		var exit *exec.ExitError
@@ -765,9 +765,17 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 		fmt.Fprintf(&b, "The session ended with: %s.\n", runErr)
 	}
 	if toolErr != nil {
-		fmt.Fprintf(&b, "After your turn the factory ran `factory %s %s`, and it failed: %s. Fix what it names and commit.\n", tool, id, toolErr)
+		fix := "Fix what it names and commit."
+		if tool == "verdict" { // the judge commits nothing; the tool reads its answer (T-112)
+			fix = "Fix what it names: write the answer again."
+		}
+		fmt.Fprintf(&b, "After your turn the factory ran `factory %s %s`, and it failed: %s. %s\n", tool, id, toolErr, fix)
 	}
-	b.WriteString("Finish the step as the brief says, commit, and end your turn. If you cannot, say exactly what blocks you.")
+	if slices.Contains(st.After, "verdict") { // the judge commits nothing; its verdict tool commits (T-112)
+		b.WriteString("Finish the step as the brief says, commit nothing, and end your turn. If you cannot, say exactly what blocks you.")
+	} else {
+		b.WriteString("Finish the step as the brief says, commit, and end your turn. If you cannot, say exactly what blocks you.")
+	}
 	return b.String()
 }
 

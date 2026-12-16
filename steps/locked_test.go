@@ -26,7 +26,7 @@ func TestARunnerBriefRunsNoForgeCommand(t *testing.T) {
 					if m := bad.FindString(text); m != "" && !(name == "inception" && m == "factory gate") { // inception describes the adapter the gate tool reads
 						t.Errorf("%s (forge %s, merge %s) tells the session %q:\n%s", name, forge, merge, m, text)
 					}
-					if slicesHas([]string{"plan", "revise-item", "judge-spec", "judge-questions", "judge-owner", "judge-merge", "item", "retro", "study", "inception"}, name) && !strings.Contains(text, "the runner push") {
+					if slicesHas([]string{"plan", "revise-item", "judge-spec", "judge-questions", "judge-tests", "judge-owner", "judge-merge", "item", "retro", "study", "inception"}, name) && !strings.Contains(text, "the runner push") {
 						t.Errorf("%s does not say the runner pushes", name)
 					}
 				}

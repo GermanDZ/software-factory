@@ -363,7 +363,7 @@ func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) 
 		fail(why)
 		return
 	}
-	res.Verdict, res.Findings = v.Verdict, v.Findings()
+	res.Verdict, res.Findings = v.Verdict, v.Standing() // the verdict tool writes "- no findings" on a clean pass (T-112): not a finding
 	if res.Findings == nil {
 		res.Findings = []string{}
 	}

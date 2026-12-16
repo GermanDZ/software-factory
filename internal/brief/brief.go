@@ -679,6 +679,18 @@ func judgedBy(c steps.Ctx, st steps.Step) steps.Ctx {
 	return c
 }
 
+// ToolStep is a step's hash and frontmatter model and effort, for a tool
+// that writes what a judge was judged by (tools.Env.Step, T-112): the
+// same sources judgedBy reads, so a verdict the tool writes and one a
+// judge copied from its brief agree.
+func ToolStep(name string) (tools.StepFields, error) {
+	st, err := steps.Get(name)
+	if err != nil {
+		return tools.StepFields{}, err
+	}
+	return tools.StepFields{Hash: st.Hash, Model: st.Model, Effort: st.Effort}, nil
+}
+
 // mergeRubricIf is the adapter's merge rubric when a merge judge runs.
 func mergeRubricIf(a *adapter.Adapter) string {
 	if a.MergeJudged() {

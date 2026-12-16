@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,13 +134,16 @@ func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
 				t.Errorf("%s runs after its session %v, want push first", name, st.After)
 			}
 		}
-		for _, name := range []string{"build", "judge-tests"} {
-			st, _ := steps.Get(name)
-			for _, tool := range st.After {
-				if tool == "push" {
-					t.Errorf("%s pushes after its session; the fix stays local until ship (D-024 §4)", name)
-				}
+		// The tests judge pushes after its verdict tool since T-112 (D-205);
+		// the build's fix still stays local until the judge or the ship.
+		st, _ := steps.Get("build")
+		for _, tool := range st.After {
+			if tool == "push" {
+				t.Errorf("build pushes after its session; the fix stays local until ship (D-024 §4)")
 			}
+		}
+		if st, _ := steps.Get("judge-tests"); !slices.Equal(st.After, []string{"verdict", "push"}) {
+			t.Errorf("judge-tests runs after its session %v, want [verdict push] (D-205)", st.After)
 		}
 
 		r, root, res := step(t, "judge-spec", nil)
