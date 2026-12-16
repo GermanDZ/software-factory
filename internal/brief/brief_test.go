@@ -501,10 +501,10 @@ func TestTestsJudgeBrief(t *testing.T) {
 			"judge: tests",
 			"`verdict: pass`",
 			"`verdict: fail`",
-			"`git rev-parse HEAD`",
+			"`docs/work-items/T-7/judgments/tests.answer.json`",
 			"one line per finding",
 			"`docs(T-7): tests judged`",
-			"don't push",
+			"Don't commit or push",
 			// The reviewer's rubric, with the repository's test command.
 			"Find the test whose declaration names \"<ID> AC-n\"",
 			"`go test {packages}`",
@@ -521,7 +521,7 @@ func TestTestsJudgeBrief(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range []string{"`<items_dir>/$0/judgments/tests.md`", "`git rev-parse HEAD`", "one line per finding", "`docs($0): tests judged`"} {
+		for _, w := range []string{"`<items_dir>/$0/judgments/tests.md`", "`<items_dir>/$0/judgments/tests.answer.json`", "`factory verdict $0`", "`factory push $0`", "one line per finding", "`docs($0): tests judged`"} {
 			if !strings.Contains(string(skill), w) {
 				t.Errorf("skills/sf-judge-tests/SKILL.md lacks %q", w)
 			}

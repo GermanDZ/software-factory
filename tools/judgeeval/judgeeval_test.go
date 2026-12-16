@@ -87,8 +87,10 @@ case "$first" in
   if [ -f "$f" ]; then
     v=$(head -n 1 "$f")
     mkdir -p "docs/work-items/$id/judgments"
-    { printf -- '---\njudge: tests\nverdict: %s\nsha: %s\nstep_hash: forged\nrelease: forged\n---\n\n' "$v" "$(git rev-parse HEAD)"; tail -n +2 "$f"; } > "docs/work-items/$id/judgments/tests.md"
-    git add -A && git commit -qm "docs($id): tests judged"
+    # The judge's answer (T-112): "- <Severity>: <text>" lines are its
+    # findings, every other line its body; the runner's verdict tool writes
+    # and commits the verdict, and the judge commits nothing.
+    awk -v v="$v" 'NR>1{ if (sub(/^- /,"")) { s=$0; sub(/:.*/,"",s); t=$0; sub(/^[^:]*: /,"",t); f=f sep "{\"severity\":\"" s "\",\"text\":\"" t "\"}"; sep="," } else if ($0!="") { b=b nl $0; nl="\\n" } } END { printf "{\"verdict\":\"%s\",\"body\":\"%s\",\"findings\":[%s]}\n", v, b, f }' "$f" > "docs/work-items/$id/judgments/tests.answer.json"
   fi ;;
 "# sf-build "*)
   f=$(pick build)

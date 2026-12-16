@@ -9,14 +9,15 @@ judges: build
 from: [built]
 to: [verified, refuted, shipped, commented, needs-owner]
 reads: [item, plan, decisions, read_first, earlier, checks, review, tried, verify]
+after: [verdict, push]
 source: agents/sf-ac-reviewer.md (its rubric, copied word for word); D-005 §1 (the tests judge); D-017
 judgment:
   - Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
   - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
   - Each finding names its severity, file:line, what fails and the smallest fix; a matter of taste is a `Nit`, never `Important`.
   - "The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says \"no findings\" or lists only `Nit` and `Pre-existing` lines."
-  - The sha is the head the judge reviewed, taken before the review began.
-  - Only the verdict file changes, in one commit, not pushed; the judge reviews, it does not build.
+  - The sha is the head the judge reviewed; the judge commits nothing, so the verdict tool's `HEAD` is that head.
+  - Only the answer file is written; the judge reviews, it does not build or commit.
   - The smoke command's result line is in the verdict, or the verdict says none is declared.
   - Each earlier round's finding is marked fixed, still stands or wrongly raised.
 ---
@@ -24,10 +25,11 @@ judgment:
 Judge {{.ID}}'s built branch: try to refute each of its criteria. You review
 and never edit: a reviewer that can change what it reviews is not
 independent. Use Bash only to read and to run tests, never to change a file.
-The one file you write is the verdict.
+The one file you write is your answer, from which the verdict is written.
 
 Work from the item's worktree, on its branch, as the build left it: don't
-pull, merge or rebase. First take the commit you review, `git rev-parse HEAD`.
+pull, merge, rebase or commit. The commit you review is `HEAD`, and it stays
+the head the verdict names, since you commit nothing.
 The diff is `git diff {{.Base}}...HEAD`. The adapter's `test` command is
 {{cmd "test"}}.
 
@@ -115,40 +117,32 @@ Where they apply, hold each document the branch adds to the rubric for its kind
 (a plan: every AC-n in a stage, facts with file:line, owner questions only for
 calls that change scope, safety or privacy).
 
-Then write the verdict, `{{.Items}}/{{.ID}}/judgments/tests.md`.
+Then write your answer, `{{.Items}}/{{.ID}}/judgments/tests.answer.json`, and
+nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
 
-The `step_hash`, `release`, `model` and `effort` lines below record the rules, the release and the model this verdict was judged by (T-039): write the values given, never ones of your own; the engine routes on none of them.
+```json
+{
+  "verdict": "fail",
+  "body": "## Criteria\n\n| AC | Test (file:line) | Result line |\n|----|------------------|-------------|\n| AC-1 | <…> | <…> |\n\n## Earlier findings\n\n| Finding (round's sha) | Now |\n|-----------------------|-----|\n| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |",
+  "findings": [
+    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>"}
+  ]
+}
+```
+
+The `body` is markdown: the `## Criteria` table with each test's result line
+and its other rows (the smoke's, and any the steps above add), the `## Earlier findings` table and the
+review rules' table. Its rows start with `|`; no line of it starts with `- ` or
+`* `, which the engine would read as a finding, and the verdict tool refuses
+one. Each finding is an object, `severity` and `text`, and the tool writes
+one line per finding under `## Findings`, its text joined onto that line:
 
 ```markdown
----
-judge: tests
-verdict: fail
-sha: <the output of git rev-parse HEAD, taken before the review>
-step_hash: {{.StepHash}}
-release: {{.Release}}
-model: {{.Model}}
-effort: {{.Effort}}
----
-
-## Criteria
-
-| AC | Test (file:line) | Result line |
-|----|------------------|-------------|
-| AC-1 | <…> | <…> |
-
-## Earlier findings
-
-| Finding (round's sha) | Now |
-|-----------------------|-----|
-| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |
-
-## Findings
-
 - Important: <file:line>: <what fails>; <the smallest fix>
 ```
 
-Write one line per finding: its severity first, then file:line, what fails,
-the smallest fix. Every finding line carries one severity, `Important`, `Nit`
+Write one finding per defect: its severity, then a text naming file:line, what
+fails, the smallest fix. Every finding line carries one severity, `Important`, `Nit`
 or `Pre-existing` (D-079): `Important` is a defect in what the item changes
 that a criterion, a test or a user would trip on; `Nit` is taste, naming or
 wording that changes no behaviour; `Pre-existing` is a defect the base already
@@ -156,18 +150,39 @@ has, which may be filed as its own item with `factory file "<sentence>"`;
 a finding against a criterion's outcome is always `Important`, and a line with
 no severity is read as `Important`. Write `verdict: fail` exactly when an
 `Important` finding stands; a `Nit` or `Pre-existing` finding alone never
-sends the branch back. Write `verdict: pass`, with the single finding line
-`- no findings` when none stands, or with only its `Nit` and `Pre-existing`
-lines. Write only pass or fail:
+sends the branch back. Write `verdict: pass` with no findings when none
+stands (the tool writes `- no findings`), or with only `Nit` and
+`Pre-existing` ones. Write only pass or fail:
 a criterion that would need the owner is a finding, which the build answers
-with a proposed decision. The engine carries every line that starts with
-`- ` to the build session as a finding, so use `- ` for findings only and keep
-each one whole on its line.
+with a proposed decision.
 
-Set `sha:` to the head you reviewed. The verdict holds while nothing outside
-{{.Items}} changes on the branch; any later change to code, tests or docs makes
-it stale, and the judge runs again. A build that answers a `fail` deletes the
-verdict, so a fix inside {{.Items}} is judged again too.
+The verdict tool writes `{{.Items}}/{{.ID}}/judgments/tests.md` from your
+answer, with the frontmatter the engine supplies (T-039, T-112): the head you
+reviewed and the rules, the release and the model this verdict was judged by,
+on none of which the engine routes:
 
-Commit only that file as `docs({{.ID}}): tests judged`, and don't push: the
-ship step pushes after the gate. Change nothing else.
+```markdown
+---
+judge: tests
+verdict: <your answer's verdict>
+sha: <HEAD, the head you reviewed>
+step_hash: {{.StepHash}}
+release: {{.Release}}
+model: {{.Model}}
+effort: {{.Effort}}
+---
+```
+
+The verdict holds while nothing outside {{.Items}} changes on the branch; any
+later change to code, tests or docs makes it stale, and the judge runs again.
+A build that answers a `fail` deletes the verdict, so a fix inside
+{{.Items}} is judged again too.
+
+{{if .Runner}}Don't commit or push: after the session the runner writes the
+verdict and commits it as `docs({{.ID}}): tests judged`, then the runner pushes
+the branch (you hold no credentials to push). If it refuses your answer, its message names the
+fault: write the answer again.{{else}}Then run {{tool "verdict"}}, which writes
+the verdict from your answer, removes the answer and commits the verdict as
+`docs({{.ID}}): tests judged`, and {{tool "push"}}. If the verdict tool refuses
+the answer, its message names the fault: write the answer again and rerun it.{{end}}
+Change nothing else.
