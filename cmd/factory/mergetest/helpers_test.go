@@ -15,7 +15,6 @@ var (
 	claimItem       = factorytest.ClaimItem
 	claimRepo       = factorytest.ClaimRepo
 	doneRow         = factorytest.DoneRow
-	item            = factorytest.Item
 	ownerRepo       = factorytest.OwnerRepo
 	plugBuild       = factorytest.PlugBuild
 	plugEnv         = factorytest.PlugEnv

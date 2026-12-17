@@ -89,7 +89,7 @@ func TestJourneys(t *testing.T) {
 		files := journeysBase()
 		files["docs/product/personas/newcomer.md"] = "---\nid: newcomer\nname: A newcomer\n---\nNew here.\n"
 		files["docs/product/journeys/J-01.md"] = strings.Replace(journeysJ01, "personas: [owner]", "personas: [owner, newcomer]", 1)
-		dir, cfg = journeysRepo(t, files, "")
+		dir, _ = journeysRepo(t, files, "")
 		cfg = rulesConfig(t, "product: {dir: docs/product, repeats: 3}\n")
 		_, rows = cliTable(t, cliOK(t, dir, cfg, "journeys"))
 		if len(rows) != 2 || !reflect.DeepEqual(rows[0][:4], []string{"J-01", "owner,newcomer", "2", "6"}) || rows[1][1] != "6" {

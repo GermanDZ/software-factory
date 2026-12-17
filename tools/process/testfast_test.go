@@ -77,9 +77,10 @@ func TestTestFast(t *testing.T) {
 		if got := makeDry(t, "test"); !regexp.MustCompile(`^nice -n 10 go test -count=1 -p \d+ -parallel \d+ \./\.\.\.$`).MatchString(got) {
 			t.Errorf("make -s -n test = %q, want go test -count=1 ./... (under nice -n 10 with -p and -parallel, T-109)", got)
 		}
-		want3 := makeDry(t, "lint") + "\n" + makeDry(t, "test") + "\n" + makeDry(t, "build")
+		// T-113: make check runs the race detector between test and build.
+		want3 := makeDry(t, "lint") + "\n" + makeDry(t, "test") + "\n" + makeDry(t, "test-race") + "\n" + makeDry(t, "build")
 		if got := makeDry(t, "check"); got != want3 {
-			t.Errorf("make -s -n check =\n%s\nwant lint, test, build:\n%s", got, want3)
+			t.Errorf("make -s -n check =\n%s\nwant lint, test, test-race, build:\n%s", got, want3)
 		}
 	})
 

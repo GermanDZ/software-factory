@@ -208,7 +208,7 @@ func TestViewsNameTheTestPackages(t *testing.T) {
 				t.Errorf("the development view does not name %s", rel)
 			}
 		}
-		cite := regexp.MustCompile("cmd/factory/[A-Za-z0-9_/]*_test\\.go")
+		cite := regexp.MustCompile(`cmd/factory/[A-Za-z0-9_/]*_test\.go`)
 		docs, _ := filepath.Glob(filepath.Join(root, "docs/architecture/*.md"))
 		more, _ := filepath.Glob(filepath.Join(root, "docs/architecture/scenarios/*.md"))
 		n := 0

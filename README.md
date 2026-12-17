@@ -42,7 +42,7 @@ bin/factory --repo ../studiolo/studiolo --config examples/studiolo.factory.yml r
 ## Develop
 
 ```
-make check        # gofmt, go vet, go test ./..., build
+make check        # gofmt, go vet, staticcheck, go test ./..., go test -race (runner, state), build
 make skills       # regenerate skills/ after editing steps/
 make roadmap      # this repository's items, with their derived state
 make next-id P=T  # the next free item id (BUG, D likewise)

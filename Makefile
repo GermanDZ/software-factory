@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast test-times lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
+.PHONY: build test test-fast test-race test-times lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -39,6 +39,16 @@ FAST_PKGS = $(shell $(GO) list ./... | grep -v -E '/cmd/factory/(claim|gate|merg
 test-fast:
 	$(GOTEST) $(or $(FAST_PKGS),$(error go list ./... returned no packages))
 
+# The race detector over the packages whose code shares buffers between
+# goroutines (T-113, D-210; BUG-018 was such a race in internal/runner):
+# make check runs it once, beside make test. The fast packages under -race
+# took 179 s against 142 s without it, more than a minute on the gate, so it
+# is narrowed to these two, which took 114 s.
+RACE_PKGS = ./internal/runner ./internal/state
+
+test-race:
+	$(GOTEST) -race $(RACE_PKGS)
+
 # Each package's elapsed seconds, slowest first, then the wall clock (T-085,
 # D-152): the same packages and flags as make test (GOTEST), read from go
 # test -json.
@@ -49,14 +59,18 @@ test-fast:
 test-times:
 	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
+# staticcheck is pinned in go.mod as a tool (T-113, D-210), so go tool runs that
+# version from the module cache, with no network once a first run has
+# downloaded it.
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
 	$(GO) vet ./...
+	$(GO) tool staticcheck ./...
 
 fmt:
 	gofmt -w .
 
-check: lint test build
+check: lint test test-race build
 
 # The smoke command (commands.smoke, T-018): the built binary run against a
 # temporary repository; factory gate runs it after the gate.

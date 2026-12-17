@@ -17,6 +17,8 @@ import (
 // ErrNoProduct is StudyDesign's answer for an adapter with no product:
 // there is no directory for a design to write into (T-078 AC-4). It is the
 // sentence `factory journeys` prints, though that command exits 0.
+//
+//lint:ignore ST1005 the error is the sentence factory journeys prints, its colon naming the adapter key
 var ErrNoProduct = errors.New("no product directory is declared: the adapter has no product:")
 
 // NoDesign is the line a study design's prompt carries when the base holds
