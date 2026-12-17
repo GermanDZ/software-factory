@@ -4,6 +4,8 @@
 
 `session.sandbox: true` runs every session `runner.Step` starts under `/usr/bin/sandbox-exec` (macOS): it writes only in its worktree, the clone's git directory and the runner's short list, reads no credential directory, and reaches the network only through a per-session CONNECT proxy that tunnels `session.network` and the CLI's own hosts (D-217, D-218). A sandbox that cannot start ends `factory step` before any session. The item read `verified` at the head with no commits since the tests verdict (2e9ab80), and the merge of origin/main was a no-op, so `/code-review` and the acceptance reviewer did not run here; the tests judge passed with no findings.
 
+Ship review: the item reads `verified` at 2e9ab80 and no commit outside `docs/work-items` follows the tests verdict (pass, no findings), so `/code-review` and the acceptance reviewer did not run again. The earlier rounds' `Not checked` lines stay below. `docs/work-items/T-126.md` reads `status: done`.
+
 ## Test plan
 
 `make check` (`TEST_P=8 TEST_PARALLEL=8`) on the head: green (lint, every test, `-race` on `internal/runner` and `internal/state`, build). The tests judge ran AC-1 to AC-5 against the real `sandbox-exec` and `make smoke`.
