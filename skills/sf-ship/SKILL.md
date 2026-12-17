@@ -134,7 +134,7 @@ pull request's body is a finding to weigh here like any other.
    stays open, unmerged, with that reason in its body. Say so in your report.
    Otherwise the item is done. Run `factory done $0` before `factory pr $0` and before
    any merge (`merge: self`). Never merge, or fast-forward the base, while
-   `<items_dir>/$0.md` on the branch does not read `status: done`: a
+   `<items_dir>/$0[-<slug>].md` on the branch does not read `status: done`: a
    merged branch no longer claims its item, so an item merged `in-progress`
    reads `ready` on <base> and sends a judge or a second ship onto shipped
    work (BUG-019).

@@ -504,7 +504,7 @@ func TestTheShipSkillMergesOnlyADoneItem(t *testing.T) {
 		skill := strings.Join(strings.Fields(string(b)), " ")
 		for _, want := range []string{
 			"Run `factory done $0` before `factory pr $0` and before any merge",
-			"Never merge, or fast-forward the base, while `<items_dir>/$0.md` on the branch does not read `status: done`",
+			"Never merge, or fast-forward the base, while `<items_dir>/$0[-<slug>].md` on the branch does not read `status: done`",
 			"done needs every criterion not marked `[tried]` to be met",
 			"an open `[tried]` criterion ships open (D-085)",
 			"A criterion other than `[tried]` that is not met is fixed in this session",

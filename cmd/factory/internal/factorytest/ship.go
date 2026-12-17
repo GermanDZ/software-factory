@@ -62,7 +62,7 @@ func ShipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
 }
 
 // ShipPRRepoFiles is ShipPRRepoGate with files committed and pushed on
-// main before the claim (onMain), and files the branch's work commit
+// main before the claim (onMain, deleted where the content is ""), and files the branch's work commit
 // writes, or deletes where the content is "" (onBranch), all before the
 // verdict and the gate.
 //
@@ -101,6 +101,10 @@ func shipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[stri
 	w, _ = ClaimRepo(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": ClaimItem("T-1", "Ship it", "pending", "feature")})
 	if len(onMain) > 0 {
 		for p, c := range onMain {
+			if c == "" {
+				ToolsGit(t, w, "rm", "-q", p)
+				continue
+			}
 			ToolsWrite(t, w, p, c, 0o644)
 		}
 		ToolsGit(t, w, "add", "-A")

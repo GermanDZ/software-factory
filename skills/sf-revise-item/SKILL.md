@@ -17,7 +17,7 @@ the adapter's `read_first` for this step, the item's `reads` and, after the plan
 the plan's `## Read first`. Without `factory`, read those lists yourself.
 
 The spec judge failed $0, or a build stopped on it. Rewrite the item,
-<items_dir>/$0.md, from the findings, so the judge can pass it.
+<items_dir>/$0[-<slug>].md, from the findings, so the judge can pass it.
 
 If no branch claims the item, claim it: `factory claim $0`. It makes the branch,
 the worktree and the pushed claim, or says which branch already claims it and

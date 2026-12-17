@@ -132,10 +132,11 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	isDecision := e.IsDecision(id)
-	itemText, ok := e.Show(ref, a.ItemsDir+"/"+id+".md")
-	if !ok && a.Home != "" && a.Home != ref {
-		itemText, _ = e.Show(a.Home, a.ItemsDir+"/"+id+".md") // filed after its group's branch was cut (T-140)
+	itemFile, itemAt := ctx.ItemFile, ref
+	if _, ok := e.ItemFile(ref, id); !ok && a.Home != "" && a.Home != ref {
+		itemAt = a.Home // filed after its group's branch was cut (T-140)
 	}
+	itemText, _ := e.Show(itemAt, itemFile)
 	planText, hasPlan := e.Show(ref, a.ItemsDir+"/"+id+"/plan.md")
 	if !hasPlan && ref != a.Base {
 		planText, hasPlan = e.Show(a.Base, a.ItemsDir+"/"+id+"/plan.md")
@@ -312,7 +313,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 
 	if wants(st, "item") {
-		fmt.Fprintf(&b, "\n## The item (`%s/%s.md` at `%s`)\n\n%s\n", a.ItemsDir, id, ref, Fence(itemText))
+		fmt.Fprintf(&b, "\n## The item (`%s` at `%s`)\n\n%s\n", itemFile, ref, Fence(itemText))
 	}
 	mark("item")
 	if wants(st, "plan") {
@@ -633,13 +634,29 @@ func Project(e *state.Engine, stepName, input string) (steps.Step, string, error
 	return st, b.String(), nil
 }
 
+// itemPath is the item's file at ref, else at the item's home (an item
+// filed after its group's branch was cut, T-140), else <items_dir>/<ID>.md.
+func itemPath(e *state.Engine, ref, id string) string {
+	if f, ok := e.ItemFile(ref, id); ok {
+		return f
+	}
+	if a := e.Adapter; a.Home != "" && a.Home != ref {
+		if f, ok := e.ItemFile(a.Home, id); ok {
+			return f
+		}
+	}
+	return e.ItemPath(ref, id)
+}
+
 // Ctx is what a step's body is rendered with for one item: the adapter's
 // commands, merge rule and forge, and its tools ({{tool "name"}}).
 func Ctx(e *state.Engine, id string) steps.Ctx {
 	a := e.Adapter
-	branch := ""
+	branch, itemFile := "", ""
 	if id != "" { // a project step has no item, and so no branch
-		_, branch = e.Ref(id)
+		var ref string
+		ref, branch = e.Ref(id)
+		itemFile = itemPath(e, ref, id)
 	}
 	// A tool gets the base as git should read it, the full ref (D-010); the
 	// step's text shows it as people write it (adapter.Short).
@@ -649,6 +666,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 		ID:        id,
 		Base:      base,
 		Items:     a.ItemsDir,
+		ItemFile:  itemFile,
 		Decisions: strings.Trim(a.Decisions, "/"),
 		Cmd: func(name string) string {
 			if c, ok := a.Commands[name]; ok {
@@ -866,7 +884,7 @@ func decisionReads(e *state.Engine, id string) []string {
 		if strings.HasPrefix(other, "D-") || strings.HasPrefix(other, "AC-") {
 			continue
 		}
-		if p := a.ItemsDir + "/" + other + ".md"; isFile(p) {
+		if p, ok := e.ItemFile(a.Base, other); ok {
 			add(p)
 			if plan := a.ItemsDir + "/" + other + "/plan.md"; isFile(plan) {
 				add(plan)

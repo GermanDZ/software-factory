@@ -122,7 +122,7 @@ func itemAtBase(e *state.Engine, id string) (path string, body []byte, it items.
 	if !idRe.MatchString(id) || e.IsDecision(id) {
 		return "", nil, it, fail(http.StatusNotFound, "no item %q", id)
 	}
-	path = e.Adapter.ItemsDir + "/" + id + ".md"
+	path = e.ItemPath(e.Adapter.Base, id)
 	body, ok := e.Show(e.Adapter.Base, path)
 	if !ok {
 		return "", nil, it, fail(http.StatusNotFound, "no item %s on %s", id, e.Adapter.Base)

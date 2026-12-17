@@ -491,13 +491,14 @@ func itemDates(e *state.Engine) (filed, done map[string]time.Time, prs map[strin
 	return filed, done, prs, sc.Err()
 }
 
-// itemID is the id of an item file directly under dir.
+// itemID is the id of an item file directly under dir, <ID>.md or
+// <ID>-<slug>.md (T-141).
 func itemID(dir, p string) (string, bool) {
 	rest, ok := strings.CutPrefix(p, dir+"/")
-	if !ok || strings.Contains(rest, "/") || !strings.HasSuffix(rest, ".md") {
+	if !ok || strings.Contains(rest, "/") {
 		return "", false
 	}
-	return strings.TrimSuffix(rest, ".md"), true
+	return items.IDOf(rest)
 }
 
 const chartW, chartH = 640, 160

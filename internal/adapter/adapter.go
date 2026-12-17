@@ -25,8 +25,13 @@ const DefaultPath = ".claude/factory.yml"
 
 // Adapter is one repository's factory.yml.
 type Adapter struct {
-	// ItemsDir holds one <ID>.md per work item; <ID>/plan.md is its plan.
+	// ItemsDir holds one <ID>.md or <ID>-<slug>.md per work item (D-208);
+	// <ID>/plan.md is its plan.
 	ItemsDir string `yaml:"items_dir"`
+	// ItemFile is the form factory new item names an item's file in:
+	// {id} (<ID>.md, the default) or {id}-{slug} (<ID>-<slug>.md). The
+	// engine reads both whatever it says (T-141, D-208 §5).
+	ItemFile string `yaml:"item_file"`
 	// Base is the ref branches are compared with, e.g. origin/main.
 	Base string `yaml:"base"`
 	// TestGlobs are the pathspecs a criterion's name is searched in.
@@ -790,6 +795,14 @@ func Parse(b []byte, name string) (*Adapter, error) {
 var (
 	Forges = []string{"github", "none"}
 	Merges = []string{"self", "owner"}
+	// ItemFiles are the values item_file takes (T-141, D-208 §5).
+	ItemFiles = []string{ItemFileID, ItemFileSlug}
+)
+
+// The two forms of item_file.
+const (
+	ItemFileID   = "{id}"
+	ItemFileSlug = "{id}-{slug}"
 )
 
 // checkValues refuses a judge, forge or merge the factory does not know,
@@ -807,6 +820,9 @@ func (a *Adapter) checkValues(name string) error {
 	}
 	if !slices.Contains(Merges, a.Merge) {
 		return fmt.Errorf("%s: merge: %q is not a value merge takes: %s (a newer factory release may know it: update this binary)", name, a.Merge, strings.Join(Merges, ", "))
+	}
+	if !slices.Contains(ItemFiles, a.ItemFile) {
+		return fmt.Errorf("%s: item_file: %q is not a value item_file takes: %s (a newer factory release may know it: update this binary)", name, a.ItemFile, strings.Join(ItemFiles, ", "))
 	}
 	return nil
 }
@@ -923,6 +939,9 @@ func (a *Adapter) defaults() {
 		a.ItemsDir = "docs/work-items"
 	}
 	a.Decisions = cleanDir(a.Decisions)
+	if a.ItemFile == "" {
+		a.ItemFile = ItemFileID
+	}
 	if a.Base == "" {
 		a.Base = "origin/main"
 	}

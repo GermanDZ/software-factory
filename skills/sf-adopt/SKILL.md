@@ -43,7 +43,9 @@ Read the repository before writing anything, and keep notes for the pull request
 ## 2. Write
 
 1. **The adapter**, `.claude/factory.yml`: `base: <base>`,
-   `items_dir: <items_dir>`, `test_globs` for each stack it finds, `decisions:`
+   `items_dir: <items_dir>` (with `item_file: "{id}-{slug}"` when the
+   repository names its items `<ID>-<slug>.md`: the engine reads both forms,
+   so keep the names), `test_globs` for each stack it finds, `decisions:`
    naming where the decisions live, and `commands` `gate`, `test`, `worktree`
    and `smoke`, each a script at `scripts/<name>` in this branch:
    - `gate: scripts/gate`: what the people run before they merge (lint,

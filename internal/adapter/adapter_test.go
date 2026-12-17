@@ -26,6 +26,7 @@ func TestParse(t *testing.T) {
 			{"skip_plan_kinds", a.SkipPlanKinds, []string{"bug", "chore"}},
 			{"judges", a.Judges, []string{"questions", "tests", "spec", "owner"}},
 			{"merge", a.Merge, "owner"},
+			{"item_file", a.ItemFile, "{id}"},
 			{"forge", a.Forge, "github"},
 			{"session.permission_mode", a.Session.PermissionMode, "auto"},
 			{"session.retries", a.Session.Retries, 3},
@@ -255,4 +256,20 @@ func TestPersonQueue(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestItemFileValues(t *testing.T) {
+	t.Parallel()
+	for v, ok := range map[string]bool{`"{id}"`: true, `"{id}-{slug}"`: true, `"{slug}"`: false, `"{id}.md"`: false} {
+		a, err := Parse([]byte("item_file: "+v+"\n"), "factory.yml")
+		if ok != (err == nil) {
+			t.Errorf("item_file: %s: %v", v, err)
+		}
+		if !ok && (err == nil || !strings.Contains(err.Error(), "{id}, {id}-{slug}")) {
+			t.Errorf("item_file: %s: the error names no values: %v", v, err)
+		}
+		if ok && a.ItemFile != strings.Trim(v, `"`) {
+			t.Errorf("item_file: %s reads %q", v, a.ItemFile)
+		}
+	}
 }

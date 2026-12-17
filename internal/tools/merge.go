@@ -214,7 +214,7 @@ func mergeNoForge(env Env, id, branch string, say func(string, ...any) error) er
 // status: done.
 func pushedDone(e *state.Engine, id, branch string) bool {
 	ref := "refs/remotes/" + remoteOf(e.Adapter.Base) + "/" + branch
-	item, _ := e.Show(ref, e.Adapter.ItemsDir+"/"+id+".md")
+	item, _ := e.Show(ref, e.ItemPath(ref, id))
 	return strings.Contains(string(item), "\nstatus: done\n")
 }
 

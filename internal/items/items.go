@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -113,16 +114,123 @@ func (it Item) Untried() []string {
 	return out
 }
 
-var fileRe = regexp.MustCompile(`^[A-Z]+-\d+\.md$`)
+// nameRe is an item file's name: <ID>.md or <ID>-<slug>.md (T-141). The
+// id is read whole, up to the first - after its number, so T-1-x.md is
+// T-1 and T-12.md is T-12.
+var nameRe = regexp.MustCompile(`^([A-Z]+-\d+)(?:-[^/]+)?\.md$`)
+
+// IDOf is the id an item file's name gives, <ID>.md or <ID>-<slug>.md
+// (T-141, D-208); false for any other name, a template's included.
+func IDOf(name string) (string, bool) {
+	m := nameRe.FindStringSubmatch(name)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// MaxSlug is the longest slug Slug makes (D-208 §4).
+const MaxSlug = 50
+
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Slug is an item file's slug from its title (D-208 §4): lower-case, every
+// run of characters outside a-z0-9 one -, trimmed of -, and cut to at most
+// MaxSlug characters at the last - within them, or hard at MaxSlug when
+// the first word is longer. "" when the title has no letter or digit.
+func Slug(title string) string {
+	s := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(title), "-"), "-")
+	if len(s) <= MaxSlug {
+		return s
+	}
+	if i := strings.LastIndex(s[:MaxSlug+1], "-"); i > 0 {
+		return s[:i]
+	}
+	return strings.Trim(s[:MaxSlug], "-")
+}
+
+// Duplicate is the error of an id two or more files hold at one ref: the
+// engine never picks one (T-141, D-208 §3).
+func Duplicate(id string, paths []string) error {
+	return fmt.Errorf("%s has %d files, %s: one id, one file", id, len(paths), joinAnd(paths))
+}
+
+func joinAnd(ps []string) string {
+	if len(ps) < 2 {
+		return strings.Join(ps, "")
+	}
+	return strings.Join(ps[:len(ps)-1], ", ") + " and " + ps[len(ps)-1]
+}
+
+// Names maps each id to the item file names among names, sorted: what
+// the engine reads an id's file from at one ref.
+func Names(names []string) map[string][]string {
+	out := map[string][]string{}
+	for _, n := range names {
+		if id, ok := IDOf(n); ok {
+			out[id] = append(out[id], n)
+		}
+	}
+	for _, ns := range out {
+		sort.Strings(ns)
+	}
+	return out
+}
+
+// FilesAt are the paths of every top-level file under dir at ref whose name
+// gives id, sorted; none when the ref or the directory has none.
+func FilesAt(cat *gitcat.Reader, ref, dir, id string) ([]string, error) {
+	dir = strings.Trim(dir, "/")
+	entries, _, err := cat.Tree(ref + ":" + dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, en := range entries {
+		if !isTree(en) {
+			names = append(names, en.Name)
+		}
+	}
+	return withDir(dir, Names(names)[id]), nil
+}
+
+// FileIn are the paths of every file directly in dir on disk whose name
+// gives id, sorted; none when dir does not exist.
+func FileIn(dir, id string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	return withDir(dir, Names(names)[id]), nil
+}
+
+// isTree: a directory entry, which is never an item (D-106).
+func isTree(en gitcat.Entry) bool { return strings.TrimLeft(en.Mode, "0") == "40000" }
+
+func withDir(dir string, names []string) []string {
+	var out []string
+	for _, n := range names {
+		out = append(out, path.Join(dir, n))
+	}
+	return out
+}
 
 // Broken are the item files that do not parse, by the id their file name
 // gives, each with an error that names the file. One bad file is that
 // item's problem, not every other item's (BUG-002).
 type Broken map[string]error
 
-// add files b's parse error, or the item, under the id its file name gives.
-func add(good map[string]Item, bad Broken, path string, b []byte) {
-	id := strings.TrimSuffix(filepath.Base(path), ".md")
+// add files b's parse error, or the item, under id.
+func add(good map[string]Item, bad Broken, id, path string, b []byte) {
 	it, err := ParseAs(id, b)
 	if err != nil {
 		bad[id] = fmt.Errorf("%s: %w", path, err)
@@ -131,10 +239,10 @@ func add(good map[string]Item, bad Broken, path string, b []byte) {
 	good[id] = it
 }
 
-// ParseAs reads the item filed as <id>.md: Parse, then the frontmatter's
-// id, when it has one, must be id. A file with no id takes its name's. A
-// file holding another item's id is its own file's error, so it never
-// stands in for that item (BUG-042).
+// ParseAs reads the item filed as <id>.md or <id>-<slug>.md: Parse, then
+// the frontmatter's id, when it has one, must be id. A file with no id
+// takes its name's. A file holding another item's id is its own file's
+// error, so it never stands in for that item (BUG-042).
 func ParseAs(id string, b []byte) (Item, error) {
 	it, err := Parse(b)
 	if err != nil {
@@ -149,28 +257,36 @@ func ParseAs(id string, b []byte) (Item, error) {
 	return it, nil
 }
 
-// Load reads every <ID>.md in dir, skipping templates. A file that does not
-// parse goes into Broken; the error is for a directory or file it can't read.
+// Load reads every item file in dir, <ID>.md or <ID>-<slug>.md, skipping
+// templates. A file that does not parse, or an id two files hold, goes
+// into Broken; the error is for a directory or file it can't read.
 func Load(dir string) (map[string]Item, Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	out, bad := map[string]Item{}, Broken{}
+	var names []string
 	for _, e := range entries {
-		if e.IsDir() || !fileRe.MatchString(e.Name()) {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	out, bad := map[string]Item{}, Broken{}
+	for id, ns := range Names(names) {
+		if len(ns) > 1 {
+			bad[id] = Duplicate(id, ns)
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		b, err := os.ReadFile(filepath.Join(dir, ns[0]))
 		if err != nil {
 			return nil, nil, err
 		}
-		add(out, bad, e.Name(), b)
+		add(out, bad, id, ns[0], b)
 	}
 	return out, bad, nil
 }
 
-// LoadRef reads every <ID>.md under dir as git ref holds it, through one
+// LoadRef reads every item file under dir as git ref holds it, through one
 // `git cat-file --batch` so a repository of hundreds of items stays fast.
 // A file that does not parse goes into Broken; the error is for git.
 func LoadRef(root, ref, dir string) (map[string]Item, Broken, error) {
@@ -181,7 +297,8 @@ func LoadRef(root, ref, dir string) (map[string]Item, Broken, error) {
 
 // LoadCat is LoadRef through a reader the caller holds, the engine's
 // (T-062): the tree of dir at ref, then each item's blob, with no process
-// of its own.
+// of its own. An id two files hold is Broken with both paths, and neither
+// file is read (T-141).
 func LoadCat(cat *gitcat.Reader, ref, dir string) (map[string]Item, Broken, error) {
 	dir = strings.Trim(dir, "/")
 	tree := ref + ":" + dir
@@ -201,20 +318,30 @@ func LoadCat(cat *gitcat.Reader, ref, dir string) (map[string]Item, Broken, erro
 		}
 		return map[string]Item{}, Broken{}, nil
 	}
-	items, bad := map[string]Item{}, Broken{}
+	shas := map[string]string{}
+	var names []string
 	for _, en := range entries {
-		if !fileRe.MatchString(en.Name) {
+		if isTree(en) {
 			continue
 		}
-		p := dir + "/" + en.Name
-		obj, ok, err := cat.Read(en.SHA)
+		shas[en.Name] = en.SHA
+		names = append(names, en.Name)
+	}
+	items, bad := map[string]Item{}, Broken{}
+	for id, ns := range Names(names) {
+		if len(ns) > 1 {
+			bad[id] = Duplicate(id, withDir(dir, ns))
+			continue
+		}
+		p := dir + "/" + ns[0]
+		obj, ok, err := cat.Read(shas[ns[0]])
 		if err != nil {
 			return nil, nil, err
 		}
 		if !ok {
-			return nil, nil, fmt.Errorf("%s: %s missing", p, en.SHA)
+			return nil, nil, fmt.Errorf("%s: %s missing", p, shas[ns[0]])
 		}
-		add(items, bad, p, obj.Body)
+		add(items, bad, id, p, obj.Body)
 	}
 	return items, bad, nil
 }

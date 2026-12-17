@@ -50,6 +50,7 @@ write application code; the first work item does that.
 4. **Adapter**, `.claude/factory.yml`:
    ```yaml
    items_dir: docs/work-items
+   # item_file: "{id}-{slug}"   # factory new item names files <ID>-<slug>.md; the engine reads both forms
    base: origin/{{.BaseBranch}}
    test_globs: [<the pathspecs your stack's test files match>]
    order: [milestone, priority, id]

@@ -3,7 +3,6 @@ package tools
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -163,7 +162,13 @@ func (claim) Run(env Env) error {
 		return err
 	}
 
-	rel := path.Join(a.ItemsDir, id+".md")
+	// The item's file as its base holds it, <ID>.md or <ID>-<slug>.md; a
+	// group's branch that holds none takes the default branch's name
+	// (T-141, D-208).
+	rel, ok := e.ItemFile(a.Base, id)
+	if !ok {
+		rel = home.ItemPath(homeBase, id)
+	}
 	// undo puts back what this run made, so a claim that fails, a failed
 	// push above all, leaves no branch or worktree that looks like a claim.
 	// It runs every step and says which failed (T-108).

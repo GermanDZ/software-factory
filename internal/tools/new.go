@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
 )
 
@@ -83,7 +84,17 @@ func (newFile) Run(env Env) error {
 		if known {
 			return fmt.Errorf("%s is already a work item", id)
 		}
+		// One id, one file (D-208 §3): any file of the id here, under
+		// either name, is refused.
+		if fs, err := items.FileIn(filepath.Join(env.Here, filepath.FromSlash(a.ItemsDir)), id); err != nil {
+			return err
+		} else if len(fs) > 0 {
+			return fmt.Errorf("%s already has a file: %s", id, strings.Join(fs, ", "))
+		}
 		rel = path.Join(a.ItemsDir, id+".md")
+		if slug := items.Slug(title); a.ItemFile == adapter.ItemFileSlug && slug != "" {
+			rel = path.Join(a.ItemsDir, id+"-"+slug+".md")
+		}
 		body, err = newItem(env, id, title)
 	case "plan":
 		if !known {

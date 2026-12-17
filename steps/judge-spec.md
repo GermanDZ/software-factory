@@ -19,7 +19,7 @@ judgment:
   - Only the claim and the verdict change; the judge never edits the item.
 ---
 
-Judge whether {{.ID}}, {{.Items}}/{{.ID}}.md, is good enough to plan or build.
+Judge whether {{.ID}}, {{.ItemFile}}, is good enough to plan or build.
 You read; you do not rewrite. A fail sends the item to a session that
 rewrites it from your findings, so each finding must say what to change.
 
@@ -83,7 +83,7 @@ effort: {{.Effort}}
 Put the five points in the table, never as bullets: every line of the body that
 starts with `- ` or `* ` is read as a finding, and a fail carries them to the
 next session as its notes. Set `sha:` to the output of
-`git hash-object {{.Items}}/{{.ID}}.md`, run after the claim commit: the
+`git hash-object {{.ItemFile}}`, run after the claim commit: the
 verdict holds for the item as it is, and any later edit to it makes the verdict
 stale, so the judge runs again after a rewrite.
 

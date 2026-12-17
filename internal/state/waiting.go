@@ -36,7 +36,7 @@ func parseWhen(s string) *time.Time {
 // unbroken run of done versions. nil when the base's item is not done or
 // git fails.
 func (e *Engine) doneSince(id string) *time.Time {
-	path := e.Adapter.ItemsDir + "/" + id + ".md"
+	path := e.ItemPath(e.Adapter.Base, id)
 	out, err := git(e.Root, "log", "--first-parent", "--no-show-signature", "--format=%H %cI", "--end-of-options", e.Adapter.Base, "--", path)
 	if err != nil {
 		return nil
