@@ -1742,6 +1742,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
 	}
+	args = append(args, sessionSources(dir)...)
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
@@ -1754,6 +1755,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 		}
 		cmd.Env = env
 	}
+	cmd.Env = append(slices.Clip(environ.Of(cmd.Env)), claudeMDEnv)
 	if len(r.Env) > 0 {
 		cmd.Env = append(environ.Of(cmd.Env), r.Env...)
 	}
@@ -2195,4 +2197,23 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 		item = "-"
 	}
 	return true, &Result{Item: item, Step: "sf-item", Advanced: line.Status == "filed" || line.Status == "covered", Attempts: 1, CostUSD: line.cost}, nil
+}
+
+// claudeMDEnv has the CLI load CLAUDE.md from an --add-dir directory, as it
+// loads the project's: its @imports expanded and a link followed (T-125).
+const claudeMDEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
+
+// sessionSources are the arguments that keep a session to what the runner
+// names (T-125, D-216): no setting source, so neither the operator's user
+// settings nor the project's .claude/settings.json, a file the branch can
+// change, adds an allow rule, a hook or an MCP server; no MCP server but
+// those the runner passes, which is none. Dropping the project source also
+// drops the CLAUDE.md the CLI would load, so dir, the session's working
+// directory, is named with --add-dir, which with claudeMDEnv loads its
+// CLAUDE.md as memory, never its settings: a prompt, not a permission.
+func sessionSources(dir string) []string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return []string{"--setting-sources", "", "--strict-mcp-config", "--add-dir", dir}
 }
