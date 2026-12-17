@@ -1,42 +1,44 @@
 go vet ./...
 go tool staticcheck ./...
 nice -n 10 go test -count=1 -p 2 -parallel 4 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	7.361s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	33.184s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	38.405s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	4.392s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	21.692s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	28.273s
 ?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
 ?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
-ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	57.445s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	50.017s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	25.842s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	50.100s
-ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.038s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.014s
-ok  	github.com/GermanDZ/software-factory/internal/brief	8.280s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	18.951s
-ok  	github.com/GermanDZ/software-factory/internal/environ	0.012s
-ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.212s
-ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.743s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.280s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	54.166s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	49.514s
+--- FAIL: TestASessionPastItsTimeout (5.11s)
+    --- FAIL: TestASessionPastItsTimeout/T-110_AC-1:_with_session.timeout_2s,_factory_step_on_a_session_that_does_not_return_comes_back_within_ten_seconds,_logs_it_stuck_saying_it_timed_out_after_2s,_and_leaves_none_of_its_processes_running (5.11s)
+        timeout_test.go:127: factory step came back 12.28332s after the session started, want at most 10s
+FAIL
+FAIL	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	27.273s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	45.244s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.027s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.012s
+ok  	github.com/GermanDZ/software-factory/internal/brief	7.293s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	15.735s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.010s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.197s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.625s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.231s
 ok  	github.com/GermanDZ/software-factory/internal/outcome	0.006s
-ok  	github.com/GermanDZ/software-factory/internal/product	0.113s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.095s
 ?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/runner	152.195s
-ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.035s
-ok  	github.com/GermanDZ/software-factory/internal/state	47.852s
-ok  	github.com/GermanDZ/software-factory/internal/testgit	0.627s
-ok  	github.com/GermanDZ/software-factory/internal/tools	3.381s
-ok  	github.com/GermanDZ/software-factory/steps	0.186s
-ok  	github.com/GermanDZ/software-factory/tools/bench	14.564s
+ok  	github.com/GermanDZ/software-factory/internal/runner	131.002s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.032s
+ok  	github.com/GermanDZ/software-factory/internal/state	47.225s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.832s
+ok  	github.com/GermanDZ/software-factory/internal/tools	3.423s
+ok  	github.com/GermanDZ/software-factory/steps	0.183s
+ok  	github.com/GermanDZ/software-factory/tools/bench	12.155s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	49.742s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	32.474s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/mutants	3.628s
-ok  	github.com/GermanDZ/software-factory/tools/process	48.659s
-ok  	github.com/GermanDZ/software-factory/tools/smoke	5.512s
-ok  	github.com/GermanDZ/software-factory/tools/stage	14.668s
-ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.215s
-nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
-ok  	github.com/GermanDZ/software-factory/internal/runner	120.730s
-ok  	github.com/GermanDZ/software-factory/internal/state	56.361s
-go build -o bin/factory ./cmd/factory
+ok  	github.com/GermanDZ/software-factory/tools/mutants	3.653s
+ok  	github.com/GermanDZ/software-factory/tools/process	49.364s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	3.222s
+ok  	github.com/GermanDZ/software-factory/tools/stage	17.590s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.195s
+FAIL
+make: *** [test] Error 1
