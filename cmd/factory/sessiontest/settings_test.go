@@ -110,55 +110,68 @@ func TestSessionSettings(t *testing.T) {
 		}
 	})
 
-	t.Run("T-125 AC-3: the worktree's CLAUDE.md is named for loading with --append-system-prompt-file", func(t *testing.T) {
-		t.Parallel()
-		repo := settingsRepo(t)
-		args := settingsArgs(t, repo)
-		files, _ := flagArgs(args, "--append-system-prompt-file")
-		if len(files) != 1 {
-			t.Fatalf("--append-system-prompt-file %q, want one; args %q", files, args)
+	// The session is named its working directory with --add-dir; the CLI
+	// loads that directory's CLAUDE.md as it loads the project's, @imports
+	// expanded and a link followed, when the variable is set (D-216).
+	claudeMD := func(t *testing.T, repo string) (dir string) {
+		t.Helper()
+		bin := plugBuild(t)
+		fake, argsFile := plugFake(t)
+		envFile := filepath.Join(fake, "env")
+		script := "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\n" +
+			"printf '%s' \"${CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD-unset}\" > '" + envFile + "'\n" +
+			`echo '{"session_id":"","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'` + "\n"
+		plugWrite(t, filepath.Join(fake, "claude"), script)
+		if err := os.Chmod(filepath.Join(fake, "claude"), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		if filepath.Base(files[0]) != "CLAUDE.md" || !filepath.IsAbs(files[0]) {
-			t.Errorf("--append-system-prompt-file %q, want an absolute path to a CLAUDE.md", files[0])
+		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=")
+		if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "step", "T-1"); err != nil {
+			t.Fatalf("step: %v\n%s", err, stderr)
+		}
+		args := plugArgs(t, argsFile)
+		dirs, _ := flagArgs(args, "--add-dir")
+		if len(dirs) != 1 {
+			t.Fatalf("--add-dir %q, want one; args %q", dirs, args)
 		}
 		real, err := filepath.EvalSymlinks(repo) // the runner resolves its own paths
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(files[0], real) {
-			t.Errorf("--append-system-prompt-file %q is not in the repository's clone or worktrees (%s)", files[0], repo)
+		if !filepath.IsAbs(dirs[0]) || !strings.HasPrefix(dirs[0], real) {
+			t.Errorf("--add-dir %q, want an absolute path in the clone or its worktrees (%s)", dirs[0], real)
 		}
-		b, err := os.ReadFile(files[0])
+		if got, err := os.ReadFile(envFile); err != nil || string(got) != "1" {
+			t.Errorf("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD %q (%v), want 1", got, err)
+		}
+		return dirs[0]
+	}
+
+	t.Run("T-125 AC-3: the worktree holding CLAUDE.md is named for loading with --add-dir, and its CLAUDE.md loads from it", func(t *testing.T) {
+		t.Parallel()
+		dir := claudeMD(t, settingsRepo(t))
+		b, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(b), "RULES-OF-THIS-REPO") {
-			t.Errorf("%s holds %q, not the repository's CLAUDE.md", files[0], b)
+			t.Errorf("%s/CLAUDE.md holds %q, not the repository's", dir, b)
 		}
 	})
 
-	t.Run("T-125 AC-3: with no CLAUDE.md in the worktree, no file is named for loading", func(t *testing.T) {
-		t.Parallel()
-		args := settingsArgs(t, plugRepo(t))
-		if files, seen := flagArgs(args, "--append-system-prompt-file"); seen {
-			t.Errorf("--append-system-prompt-file %q with no CLAUDE.md", files)
-		}
-	})
-
-	t.Run("T-125 AC-3: a CLAUDE.md that is a link is not named for loading", func(t *testing.T) {
+	t.Run("T-125 AC-3: a CLAUDE.md that links to AGENTS.md is still named for loading", func(t *testing.T) {
 		t.Parallel()
 		repo := plugRepo(t)
-		secret := filepath.Join(t.TempDir(), "secret")
-		plugWrite(t, secret, "OPERATOR-SECRET\n")
-		if err := os.Symlink(secret, filepath.Join(repo, "CLAUDE.md")); err != nil {
+		plugWrite(t, filepath.Join(repo, "AGENTS.md"), "AGENT-RULES: test first.\n")
+		if err := os.Symlink("AGENTS.md", filepath.Join(repo, "CLAUDE.md")); err != nil {
 			t.Fatal(err)
 		}
 		plugGit(t, repo, "add", "-A")
-		plugGit(t, repo, "commit", "-qm", "a linked CLAUDE.md")
+		plugGit(t, repo, "commit", "-qm", "CLAUDE.md links to AGENTS.md")
 		plugGit(t, repo, "push", "-q", "origin", "main")
-		args := settingsArgs(t, repo)
-		if files, seen := flagArgs(args, "--append-system-prompt-file"); seen {
-			t.Errorf("--append-system-prompt-file %q for a link", files)
+		dir := claudeMD(t, repo)
+		if b, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md")); err != nil || !strings.Contains(string(b), "AGENT-RULES") {
+			t.Errorf("%s/CLAUDE.md reads %q (%v), want AGENTS.md's text", dir, b, err)
 		}
 	})
 }
