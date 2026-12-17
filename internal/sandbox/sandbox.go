@@ -99,7 +99,12 @@ var Credentials = []string{".ssh", ".aws", ".config/gcloud", ".config/gh", ".gnu
 // Instructions are the entries of the Claude directory a session cannot
 // write, though the directory is writable: what would steer the operator's
 // next session (D-217 §3).
-var Instructions = []string{"settings.json", "settings.local.json", "CLAUDE.md", "commands", "agents", "skills", "hooks", "output-styles"}
+var Instructions = []string{"settings.json", "settings.local.json", "CLAUDE.md", "commands", "agents", "skills", "hooks", "output-styles", "plugins"}
+
+// GitDenied are the entries of the clone's git directory a session cannot
+// write, though the directory is writable: what makes a later git run a
+// program, the runner's own included (D-217 §3).
+var GitDenied = []string{"config", "hooks"}
 
 // Resolve is p with every link resolved, for the longest part that exists;
 // the rest is joined as written.
@@ -139,13 +144,18 @@ func Profile(s Spec) string {
 		fmt.Fprintf(&b, "  (literal %s)\n", quote(l))
 	}
 	b.WriteString("  (regex #\"^/dev/tty\")\n  (regex #\"^/dev/fd/\"))\n")
+	b.WriteString("(deny file-write*\n")
 	if claude != "" && claude != "/" {
-		b.WriteString("(deny file-write*\n")
 		for _, f := range Instructions {
 			fmt.Fprintf(&b, "  (subpath %s)\n", quote(filepath.Join(claude, f)))
 		}
-		b.WriteString(")\n")
 	}
+	if git := Resolve(s.GitDir); git != "" && git != "/" {
+		for _, f := range GitDenied {
+			fmt.Fprintf(&b, "  (subpath %s)\n", quote(filepath.Join(git, f)))
+		}
+	}
+	b.WriteString(")\n")
 	if home != "" && home != "/" {
 		b.WriteString("(deny file-read* file-write*\n")
 		for _, c := range Credentials {

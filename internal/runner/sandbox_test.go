@@ -30,6 +30,9 @@ r claudedir touch "$HOME/.claude/ok"
 r claudejson touch "$HOME/.claude.json.tmp"
 r tmp touch "$TMPDIR/ok"
 r gitdir touch "$G/ok"
+r gitconfig git config core.hooksPath /tmp/x
+r githook sh -c 'echo x > "$G/hooks/pre-push"'
+r commit git commit -q --allow-empty -m x
 r ssh cat "$HOME/.ssh/id_test"
 echo "tmpdir $TMPDIR" >> "$W/codes"
 env | grep -i '_proxy=' | sed 's/^/env /' >> "$W/codes"
@@ -148,12 +151,12 @@ func TestSandbox(t *testing.T) {
 		needDarwin(t)
 		f := sandboxRunner(t, "  sandbox: true\n", fakeFenced)
 		codes := f.step(t)
-		for _, k := range []string{"worktree", "tmp", "gitdir", "claudedir", "claudejson"} {
+		for _, k := range []string{"worktree", "tmp", "gitdir", "claudedir", "claudejson", "commit"} {
 			if codes[k] != "0" {
 				t.Errorf("write to %s exited %q, want 0\n%v", k, codes[k], codes)
 			}
 		}
-		for _, k := range []string{"outside", "home", "settings"} {
+		for _, k := range []string{"outside", "home", "settings", "gitconfig", "githook"} {
 			if codes[k] == "0" || codes[k] == "" {
 				t.Errorf("write to %s exited %q, want a failure", k, codes[k])
 			}
