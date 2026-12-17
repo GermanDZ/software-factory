@@ -8,6 +8,8 @@
 
 `make check` (`TEST_P=8 TEST_PARALLEL=8`) on the head: green (lint, every test, `-race` on `internal/runner` and `internal/state`, build). The tests judge ran AC-1 to AC-5 against the real `sandbox-exec` and `make smoke`.
 
+The last recorded gate (bb9af16) failed once on `TestASessionPastItsTimeout` (`cmd/factory/sessiontest`, 12.3s against a 10s bound) while the machine was loaded; the test is T-110's, no commit of this branch touches it, and the runner's `gate` runs again after this session.
+
 Gotchas: a sandboxed session's profile matches resolved paths only; see `docs/gotchas.md`, Running sessions.
 
 No pull request template exists in the repository, so there is none to fill.
