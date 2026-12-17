@@ -248,3 +248,50 @@ func TestAcceptanceChanged(t *testing.T) {
 		}
 	})
 }
+
+func TestAcceptanceRecordEdges(t *testing.T) {
+	t.Parallel()
+	t.Run("T-127 AC-4: a record naming a directory keeps only the files it held out of work, so the build's new file there reads built", func(t *testing.T) {
+		t.Parallel()
+		w, wt := accRepo(t)
+		accCommit(t, wt, "test(T-1): acceptance tests", map[string]string{
+			"a/one_test.go":                     accTest,
+			"docs/work-items/T-1/acceptance.md": "---\ntests: [a]\n---\n",
+		})
+		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-build" {
+			t.Fatalf("directory record alone: %s, next %s; want planned, sf-build (notes %v)", s.State, s.Next, s.Notes)
+		}
+		accCommit(t, wt, "feat(T-1): build", map[string]string{"a/impl.txt": "code\n"})
+		if s := accState(t, w, "T-1"); s.State != "built" {
+			t.Errorf("a build file under the record's directory: %s, want built", s.State)
+		}
+	})
+	t.Run("T-127 AC-4: a first record that does not parse is mended by a later commit", func(t *testing.T) {
+		t.Parallel()
+		w, wt := accRepo(t)
+		accCommit(t, wt, "test(T-1): acceptance tests", map[string]string{
+			"a/one_test.go":                     accTest,
+			"docs/work-items/T-1/acceptance.md": "---\ntests: [a/one_test.go\n---\n",
+		})
+		if s := accState(t, w, "T-1"); s.State != "built" {
+			t.Errorf("a broken record keeps nothing out of work: %s, want built (notes %v)", s.State, s.Notes)
+		}
+		accCommit(t, wt, "test(T-1): fix the record", map[string]string{"docs/work-items/T-1/acceptance.md": accRecord})
+		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-build" {
+			t.Errorf("after the record is mended: %s, next %s; want planned, sf-build (notes %v)", s.State, s.Next, s.Notes)
+		}
+	})
+	t.Run("T-127 AC-1: a record the base already holds, from an earlier stage's merge, routes the next stage to sf-build", func(t *testing.T) {
+		t.Parallel()
+		w, _ := claimRepoAcc(t)
+		accCommit(t, w, "T-1 stage 1", map[string]string{
+			"docs/work-items/T-1/plan.md":       accPlan,
+			"a/one_test.go":                     accTest,
+			"docs/work-items/T-1/acceptance.md": accRecord,
+		})
+		toolsGit(t, w, "push", "-q", "origin", "main")
+		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-build" {
+			t.Errorf("record on the base: %s, next %s; want planned, sf-build (notes %v)", s.State, s.Next, s.Notes)
+		}
+	})
+}

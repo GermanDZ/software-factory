@@ -2,6 +2,8 @@ package state
 
 import (
 	"path"
+
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -21,8 +23,11 @@ func (e *Engine) AcceptancePath(id string) string {
 }
 
 // Acceptance reads id's acceptance record on ref at the oldest
-// first-parent commit of ref, not on the base, that added it, so a later
-// edit of the record (by the build) cannot drop a path (D-219). A
+// first-parent commit of ref, not on the base, that added it (a merge
+// counted by its first parent), so a later edit of the record (by the
+// build) cannot drop a path (D-219); only a first version that does not
+// parse is read at ref instead. Tests are the files the entries held at
+// that commit. A
 // record with no such commit (on the base only, or none) or one that does
 // not parse is none: ok is false, and note says why when there is one.
 // It starts no git process unless ref holds the record.
@@ -31,8 +36,14 @@ func (e *Engine) Acceptance(ref, id string) (r AcceptanceRecord, ok bool, note s
 	if ref == "" || !e.exists(ref, p) {
 		return r, false, ""
 	}
-	out, err := git(e.Root, "log", "--first-parent", "--format=%H", "--diff-filter=A", ref, "--not", e.Adapter.Base, "--", p)
-	lines := strings.Fields(string(out))
+	// --diff-merges shows a diff, so --name-only, and only the sha lines.
+	out, err := git(e.Root, "log", "--first-parent", "--diff-merges=first-parent", "--name-only", "--format=%H", "--diff-filter=A", ref, "--not", e.Adapter.Base, "--", p)
+	var lines []string
+	for _, l := range strings.Fields(string(out)) {
+		if l != p {
+			lines = append(lines, l)
+		}
+	}
 	if err != nil || len(lines) == 0 {
 		return r, false, p + " was not added on the branch, so it counts as none"
 	}
@@ -42,7 +53,13 @@ func (e *Engine) Acceptance(ref, id string) (r AcceptanceRecord, ok bool, note s
 		return r, false, p + " cannot be read at " + short(c) + ", so it counts as none"
 	}
 	if _, err := items.Frontmatter(b, &r); err != nil {
-		return AcceptanceRecord{}, false, p + " does not parse, so it counts as none: " + err.Error()
+		// A first version that does not parse is mended by a later
+		// commit: read the record at ref then, so a fix is ever seen.
+		r = AcceptanceRecord{}
+		tip, _ := e.Show(ref, p)
+		if _, err2 := items.Frontmatter(tip, &r); err2 != nil {
+			return AcceptanceRecord{}, false, p + " does not parse, so it counts as none: " + err.Error()
+		}
 	}
 	var clean []string
 	for _, t := range r.Tests {
@@ -56,7 +73,23 @@ func (e *Engine) Acceptance(ref, id string) (r AcceptanceRecord, ok bool, note s
 		}
 		clean = append(clean, t)
 	}
-	r.Tests, r.Commit = clean, c
+	r.Commit = c
+	// Each entry, a directory included, is the files it held at the
+	// record's commit: a file the build adds beside them is work.
+	r.Tests = nil
+	if len(clean) > 0 {
+		args := []string{"ls-tree", "-r", "--name-only", "-z", c, "--"}
+		for _, t := range clean {
+			args = append(args, t) // ls-tree reads paths, not pathspecs
+		}
+		if out, err := git(e.Root, args...); err == nil {
+			for _, f := range strings.Split(string(out), "\x00") {
+				if f != "" {
+					r.Tests = append(r.Tests, f)
+				}
+			}
+		}
+	}
 	return r, true, ""
 }
 
@@ -83,6 +116,11 @@ func (e *Engine) acceptanceExclude(ref, id string) []string {
 // branch holds no acceptance record, else "" (the usual next), with a note.
 func (e *Engine) acceptanceRoute(s *State, kind, ref, id string) string {
 	if !e.Adapter.AcceptanceAuthor || kind != "feature" {
+		return ""
+	}
+	// A record the base holds was written by an earlier stage's merge.
+	if e.exists(e.Adapter.Base, e.AcceptancePath(id)) {
+		s.Notes = append(s.Notes, "acceptance tests written on "+adapter.Short(e.Adapter.Base))
 		return ""
 	}
 	r, ok, note := e.Acceptance(ref, id)
