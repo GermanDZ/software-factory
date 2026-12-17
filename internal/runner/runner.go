@@ -863,7 +863,8 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if id != "" {
 			// The wait was long: another run, a person or the refused
 			// session itself may have moved the item to where it owes no
-			// step; then it is picked, or not, as any other (BUG-043).
+			// step; then it is picked, or not, as any other, after a 429
+			// as after a 5xx (BUG-043, BUG-045).
 			if s, err := e.Of(id); err != nil || !strings.HasPrefix(s.Next, "sf-") {
 				id = ""
 			}
