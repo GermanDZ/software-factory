@@ -2,7 +2,16 @@
 
 The item's draft route for `CLAUDE.md`, `--append-system-prompt-file`, was replaced by `--add-dir` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` after the code review found that an `@`-import `CLAUDE.md` (kaze's is two imports) reached the session as bare lines; tried on claude 2.1.351, D-216 §2. AC-3 allows either ("the text there or the file named for loading").
 
+Ship summary: the branch merged origin/main cleanly (already up to date). The tests judge passed 380dd00 and no commit outside `docs/work-items` came since, so `/code-review` and the acceptance reviewer did not run here. The judge's one nit (D-216's title still says "prompt file"; retitle when a later decision touches it) is left.
+
+Test plan: `make check`.
+
+Gotchas: none new.
+
 ## Not checked
+
+- Nit: docs/decisions/D-216.md:1: the title still says `CLAUDE.md` "reaches it as a prompt file", the draft route that §2 rejected for `--add-dir`; retitle it when a later decision touches it. Left: a title only.
+
 
 - Important: dropping every setting source also drops the operator's and the repository's deny rules, hooks (kaze's `Stop` hook), `sandbox` and `autoMode` settings for runner sessions, not only their allow rules. Left as the item's scope chose it; written as D-216's consequences, with an operator-named `--settings` file as the follow-up, and T-126 for the sandbox.
 - Important: `apiKeyHelper` and settings `env` (a Bedrock or Vertex provider) no longer reach a session; an operator who sets the provider there exports the variables instead. Written in D-216; OAuth and `ANTHROPIC_API_KEY` were tried and work.
