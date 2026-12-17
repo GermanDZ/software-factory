@@ -182,6 +182,10 @@ type Ctx struct {
 	// names, so a judge step says what such a change needs (T-044, D-117);
 	// a skill holds the sentence always, for a hand run to apply.
 	Checks bool
+	// Mutants is true when the adapter sets commands.mutants, so the
+	// tests judge reads the evidence's Mutants column (T-120, D-215); a
+	// skill holds the sentence always, for a hand run to apply.
+	Mutants bool
 	// ReviewRules is true when the brief carries review rules the diff
 	// triggers, under "## Review rules for this diff" (T-045); a skill
 	// holds the sentence always. Review is the adapter's review file, ""
@@ -250,6 +254,7 @@ var SkillCtx = Ctx{
 	// which runs the repository's override if it has one.
 	Tool:        func(name string, args ...string) string { return factoryTool(name, "$0", args) },
 	Checks:      true,
+	Mutants:     true,
 	ReviewRules: true,
 	Verify:      "<verify>",
 	// StepHash, Release, Model and Effort are filled per step by SkillFile.

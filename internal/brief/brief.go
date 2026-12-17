@@ -678,6 +678,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 		MergeBy:       a.Merge,
 		MergeRubric:   mergeRubricIf(a),
 		Runner:        true,
+		Mutants:       strings.TrimSpace(a.Commands["mutants"]) != "",
 		ObservedTests: a.Observes("tests"),
 		Merge:         mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
 		Forge:         a.Forge,
