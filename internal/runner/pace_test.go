@@ -672,29 +672,46 @@ func TestAServerErrorsItemMovedDuringTheWait(t *testing.T) {
 	t.Parallel()
 	t.Run("BUG-043 AC-1: an item that owes no step after the wait is not run again, and the run goes on to the next", func(t *testing.T) {
 		t.Parallel()
-		p := newPaced(t, adapter.Budget{})
-		p.r.Env = append(p.r.Env, "FAKE_STATUSES=503")
-		sleep := p.r.Sleep
-		p.r.Sleep = func(ctx context.Context, d time.Duration) error {
-			// The owner parks BUG-1 on the base while the run waits.
-			f := filepath.Join(p.dir, "docs/work-items/BUG-1.md")
-			b, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(f, []byte(strings.Replace(string(b), "status: pending", "status: parked", 1)), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			sh(t, p.dir, "git", "commit", "-qam", "park BUG-1")
-			sh(t, p.dir, "git", "push", "-q", "origin", "main")
-			return sleep(ctx, d)
-		}
-		res, err := p.r.Run(context.Background(), 5, 0)
-		if err != nil {
-			t.Fatalf("Run returned %v, want it to go on past the parked item\n%s", err, p.out)
-		}
-		if len(res) != 2 || res[0].Item != "BUG-1" || res[1].Item != "BUG-2" {
-			t.Errorf("results %+v, want BUG-1's refused step and BUG-2's", res)
-		}
+		refusedThenParked(t, "503")
 	})
+	t.Run("BUG-045 AC-1: after a 429 and the wait, an item that owes no step is not run again, and the run picks the next", func(t *testing.T) {
+		t.Parallel()
+		refusedThenParked(t, "429")
+	})
+}
+
+// refusedThenParked runs the queue with BUG-1's first session refused with
+// status, the owner parking BUG-1 on the base during the wait, and checks
+// the run picks BUG-2 next instead of running BUG-1 again.
+func refusedThenParked(t *testing.T, status string) {
+	t.Helper()
+	p := newPaced(t, adapter.Budget{})
+	p.r.Env = append(p.r.Env, "FAKE_STATUSES="+status)
+	sleep := p.r.Sleep
+	p.r.Sleep = func(ctx context.Context, d time.Duration) error {
+		f := filepath.Join(p.dir, "docs/work-items/BUG-1.md")
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(strings.Replace(string(b), "status: pending", "status: parked", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, p.dir, "git", "commit", "-qam", "park BUG-1")
+		sh(t, p.dir, "git", "push", "-q", "origin", "main")
+		return sleep(ctx, d)
+	}
+	res, err := p.r.Run(context.Background(), 5, 0)
+	if err != nil {
+		t.Fatalf("Run returned %v, want it to go on past the parked item\n%s", err, p.out)
+	}
+	if len(res) != 2 || res[0].Item != "BUG-1" || res[1].Item != "BUG-2" {
+		t.Errorf("results %+v, want BUG-1's refused step and BUG-2's", res)
+	}
+	if n := calls(t, p.root); n != 2 || len(p.untils) != 1 {
+		t.Errorf("%d sessions, %d waits: want BUG-1's refused one, one wait, then BUG-2's", n, len(p.untils))
+	}
+	if want := fmt.Sprintf("the API refused BUG-1's session (%s)", status); !strings.Contains(p.out.String(), want) {
+		t.Errorf("the output lacks %q:\n%s", want, p.out)
+	}
 }
