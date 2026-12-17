@@ -87,14 +87,14 @@ func TestDashboardJudged(t *testing.T) {
 			return out
 		}
 		all := []string{"D-2|2026-11-25|accept|a call", "D-3|2026-11-19|supersede|a better call", "D-1|2026-11-10|person|a call", "T-1||answered|"}
-		vs, q := api("/api/state")
+		vs, _ := api("/api/state")
 		if got := row(vs); !reflect.DeepEqual(got, all) {
 			t.Fatalf("/api/state verdicts %v, want %v", got, all)
 		}
 		if !strings.Contains(vs[3].Reasons, "The plan's question is answered.") {
 			t.Errorf("T-1's item verdict lost its reasons: %+v", vs[3])
 		}
-		vs, q = api("/api/state?since=2026-11-18")
+		vs, q := api("/api/state?since=2026-11-18")
 		if got, want := row(vs), []string{all[0], all[1], all[3]}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("?since=2026-11-18 verdicts %v, want %v", got, want)
 		}

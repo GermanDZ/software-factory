@@ -119,9 +119,10 @@ func TestTestLoad(t *testing.T) {
 				t.Errorf("make -s -n test-times runs go test more than once: %q", times)
 			}
 
-			want := makeDryEnv(t, env, "lint") + "\n" + test + "\n" + makeDryEnv(t, env, "build")
+			// T-113: make check runs the race detector between test and build.
+			want := makeDryEnv(t, env, "lint") + "\n" + test + "\n" + makeDryEnv(t, env, "test-race") + "\n" + makeDryEnv(t, env, "build")
 			if got := makeDryEnv(t, env, "check"); got != want {
-				t.Errorf("make -s -n check (env %v) =\n%s\nwant lint, test, build:\n%s", env, got, want)
+				t.Errorf("make -s -n check (env %v) =\n%s\nwant lint, test, test-race, build:\n%s", env, got, want)
 			}
 		}
 	})

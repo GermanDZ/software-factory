@@ -15,6 +15,8 @@ import (
 // returns stdout, stderr, the run's error and the git starts in order
 // (T-086). The binary, not cli.Run: a git started in-process is looked up
 // on the test process's PATH, which the wrapper is not on.
+//
+//lint:ignore ST1008 the git calls come after the run's error, the order the callers read them in
 func GitStarts(t *testing.T, bin, dir string, env []string, args ...string) (stdout, stderr string, err error, calls []string) {
 	t.Helper()
 	real, lerr := exec.LookPath("git")
