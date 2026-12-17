@@ -231,6 +231,10 @@ func TestAcceptanceChanged(t *testing.T) {
 		if sec, ok := accSection(text, accChanged); !ok || !strings.Contains(sec, "- `a/one_test.go`: +1 −1\n") {
 			t.Errorf("the tests judge's brief does not report the changed acceptance test:\n%s", text)
 		}
+		// The tests judge does not read the build's part naming the tests.
+		if strings.Contains(text, "\n## Acceptance tests\n") || strings.Contains(fold(text), accNotTheBuilds) {
+			t.Errorf("the tests judge's brief carries the build's Acceptance tests part:\n%s", text)
+		}
 		_, step, _ := strings.Cut(text, "\n## The step\n")
 		if !strings.Contains(fold(step), "a change to an acceptance test that no decision on the branch names is an `Important` finding") {
 			t.Errorf("the judge step lacks the acceptance rule:\n%s", step)
@@ -279,6 +283,39 @@ func TestAcceptanceRecordEdges(t *testing.T) {
 		accCommit(t, wt, "test(T-1): fix the record", map[string]string{"docs/work-items/T-1/acceptance.md": accRecord})
 		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-build" {
 			t.Errorf("after the record is mended: %s, next %s; want planned, sf-build (notes %v)", s.State, s.Next, s.Notes)
+		}
+	})
+	t.Run("T-127 AC-1: a branch holding only a record that never parses counts as none and reads next sf-acceptance", func(t *testing.T) {
+		t.Parallel()
+		w, wt := accRepo(t)
+		accCommit(t, wt, "test(T-1): acceptance record", map[string]string{
+			"docs/work-items/T-1/acceptance.md": "---\ntests: [a/one_test.go\n---\n",
+		})
+		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-acceptance" {
+			t.Errorf("an unparseable record alone: %s, next %s; want planned, sf-acceptance (notes %v)", s.State, s.Next, s.Notes)
+		}
+	})
+	t.Run("T-127 AC-4: an acceptance-only branch that merges a moved base still reads planned, next sf-build", func(t *testing.T) {
+		t.Parallel()
+		w, wt := accRepo(t)
+		accWritten(t, wt)
+		// The base moves with code of its own, and the branch merges it.
+		accCommit(t, w, "feat: elsewhere", map[string]string{"elsewhere.txt": "base code\n"})
+		toolsGit(t, w, "push", "-q", "origin", "main")
+		toolsGit(t, wt, "fetch", "-q", "origin")
+		toolsGit(t, wt, "merge", "-q", "--no-edit", "origin/main")
+		toolsGit(t, w, "fetch", "-q", "origin")
+		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-build" {
+			t.Errorf("acceptance-only branch after merging a moved base: %s, next %s; want planned, sf-build (notes %v)", s.State, s.Next, s.Notes)
+		}
+		// One more base move and merge: the record is still read at the
+		// acceptance commit, not at a merge.
+		accCommit(t, w, "feat: elsewhere again", map[string]string{"elsewhere2.txt": "more\n"})
+		toolsGit(t, w, "push", "-q", "origin", "main")
+		toolsGit(t, wt, "fetch", "-q", "origin")
+		toolsGit(t, wt, "merge", "-q", "--no-edit", "origin/main")
+		if s := accState(t, w, "T-1"); s.State != "planned" || s.Next != "sf-build" {
+			t.Errorf("after a second base merge: %s, next %s; want planned, sf-build (notes %v)", s.State, s.Next, s.Notes)
 		}
 	})
 	t.Run("T-127 AC-1: a record the base already holds, from an earlier stage's merge, routes the next stage to sf-build", func(t *testing.T) {

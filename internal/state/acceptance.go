@@ -2,10 +2,9 @@ package state
 
 import (
 	"path"
-
-	"github.com/GermanDZ/software-factory/internal/adapter"
 	"strings"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
 )
 
@@ -78,10 +77,8 @@ func (e *Engine) Acceptance(ref, id string) (r AcceptanceRecord, ok bool, note s
 	// record's commit: a file the build adds beside them is work.
 	r.Tests = nil
 	if len(clean) > 0 {
-		args := []string{"ls-tree", "-r", "--name-only", "-z", c, "--"}
-		for _, t := range clean {
-			args = append(args, t) // ls-tree reads paths, not pathspecs
-		}
+		// ls-tree reads paths, not pathspecs.
+		args := append([]string{"ls-tree", "-r", "--name-only", "-z", c, "--"}, clean...)
 		if out, err := git(e.Root, args...); err == nil {
 			for _, f := range strings.Split(string(out), "\x00") {
 				if f != "" {
