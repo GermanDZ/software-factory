@@ -29,9 +29,13 @@ An incident is a merged item that a later `fix` commit or `BUG-` item names as i
 
 An incident's cause is traced by `git blame` at its fix's parent over the lines the fix changes, not by the ids a `BUG-` item's text names (D-127); the trace goes in the case's body.
 
-The tests judge's cases beyond T-056's four seed cases are placed by one rule (D-128): new incidents ordered by item id go to `test`, `tune`, `test`, …, new controls the same, and each set holds at least as many controls as incidents. `TestJudgeEvalIncidents` (`tools/process/judgeevalincidents_test.go`) checks it, and that each new case's item is one `factory log --outcomes` read with TESTS `pass` at 867947a and each new incident's commit is the `sha:` of the item's passing tests verdict.
+The tests judge's cases beyond T-056's four seed cases are placed by one rule (D-128): new incidents ordered by item id go to `test`, `tune`, `test`, …, new controls the same, and each set holds at least as many controls as incidents. T-074's six cases were placed so, each item one `factory log --outcomes` read with TESTS `pass` at 867947a.
 
-Candidates not yet cases: T-066, T-068 and T-069 as further controls (a later item adds them under a decision that supersedes D-128, since its alternation would move a placed case).
+Cases added after them continue that alternation from where each kind left off (D-212): the added incidents, ordered by item id, take the next place after T-074's last incident, the added controls after its last control, and no placed case moves, whatever its id. An added case's item is one `factory log --outcomes` read with TESTS `pass` at 4e0b30f8; an added incident's body holds a line `BUG item: BUG-NNN` naming the BUG item it was traced from, and an added control's body a line `Pull request: #NNN` naming the pull request that merged it. Every new incident's commit is the `sha:` of the item's passing tests verdict. `TestJudgeEvalIncidents` (`tools/process/judgeevalincidents_test.go`) checks all of it. A later item that adds cases at a newer pin adds its own placed and passed lists and continues from where these end.
+
+T-117 traced BUG-020 to BUG-046 and added ten incidents and ten controls; the tests judge holds 30 cases, `tune` seven incidents and seven controls, `test` eight of each. T-117's Notes list each BUG item that is no case, with its reason. Most of the added cases' commits hold `evals/judges/` in their tree, so `make judge-eval` skips them until an item takes the cases out of the case's clone (D-114 §3).
+
+Candidates not yet cases: T-068, as a control only if a later trace no longer ties BUG-027 to it (its lines and T-061's tie, so T-117 left it out).
 
 A case pointing at another repository holds only its URL, its commit and its fresh answer key; whether such a case is committed here is asked by the item that adds it (D-005 §3).
 
