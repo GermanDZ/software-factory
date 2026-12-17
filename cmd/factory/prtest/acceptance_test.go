@@ -3,6 +3,7 @@ package prtest
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
@@ -127,6 +128,69 @@ func TestAcceptanceRoute(t *testing.T) {
 		accCommit(t, wt, "feat(T-1): build", map[string]string{"src.txt": "code\n"})
 		if s := accState(t, w, "T-1"); s.State != "built" || s.Next != "sf-judge-tests" {
 			t.Errorf("after a build commit: %s, next %s; want built, next sf-judge-tests", s.State, s.Next)
+		}
+	})
+}
+
+// accBrief is factory brief T-1's text, with --step when step is set.
+func accBrief(t *testing.T, w, step string) string {
+	t.Helper()
+	args := []string{"--offline", "brief", "T-1"}
+	if step != "" {
+		args = append(args, "--step", step)
+	}
+	out, errs, code := shipRun(t, w, nil, args...)
+	if code != 0 {
+		t.Fatalf("factory brief %v exited %d:\n%s%s", args, code, out, errs)
+	}
+	return out
+}
+
+// accNotTheBuilds is the build brief's sentence on the acceptance tests.
+const accNotTheBuilds = "not the build's to change"
+
+func TestAcceptanceBriefs(t *testing.T) {
+	t.Parallel()
+	t.Run("T-127 AC-2: the acceptance brief holds the item and the plan and no file the build wrote; the build's brief names the acceptance tests as not the build's to change", func(t *testing.T) {
+		t.Parallel()
+		w, wt := accRepo(t)
+		acc := accBrief(t, w, "")
+		if !strings.Contains(acc, "# sf-acceptance T-1") {
+			t.Fatalf("T-1's brief is not the acceptance step's:\n%s", acc)
+		}
+		for _, want := range []string{"## The item", "AC-1 x", "## The plan", "PLAN-MARKER"} {
+			if !strings.Contains(acc, want) {
+				t.Errorf("the acceptance brief lacks %q", want)
+			}
+		}
+		if b := accBrief(t, w, "build"); strings.Contains(b, "## Acceptance tests") || strings.Contains(fold(b), accNotTheBuilds) {
+			t.Errorf("with no acceptance record the build brief speaks of acceptance tests:\n%s", b)
+		}
+
+		accWritten(t, wt)
+		build := accBrief(t, w, "")
+		if !strings.Contains(build, "# sf-build T-1") {
+			t.Fatalf("after the acceptance commit T-1's brief is not the build's:\n%s", build)
+		}
+		if n := strings.Count(build, "\n## Acceptance tests\n"); n != 1 {
+			t.Fatalf("the build brief has %d Acceptance tests headings, want 1:\n%s", n, build)
+		}
+		_, sec, _ := strings.Cut(build, "\n## Acceptance tests\n")
+		sec, _, _ = strings.Cut(sec, "\n## ")
+		for _, want := range []string{"- `a/one_test.go`", accNotTheBuilds} {
+			if !strings.Contains(fold(sec), want) {
+				t.Errorf("the Acceptance tests section lacks %q:\n%s", want, sec)
+			}
+		}
+		_, step, _ := strings.Cut(build, "\n## The step\n")
+		if !strings.Contains(fold(step), "until the acceptance tests pass") {
+			t.Errorf("the build step does not say to build until the acceptance tests pass:\n%s", step)
+		}
+
+		// The build writes code; the acceptance brief still holds none of it.
+		accCommit(t, wt, "feat(T-1): build", map[string]string{"src/build.txt": "BUILD-TOKEN-7\n"})
+		if acc := accBrief(t, w, "acceptance"); strings.Contains(acc, "BUILD-TOKEN-7") || strings.Contains(acc, "src/build.txt") {
+			t.Errorf("the acceptance brief holds the build's file:\n%s", acc)
 		}
 	})
 }

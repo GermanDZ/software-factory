@@ -28,6 +28,15 @@ session that stops after one stage leaves the item short. When a stage is named,
 For a bug, state the
 cause in two sentences with file:line before changing code.
 
+When the brief has `## Acceptance tests`, another session wrote them from the
+item and the plan before this build (T-127): they already name every criterion,
+so build each stage until the acceptance tests pass, not until every criterion
+is named. They are not the build's to change. A test you believe wrong is a
+build stop (`kind: spec-mismatch`, below) or a proposed decision naming its
+path, never an edit; any change to one is reported in `factory evidence`, the
+pull request and the tests judge's brief. Add your own tests beside them for
+the cases they leave out.
+
 If the item is refuted, the tests judge's findings, in the notes above or in
 <items_dir>/$0/judgments/tests.md, are the job. A finding line carries one severity,
 `Important`, `Nit` or `Pre-existing`, and a line with no severity is read as

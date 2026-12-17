@@ -10,7 +10,7 @@ before: [claim]
 after: [replies]
 to: [built, shipped]
 back: [unready, needs-owner, needs-person]
-reads: [item, plan, decisions, items, read_first, missing, review, verify]
+reads: [item, plan, decisions, items, read_first, missing, review, verify, acceptance]
 source: kaze-webapp .claude/skills/sf-build and .claude/agents/sf-builder (2026-11-07); OpenUP Implement Solution and Implement Developer Tests (practice-technical/test_driven_development)
 judgment:
   - Reuses code that already does the job instead of adding a parallel path.
@@ -33,7 +33,16 @@ criteria no test names yet. `built` needs a test naming every criterion, so a
 session that stops after one stage leaves the item short. When a stage is named, build only that stage.
 For a bug, state the
 cause in two sentences with file:line before changing code.
-
+{{if .Acceptance}}
+When the brief has `## Acceptance tests`, another session wrote them from the
+item and the plan before this build (T-127): they already name every criterion,
+so build each stage until the acceptance tests pass, not until every criterion
+is named. They are not the build's to change. A test you believe wrong is a
+build stop (`kind: spec-mismatch`, below) or a proposed decision naming its
+path, never an edit; any change to one is reported in `factory evidence`, the
+pull request and the tests judge's brief. Add your own tests beside them for
+the cases they leave out.
+{{end}}
 If the item is refuted, the tests judge's findings, in the notes above or in
 {{.Items}}/{{.ID}}/judgments/tests.md, are the job. A finding line carries one severity,
 `Important`, `Nit` or `Pre-existing`, and a line with no severity is read as

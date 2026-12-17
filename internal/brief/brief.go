@@ -117,6 +117,16 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			notes = append(notes, "review rules: "+n)
 		}
 	}
+	// The acceptance tests another session wrote before the build (T-127).
+	var acc state.AcceptanceRecord
+	var hasAcc bool
+	if wants(st, "acceptance") && ref != a.Base {
+		var anote string
+		acc, hasAcc, anote = e.Acceptance(ref, id)
+		if anote != "" {
+			notes = append(notes, "acceptance: "+anote)
+		}
+	}
 	verify, vnote := verifySkill(e, st)
 	if vnote != "" {
 		notes = append(notes, vnote)
@@ -126,6 +136,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	// An unreadable diff is not "no change": the rule is said with it.
 	ctx.Checks = len(checks) > 0 || checksErr != nil
 	ctx.ReviewRules = review != ""
+	ctx.Acceptance = hasAcc
 	body, err := st.Render(ctx)
 	if err != nil {
 		return nil, err
@@ -238,6 +249,13 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	mark("checks")
 	b.WriteString(review)
 	mark("review")
+	if hasAcc {
+		fmt.Fprintf(&b, "\n%s\n\nAnother session wrote these tests from the item and the plan, before the build and without seeing it, at %s (`%s`). They are the checks that judge the build: they are not the build's to change. A change to one is reported in `factory evidence`, the pull request and the tests judge's brief.\n\n", AcceptanceHeading, short(acc.Commit), e.AcceptancePath(id))
+		for _, p := range acc.Tests {
+			fmt.Fprintf(&b, "- `%s`\n", p)
+		}
+	}
+	mark("acceptance")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)
@@ -950,3 +968,7 @@ func short(sha string) string {
 	}
 	return sha
 }
+
+// AcceptanceHeading heads the build's part naming the acceptance tests
+// (T-127).
+const AcceptanceHeading = "## Acceptance tests"
