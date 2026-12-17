@@ -41,6 +41,7 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 func ClaimBranch(it items.Item) (string, error) {
 	typ, ok := branchTypes[it.Kind]
 	if !ok {
+		//lint:ignore ST1005 the message ends naming the adapter key tools:, as the operator reads it
 		return "", fmt.Errorf("%s is of kind %q; claim names a branch for feature (feat/), bug (fix/) and chore (chore/) only; a repository with other kinds overrides claim in its adapter's tools:", it.ID, it.Kind)
 	}
 	slug := nonSlug.ReplaceAllString(strings.ToLower(it.Title), "-")
