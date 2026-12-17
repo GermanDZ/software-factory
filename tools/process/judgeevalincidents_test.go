@@ -3,11 +3,13 @@ package process
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -285,6 +287,55 @@ func addedProblems(cases []evalcase.Case, body bodyFunc) []string {
 	return out
 }
 
+// firstParentMerges are HEAD's first-parent merges, oldest first, each
+// its sha and subject.
+var firstParentMerges = sync.OnceValues(func() ([][2]string, error) {
+	cmd := exec.Command("git", "log", "--first-parent", "--merges", "--reverse", "--format=%H %s", "HEAD")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git log --first-parent: %v", err)
+	}
+	var ms [][2]string
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		sha, subject, _ := strings.Cut(l, " ")
+		ms = append(ms, [2]string{sha, subject})
+	}
+	return ms, nil
+})
+
+var mergePRRe = regexp.MustCompile(`^Merge pull request #(\d+) `)
+
+// mergedBy is the number of the pull request whose merge brought commit
+// into HEAD's first-parent history: the oldest first-parent merge that
+// descends from commit.
+func mergedBy(commit string) (string, error) {
+	ms, err := firstParentMerges()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command("git", "rev-list", "--ancestry-path", "--merges", commit+"..HEAD")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git rev-list: %v", err)
+	}
+	after := map[string]bool{}
+	for _, sha := range strings.Fields(string(out)) {
+		after[sha] = true
+	}
+	for _, m := range ms {
+		if !after[m[0]] {
+			continue
+		}
+		if pr := mergePRRe.FindStringSubmatch(m[1]); pr != nil {
+			return pr[1], nil
+		}
+		return "", fmt.Errorf("the merge that brought %s in is %q, not a pull request's", commit[:8], m[1])
+	}
+	return "", fmt.Errorf("no first-parent merge brought %s into HEAD", commit[:8])
+}
+
 func testsCases(t *testing.T) []evalcase.Case {
 	t.Helper()
 	var all []evalcase.Case
@@ -487,6 +538,20 @@ func TestJudgeEvalIncidents(t *testing.T) {
 				t.Errorf("%s is a case and also listed in T-117's Notes as no case", bug)
 			case !ok && !listed:
 				t.Errorf("%s is neither an added incident's BUG item nor listed in T-117's Notes as \"- %s: no case, <reason>\"", bug, bug)
+			}
+		}
+		for _, c := range addedCases(cases) {
+			b, err := treeBody(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := mergedBy(c.Commit)
+			if err != nil {
+				t.Errorf("%s: %v", c.Dir, err)
+				continue
+			}
+			if !regexp.MustCompile(`(?m)^Pull request: #` + want + `[ \t]*$`).MatchString(b) {
+				t.Errorf("%s: the body does not name #%s, the pull request whose merge brought %s into HEAD's first-parent history", c.Dir, want, c.Commit[:8])
 			}
 		}
 		if incidents == 0 || controls < incidents {
