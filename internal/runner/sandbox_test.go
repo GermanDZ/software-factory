@@ -2,6 +2,12 @@ package runner
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/sandbox"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/steps"
 )
@@ -223,4 +230,100 @@ func TestSandbox(t *testing.T) {
 			t.Errorf("cat $HOME/.ssh/id_test exited %q under the sandbox, want a failure", codes["ssh"])
 		}
 	})
+}
+
+// fakeNet reaches an allowed host and a refused one through the proxy, and
+// a TEST-NET address directly (T-126 AC-2).
+const fakeNet = `#!/bin/sh
+cat > /dev/null
+W=$(pwd)
+"$CURL" -sf -p -x "$HTTPS_PROXY" http://allowed.test/ > "$W/allowed.out" 2>&1; echo "allowed $?" >> "$W/codes"
+"$CURL" -sf -p -x "$HTTPS_PROXY" http://denied.test/ > "$W/denied.out" 2>&1; echo "denied $?" >> "$W/codes"
+"$CURL" -sS -v --noproxy '*' -m 3 http://192.0.2.1/ > "$W/direct.out" 2>&1; echo "direct $?" >> "$W/codes"
+echo '{"session_id":"","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'
+`
+
+func TestSandboxNetwork(t *testing.T) {
+	t.Parallel()
+	t.Run("T-126 AC-2: with session.sandbox true and session.network naming a host, the session reaches that host through the proxy, is refused any other, and cannot connect directly", func(t *testing.T) {
+		t.Parallel()
+		needDarwin(t)
+		curl, err := exec.LookPath("curl")
+		if err != nil {
+			t.Skip("no curl")
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "from allowed.test") }))
+		defer srv.Close()
+		f := sandboxRunner(t, "  sandbox: true\n  network: [allowed.test]\n", fakeNet)
+		f.r.Env = append(f.r.Env, "CURL="+curl)
+		f.r.sandboxDial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if addr == "allowed.test:80" {
+				addr = srv.Listener.Addr().String()
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+		codes := f.step(t)
+		out := func(n string) string { b, _ := os.ReadFile(filepath.Join(f.worktree, n)); return string(b) }
+		if codes["allowed"] != "0" || !strings.Contains(out("allowed.out"), "from allowed.test") {
+			t.Errorf("allowed.test: exit %q, output %q", codes["allowed"], out("allowed.out"))
+		}
+		if codes["denied"] == "0" || codes["denied"] == "" {
+			t.Errorf("denied.test: exit %q, want a failure", codes["denied"])
+		}
+		if !strings.Contains(f.log(), "sandbox: refused denied.test (not in session.network)") {
+			t.Errorf("the refusal is not logged:\n%s", f.log())
+		}
+		if codes["direct"] == "0" || !strings.Contains(out("direct.out"), "Operation not permitted") {
+			t.Errorf("a direct connect: exit %q, output %q, want it denied by the sandbox", codes["direct"], out("direct.out"))
+		}
+	})
+}
+
+func TestSandboxCannotStart(t *testing.T) {
+	t.Parallel()
+	wrapper := func(t *testing.T, body string) string {
+		p := filepath.Join(t.TempDir(), "sandbox-exec")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, c := range []struct {
+		name, why string
+		set       func(t *testing.T, r *Runner)
+	}{
+		{"no wrapper", "no sandbox-exec", func(t *testing.T, r *Runner) {
+			r.sandboxFind = func() (sandbox.Wrapper, error) { return sandbox.Wrapper{}, errors.New("no sandbox-exec") }
+		}},
+		{"a wrapper that cannot run a command", "sandbox_apply: Operation not permitted", func(t *testing.T, r *Runner) {
+			p := wrapper(t, "echo sandbox_apply: Operation not permitted >&2\nexit 1\n")
+			r.sandboxFind = func() (sandbox.Wrapper, error) { return sandbox.Wrapper{Path: p}, nil }
+		}},
+		{"a proxy that does not come up", "the proxy did not start: no port", func(t *testing.T, r *Runner) {
+			// A wrapper that runs its command, so only the proxy fails.
+			p := wrapper(t, "shift 2\nexec \"$@\"\n")
+			r.sandboxFind = func() (sandbox.Wrapper, error) { return sandbox.Wrapper{Path: p}, nil }
+			r.sandboxListen = func(string, string) (net.Listener, error) { return nil, errors.New("no port") }
+		}},
+	} {
+		t.Run("T-126 AC-4: where the sandbox cannot start ("+c.name+"), factory step says so and starts no session", func(t *testing.T) {
+			t.Parallel()
+			f := sandboxRunner(t, "  sandbox: true\n", fakeFenced)
+			c.set(t, f.r)
+			before := remoteRefs(t, f.root)
+			_, err := f.r.Step("BUG-1", "build")
+			if err == nil || !strings.Contains(err.Error(), "session.sandbox is on and the sandbox cannot start") || !strings.Contains(err.Error(), c.why) {
+				t.Fatalf("Step = %v, want the sandbox cannot start: %s", err, c.why)
+			}
+			if exists(f.worktree) {
+				t.Error("a worktree was made")
+			}
+			if p, _ := f.r.LogPath(); exists(p) {
+				t.Error("a run log line was written")
+			}
+			if after := remoteRefs(t, f.root); after != before {
+				t.Errorf("the origin changed: %s -> %s", before, after)
+			}
+		})
+	}
 }
