@@ -39,3 +39,4 @@ tools:
 # product: {dir: docs/product}   # personas and journeys, read from the base; factory journeys lists them and the walks a study would run (T-077, D-141)
 # item_file: "{id}-{slug}"   # the name factory new item gives an item's file: <ID>-<slug>.md from the title; the engine reads <ID>.md and <ID>-<slug>.md whatever it says (T-141, D-208); unset: <ID>.md
 # item_base: {field: group, ref: "origin/integration/{value}", pattern: '^[a-z0-9-]+$', create_from: origin/main}   # an item's own base from its front-matter field, so a group of items ships into one integration branch; read from the default branch, a bad value reads unready (T-140, D-207); unset: every item on base
+# session: {sandbox: true, network: [proxy.golang.org]}   # macOS: factory step sessions run under sandbox-exec, writing only in their worktree and reaching only the listed hosts and the CLI's (T-126, D-217, D-218); unset: no sandbox

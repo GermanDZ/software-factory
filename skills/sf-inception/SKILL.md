@@ -57,6 +57,8 @@ write application code; the first work item does that.
    session:
      allowed_tools: [<Bash patterns for the stack's tools, e.g. "Bash(make:*)">]
      max_budget_usd: 10
+     # sandbox: true   # macOS: run each factory step session under sandbox-exec, writing only in its worktree and reaching only network's hosts (D-217)
+     # network: [proxy.golang.org, sum.golang.org]   # the hosts the repository's commands fetch from, read only under sandbox; the CLI's own are added
    # models: {build: {model: sonnet, effort: low}}   # a step's model and effort; unset keeps the step's
    # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
    # mutants_max: 10   # how many of commands.mutants' patches factory evidence tries an item, for its Mutants column; unset: 10

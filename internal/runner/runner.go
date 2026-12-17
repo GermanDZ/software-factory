@@ -18,6 +18,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
 	"maps"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/sandbox"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
@@ -76,6 +78,11 @@ type Runner struct {
 	// resolved, so a test lists tools on a real step without editing its
 	// file. A field, not a package variable, so such tests run in parallel.
 	stepOverride func(*steps.Step)
+	// The sandbox's seams (T-126): nil finds sandbox-exec, listens with
+	// net.Listen and dials with a net.Dialer.
+	sandboxFind   func() (sandbox.Wrapper, error)
+	sandboxListen func(network, addr string) (net.Listener, error)
+	sandboxDial   func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Session is what one claude -p call reported.
@@ -354,6 +361,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	if err := r.checkModels(e.Adapter); err != nil {
 		return nil, err
 	}
+	if err := r.checkSandbox(e.Adapter); err != nil {
+		return nil, err
+	}
 	b, err := brief.Build(e, id, stepName)
 	if err != nil {
 		return nil, err
@@ -466,7 +476,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		startNow := r.now()
 		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
-		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
+		// Every session Step starts is fenced when the adapter says so
+		// (T-126, D-217 §1); the other callers' are not yet.
+		sess, runErr := r.claudeWith(e.Adapter, wt, st, prompt, sessionID, id, sessionOpts{sandbox: e.Adapter.Session.Sandbox})
 		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if attempt == 1 {
@@ -1676,6 +1688,8 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 // passes none, and its arguments are as they were.
 type sessionOpts struct {
 	drop, deny []string
+	// sandbox runs the session under the OS sandbox (T-126, D-217).
+	sandbox bool
 }
 
 func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, prompt, resume, tag string, o sessionOpts) (*Session, error) {
@@ -1759,6 +1773,28 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	if len(r.Env) > 0 {
 		cmd.Env = append(environ.Of(cmd.Env), r.Env...)
 	}
+	// The kept files' name is taken before the session, so a sandboxed
+	// session's profile sits beside its transcript (D-217 §7).
+	name := fmt.Sprintf("%s-%s-%s.jsonl", time.Now().Format("20060102-150405.000000000"), tag, st.Step)
+	logDir, logErr := r.logDir()
+	if logErr == nil {
+		// The stream holds every tool's output, what files and commands
+		// printed among it: readable by the operator alone.
+		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o700)
+		_ = os.Chmod(filepath.Join(logDir, "sessions"), 0o700) // made 0755 before T-124
+	}
+	if o.sandbox {
+		profile := filepath.Join(logDir, "sessions", strings.TrimSuffix(name, ".jsonl")+".sb")
+		if logErr != nil {
+			profile = filepath.Join(os.TempDir(), "factory-"+strings.TrimSuffix(name, ".jsonl")+".sb")
+			defer os.Remove(profile)
+		}
+		done, serr := r.sandboxed(a, dir, cmd, profile)
+		if serr != nil {
+			return nil, serr
+		}
+		defer done()
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -1767,12 +1803,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	// Keep every session's whole stream for the retrospective, and name
 	// it on the run log line (T-124).
 	transcript := ""
-	if logDir, lerr := r.logDir(); lerr == nil {
-		name := fmt.Sprintf("%s-%s-%s.jsonl", time.Now().Format("20060102-150405.000000000"), tag, st.Step)
-		// The stream holds every tool's output, what files and commands
-		// printed among it: readable by the operator alone.
-		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o700)
-		_ = os.Chmod(filepath.Join(logDir, "sessions"), 0o700) // made 0755 before T-124
+	if logErr == nil {
 		if os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o600) == nil {
 			transcript = "sessions/" + name
 		}

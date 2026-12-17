@@ -711,6 +711,15 @@ type Session struct {
 	// KeepDays: factory run removes kept session files older than this
 	// many days when it starts (T-124). Unset or 0 is DefaultKeepDays.
 	KeepDays int `yaml:"keep_days"`
+	// Sandbox runs every session factory step starts under the OS sandbox
+	// (T-126, D-217): it writes only in its worktree, the clone's git
+	// directory and the runner's short list, and reads no credential
+	// directory. Off by default.
+	Sandbox bool `yaml:"sandbox"`
+	// Network names the hosts a sandboxed session reaches through the
+	// runner's proxy, besides the CLI's own (D-218): exact host names.
+	// Read, and checked, only under Sandbox.
+	Network []string `yaml:"network"`
 }
 
 // DefaultKeepDays is session.keep_days when the adapter names none (T-124).
@@ -777,6 +786,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, fmt.Errorf("%s: session.timeout is %s: it must be 0 (no limit) or more", name, time.Duration(*t))
 	}
 	a.defaults()
+	if err := a.checkNetwork(name); err != nil {
+		return nil, err
+	}
 	if err := a.checkValues(name); err != nil {
 		return nil, err
 	}
@@ -812,6 +824,25 @@ func Parse(b []byte, name string) (*Adapter, error) {
 		return nil, err
 	}
 	return &a, nil
+}
+
+// hostRe is a host name session.network takes: letters, digits, dots and
+// dashes, no scheme, port, path or wildcard (D-218 §2).
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$`)
+
+// checkNetwork refuses a session.network entry that is not a host name,
+// only under session.sandbox: with the sandbox off the list is not read
+// (T-126 AC-3).
+func (a *Adapter) checkNetwork(name string) error {
+	if !a.Session.Sandbox {
+		return nil
+	}
+	for _, h := range a.Session.Network {
+		if !hostRe.MatchString(h) {
+			return fmt.Errorf("%s: session.network: %q is not a host name: write the host alone (api.example.com), no scheme, port, path or wildcard (D-218)", name, h)
+		}
+	}
+	return nil
 }
 
 // Forges and Merges are the values forge: and merge: take; Parse refuses
