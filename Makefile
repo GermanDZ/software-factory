@@ -60,7 +60,8 @@ test-times:
 	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
 # staticcheck is pinned in go.mod as a tool (T-113, D-210), so go tool runs that
-# version from the module cache, with no network at gate time.
+# version from the module cache, with no network once a first run has
+# downloaded it.
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
 	$(GO) vet ./...
