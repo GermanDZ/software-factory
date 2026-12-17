@@ -83,7 +83,7 @@ func (evidence) Run(env Env) error {
 		if ev, err = collectEvidence(env, dir); err != nil {
 			return err
 		}
-		section = checksSection(env, ev.SHA, false)
+		section = changedSections(env, ev.SHA, false)
 	} else {
 		wt, err := itemWorktree(env)
 		if err != nil {
@@ -101,7 +101,7 @@ func (evidence) Run(env Env) error {
 		if ev, err = collectEvidence(env, wt); err != nil {
 			return err
 		}
-		section = checksSection(env, ev.SHA, false)
+		section = changedSections(env, ev.SHA, false)
 	}
 	if _, err := fmt.Fprint(env.Stdout, ev.Markdown()); err != nil {
 		return err

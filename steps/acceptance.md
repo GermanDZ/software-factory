@@ -10,7 +10,7 @@ to: [planned]
 before: [claim]
 after: [push]
 reads: [item, plan, decisions, read_first]
-source: T-127 (D-219); the build step's test-first rules (steps/build.md)
+source: T-127 (D-219, D-220, D-221); the build step's test-first rules (steps/build.md)
 judgment:
   - 'Every AC-n of the item has one test named "<ID> AC-n …" in its declaration, written from the item and the plan, never from code the build has not written yet.'
   - Each test reaches the system from outside (the binary, a request, fixtures, exported API that exists today), so it compiles on today's code and fails by its assertion, not by a build error.

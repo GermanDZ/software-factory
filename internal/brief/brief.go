@@ -104,8 +104,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	// said only when there are some.
 	var checks []state.CheckChange
 	var checksErr error
+	// The acceptance tests the build changed since their record (T-127).
+	var accChanged []state.CheckChange
+	var accErr error
 	if wants(st, "checks") && ref != a.Base {
 		checks, checksErr = e.ChecksChanged(ref)
+		accChanged, accErr = e.AcceptanceChanged(ref, id)
 	}
 	// The review rules the diff triggers, read from the base (T-045).
 	var review string
@@ -137,6 +141,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	ctx.Checks = len(checks) > 0 || checksErr != nil
 	ctx.ReviewRules = review != ""
 	ctx.Acceptance = hasAcc
+	ctx.AcceptanceChanged = len(accChanged) > 0 || accErr != nil
 	body, err := st.Render(ctx)
 	if err != nil {
 		return nil, err
@@ -245,6 +250,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		}
 	case len(checks) > 0:
 		fmt.Fprintf(&b, "\n%s\n\nThe branch changes these paths, which the adapter's `checks:` names as what judges a change, against its merge-base with the base:\n\n%s", tools.ChecksHeading, tools.ChecksLines(checks, nil))
+	}
+	switch {
+	case accErr != nil:
+		fmt.Fprintf(&b, "\n%s\n\nThe changed acceptance tests could not be read (%v), so treat every acceptance test as changed.\n", tools.AcceptanceHeading, accErr)
+	case len(accChanged) > 0:
+		fmt.Fprintf(&b, "\n%s\n\n%s\n\n%s", tools.AcceptanceHeading, tools.AcceptanceIntro, tools.ChecksLines(accChanged, nil))
 	}
 	mark("checks")
 	b.WriteString(review)

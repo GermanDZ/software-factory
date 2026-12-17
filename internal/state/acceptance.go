@@ -96,3 +96,24 @@ func (e *Engine) acceptanceRoute(s *State, kind, ref, id string) string {
 	s.Notes = append(s.Notes, "acceptance tests not written yet")
 	return "sf-acceptance"
 }
+
+// AcceptanceChanged lists the paths of id's acceptance record on ref that
+// ref changes since the commit that added the record (T-127), sorted by
+// path, a deleted test included; nil with no record. Its counts are git's,
+// as ChecksChanged's; Entry is empty.
+func (e *Engine) AcceptanceChanged(ref, id string) ([]CheckChange, error) {
+	r, ok, _ := e.Acceptance(ref, id)
+	if !ok || len(r.Tests) == 0 {
+		return nil, nil
+	}
+	args := []string{"diff", "--no-renames", "--numstat", "-z", r.Commit, ref, "--"}
+	for _, t := range r.Tests {
+		args = append(args, ":(literal)"+t)
+	}
+	out, err := git(e.Root, args...)
+	if err != nil {
+		return nil, err
+	}
+	// No Entry: a decision names a changed acceptance test by its path.
+	return parseNumstat(out), nil
+}

@@ -194,3 +194,57 @@ func TestAcceptanceBriefs(t *testing.T) {
 		}
 	})
 }
+
+// accBuilt is T-1 with its acceptance tests written and a build commit
+// that changes the given files.
+func accBuilt(t *testing.T, build map[string]string) (w, wt string) {
+	t.Helper()
+	w, wt = accRepo(t)
+	accWritten(t, wt)
+	accCommit(t, wt, "feat(T-1): build", build)
+	return w, wt
+}
+
+// accSection is the text under heading in out, up to the next heading.
+func accSection(out, heading string) (string, bool) {
+	_, sec, ok := strings.Cut(out, heading+"\n")
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	return sec, ok
+}
+
+const accChanged = "## Acceptance tests changed"
+
+func TestAcceptanceChanged(t *testing.T) {
+	t.Parallel()
+	t.Run("T-127 AC-3: a build that changes an acceptance test is reported in factory evidence, the pull request and the tests judge's brief; one that leaves them alone is not", func(t *testing.T) {
+		t.Parallel()
+		w, _ := accBuilt(t, map[string]string{"src.txt": "code\n", "a/one_test.go": "# T-1 AC-1: x\nexit 0\n"})
+		ev, errs, _ := shipRun(t, w, nil, "--offline", "evidence", "T-1")
+		if sec, ok := accSection(ev, accChanged); !ok || !strings.Contains(sec, "- `a/one_test.go`: +1 −1\n") {
+			t.Errorf("evidence does not report the changed acceptance test:\n%s%s", ev, errs)
+		}
+		body, _ := checksPR(t, w)
+		if sec, ok := accSection(body, accChanged); !ok || !strings.Contains(sec, "- `a/one_test.go`: +1 −1: no decision\n") {
+			t.Errorf("the pull request does not report the changed acceptance test:\n%s", body)
+		}
+		text, _ := checksBrief(t, w)
+		if sec, ok := accSection(text, accChanged); !ok || !strings.Contains(sec, "- `a/one_test.go`: +1 −1\n") {
+			t.Errorf("the tests judge's brief does not report the changed acceptance test:\n%s", text)
+		}
+		_, step, _ := strings.Cut(text, "\n## The step\n")
+		if !strings.Contains(fold(step), "a change to an acceptance test that no decision on the branch names is an `Important` finding") {
+			t.Errorf("the judge step lacks the acceptance rule:\n%s", step)
+		}
+
+		// A build that leaves them alone is reported nowhere.
+		w2, _ := accBuilt(t, map[string]string{"src.txt": "code\n"})
+		ev2, _, _ := shipRun(t, w2, nil, "--offline", "evidence", "T-1")
+		body2, _ := checksPR(t, w2)
+		text2, _ := checksBrief(t, w2)
+		for name, s := range map[string]string{"evidence": ev2, "pr": body2, "brief": text2} {
+			if strings.Contains(s, accChanged) || strings.Contains(fold(s), "a change to an acceptance test") {
+				t.Errorf("%s reports acceptance tests the build left alone:\n%s", name, s)
+			}
+		}
+	})
+}

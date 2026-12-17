@@ -108,6 +108,12 @@ Then check the diff for:
   path listed there that no decision on the branch names is an `Important`
   finding naming the path; a change a decision names is judged on that
   decision's reasons;
+- a change to the acceptance tests another session wrote before the build
+  (T-127), which the brief lists under `## Acceptance tests changed`
+  (run `factory brief $0 --step judge-tests` for it): a change to an
+  acceptance test that no decision on the branch names is an `Important`
+  finding naming the path; a change a decision names is judged on that
+  decision's reasons;
 - a review rule that does not hold. Check each rule under `## Review rules for
   this diff` (run `factory brief $0 --step judge-tests` for
   them) against the diff, and in the verdict's body write one row per

@@ -41,6 +41,46 @@ func ChecksLines(changes []state.CheckChange, named map[string][]string) string 
 	return b.String()
 }
 
+// AcceptanceHeading heads the report of the acceptance tests a build
+// changes (T-127), in evidence, the pull request and the tests judge's
+// brief.
+const AcceptanceHeading = "## Acceptance tests changed"
+
+// AcceptanceIntro is that section's fixed sentence; like checksIntro it
+// names no sha or date (D-024 §2).
+const AcceptanceIntro = "The branch changes acceptance tests another session wrote before the build, against the commit that recorded them in the item's `acceptance.md`. A decision the branch adds should say why. Nothing is gated on this list."
+
+// acceptanceSection is the acceptance tests head changes since their
+// record's commit, "" with no record or no change; decisions as for
+// checksSection.
+func acceptanceSection(env Env, head string, decisions bool) string {
+	changes, err := env.Engine.AcceptanceChanged(head, env.Vars.ID)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "factory: acceptance tests changed: %v\n", err)
+		return AcceptanceHeading + "\n\nThe changed acceptance tests could not be read: git could not diff them against their record's commit.\n"
+	}
+	if len(changes) == 0 {
+		return ""
+	}
+	var named map[string][]string
+	if decisions {
+		named = checksNamed(env, head, changes)
+	}
+	return AcceptanceHeading + "\n\n" + AcceptanceIntro + "\n\n" + ChecksLines(changes, named)
+}
+
+// changedSections is the checks section, then the acceptance one, each
+// present only when it says something, a blank line between them.
+func changedSections(env Env, head string, decisions bool) string {
+	var parts []string
+	for _, s := range []string{checksSection(env, head, decisions), acceptanceSection(env, head, decisions)} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 // checksSection is the whole section for head, "" when the adapter names no
 // checks or head changes none of them. A diff git cannot make prints git's
 // error on stderr and the section's fixed sentence. decisions says whether
