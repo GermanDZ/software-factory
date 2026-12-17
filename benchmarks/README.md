@@ -6,6 +6,19 @@ A benchmark is a stakeholder brief the factory builds from nothing, and a held-o
 - `holdout/run`: an executable that scores a result; it and every file beside it stay here, never in the run's output;
 - `reports/<tag>.json`: the report of a tagged release, copied by hand from a run's `report.json` and committed by the owner at the release.
 
+## A release's reports
+
+Every tag from `v0.3.0` on gets both reports, the ShareShed one and the judge-eval test-set one, and a retrospective dated after the tag (T-116, D-211). A person runs both from one clean detached worktree at the tag, outside this checkout, because neither run fits in a session's 600000 ms command:
+
+```sh
+git worktree add --detach ../software-factory-bench/<tag>-src <tag>
+cd ../software-factory-bench/<tag>-src
+make bench B=shareshed BUDGET=80 O=<a directory outside both checkouts>
+make judge-eval J=tests SET=test BUDGET=20 O=<another such directory>
+```
+
+Then copy each `report.json` byte for byte to `shareshed/reports/<tag>.json` and `judge-eval/reports/<tag>.json` on the release item's branch, and commit them there. The item's build stops while either file is missing. `v0.1.0` cost 32.13 USD (ShareShed); the `v0.2.0` judge evaluation cost 6.57 USD.
+
 `make check` fails, naming the directory, when a directory here other than `judge-eval/` lacks `brief.md` or an executable `holdout/run` (`TestBenchmarksAreWellFormed`).
 
 ## judge-eval
