@@ -1742,6 +1742,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
 	}
+	args = append(args, sessionSources(dir)...)
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
@@ -2195,4 +2196,26 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 		item = "-"
 	}
 	return true, &Result{Item: item, Step: "sf-item", Advanced: line.Status == "filed" || line.Status == "covered", Attempts: 1, CostUSD: line.cost}, nil
+}
+
+// sessionSources are the arguments that keep a session to what the runner
+// names (T-125): no setting source, so neither the operator's user settings
+// nor the project's .claude/settings.json, a file the branch can change,
+// adds an allow rule, a hook or an MCP server; no MCP server but those the
+// runner passes, which is none. Dropping the project source also drops the
+// CLAUDE.md the CLI would load, so dir's CLAUDE.md, a regular file and not
+// a link a branch could point anywhere, is handed over as a prompt, never as
+// a permission.
+func sessionSources(dir string) []string {
+	args := []string{"--setting-sources", "", "--strict-mcp-config"}
+	md := filepath.Join(dir, "CLAUDE.md")
+	if !filepath.IsAbs(md) {
+		if abs, err := filepath.Abs(md); err == nil {
+			md = abs
+		}
+	}
+	if fi, err := os.Lstat(md); err == nil && fi.Mode().IsRegular() {
+		args = append(args, "--append-system-prompt-file", md)
+	}
+	return args
 }
