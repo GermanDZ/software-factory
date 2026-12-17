@@ -181,6 +181,19 @@ func TestMutants(t *testing.T) {
 			t.Errorf("the temporary directory still holds %v", left)
 		}
 
+		// A test that passes only in the item's worktree (an ignored file
+		// it reads) would fail on every mutant: it is not counted.
+		files = mutantsFiles(featureTo("off"))
+		files[".gitignore"] = "local\n"
+		files["b/two_test.go"] = "# T-1 AC-2\ntest -f local\n"
+		w, wt = shipEvidenceRepo(t, mutantsTest+mutantsBuild+mutantsCmd, files)
+		toolsWrite(t, wt, "local", "x\n", 0o644)
+		out, errs, _ = shipRun(t, w, nil, "--offline", "evidence", "T-1")
+		if !strings.Contains(out, "| AC-2 two \\| pipes | `b/two_test.go:1` | pass | red (fails) | not run (fails in the scratch tree) |\n") ||
+			!strings.Contains(out, "| pass | red (does not build) | 1/1 |\n") {
+			t.Errorf("a row failing in the scratch tree is counted:\n%s%s", out, errs)
+		}
+
 		w, _ = shipEvidenceRepo(t, mutantsTest+mutantsBuild+"  mutants: exit 3\n", mutantsFiles())
 		out, errs, _ = shipRun(t, w, nil, "--offline", "evidence", "T-1")
 		if !strings.Contains(out, "| pass | red (does not build) | not run (mutants command failed) |\n") {

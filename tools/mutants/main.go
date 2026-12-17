@@ -63,7 +63,7 @@ func run(dir, base string, limit int, out string) (int, error) {
 	if strings.HasPrefix(base, "-") {
 		return 0, fmt.Errorf("base %q is not a commit", base)
 	}
-	cmd := exec.Command("git", "-c", "core.hooksPath=/dev/null", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames",
+	cmd := exec.Command("git", "-c", "core.hooksPath=/dev/null", "diff", "-U0", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/",
 		base, "--", "*.go", ":(exclude)*_test.go")
 	cmd.Dir = dir
 	diff, err := cmd.Output()
@@ -164,7 +164,7 @@ func sitesIn(f string, src []byte, lines map[int]bool) []site {
 	}
 	var out []site
 	add := func(pos token.Pos, old, new string) {
-		p := fset.Position(pos)
+		p := fset.PositionFor(pos, false) // the file's own lines, never a //line directive's
 		if lines[p.Line] {
 			out = append(out, site{file: f, line: p.Line, col: p.Column - 1, off: p.Offset, old: old, new: new})
 		}

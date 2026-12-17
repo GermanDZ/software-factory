@@ -50,7 +50,7 @@ func mutRepo(t *testing.T, base, head map[string]string) (dir, sha string) {
 	sha = gitIn(t, dir, "rev-parse", "HEAD")
 	write(head)
 	gitIn(t, dir, "add", "-A")
-	gitIn(t, dir, "commit", "-qm", "head")
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "head")
 	return dir, sha
 }
 
@@ -166,4 +166,21 @@ func TestMutator(t *testing.T) {
 			t.Errorf("no change wrote %d patches", len(got))
 		}
 	})
+
+	t.Run("a diff config that changes the prefixes, and a renamed file, still read the lines the branch added", func(t *testing.T) {
+		t.Parallel()
+		long := "package a\n\nfunc F(x, y int) bool {\n\treturn x < y\n}\n\nfunc G(x, y int) bool {\n\treturn x > y\n}\n"
+		dir, sha := mutRepo(t, map[string]string{"a/a.go": long}, nil)
+		gitIn(t, dir, "mv", "a/a.go", "a/b.go")
+		if err := os.WriteFile(filepath.Join(dir, "a/b.go"), []byte(strings.Replace(long, "x > y", "x == y", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "commit", "-qam", "move")
+		gitIn(t, dir, "config", "diff.noprefix", "true")
+		gitIn(t, dir, "config", "diff.mnemonicPrefix", "true")
+		if got := changed(mutate(t, dir, sha, 10)); strings.Join(got, "|") != "return x != y" {
+			t.Errorf("mutants %q, want the renamed file's changed line alone", got)
+		}
+	})
+
 }

@@ -43,7 +43,9 @@ changed, each criterion's tests run against every mutant. A criterion at
 `0/n`, or far below its tried count, has tests that pass whatever the change
 does on those lines: weigh it as you weigh a green `On base`, as a reason to
 read the test's assertions, never as a verdict by itself, since a surviving
-mutant can be equivalent to the code.
+mutant can be equivalent to the code. The column runs every criterion's tests
+once per mutant, so the evidence can take minutes: give it a timeout of up to
+ten minutes, not the default.
 {{end}}
 Run the smoke command, {{cmd "smoke"}}, from the worktree (if that says the adapter names none, there is nothing to run). If the branch was cut before the command existed and lacks what it calls (a missing `make` target, say), that is not a failing smoke: say so in the verdict. The smoke command starts the
 application and makes a request a user would make. When

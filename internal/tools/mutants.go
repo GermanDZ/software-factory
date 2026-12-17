@@ -122,6 +122,26 @@ func fillMutants(env Env, wt, sha string, ev *Evidence, files [][]string) {
 		set("not run (no scratch tree)")
 		return
 	}
+	// A row whose lines do not pass in the unmutated scratch tree (an
+	// ignored file, the path, a flaky test) would read every mutant as
+	// killed: it is not counted.
+	clean := map[string]bool{}
+	for i := range ev.Rows {
+		if ev.Rows[i].Mutants != "" {
+			continue
+		}
+		for _, f := range files[i] {
+			if l, ok := expandTest(ev.Command, f); ok {
+				if _, done := clean[l]; !done {
+					clean[l] = sh(dir, l)
+				}
+				if !clean[l] {
+					ev.Rows[i].Mutants = "not run (fails in the scratch tree)"
+				}
+			}
+		}
+	}
+	resetScratch(env, dir)
 	killed, tried := make([]int, len(ev.Rows)), make([]int, len(ev.Rows))
 	for _, p := range patches {
 		abs := filepath.Join(out, p)
