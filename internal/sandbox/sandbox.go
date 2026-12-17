@@ -103,8 +103,14 @@ var Instructions = []string{"settings.json", "settings.local.json", "CLAUDE.md",
 
 // GitDenied are the entries of the clone's git directory a session cannot
 // write, though the directory is writable: what makes a later git run a
-// program, the runner's own included (D-217 §3).
-var GitDenied = []string{"config", "hooks"}
+// program, the runner's own included, and the runner's run log and kept
+// sessions, which pace and judge the run (D-217 §3).
+var GitDenied = []string{"config", "hooks", "factory"}
+
+// worktreeAdmin are the files of a linked worktree's admin directory that
+// say where its git directory and config are: a session that rewrote one
+// would point the runner's later git at a config it wrote (D-217 §3).
+const worktreeAdmin = `/worktrees/[^/]+/(commondir|gitdir|config\.worktree)$`
 
 // Resolve is p with every link resolved, for the longest part that exists;
 // the rest is joined as written.
@@ -138,7 +144,7 @@ func Profile(s Spec) string {
 	}
 	if home != "" && home != "/" {
 		// Claude Code rewrites ~/.claude.json through a file beside it.
-		fmt.Fprintf(&b, "  (regex %s)\n", quote("^"+regexp.QuoteMeta(home+"/.claude.json")))
+		fmt.Fprintf(&b, "  (regex %s)\n", quote("^"+regexp.QuoteMeta(home+"/.claude.json")+`(\.[^/]*)?$`))
 	}
 	for _, l := range []string{"/dev/null", "/dev/zero", "/dev/dtracehelper"} {
 		fmt.Fprintf(&b, "  (literal %s)\n", quote(l))
@@ -149,11 +155,20 @@ func Profile(s Spec) string {
 		for _, f := range Instructions {
 			fmt.Fprintf(&b, "  (subpath %s)\n", quote(filepath.Join(claude, f)))
 		}
+		// Auto-memory, which the operator's later sessions load.
+		fmt.Fprintf(&b, "  (regex %s)\n", quote("^"+regexp.QuoteMeta(claude+"/projects/")+`[^/]+/memory(/|$)`))
+	}
+	if wt := Resolve(s.Worktree); wt != "" && wt != "/" {
+		// A linked worktree's .git file names its git directory.
+		if fi, err := os.Lstat(filepath.Join(wt, ".git")); err == nil && fi.Mode().IsRegular() {
+			fmt.Fprintf(&b, "  (literal %s)\n", quote(filepath.Join(wt, ".git")))
+		}
 	}
 	if git := Resolve(s.GitDir); git != "" && git != "/" {
 		for _, f := range GitDenied {
 			fmt.Fprintf(&b, "  (subpath %s)\n", quote(filepath.Join(git, f)))
 		}
+		fmt.Fprintf(&b, "  (regex %s)\n", quote("^"+regexp.QuoteMeta(git)+worktreeAdmin))
 	}
 	b.WriteString(")\n")
 	if home != "" && home != "/" {
