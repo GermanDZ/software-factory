@@ -258,6 +258,33 @@ func TestPersonQueue(t *testing.T) {
 	})
 }
 
+func TestMutantsMax(t *testing.T) {
+	t.Parallel()
+	t.Run("T-120 AC-4: mutants_max unset reads 10, 3 reads 3, and 0 or a negative value is refused naming mutants_max", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			yml  string
+			want int
+		}{{"", 10}, {"mutants_max: 3\n", 3}, {"mutants_max: 1\n", 1}} {
+			a, err := Parse([]byte("base: origin/main\n"+c.yml), "factory.yml")
+			if err != nil {
+				t.Fatalf("%q: %v", c.yml, err)
+			}
+			if got := a.MutantsLimit(); got != c.want {
+				t.Errorf("%q: MutantsLimit() = %d, want %d", c.yml, got, c.want)
+			}
+			if len(a.Unknown) != 0 {
+				t.Errorf("%q: unknown keys %v", c.yml, a.Unknown)
+			}
+		}
+		for _, yml := range []string{"mutants_max: 0\n", "mutants_max: -1\n"} {
+			if _, err := Parse([]byte(yml), "factory.yml"); err == nil || !strings.Contains(err.Error(), "mutants_max") {
+				t.Errorf("%q was not refused by name: %v", yml, err)
+			}
+		}
+	})
+}
+
 func TestItemFileValues(t *testing.T) {
 	t.Parallel()
 	for v, ok := range map[string]bool{`"{id}"`: true, `"{id}-{slug}"`: true, `"{slug}"`: false, `"{id}.md"`: false} {

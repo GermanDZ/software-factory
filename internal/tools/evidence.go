@@ -126,6 +126,13 @@ type Evidence struct {
 	// test from one that does not build there.
 	BaseSHA   string
 	BaseSplit bool
+	// Mutants is whether the Mutants column is printed: commands.mutants
+	// is set (T-120). MutantsRan is how many patches were tried, against
+	// MutantsBase, the merge base the command was given; empty when the
+	// column did not run.
+	Mutants     bool
+	MutantsRan  int
+	MutantsBase string
 }
 
 // EvidenceRow is one criterion: its line in the item, the tests naming it
@@ -136,6 +143,9 @@ type EvidenceRow struct {
 	Criterion, AC string
 	Tests         []string
 	Result, Base  string
+	// Mutants is killed over tried of the mutants commands.mutants made
+	// (T-120), or the head's word, or not run (…).
+	Mutants string
 }
 
 // WaitingForATry is the result of a criterion marked [tried] that no
@@ -178,7 +188,11 @@ func (e Evidence) NotPassing() int {
 // Table is the markdown table, with pipes in criterion text escaped.
 func (e Evidence) Table() string {
 	var b strings.Builder
-	b.WriteString("| Criterion | Test | Result | On base |\n|---|---|---|---|\n")
+	if e.Mutants {
+		b.WriteString("| Criterion | Test | Result | On base | Mutants |\n|---|---|---|---|---|\n")
+	} else {
+		b.WriteString("| Criterion | Test | Result | On base |\n|---|---|---|---|\n")
+	}
 	for _, r := range e.Rows {
 		test := "none"
 		if len(r.Tests) > 0 {
@@ -188,7 +202,11 @@ func (e Evidence) Table() string {
 			}
 			test = strings.Join(cells, "<br>")
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", cell(r.Criterion), cell(test), r.Result, r.Base)
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |", cell(r.Criterion), cell(test), r.Result, r.Base)
+		if e.Mutants {
+			fmt.Fprintf(&b, " %s |", r.Mutants)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -203,7 +221,7 @@ func (e Evidence) Markdown() string {
 	}
 	s := fmt.Sprintf("Evidence for %s at %s (`%s`):\n\n%s", e.ID, e.SHA[:7], cmd, e.Table())
 	if e.BaseSHA == "" {
-		return s
+		return s + e.mutantsNote()
 	}
 	var green []string
 	for _, r := range e.Rows {
@@ -220,7 +238,17 @@ func (e Evidence) Markdown() string {
 	if !e.BaseSplit {
 		s += " With no commands.test_build, a failed test and one that does not build read alike."
 	}
-	return s + "\n"
+	return s + "\n" + e.mutantsNote()
+}
+
+// mutantsNote is the Mutants column's explanation, when it ran (T-120).
+func (e Evidence) mutantsNote() string {
+	if e.MutantsBase == "" {
+		return ""
+	}
+	return fmt.Sprintf("\nMutants runs each criterion's lines against %d mutants commands.mutants made in the lines the branch changed against %s: "+
+		"killed over tried; a mutant that does not apply or build is not tried, and a survivor may be equivalent, so the number is a report.\n",
+		e.MutantsRan, e.MutantsBase[:7])
 }
 
 func cell(s string) string {
@@ -316,9 +344,19 @@ func collectEvidence(env Env, wt string) (Evidence, error) {
 				ev.Rows[i].Base = ev.Rows[i].Result
 			}
 		}
+		if strings.TrimSpace(a.Commands["mutants"]) != "" {
+			ev.Mutants = true
+			for i := range ev.Rows {
+				ev.Rows[i].Mutants = "not run (merged)"
+				if PersonsWord(ev.Rows[i].Result) {
+					ev.Rows[i].Mutants = ev.Rows[i].Result
+				}
+			}
+		}
 		return ev, nil
 	}
 	fillBase(env, wt, sha, &ev, rowFiles)
+	fillMutants(env, wt, sha, &ev, rowFiles)
 	return ev, nil
 }
 

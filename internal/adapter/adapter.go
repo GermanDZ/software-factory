@@ -108,6 +108,10 @@ type Adapter struct {
 	// gate: the engine reads it never. 0 or absent is no limit; Parse
 	// refuses a negative value.
 	PersonQueue int `yaml:"person_queue"`
+	// MutantsMax bounds how many of commands.mutants' patches factory
+	// evidence tries an item (T-120): MutantsLimit, DefaultMutantsMax when
+	// unset; Parse refuses a value below 1. A pointer, so 0 and unset differ.
+	MutantsMax *int `yaml:"mutants_max"`
 	// Inbox files the repository's open GitHub issues as items (T-034,
 	// D-054 §3). nil, a bare `inbox:` included, is off; `inbox: {}` is on.
 	Inbox *Inbox `yaml:"inbox"`
@@ -634,6 +638,18 @@ func (a *Adapter) Rounds() int {
 	return *a.JudgeRounds
 }
 
+// DefaultMutantsMax is mutants_max when the adapter leaves it unset (T-120).
+const DefaultMutantsMax = 10
+
+// MutantsLimit is how many mutants factory evidence tries an item:
+// mutants_max, DefaultMutantsMax when unset.
+func (a *Adapter) MutantsLimit() int {
+	if a.MutantsMax == nil {
+		return DefaultMutantsMax
+	}
+	return *a.MutantsMax
+}
+
 // KnownJudges are the judges the engine reads a verdict from:
 // <items_dir>/<ID>/judgments/<judge>.md. questions picks which of a plan's
 // owner questions reach the owner (T-007); tests tries to refute a built
@@ -742,6 +758,9 @@ func Parse(b []byte, name string) (*Adapter, error) {
 	}
 	if a.JudgeRounds != nil && *a.JudgeRounds < 0 {
 		return nil, fmt.Errorf("%s: judge_rounds is %d: it must be 0 (no limit) or more", name, *a.JudgeRounds)
+	}
+	if a.MutantsMax != nil && *a.MutantsMax < 1 {
+		return nil, fmt.Errorf("%s: mutants_max is %d: it must be 1 or more, or unset (%d)", name, *a.MutantsMax, DefaultMutantsMax)
 	}
 	if a.PersonQueue < 0 {
 		return nil, fmt.Errorf("%s: person_queue is %d: it must be 0 (no limit) or more", name, a.PersonQueue)
