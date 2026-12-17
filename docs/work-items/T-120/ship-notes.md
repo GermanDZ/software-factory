@@ -6,6 +6,22 @@
 
 The engine reads `.claude/factory.yml` from `origin/main`, so until this branch merges, `factory evidence T-120` without `--config` prints no `Mutants` column, and the tests judge's run of it shows none. That is not AC-5 failing: AC-5's test runs a fixture module with this repository's `test`, `test_build` and `mutants` lines.
 
+## Summary
+
+`factory evidence` and `factory pr` gain a `Mutants` column when `commands.mutants` is set (`mutants_max`, default 10); this repository's mutator is `tools/mutants`, and the tests judge's step names the column (D-213 to D-215). The column is a report: no threshold, state or routing.
+
+Ship round: `origin/main` was already merged (nothing to merge). `factory state T-120` read `verified` at 44cbfab, with no commit of the branch's own outside `docs/work-items` since the verdict, so `/code-review` and the acceptance reviewer did not run; the judge saw this head's code. The tests verdict's one Nit (`featureTo` and `deleteHelper` in `mutants_test.go` lack the `mutants` prefix) is left, not fixed: a fix outside `docs/work-items` sends the branch back to the judge for a rename that breaks nothing today; `pr` carries the line itself.
+
+Test plan: the tests judge's run at 44cbfab (every row `pass`, `make smoke` pass, `./steps` and `./tools/process` ok); the build's `make check`; the gate runs after this session.
+
+Gotchas: until this branch merges the engine reads `commands.mutants` from `origin/main`, so `factory evidence T-120` prints no `Mutants` column without `--config .claude/factory.yml`.
+
+No pull request template is in the repository.
+
+## Owed checks
+
+None: no criterion is marked `[tried]`; the column is a report in the evidence table.
+
 ## Not checked
 
 - Nit: a criterion proved by a command test (`cmd/factory/*test`) counts a mutant that breaks `bin/factory`'s build as killed. `test_build` compiles the test package, not the binary the tests build at run time, so its count is an upper bound (docs/gotchas.md). Telling them apart needs a build of the binary per mutant, which the plan did not ask for.
