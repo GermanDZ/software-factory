@@ -81,6 +81,9 @@ commands:
   fast: make lint test
   test: go test -count=1 {packages}
   test_build: go test -count=1 -vet=off -run '^$' {packages}
+  # factory evidence's Mutants column (T-120, D-213, D-214): mutants of the Go
+  # lines the branch adds, at most mutants_max (unset: 10).
+  mutants: go run ./tools/mutants -base {base} -max {max} -out {out}
   lint: make lint
   skills: make skills
   next_id: make next-id P={prefix}
