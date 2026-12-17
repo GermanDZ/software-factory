@@ -36,7 +36,15 @@ The diff is `git diff {{.Base}}...HEAD`. The adapter's `test` command is
 Run {{tool "evidence"}} first and read its `On base` column: each criterion's
 tests run again on the base's code with the branch's tests laid over it. It
 answers what reading cannot; reason only about what it does not show.
-
+{{if .Mutants}}
+Read its `Mutants` column too, when it prints one: for each criterion, killed
+over tried of the mutants {{cmd "mutants"}} made in the lines the branch
+changed, each criterion's tests run against every mutant. A criterion at
+`0/n`, or far below its tried count, has tests that pass whatever the change
+does on those lines: weigh it as you weigh a green `On base`, as a reason to
+read the test's assertions, never as a verdict by itself, since a surviving
+mutant can be equivalent to the code.
+{{end}}
 Run the smoke command, {{cmd "smoke"}}, from the worktree (if that says the adapter names none, there is nothing to run). If the branch was cut before the command existed and lacks what it calls (a missing `make` target, say), that is not a failing smoke: say so in the verdict. The smoke command starts the
 application and makes a request a user would make. When
 `{{.Items}}/{{.ID}}/gate.md` is at the head, read its `## Smoke` section too.

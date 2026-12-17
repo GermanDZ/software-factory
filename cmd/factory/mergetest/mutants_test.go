@@ -188,3 +188,26 @@ func TestMutants(t *testing.T) {
 		}
 	})
 }
+
+func TestMutantsBrief(t *testing.T) {
+	t.Parallel()
+	t.Run("T-120 AC-6: with commands.mutants set, factory brief <ID> --step judge-tests carries the Mutants column and the command; without it, neither", func(t *testing.T) {
+		t.Parallel()
+		w, _ := shipEvidenceRepo(t, mutantsTest+mutantsBuild+mutantsCmd, mutantsFiles(featureTo("off")))
+		out, errs, code := shipRun(t, w, nil, "--offline", "brief", "T-1", "--step", "judge-tests")
+		if code != 0 {
+			t.Fatalf("brief exited %d:\n%s%s", code, out, errs)
+		}
+		for _, want := range []string{"`Mutants` column", "`sh mutate.sh {base} {max} {out}`"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the judge's brief lacks %q:\n%s", want, out)
+			}
+		}
+
+		w, _ = shipEvidenceRepo(t, mutantsTest+mutantsBuild, mutantsFiles(featureTo("off")))
+		out, errs, code = shipRun(t, w, nil, "--offline", "brief", "T-1", "--step", "judge-tests")
+		if code != 0 || strings.Contains(out, "Mutants") || strings.Contains(out, "mutate.sh") {
+			t.Errorf("exit %d; with no commands.mutants the brief names the column:\n%s%s", code, out, errs)
+		}
+	})
+}
