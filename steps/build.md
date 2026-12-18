@@ -32,7 +32,13 @@ Build every stage the plan has left, in the plan's order: each stage whose
 criteria no test names yet. `built` needs a test naming every criterion, so a
 session that stops after one stage leaves the item short. When a stage is named, build only that stage.
 For a bug, state the
-cause in two sentences with file:line before changing code.
+cause in two sentences with file:line before changing code. When a test or a
+run refutes the cause you stated, revert what that cause motivated before you
+state the next one: a change made for a wrong cause fixes nothing and hides the
+fix from the reviewer. A guard or check added for a cause you did not reproduce
+does not ship; the branch holds the smallest change the reproduced cause needs.
+Write the cause, the two sentences with file:line, in the body of the fix's
+commit message, where a later reader of the branch finds it.
 {{if .Acceptance}}
 When the brief has `## Acceptance tests`, another session wrote them from the
 item and the plan before this build (T-127): they already name every criterion,
