@@ -29,6 +29,7 @@ examples/               adapters for kaze-webapp and studiolo
 tools/process/          this repository's own conformance tests (not part of the engine)
 tools/mutants/          commands.mutants: the Go mutator factory evidence's Mutants column runs on this repository (T-120, D-214)
 tools/stage/            make stage and make product-data: this repository staged for a study's walk, a built binary and a seeded bare origin and clone (T-082, D-147)
+tools/fuzz/              make fuzz: every fuzz target under ./... fuzzed for T, one after another, a failing input's path printed (T-136, D-226)
 tools/testtimes/        make test-times: each package's elapsed seconds from go test -json, slowest first, and the wall clock (T-085, D-152)
 tools/bench/            make bench: runs a pinned benchmark into a directory outside the checkout (T-016)
 tools/replay/           make bench B=replay: re-runs merged items from their parents and scores them with the tests that merged (T-128)
@@ -38,7 +39,7 @@ tools/internal/scratch/ the output directory make bench and make judge-eval refu
 evals/judges/           eval cases a judge is measured against: <judge>/<tune|test>/<case>/case.md (T-056); build/<tune|test>/<case>/case.md and arms/<name>.md (T-071)
 docs/                   vision, design, process, architecture, decisions, work items, gotchas
 .claude/factory.yml     this repository's own adapter (D-004)
-Makefile                build, test, test-fast, test-times, lint, check, smoke, stage, product-data, skills, roadmap, next-id, dist, bench, judge-eval
+Makefile                build, test, test-fast, test-times, fuzz, lint, check, smoke, stage, product-data, skills, roadmap, next-id, dist, bench, judge-eval
                         (test, test-fast and test-times run go test under nice -n 10 with -p TEST_P and -parallel TEST_PARALLEL, low defaults a person overrides; T-109, D-183)
 .github/workflows/      check.yml: make check, on workflow_dispatch only (the gate of record is factory gate, D-022);
                         release.yml: make dist and a GitHub release on a v* tag (D-015)
@@ -225,6 +226,7 @@ Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fet
 | `make test` | `go test -count=1 ./...` |
 | `make test-fast` | `go test -count=1` over every package `go list ./...` returns but `cmd/factory`'s six command-test packages (`claimtest`, `gatetest`, `mergetest`, `prtest`, `sessiontest`, `statustest`), filtered by name at run time; the loop while working (T-069, D-105) |
 | `make test-times` | `go test -count=1 -json ./...`, the same packages and flags as `make test`, piped into `go run ./tools/testtimes`: each package's elapsed seconds, slowest first, then the wall clock; exits non-zero naming each failed package. A person's and a try's command: `make check` and the gate do not run it, and no test fails on elapsed time (T-085, D-152) |
+| `make fuzz` | `tools/fuzz/fuzz.sh` with `T=<duration>` (T-136, D-226): lists every target `go test -list '^Fuzz' ./...` finds and runs `go test -run '^$' -fuzz '^<Target>$' -fuzztime T` on each (`T` a duration, or a count as `1000x`; `FUZZ_PARALLEL`, when set, is its `-parallel`), one after another; a failing target's output is printed, then `fuzz: <Target> in <package> failed: <path>`, the input go test kept under the package's `testdata/fuzz/<Target>/`, and the run goes on and exits 1 at the end; no `T` prints the usage and exits 2. The targets are those of the parsers of text a session or a person writes (`items.Parse`, `adapter.Parse`, `Verdict.Findings`, `brief.ParseRules`, `brief.MatchGlob`), each seeded from this repository's files of its kind; their seeds and kept inputs run in `make test`. A person's and a retrospective's command: `make check` and the gate do not run it, since a timed random run is not deterministic (`tools/process/fuzz_test.go`) |
 | `make lint` | `gofmt -l` must be empty; `go vet ./...`; `go tool staticcheck ./...` at the version `go.mod` pins, from the module cache, with no network once a first run has downloaded it (T-113, D-210); a finding kept on purpose is silenced on its line with `//lint:ignore <check> <reason>`; `go tool deadcode -test ./...`, pinned the same way, whose list of functions no `main` package and no test reaches fails the target when it is not empty, with no silencing (T-135, D-225) |
 | `make test-race` | `go test -race` with `make test`'s flags over `RACE_PKGS`, `internal/runner` and `internal/state` (T-113, D-210); needs cgo (a C compiler, `CGO_ENABLED` not `0`) |
 | `make check` | lint, test, test-race, build; `factory gate` runs it as the gate of record, posted by `factory pr` as `factory/gate` (`.github/workflows/check.yml` runs it on `workflow_dispatch` only, D-022) |

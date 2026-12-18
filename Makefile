@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast test-race test-times lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
+.PHONY: build test test-fast test-race test-times fuzz lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -58,6 +58,15 @@ test-race:
 # starts with the pipeline, before go run builds the tool.
 test-times:
 	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
+
+# Every fuzz target under ./... fuzzed for T, one after another (T-136,
+# D-226): make fuzz T=30s. A failing target prints its input's path and the
+# command exits non-zero. A person's and a retrospective's command, like
+# test-times: make check does not run it, since a timed, random run would fail
+# one gate and pass the next; make test runs each target's seeds and the
+# inputs kept under testdata/fuzz/.
+fuzz:
+	@GO='$(GO)' sh $(HERE)/tools/fuzz/fuzz.sh '$(T)'
 
 # staticcheck and deadcode are pinned in go.mod as tools (T-113, D-210; T-135,
 # D-225), so go tool runs those versions from the module cache, with no network
