@@ -68,7 +68,7 @@ func (ev *eval) runBuild(c evalcase.BuildCase, dir string, left float64, res *Ca
 		fail("committing the finding: " + err.Error())
 		return
 	}
-	if ev.config, err = writeConfig(repo, dir, ev.arm, true); err != nil {
+	if ev.config, err = evalcase.WriteConfig(repo, dir, ev.arm, map[string]any{"forge": "none"}); err != nil {
 		fail(err.Error())
 		return
 	}

@@ -1,0 +1,263 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/environ"
+	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/steps"
+	"github.com/GermanDZ/software-factory/tools/judgeeval/evalcase"
+	"github.com/GermanDZ/software-factory/tools/replay/replaycase"
+)
+
+// baseline is the name of the run with the current steps.
+const baseline = "baseline"
+
+// run is one replay: its flags, what setup read, and what it spent.
+type run struct {
+	env            []string
+	stdout, stderr io.Writer
+	budget         float64
+	max            int
+	reference      bool
+
+	module, factory, src, until, out string
+	arms                             []evalcase.Arm
+	cases                            []replaycase.Case
+
+	spent float64
+	bins  map[string]armBin // a text arm's binary and plugin
+}
+
+type armBin struct{ bin, plugin, hash string }
+
+func stepNames() []string {
+	all, _ := steps.All()
+	var out []string
+	for _, s := range all {
+		out = append(out, s.Step)
+	}
+	return out
+}
+
+func (r *run) logf(f string, a ...any) { fmt.Fprintf(r.stderr, "replay: "+f+"\n", a...) }
+
+// all runs every case, case by case, the baseline then each arm, and writes
+// the report.
+func (r *run) all() error {
+	rep := &Report{Source: r.src, Until: r.until, Budget: r.budget, Max: r.max, Reference: r.reference}
+	r.bins = map[string]armBin{}
+	for _, a := range r.arms {
+		info := ArmInfo{Name: a.Name, Step: a.Step, Overlay: a.Overlay(), Model: a.Model, Effort: a.Effort}
+		if st, err := steps.Get(a.Step); err == nil {
+			info.StepHash = st.Hash
+		}
+		if !a.IsModel() {
+			r.logf("building the text arm %s", a.Name)
+			bin, plugin, err := evalcase.PrepareText(r.environ(), a, r.module, r.factory, filepath.Join(r.out, "arms", a.Name))
+			if err != nil {
+				info.Error = err.Error()
+			} else {
+				h, _ := replaycase.Git(plugin, "hash-object", filepath.Join("steps", a.Step+".md"))
+				if len(h) > 12 {
+					h = h[:12]
+				}
+				info.StepHash = h
+				r.bins[a.Name] = armBin{bin: bin, plugin: plugin, hash: h}
+			}
+		}
+		rep.Arms = append(rep.Arms, info)
+	}
+	for _, c := range r.cases {
+		cr := CaseReport{Item: c.Item, Merge: c.Merge}
+		if r.reference {
+			r.logf("%s: scoring its merge", c.Item)
+			res := &Result{State: "merged"}
+			s := r.score(c, r.src, c.Merge, filepath.Join(r.out, "reference", c.Item))
+			res.apply(s)
+			cr.Merged = res
+		} else {
+			cr.Runs = map[string]*Result{}
+			cr.Runs[baseline] = r.replayCase(c, nil, filepath.Join(r.out, "cases", c.Item))
+			for i := range r.arms {
+				a := r.arms[i]
+				cr.Runs[a.Name] = r.replayCase(c, &a, filepath.Join(r.out, "arms", a.Name, "cases", c.Item))
+			}
+		}
+		rep.Cases = append(rep.Cases, cr)
+	}
+	rep.CostUSD = r.spent
+	if err := rep.write(filepath.Join(r.out, "report.json")); err != nil {
+		return err
+	}
+	rep.print(r.stdout)
+	return nil
+}
+
+// environ is the children's environment.
+func (r *run) environ() []string {
+	if r.env != nil {
+		return append([]string{}, r.env...)
+	}
+	return os.Environ()
+}
+
+// factoryEnv is a factory command's environment under arm a: the binary's
+// directory first on PATH, so a session's nested factory is the one under
+// test, and a text arm's plugin.
+func (r *run) factoryEnv(bin, plugin string) []string {
+	env := r.environ()
+	path := environ.Get(env, "PATH")
+	env = append(env, "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+path)
+	if plugin != "" {
+		env = append(env, "FACTORY_PLUGIN_DIR="+plugin)
+	}
+	return env
+}
+
+type itemState struct {
+	State  string `json:"state"`
+	Next   string `json:"next"`
+	Branch string `json:"branch"`
+}
+
+// replayCase prepares the case's repository in dir, steps its item with
+// the factory under a, and scores what it reached.
+func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result {
+	name := baseline
+	res := &Result{}
+	bin, plugin := r.factory, ""
+	if a != nil {
+		name = a.Name
+		res.Overlay = a.Overlay()
+		if !a.IsModel() {
+			b, ok := r.bins[a.Name]
+			if !ok {
+				res.State, res.Note = "error", "the text arm did not build"
+				return res
+			}
+			bin, plugin, res.StepHash = b.bin, b.plugin, b.hash
+		} else if st, err := steps.Get(a.Step); err == nil {
+			res.StepHash = st.Hash
+		}
+	}
+	if r.spent >= r.budget {
+		res.State, res.Note = "not run", "not run: budget"
+		return res
+	}
+	r.logf("%s (%s): preparing", c.Item, name)
+	p, err := prepare(r.environ(), r.src, c, a, dir)
+	if err != nil {
+		res.State, res.Note = "error", err.Error()
+		return res
+	}
+	env := r.factoryEnv(bin, plugin)
+	factory := func(args ...string) ([]byte, error) {
+		full := append([]string{"--repo", p.repo, "--config", p.config, "--offline"}, args...)
+		cmd := environ.Command(env, bin, full...)
+		cmd.Dir = p.repo
+		cmd.Stderr = r.stderr
+		return cmd.Output()
+	}
+	before := r.spent
+	var st itemState
+	prev, same := "", 0
+	for {
+		b, err := factory("--json", "state", c.Item)
+		if err != nil {
+			res.Note = fmt.Sprintf("factory state: %v", err)
+			break
+		}
+		st = itemState{}
+		if err := json.Unmarshal(b, &st); err != nil {
+			res.Note = fmt.Sprintf("factory state: %v", err)
+			break
+		}
+		if st.State == "done" || !strings.HasPrefix(st.Next, "sf-") {
+			break
+		}
+		key := st.State + " " + st.Next
+		if res.Steps > 0 && key == prev {
+			if same++; same >= 2 {
+				res.Note = "stopped: the same state and next after two steps"
+				break
+			}
+		} else {
+			same = 0
+		}
+		prev = key
+		if res.Steps >= r.max {
+			res.Note = fmt.Sprintf("stopped: %d steps", r.max)
+			break
+		}
+		if r.spent >= r.budget {
+			res.Note = "stopped: budget"
+			break
+		}
+		r.logf("%s (%s): %s at %s", c.Item, name, st.Next, st.State)
+		out, err := factory("step", c.Item)
+		r.stderr.Write(out)
+		if err != nil {
+			res.Note = fmt.Sprintf("factory step: %v", err)
+		}
+		res.Steps++
+		res.CostUSD, res.Sessions, res.Seconds = logTotals(p.repo, c.Item)
+		r.spent = before + res.CostUSD
+	}
+	res.State, res.Next = st.State, st.Next
+	res.CostUSD, res.Sessions, res.Seconds = logTotals(p.repo, c.Item)
+	r.spent = before + res.CostUSD
+
+	// What to score: main when the item is done there, else its branch as
+	// origin holds it, else the clone's.
+	from, rev := "", ""
+	switch {
+	case st.State == "done":
+		from, rev = p.origin, "refs/heads/main"
+	case st.Branch != "":
+		b := strings.TrimPrefix(st.Branch, "origin/")
+		if _, err := replaycase.Git(p.origin, "rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
+			from, rev = p.origin, "refs/heads/"+b
+		} else if _, err := replaycase.Git(p.repo, "rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
+			from, rev = p.repo, "refs/heads/"+b
+		}
+	}
+	if from == "" {
+		res.Scored = "none"
+		return res
+	}
+	res.Scored = rev
+	res.apply(r.score(c, from, rev, dir))
+	return res
+}
+
+// logTotals reads the case repository's run log: the item's cost, the
+// sessions it started and their seconds.
+func logTotals(repo, item string) (cost float64, sessions int, seconds float64) {
+	p, err := (&runner.Runner{Root: repo}).LogPath()
+	if err != nil {
+		return 0, 0, 0
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return 0, 0, 0
+	}
+	defer f.Close()
+	entries, _, _ := runner.ReadLog(f)
+	for _, e := range entries {
+		if e.Item != item {
+			continue
+		}
+		cost += e.CostUSD
+		seconds += e.Seconds
+		if e.Session != "" || e.Turns > 0 {
+			sessions++
+		}
+	}
+	return cost, sessions, seconds
+}
