@@ -1,0 +1,40 @@
+go vet ./...
+go tool staticcheck ./...
+nice -n 10 go test -count=1 -p 2 -parallel 4 ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	5.209s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	31.472s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	37.610s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	[no test files]
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	51.980s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	54.910s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	45.825s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	63.533s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.060s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.015s
+ok  	github.com/GermanDZ/software-factory/internal/brief	8.122s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	20.199s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.010s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.209s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.856s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.335s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.007s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.137s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	131.989s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.037s
+ok  	github.com/GermanDZ/software-factory/internal/state	51.589s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.625s
+ok  	github.com/GermanDZ/software-factory/internal/tools	2.868s
+ok  	github.com/GermanDZ/software-factory/steps	0.145s
+ok  	github.com/GermanDZ/software-factory/tools/bench	13.678s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	27.622s
+?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/mutants	3.416s
+ok  	github.com/GermanDZ/software-factory/tools/process	56.007s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	5.860s
+ok  	github.com/GermanDZ/software-factory/tools/stage	21.336s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.538s
+nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
+make: *** [test-race] Terminated: 15
