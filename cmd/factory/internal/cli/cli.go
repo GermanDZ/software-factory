@@ -11,6 +11,8 @@
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
 //	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025), then every first-parent commit of the base and how it was verified (T-049)
 //	factory ... decisions [--since YYYY-MM-DD] [--json]   the decisions the owner judge judged, newest first (T-092)
+//	factory ... decisions [--since D] --audit <n> [--seed <k>] [--out <path>]   a blind sample of them as proposed, and its sheet (T-118)
+//	factory ... decisions --audit-read <sheet>   how often the owner's labels agree with the judge's verdicts (T-118)
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
@@ -277,6 +279,10 @@ func (p *proc) run(args []string) error {
 		df := flag.NewFlagSet("decisions", flag.ContinueOnError)
 		since := df.String("since", "", "only the decisions judged after this date (YYYY-MM-DD)")
 		j := df.Bool("json", false, "print JSON")
+		audit := df.Int("audit", 0, "sample this many judged decisions, shown as proposed, and write their sheet (T-118)")
+		seed := df.Uint64("seed", 0, "with --audit: the seed of the sample (default: one picked and printed)")
+		out := df.String("out", "audit-sheet.tsv", "with --audit: the sheet to write; refused when it exists")
+		auditRead := df.String("audit-read", "", "a labelled sheet: print how often the owner judge agrees with it")
 		if err := p.parseFlags(df, rest[1:]); err != nil {
 			return err
 		}
@@ -285,6 +291,25 @@ func (p *proc) run(args []string) error {
 		}
 		if *since != "" && state.ParseSince(*since) != nil {
 			return fmt.Errorf("--since takes a date YYYY-MM-DD\n%s", Usages["decisions"])
+		}
+		given := map[string]bool{}
+		df.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		switch {
+		case given["audit"] && given["audit-read"],
+			(given["seed"] || given["out"]) && !given["audit"],
+			given["audit"] && *audit < 1,
+			given["audit-read"] && *auditRead == "",
+			(given["audit"] || given["audit-read"]) && (*asJSON || *j),
+			given["audit-read"] && given["since"]:
+			return errors.New(Usages["decisions"])
+		case given["audit"]:
+			var k *uint64
+			if given["seed"] {
+				k = seed
+			}
+			return p.auditCmd(e, state.OwnerCallsSince(e.OwnerCalls(), *since), *audit, k, p.abs(*out))
+		case given["audit-read"]:
+			return p.auditReadCmd(e.OwnerCalls(), p.abs(*auditRead))
 		}
 		return p.decisionsCmd(e, state.OwnerCallsSince(e.OwnerCalls(), *since), *since, *asJSON || *j)
 	case "log":
@@ -676,7 +701,7 @@ var Usages = map[string]string{
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"board":        "usage: factory board [--out <file>]",
 	"inbox":        "usage: factory inbox [--max N]",
-	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
+	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json | --audit <n> [--seed <k>] [--out <path>] | --audit-read <sheet>]",
 	"overrule":     `usage: factory overrule <D-n> "<the owner's call>"`,
 }
 
