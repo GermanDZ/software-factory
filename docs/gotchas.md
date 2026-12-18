@@ -67,6 +67,7 @@ Traps found while working on this repository, so nobody steps in them twice. Add
 
 ## Working in this checkout
 
+- **A new import of another package of this module is a row's edit in the development view** (T-134, D-224). `TestPackageDependencies` (`tools/process/deps_test.go`) compares `## Package dependencies`' table with `go list`'s `Imports`: an import the row does not list fails, and so does a listed one the package no longer makes, a removed import included. Test-only imports are not listed. Edit the row in the same commit; an import that turns a direction round is a decision first.
 - **A group item's base is read from the item as the engine reads it, branch overlay included** (T-140, D-207). An edit of the `item_base.field` on a claimed branch moves the item's base under it; the item then reads against the new group's branch. A group ref that is not on the remote reads the item against the default branch with a note, so a test that wants the group read pushes the group's branch first (or lets `factory claim` make it). A sub-engine shares the command's cat-file, refs listing and pull request listing, never the per-base memos; give it no cleanup of its own. Its adapter is a copy: code that keeps a pointer to an adapter and then copies another into it (`a = *e.Adapter`, as claim does) changes the first engine's base too.
 - **GitHub ignores `Closes #N` in a pull request into a branch other than the default** (T-140). A group item's issue stays open until the group's pull request into the default branch merges.
 

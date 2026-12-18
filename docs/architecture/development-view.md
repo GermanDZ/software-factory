@@ -82,49 +82,49 @@ Makefile                build, test, test-fast, test-times, lint, check, smoke, 
 
 ## Package dependencies
 
-```mermaid
-flowchart TD
-    CLI[cmd/factory] --> ADP[internal/adapter]
-    CLI --> STATE[internal/state]
-    CLI --> BRIEF[internal/brief]
-    CLI --> RUN[internal/runner]
-    CLI --> TOOLS
-    CLI --> OUT[internal/outcome]
-    CLI --> PRODUCT[internal/product]
-    RUN --> PRODUCT
-    PRODUCT --> ITEMS
-    PRODUCT --> CAT
-    OUT --> STATE
-    OUT --> ITEMS
-    OUT --> TOOLS
-    OUT --> PRODUCT
-    STATE --> ADP
-    STATE --> ITEMS[internal/items]
-    STATE --> CAT[internal/gitcat]
-    ITEMS --> CAT
-    BRIEF --> STATE
-    BRIEF --> STEPS[steps]
-    BRIEF --> TOOLS[internal/tools]
-    BRIEF --> REL[internal/release]
-    CLI --> REL
-    TOOLS --> ADP
-    TOOLS --> STATE
-    TOOLS --> ITEMS
-    TOOLSTEST[tools tests] -.-> STEPS
-    RUN --> ADP
-    RUN --> STATE
-    RUN --> BRIEF
-    RUN --> STEPS
-    RUN --> TOOLS
-    RUN --> SANDBOX[internal/sandbox]
-    STEPSTEST[steps tests] -.-> STATE
-    PROC[tools/process tests] -.-> ITEMS
-    PROC -.-> STATE
-    PROC -.-> ADP
-    PROC -.-> STEPS
-```
+Each package of this module, and the packages of this module its non-test files may import. `TestPackageDependencies` (`tools/process/deps_test.go`, T-134, D-224) reads this table and compares it with `go list`'s `Imports` for every package: an import a row does not list fails, naming the package and the import, and so does a listed import no non-test file makes. A package with no row may import nothing of the module. A new import of this module is a new entry here in the same commit; one that turns the direction round is a decision first. Imports made only by test files, of the standard library and of `gopkg.in/yaml.v3` are not listed.
 
-Dependencies point one way: `adapter`, `gitcat` and `steps` know nothing of the rest, and `items` only `gitcat`; `state` uses `adapter`, `items` and `gitcat`; `tools` uses `adapter`, `items` and `state` (its tests import `steps`, to hold the plan template to the plan step's sections); `brief` adds `steps`, `tools` and `release` (which imports nothing of the module); `runner` uses all of them, `tools` for the item's worktree, and `sandbox` (which imports nothing of the module) for a sandboxed session; `outcome` uses `state`, `items`, `tools` and `product` (the study reports, T-081); `product` uses `items` and `gitcat`; `cmd/factory` wires them. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`). External modules: `gopkg.in/yaml.v3` only.
+| Package | Imports of this module |
+|---|---|
+| `cmd/factory` | `cmd/factory/internal/cli`, `internal/release` |
+| `cmd/factory/claimtest` | none |
+| `cmd/factory/gatetest` | none |
+| `cmd/factory/internal/cli` | `internal/adapter`, `internal/brief`, `internal/dashboard`, `internal/environ`, `internal/gitcat`, `internal/outcome`, `internal/product`, `internal/release`, `internal/runner`, `internal/state`, `internal/tools`, `steps` |
+| `cmd/factory/internal/factorytest` | `cmd/factory/internal/cli`, `internal/adapter`, `internal/gitfixture`, `internal/state`, `internal/testgit` |
+| `cmd/factory/mergetest` | none |
+| `cmd/factory/prtest` | none |
+| `cmd/factory/sessiontest` | none |
+| `cmd/factory/statustest` | none |
+| `docs/work-items/T-063/bin` | none |
+| `internal/adapter` | none |
+| `internal/brief` | `internal/adapter`, `internal/release`, `internal/state`, `internal/tools`, `steps` |
+| `internal/dashboard` | `internal/adapter`, `internal/items`, `internal/runner`, `internal/state`, `internal/tools` |
+| `internal/environ` | none |
+| `internal/gitcat` | none |
+| `internal/gitfixture` | `internal/testgit` |
+| `internal/items` | `internal/gitcat` |
+| `internal/outcome` | `internal/adapter`, `internal/environ`, `internal/items`, `internal/product`, `internal/state`, `internal/tools` |
+| `internal/product` | `internal/gitcat`, `internal/items` |
+| `internal/release` | none |
+| `internal/runner` | `internal/adapter`, `internal/brief`, `internal/environ`, `internal/gitcat`, `internal/items`, `internal/product`, `internal/release`, `internal/sandbox`, `internal/state`, `internal/tools`, `steps` |
+| `internal/sandbox` | none |
+| `internal/state` | `internal/adapter`, `internal/environ`, `internal/gitcat`, `internal/items` |
+| `internal/testgit` | none |
+| `internal/tools` | `internal/adapter`, `internal/environ`, `internal/items`, `internal/release`, `internal/state` |
+| `steps` | none |
+| `tools/bench` | `internal/adapter`, `internal/environ`, `internal/runner`, `tools/internal/scratch` |
+| `tools/internal/scratch` | none |
+| `tools/judgeeval` | `internal/adapter`, `internal/environ`, `internal/items`, `internal/runner`, `internal/state`, `tools/internal/scratch`, `tools/judgeeval/evalcase` |
+| `tools/judgeeval/evalcase` | `internal/adapter`, `internal/environ`, `internal/items`, `steps` |
+| `tools/mutants` | none |
+| `tools/process` | none |
+| `tools/replay` | `internal/environ`, `internal/runner`, `steps`, `tools/internal/scratch`, `tools/judgeeval/evalcase`, `tools/replay/replaycase` |
+| `tools/replay/replaycase` | none |
+| `tools/smoke` | none |
+| `tools/stage` | none |
+| `tools/testtimes` | none |
+
+Dependencies point one way: `adapter`, `gitcat`, `environ`, `release`, `sandbox` and `steps` know nothing of the rest, and `items` only `gitcat`; `state` uses `adapter`, `items`, `gitcat` and `environ`; `tools` adds `release` to `state`'s (its tests import `steps`, to hold the plan template to the plan step's sections); `brief` adds `steps` and `tools`; `runner` uses all of them, `tools` for the item's worktree, `product` for the study sessions, and `sandbox` for a sandboxed session; `outcome` uses `state`, `items`, `tools` and `product` (the study reports, T-081); `product` uses `items` and `gitcat`; `dashboard` uses `runner`, `state` and `tools`; `cmd/factory/internal/cli` wires them. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`), and `tools/process`'s tests import `adapter`, `items`, `state` and `steps`. No engine package imports `internal/testgit` or `internal/gitfixture`: only the test helpers (`factorytest`, `gitfixture`) do. External modules: `gopkg.in/yaml.v3` only.
 
 ### Commands and the code behind them
 
@@ -245,7 +245,7 @@ Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fet
 
 | Invariant | Enforced by |
 |---|---|
-| Dependencies point one way; `adapter`, `items` and `steps` import no other package of this module | Review; this view's graph |
+| Dependencies point one way; `adapter` and `steps` import no other package of this module, `items` only `gitcat`; every import of this module is listed under Package dependencies | `TestPackageDependencies` (T-134, D-224) |
 | Steps are the only source; skills are generated | `TestSkillsInSync` (D-002) |
 | Every state a step names is derived; every skill the graph names has a step | `TestStepsMatchTheGraph` |
 | The read-only commands have no side effect on the repository they read | Review; `cmd/factory` dispatch |
