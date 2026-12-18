@@ -81,12 +81,13 @@ func TestLintStaticcheck(t *testing.T) {
 	t.Run("T-113 AC-1: make lint fails on a tree with an unused function, which go vet does not report, and passes on this tree", func(t *testing.T) {
 		t.Parallel()
 		env := offlineGo()
-		// A cold module cache is filled once, online; every run below is
-		// offline.
-		dl := exec.Command("go", "mod", "download", "honnef.co/go/tools")
+		// A cold module cache is filled once, online, with every module
+		// go.mod requires, since make lint builds deadcode too (T-135);
+		// every run below is offline.
+		dl := exec.Command("go", "mod", "download")
 		dl.Dir = root
 		if out, err := dl.CombinedOutput(); err != nil {
-			t.Fatalf("go mod download honnef.co/go/tools: %v\n%s", err, out)
+			t.Fatalf("go mod download: %v\n%s", err, out)
 		}
 
 		// The version is pinned: go.mod names staticcheck as a tool and

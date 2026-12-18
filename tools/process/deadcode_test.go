@@ -18,9 +18,11 @@ func TestLintDeadcode(t *testing.T) {
 	t.Run("T-135 AC-1: make lint fails, naming the function and its file, on a tree with an exported function nothing reaches, and passes on this tree", func(t *testing.T) {
 		t.Parallel()
 		env := offlineGo()
-		// A cold module cache is filled once, online; every run below is
-		// offline, so an unpinned tool fails instead of fetching.
-		dl := exec.Command("go", "mod", "download", "golang.org/x/tools", "honnef.co/go/tools")
+		// A cold module cache is filled once, online, with every module
+		// go.mod requires (deadcode also builds golang.org/x/telemetry);
+		// every run below is offline, so an unpinned tool fails instead of
+		// fetching.
+		dl := exec.Command("go", "mod", "download")
 		dl.Dir = root
 		if out, err := dl.CombinedOutput(); err != nil {
 			t.Fatalf("go mod download: %v\n%s", err, out)
