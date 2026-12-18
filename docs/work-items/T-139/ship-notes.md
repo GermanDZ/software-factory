@@ -1,0 +1,15 @@
+# T-139 ship notes
+
+## Summary
+
+The build step now tells a bug-fixing session to revert what a refuted cause motivated, to ship no guard for a cause it did not reproduce, and to write the cause (two sentences, file:line) in the fix commit's body. `steps/build.md` and the generated skill changed. The base merged cleanly (already up to date). The tests judge passed e3621bf. No commit outside `docs/work-items` has landed since, so `/code-review` and the acceptance reviewer did not run here.
+
+## Test plan
+
+`make check` (lint, test, `-race` on runner and state, build): green after the base merge.
+
+Gotchas: none.
+
+## Not checked
+
+None. The tests verdict had no findings.
