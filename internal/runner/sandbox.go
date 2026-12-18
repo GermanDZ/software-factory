@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -93,13 +94,14 @@ func (r *Runner) sandboxed(a *adapter.Adapter, dir string, cmd *exec.Cmd, profil
 	if out, gerr := gitOut(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); gerr == nil {
 		gitDir = strings.TrimSpace(string(out))
 	}
-	spec := sandbox.Spec{Home: home, Worktree: dir, GitDir: gitDir, Tmp: tmp, ClaudeDir: claudeDir, Extra: goDirs(env), Network: true}
+	spec := sandbox.Spec{Home: home, Worktree: dir, GitDir: gitDir, Tmp: tmp, ClaudeDir: claudeDir, Network: true}
 	if err := os.WriteFile(profile, []byte(sandbox.Profile(spec)), 0o600); err != nil {
 		done()
 		return nil, err
 	}
 	proxy := fmt.Sprintf("http://127.0.0.1:%d", port)
 	env = append(env, "TMPDIR="+tmp)
+	env = append(env, sessionGo(goEnv(env), tmp)...)
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		env = append(env, k+"="+proxy)
 	}
@@ -110,11 +112,11 @@ func (r *Runner) sandboxed(a *adapter.Adapter, dir string, cmd *exec.Cmd, profil
 	return done, nil
 }
 
-// goDirs are go's build and module caches as the session's environment
-// names them, read outside the sandbox, when go is on its PATH; their
-// usual places, so the machine's caches are shared (D-217 §3).
-func goDirs(env []string) []string {
-	cmd := environ.Command(env, "go", "env", "GOCACHE", "GOMODCACHE")
+// goEnv is go's GOCACHE, GOMODCACHE and GOPROXY as the session's
+// environment names them, read outside the sandbox; nil when go is not
+// on its PATH or does not answer.
+func goEnv(env []string) map[string]string {
+	cmd := environ.Command(env, "go", "env", "-json", "GOCACHE", "GOMODCACHE", "GOPROXY")
 	if cmd.Err != nil {
 		return nil
 	}
@@ -126,11 +128,44 @@ func goDirs(env []string) []string {
 	if err != nil {
 		return nil
 	}
-	var dirs []string
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if l = strings.TrimSpace(l); filepath.IsAbs(l) {
-			dirs = append(dirs, l)
+	m := map[string]string{}
+	if json.Unmarshal(out, &m) != nil {
+		return nil
+	}
+	return m
+}
+
+// defaultGoProxy is go's GOPROXY when none is set.
+const defaultGoProxy = "https://proxy.golang.org,direct"
+
+// sessionGo is the environment that gives a sandboxed session go caches
+// of its own under tmp, removed with it, so nothing it builds or fetches
+// reaches the operator's caches (BUG-047, D-222). go is the operator's
+// go env (goEnv); with none, the session gets nothing. The operator's
+// module cache, when it holds a download cache, is the first proxy, read
+// only through the fence, so modules already on the machine are not
+// fetched again; then the session's own GOPROXY.
+func sessionGo(g map[string]string, tmp string) []string {
+	if g == nil {
+		return nil
+	}
+	env := []string{"GOCACHE=" + filepath.Join(tmp, "go-build"), "GOMODCACHE=" + filepath.Join(tmp, "go-mod")}
+	proxy := g["GOPROXY"]
+	if proxy == "" {
+		proxy = defaultGoProxy
+	}
+	if mc := g["GOMODCACHE"]; filepath.IsAbs(mc) {
+		dl := sandbox.Resolve(filepath.Join(mc, "cache", "download"))
+		if fi, err := os.Stat(dl); err == nil && fi.IsDir() {
+			proxy = fileProxy(dl) + "," + proxy
 		}
 	}
-	return dirs
+	return append(env, "GOPROXY="+proxy)
+}
+
+// fileProxy is a GOPROXY entry for the directory dir: a file URL with a
+// comma or a bar escaped, which would otherwise split GOPROXY's list.
+func fileProxy(dir string) string {
+	u := (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String()
+	return strings.NewReplacer(",", "%2C", "|", "%7C").Replace(u)
 }
