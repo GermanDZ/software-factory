@@ -8,7 +8,7 @@ The build step now tells a bug-fixing session to revert what a refuted cause mot
 
 `make check` (lint, test, `-race` on runner and state, build): green after the base merge.
 
-Gotchas: none.
+Gotchas: the conformance test reads criterion names from the `t.Run(` line itself, so a table of names does not count; the gate failed on that once the item read done, and the test now has one `t.Run` per criterion with the same assertions.
 
 ## Not checked
 
