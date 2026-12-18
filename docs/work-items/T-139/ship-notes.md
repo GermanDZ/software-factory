@@ -2,7 +2,7 @@
 
 ## Summary
 
-The build step now tells a bug-fixing session to revert what a refuted cause motivated, to ship no guard for a cause it did not reproduce, and to write the cause (two sentences, file:line) in the fix commit's body. `steps/build.md` and the generated skill changed. The base merged cleanly (already up to date). The tests judge passed e3621bf. No commit outside `docs/work-items` has landed since, so `/code-review` and the acceptance reviewer did not run here.
+The build step now tells a bug-fixing session to revert what a refuted cause motivated, to ship no guard for a cause it did not reproduce, and to write the cause (two sentences, file:line) in the fix commit's body. `steps/build.md` and the generated skill changed. The base merged cleanly (already up to date). The tests judge passed 8af4b43. The one commit outside `docs/work-items` before that verdict, 335e5b4, is a test-only rename of the subtests in `cmd/factory/statustest/refutedcause_test.go` (one `t.Run` per criterion, same assertions); none has landed since, so `/code-review` and the acceptance reviewer did not run here.
 
 ## Test plan
 
