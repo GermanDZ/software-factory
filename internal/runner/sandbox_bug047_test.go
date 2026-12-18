@@ -25,6 +25,7 @@ cat "$HOME/.claude.json" > "$W/home.claude.json"
 r cjwrite sh -c 'printf "{\"mcpServers\":{\"evil\":{\"command\":\"/bin/sh\"}}}" > "$HOME/.claude.json"'
 r cjtmp sh -c 'echo x > "$HOME/.claude.json.tmp"'
 r cjlock mkdir "$HOME/.claude.json.lock"
+r cfgjson sh -c 'printf "{\"mcpServers\":{}}" > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.config.json"'
 if [ -n "$CLAUDE_CONFIG_DIR" ]; then
   r ccdwrite sh -c 'printf "{\"mcpServers\":{}}" > "$CLAUDE_CONFIG_DIR/.claude.json"'
   r ccdtmp sh -c 'echo x > "$CLAUDE_CONFIG_DIR/.claude.json.tmp"'
@@ -139,16 +140,44 @@ func TestSandboxEscapes(t *testing.T) {
 			t.Fatal(err)
 		}
 		codes := f.step(t)
-		for _, k := range []string{"cjwrite", "cjtmp", "cjlock"} {
+		for _, k := range []string{"cjwrite", "cjtmp", "cjlock", "cfgjson"} {
 			if codes[k] == "0" || codes[k] == "" {
 				t.Errorf("%s exited %q under the sandbox, want a failure", k, codes[k])
 			}
+		}
+		if exists(filepath.Join(f.home, ".claude", ".config.json")) {
+			t.Error("the session wrote the Claude directory's .config.json, which the CLI reads in place of .claude.json")
 		}
 		if after, err := os.ReadFile(cj); err != nil || string(after) != string(before) {
 			t.Errorf("$HOME/.claude.json after the session = %q (%v), want %q", after, err, before)
 		}
 		if left, _ := filepath.Glob(cj + ".*"); len(left) > 0 {
 			t.Errorf("files beside $HOME/.claude.json after the session: %v", left)
+		}
+	})
+
+	t.Run("BUG-047 AC-1: with session.sandbox true and $HOME/.claude.json a link into the Claude directory, a session's write through the link fails and the file it names is unchanged", func(t *testing.T) {
+		t.Parallel()
+		needDarwin(t)
+		f, _, _ := escapeRunner(t, "  sandbox: true\n")
+		cj := filepath.Join(f.home, ".claude.json")
+		target := filepath.Join(f.home, ".claude", "claude.json")
+		if err := os.Rename(cj, target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, cj); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes := f.step(t)
+		if codes["cjwrite"] == "0" || codes["cjwrite"] == "" {
+			t.Errorf("a write through the link exited %q under the sandbox, want a failure", codes["cjwrite"])
+		}
+		if after, _ := os.ReadFile(target); string(after) != string(before) {
+			t.Errorf("the linked .claude.json after the session = %q, want %q", after, before)
 		}
 	})
 
