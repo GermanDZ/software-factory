@@ -45,6 +45,12 @@ func (a Arm) Overlay() string {
 // ReadArm reads the arm at path; an arm that reads but is not well formed is
 // returned with its error.
 func ReadArm(path string) (Arm, error) {
+	return ReadArmFor(path, ArmSteps)
+}
+
+// ReadArmFor reads the arm at path as ReadArm does, its step one of allowed
+// (make bench B=replay's arms may overlay any step, T-128).
+func ReadArmFor(path string, allowed []string) (Arm, error) {
 	a := Arm{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".md")}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -55,13 +61,13 @@ func ReadArm(path string) (Arm, error) {
 		return a, err
 	}
 	a.Text = strings.TrimSpace(string(body))
-	return a, a.check()
+	return a, a.check(allowed)
 }
 
-func (a Arm) check() error {
+func (a Arm) check(allowed []string) error {
 	var bad []string
-	if !known(ArmSteps, a.Step) {
-		bad = append(bad, fmt.Sprintf("step %q is not one of %s", a.Step, strings.Join(ArmSteps, ", ")))
+	if !known(allowed, a.Step) {
+		bad = append(bad, fmt.Sprintf("step %q is not one of %s", a.Step, strings.Join(allowed, ", ")))
 	}
 	switch {
 	case a.Model != "" && (a.Text != "" || a.Replace != ""):
@@ -114,6 +120,12 @@ func (a Arm) Apply(stepFile []byte) ([]byte, error) {
 // LoadArms reads every arm under <evals>/arms/, sorted by name, and the
 // problems of those that do not read, each naming its file.
 func LoadArms(evals string) ([]Arm, []string) {
+	return LoadArmsFor(evals, ArmSteps)
+}
+
+// LoadArmsFor reads the arms under <dir>/arms/ as LoadArms does, each
+// overlaying one of allowed (T-128).
+func LoadArmsFor(evals string, allowed []string) ([]Arm, []string) {
 	dir := filepath.Join(evals, ArmsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -132,7 +144,7 @@ func LoadArms(evals string) ([]Arm, []string) {
 	var arms []Arm
 	var problems []string
 	for _, n := range names {
-		a, err := ReadArm(filepath.Join(dir, n))
+		a, err := ReadArmFor(filepath.Join(dir, n), allowed)
 		if err != nil {
 			problems = append(problems, a.Path+": "+err.Error())
 			continue

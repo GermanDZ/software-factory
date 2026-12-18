@@ -129,15 +129,27 @@ dist:
 # fresh repository and origin in O, outside this checkout, from its brief;
 # inception and factory run within BUDGET USD and MAX steps. The binary is
 # stamped like a release, so the run says which factory it measured.
+# B=replay (T-128) re-runs the merged items pinned in
+# benchmarks/replay/cases.yml from their merges' first parents, within BUDGET
+# for the run and MAX steps a case, and scores each with the tests that
+# merged; ARM=a,b runs the cases once more per arm of benchmarks/replay/arms/
+# (D-223). ARM= with another benchmark is refused.
 B =
+ARM =
 O = $(HERE)../software-factory-bench/$(B)-$(shell date -u +%Y%m%dT%H%M%SZ)
 BUDGET = 80
 MAX = 200
 BENCH_DIR = $(HERE)benchmarks
 bench:
-	@[ -n '$(B)' ] || { echo 'usage: make bench B=<name> [O=dir] [BUDGET=usd] [MAX=steps]'; exit 2; }
+	@u='usage: make bench B=<name> [O=dir] [BUDGET=usd] [MAX=steps] [ARM=arm,... with B=replay]'; \
+	 [ -n '$(B)' ] || { echo "$$u"; exit 2; }; \
+	 case '$(B):$(ARM)' in *:|replay:*) ;; *) echo "ARM= runs with B=replay only"; echo "$$u"; exit 2;; esac
 	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
+ifeq ($(B),replay)
+	cd '$(HERE)' && $(GO) run ./tools/replay -cases '$(BENCH_DIR)/replay/cases.yml' -module '$(HERE).' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -arms '$(ARM)' -factory '$(HERE)$(BIN)'
+else
 	cd '$(HERE)' && $(GO) run ./tools/bench -name '$(B)' -benchmarks '$(BENCH_DIR)' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -factory '$(HERE)$(BIN)'
+endif
 
 # make judge-eval J=<judge|build> SET=<tune|test> [A=arm,...]: one judge, or
 # the build's answer to a finding, measured over one set of

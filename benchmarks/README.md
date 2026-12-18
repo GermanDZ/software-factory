@@ -6,11 +6,23 @@ A benchmark is a stakeholder brief the factory builds from nothing, and a held-o
 - `holdout/run`: an executable that scores a result; it and every file beside it stay here, never in the run's output;
 - `reports/<tag>.json`: the report of a tagged release, copied by hand from a run's `report.json` and committed by the owner at the release.
 
-`make check` fails, naming the directory, when a directory here other than `judge-eval/` lacks `brief.md` or an executable `holdout/run` (`TestBenchmarksAreWellFormed`).
+`make check` fails, naming the directory, when a directory here other than `judge-eval/` and the replay benchmarks lacks `brief.md` or an executable `holdout/run` (`TestBenchmarksAreWellFormed`). A directory holding `cases.yml` is a replay benchmark (D-223), checked by `TestReplayCasesPinned` instead.
 
 ## judge-eval
 
 `benchmarks/judge-eval/` is no benchmark: `reports/<tag>.json` is the `report.json` of `make judge-eval J=tests SET=test` run by a person from a clean worktree at the tag `<tag>`, copied by hand to this branch (D-129, T-051). Its counts are copied into `docs/landscape.md`'s "Judge calibration" row, and `TestJudgeEvalReport` checks the file against the tag's test set and the row against the file.
+
+## replay
+
+`benchmarks/replay/` is a replay benchmark (T-128, D-223): `cases.yml` pins ten merged items of this repository (`source: self`, `until` the commit they were pinned at), each with its merge, the `cmd/factory` test files that merge added (`own`) and the later bugs whose fixes changed lines the merge wrote, with the tests those fixes added (`bugs`). `arms/` holds its arms, in `make judge-eval`'s format, overlaying any step (`build-sonnet`: the build on sonnet).
+
+```sh
+make bench B=replay [ARM=build-sonnet,...] [O=<out dir>] [BUDGET=80] [MAX=200]
+```
+
+Per case, and per arm beside the baseline, it makes `origin.git` holding only the merge's first parent as `main` and its clone, steps the item with `factory --offline step` under `forge: none`, then scores what the item reached (main once done, else its branch) with the held-out tests in a scratch clone, the own files in one round and each bug's in its own. `report.json` and the table give, a row a case, each run's state, own and bug passed of total, sessions and cost; each failing test says `own` or `bug` and `fail`, `build` or `missing`. `-reference` (run `go run ./tools/replay -cases benchmarks/replay/cases.yml -out <dir> -reference` by hand) scores each merge itself, with no session.
+
+The reference on 2026-12-18 at `until` (CPU only, about three minutes): every case's own tests pass on its merge (20 of 20: T-092 1/1, T-097 1/1, T-048 2/2, T-107 1/1, T-108 1/1, T-096 1/1, T-112 2/2, T-110 4/4, T-076 2/2, T-044 5/5), and every bug test fails there (0 of 8): BUG-029's and BUG-023's by their assertions (`fail`), BUG-034's three (T-097) and BUG-036's (T-076) as `build`, since they use test helpers their fixes added, which a replay never carries. A real run is the owner's and costs about what the ten items first cost.
 
 ## Running one
 

@@ -157,7 +157,7 @@ func judgeEval(args []string, env []string, stdout, stderr io.Writer) error {
 			continue
 		}
 		logf("arm %s: building the factory with steps/%s.md overlaid", a.Name, a.Step)
-		abin, plugin, err := prepareText(env, a, mod, bin, filepath.Join(out, "arms", a.Name))
+		abin, plugin, err := evalcase.PrepareText(env, a, mod, bin, filepath.Join(out, "arms", a.Name))
 		if err != nil {
 			armErr[i] = "building the arm: " + err.Error()
 			logf("arm %s: %s", a.Name, armErr[i])
@@ -345,7 +345,7 @@ func (ev *eval) run(c evalcase.Case, dir string, left float64, res *CaseResult) 
 		return
 	}
 	var err error
-	if ev.config, err = writeConfig(repo, dir, ev.arm, false); err != nil {
+	if ev.config, err = evalcase.WriteConfig(repo, dir, ev.arm, nil); err != nil {
 		fail(err.Error())
 		return
 	}
