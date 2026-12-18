@@ -1,62 +1,62 @@
 ---
 tool: gate
 command: make check
-sha: 134ada7dbc9a5720b84251956044da738b5072a6
-result: fail
-exit: 2
-tree: fbc5a1a1b13fe86e3ef23a03a4c134ff13274099
+sha: d9052a05c58348b5a6f0aa89f928881dd8e406d4
+result: pass
+exit: 0
+tree: 037dd21ad7bfc7248e348c02a7b27a08f6be128a
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 087e593022c857fe56a570d09068eb9dff30850b4aa1acc10eebfe80ea1f11ba
+log_sha256: d11a067e2bba3c4e980a04aa088209e535a884f94892f91786b2b22b3373f420
 signed: "no"
 smoke_command: make smoke
-smoke_sha: 134ada7dbc9a5720b84251956044da738b5072a6
+smoke_sha: d9052a05c58348b5a6f0aa89f928881dd8e406d4
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
 smoke_log_sha256: 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9
 ---
 
-# Gate: fail
+# Gate: pass
 
-`make check` at 134ada7dbc9a5720b84251956044da738b5072a6, exit 2. The full output is gate.log, sha256 087e593022c857fe56a570d09068eb9dff30850b4aa1acc10eebfe80ea1f11ba. The last 30 lines of it:
+`make check` at d9052a05c58348b5a6f0aa89f928881dd8e406d4, exit 0. The full output is gate.log, sha256 d11a067e2bba3c4e980a04aa088209e535a884f94892f91786b2b22b3373f420. The last 30 lines of it:
 
 ```
-ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	45.825s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	63.533s
-ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.060s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.015s
-ok  	github.com/GermanDZ/software-factory/internal/brief	8.122s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	20.199s
-ok  	github.com/GermanDZ/software-factory/internal/environ	0.010s
-ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.209s
-ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.856s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.335s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.043s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.012s
+ok  	github.com/GermanDZ/software-factory/internal/brief	8.027s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	17.683s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.012s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.199s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.915s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.284s
 ok  	github.com/GermanDZ/software-factory/internal/outcome	0.007s
-ok  	github.com/GermanDZ/software-factory/internal/product	0.137s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.110s
 ?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/runner	131.989s
-ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.037s
-ok  	github.com/GermanDZ/software-factory/internal/state	51.589s
-ok  	github.com/GermanDZ/software-factory/internal/testgit	0.625s
-ok  	github.com/GermanDZ/software-factory/internal/tools	2.868s
-ok  	github.com/GermanDZ/software-factory/steps	0.145s
-ok  	github.com/GermanDZ/software-factory/tools/bench	13.678s
+ok  	github.com/GermanDZ/software-factory/internal/runner	149.642s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.032s
+ok  	github.com/GermanDZ/software-factory/internal/state	52.574s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.715s
+ok  	github.com/GermanDZ/software-factory/internal/tools	3.421s
+ok  	github.com/GermanDZ/software-factory/steps	0.202s
+ok  	github.com/GermanDZ/software-factory/tools/bench	17.265s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	27.622s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	33.872s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/mutants	3.416s
-ok  	github.com/GermanDZ/software-factory/tools/process	56.007s
-ok  	github.com/GermanDZ/software-factory/tools/smoke	5.860s
-ok  	github.com/GermanDZ/software-factory/tools/stage	21.336s
-ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.538s
+ok  	github.com/GermanDZ/software-factory/tools/mutants	4.077s
+ok  	github.com/GermanDZ/software-factory/tools/process	56.837s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	3.200s
+ok  	github.com/GermanDZ/software-factory/tools/stage	19.533s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.174s
 nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
-make: *** [test-race] Terminated: 15
+ok  	github.com/GermanDZ/software-factory/internal/runner	131.744s
+ok  	github.com/GermanDZ/software-factory/internal/state	62.552s
+go build -o bin/factory ./cmd/factory
 ```
 
 ## Smoke
 
-`make smoke` at 134ada7dbc9a5720b84251956044da738b5072a6: pass (exit 0). The full output is smoke.log, sha256 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9. The last 6 lines of it:
+`make smoke` at d9052a05c58348b5a6f0aa89f928881dd8e406d4: pass (exit 0). The full output is smoke.log, sha256 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9. The last 6 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.
