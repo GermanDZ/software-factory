@@ -1,5 +1,13 @@
 # T-128 ship notes
 
+## Summary
+
+`make bench B=replay` re-runs ten merged items of this repository from their parent commits and scores each run with the tests that merged and the later bug tests of its lines (D-223). The base merged cleanly (already up to date), no commit outside `docs/work-items` follows the tests verdict's sha (c7f0904), so `/code-review` and the acceptance reviewer were not run. The tests judge's finding line (a `skip` counted as `fail`) is a Nit in the verdict and is carried by the pull request.
+
+Test plan: `make check` (run at this head); the `-reference` run over the ten pins by hand on 2026-12-18.
+
+Gotchas: a replayed case's nested `factory` reads `origin/main`'s adapter, and bug tests calling helpers their fix added read `build` (docs/gotchas.md, Running sessions).
+
 ## Not checked
 
 - Nit: the replay makes its output directory before it checks the arms and the pins, so a refused `ARM=` or a wrong pin leaves `O` empty behind it. The acceptance test of AC-4 walks `O` after a refusal and fails when it does not exist, so the order follows it (D-223 §2).
