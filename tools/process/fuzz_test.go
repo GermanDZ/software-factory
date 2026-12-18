@@ -188,16 +188,18 @@ func makeFuzz(t *testing.T, dir string, args ...string) (string, bool) {
 			env = append(env, e)
 		}
 	}
-	cmd.Env = env
+	cmd.Env = append(env, "FUZZ_PARALLEL=1")
 	out, err := cmd.CombinedOutput()
 	return string(out), err == nil
 }
 
 // passing is a fuzz target that holds for every input; failing one that
-// fails on any input of two bytes or more, which the fuzzer finds at once.
+// fails on any input but its seed, so the fuzzer's first new input fails it
+// whatever the machine's load: the test passes T as a count (100x), never a
+// time, and one worker, so make test runs no timed fuzzing (D-226 §2).
 const (
 	passing = "package ok\n\nimport \"testing\"\n\nfunc FuzzHolds(f *testing.F) {\n\tf.Add([]byte(\"a\"))\n\tf.Fuzz(func(t *testing.T, b []byte) {})\n}\n"
-	failing = "package bad\n\nimport \"testing\"\n\nfunc FuzzBreaks(f *testing.F) {\n\tf.Add([]byte(\"\"))\n\tf.Fuzz(func(t *testing.T, b []byte) {\n\t\tif len(b) >= 2 {\n\t\t\tt.Fatal(\"two bytes\")\n\t\t}\n\t})\n}\n"
+	failing = "package bad\n\nimport \"testing\"\n\nfunc FuzzBreaks(f *testing.F) {\n\tf.Add([]byte(\"a\"))\n\tf.Fuzz(func(t *testing.T, b []byte) {\n\t\tif string(b) != \"a\" {\n\t\t\tt.Fatal(\"not the seed\")\n\t\t}\n\t})\n}\n"
 )
 
 // failingInput is the line make fuzz prints for a target's failing input.
@@ -211,14 +213,14 @@ func TestMakeFuzz(t *testing.T) {
 			"a/ok_test.go":  passing,
 			"b/bad_test.go": failing,
 		})
-		out, ok := makeFuzz(t, dir, "T=2s")
+		out, ok := makeFuzz(t, dir, "T=100x")
 		if ok {
 			t.Fatalf("make fuzz with a failing target exited 0:\n%s", out)
 		}
-		holds := strings.Index(out, "fuzz: FuzzHolds in example.com/fz/a for 2s")
-		breaks := strings.Index(out, "fuzz: FuzzBreaks in example.com/fz/b for 2s")
+		holds := strings.Index(out, "fuzz: FuzzHolds in example.com/fz/a for 100x")
+		breaks := strings.Index(out, "fuzz: FuzzBreaks in example.com/fz/b for 100x")
 		if holds < 0 || breaks < 0 || holds > breaks {
-			t.Errorf("make fuzz did not fuzz FuzzHolds, then FuzzBreaks, each for 2s:\n%s", out)
+			t.Errorf("make fuzz did not fuzz FuzzHolds, then FuzzBreaks, each for 100x:\n%s", out)
 		}
 		m := failingInput.FindStringSubmatch(out)
 		if m == nil {
@@ -239,9 +241,9 @@ func TestMakeFuzz(t *testing.T) {
 	t.Run("T-136 AC-3: make fuzz exits 0 when every target holds", func(t *testing.T) {
 		t.Parallel()
 		dir := fuzzModule(t, map[string]string{"a/ok_test.go": passing})
-		out, ok := makeFuzz(t, dir, "T=1s")
-		if !ok || !strings.Contains(out, "fuzz: FuzzHolds in example.com/fz/a for 1s") {
-			t.Errorf("make fuzz T=1s over a target that holds: exit 0 = %v\n%s", ok, out)
+		out, ok := makeFuzz(t, dir, "T=100x")
+		if !ok || !strings.Contains(out, "fuzz: FuzzHolds in example.com/fz/a for 100x") {
+			t.Errorf("make fuzz T=100x over a target that holds: exit 0 = %v\n%s", ok, out)
 		}
 	})
 	t.Run("T-136 AC-3: make fuzz with no T says how to call it and exits non-zero", func(t *testing.T) {

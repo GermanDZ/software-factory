@@ -5,6 +5,8 @@
 # package's testdata/fuzz/<Target>/ and runs from then on; the run goes on to
 # the next target and exits 1 at the end. A person's and a retrospective's
 # command: make check does not run it, the seeds run in make test.
+# FUZZ_PARALLEL, when set, is go test's -parallel, the fuzzing workers
+# (GOMAXPROCS otherwise); T may be a count, as 1000x, as -fuzztime reads it.
 T=$1
 GO=${GO:-go}
 if [ -z "$T" ]; then
@@ -23,7 +25,7 @@ trap 'rm -f "$log"' EXIT
 failed=0
 while read -r pkg name; do
 	echo "fuzz: $name in $pkg for $T"
-	if $GO test -run '^$' -fuzz "^$name\$" -fuzztime "$T" "$pkg" >"$log" 2>&1; then
+	if $GO test -run '^$' -fuzz "^$name\$" -fuzztime "$T" ${FUZZ_PARALLEL:+-parallel "$FUZZ_PARALLEL"} "$pkg" >"$log" 2>&1; then
 		cat "$log"
 		continue
 	fi
