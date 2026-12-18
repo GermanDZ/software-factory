@@ -59,13 +59,15 @@ test-race:
 test-times:
 	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
-# staticcheck is pinned in go.mod as a tool (T-113, D-210), so go tool runs that
-# version from the module cache, with no network once a first run has
-# downloaded it.
+# staticcheck and deadcode are pinned in go.mod as tools (T-113, D-210; T-135,
+# D-225), so go tool runs those versions from the module cache, with no network
+# once a first run has downloaded them. deadcode -test lists every function no
+# main package and no test reaches, and exits 0 either way: a list fails lint.
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
 	$(GO) vet ./...
 	$(GO) tool staticcheck ./...
+	@out="$$($(GO) tool deadcode -test ./...)" || exit 1; if [ -n "$$out" ]; then echo "deadcode: functions nothing reaches:"; echo "$$out"; exit 1; fi
 
 fmt:
 	gofmt -w .

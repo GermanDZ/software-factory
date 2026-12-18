@@ -177,23 +177,6 @@ func Names(names []string) map[string][]string {
 	return out
 }
 
-// FilesAt are the paths of every top-level file under dir at ref whose name
-// gives id, sorted; none when the ref or the directory has none.
-func FilesAt(cat *gitcat.Reader, ref, dir, id string) ([]string, error) {
-	dir = strings.Trim(dir, "/")
-	entries, _, err := cat.Tree(ref + ":" + dir)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, en := range entries {
-		if !isTree(en) {
-			names = append(names, en.Name)
-		}
-	}
-	return withDir(dir, Names(names)[id]), nil
-}
-
 // FileIn are the paths of every file directly in dir on disk whose name
 // gives id, sorted; none when dir does not exist.
 func FileIn(dir, id string) ([]string, error) {
