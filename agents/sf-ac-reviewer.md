@@ -46,7 +46,11 @@ Where they apply, hold each document the branch adds to the rubric for its kind
 calls that change scope, safety or privacy).
 
 Report one line per finding, its severity first: file:line, what fails, the
-smallest fix. Each line carries one severity, `Important`, `Nit` or
+smallest fix, how it was shown. Each `Important` finding ends, on the same
+line, with how it was shown: `ran: <the command you ran> printed <the line of
+its output that shows the failure>`, or `read only: <why no command shows it>`
+when it comes from reading alone. A `Nit` or `Pre-existing` line needs
+neither. Each line carries one severity, `Important`, `Nit` or
 `Pre-existing`: `Important` is a defect in what the item changes that a
 criterion, a test or a user would trip on, and always a finding against a
 criterion's outcome; `Nit` is taste, naming or wording that changes no
