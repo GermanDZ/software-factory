@@ -1,62 +1,62 @@
 ---
 tool: gate
 command: make check
-sha: 10c8f53c88869efdb70cd5251cc0e088b44bc4e0
-result: fail
-exit: 2
-tree: 34bdd7715b50fb78c695095bd8cc01d8fc285145
+sha: 0f7da315ea56831ed05bbd8f1ad3f3491f0ceaeb
+result: pass
+exit: 0
+tree: 39fe7e140c5d1b5cc04c07bb9c004b2f6630519a
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 29a77be70644fd0764eada7089c22bf9e6990a68f442a721d11f2b71c0258f94
+log_sha256: 057a59cb6b026cf19e4c13270c9933dc19915cdac6943c2f3ae6304545dec8bf
 signed: "no"
 smoke_command: make smoke
-smoke_sha: 10c8f53c88869efdb70cd5251cc0e088b44bc4e0
+smoke_sha: 0f7da315ea56831ed05bbd8f1ad3f3491f0ceaeb
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
 smoke_log_sha256: 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9
 ---
 
-# Gate: fail
+# Gate: pass
 
-`make check` at 10c8f53c88869efdb70cd5251cc0e088b44bc4e0, exit 2. The full output is gate.log, sha256 29a77be70644fd0764eada7089c22bf9e6990a68f442a721d11f2b71c0258f94. The last 30 lines of it:
+`make check` at 0f7da315ea56831ed05bbd8f1ad3f3491f0ceaeb, exit 0. The full output is gate.log, sha256 057a59cb6b026cf19e4c13270c9933dc19915cdac6943c2f3ae6304545dec8bf. The last 30 lines of it:
 
 ```
-        arms_test.go:110: no arms/tmark/cases/tc/repo: stat /var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestJudgeEvalArmsT-071_AC-3_judge-eval_runs_each_case_with_the3058760293/006/out/arms/tmark/cases/tc/repo: no such file or directory
-        arms_test.go:110: no arms/tmark/bin/factory: stat /var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestJudgeEvalArmsT-071_AC-3_judge-eval_runs_each_case_with_the3058760293/006/out/arms/tmark/bin/factory: no such file or directory
-        arms_test.go:116: the fake's log lacks "ti arm=baseline model=opus overlay=no":
-        arms_test.go:116: the fake's log lacks "ti arm=thigh model=opus overlay=no":
-        arms_test.go:116: the fake's log lacks "ti arm=tmark model=opus overlay=yes":
-        arms_test.go:128: open /var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestJudgeEvalArmsT-071_AC-3_judge-eval_runs_each_case_with_the3058760293/001/bfix.gradebuild: no space left on device
-    --- FAIL: TestJudgeEvalArms/T-071_AC-3:_arms_with_a_judge_other_than_tests_or_build,_an_unknown_arm,_or_an_arm_of_the_other_step_are_refused_with_the_usage_line_before_anything_runs (2.87s)
-        arms_test.go:246: make judge-eval [J=tests SET=tune A=build-sonnet]: err exit status 2, output "# github.com/GermanDZ/software-factory/cmd/factory\n/opt/homebrew/Cellar/go/1.26.7/libexec/pkg/tool/darwin_arm64/link: mapping output file failed: no space left on device\nmake[1]: *** [judge-eval] Error 1\n"; want the usage line and a non-zero exit
-    --- FAIL: TestJudgeEvalArms/T-071_AC-3:_an_arm_that_starts_a_case_after_the_baseline_spent_the_budget_runs_no_grader_uncapped (13.79s)
-        arms_test.go:211: writing the report: open /var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestJudgeEvalArmsT-071_AC-3_an_arm_that_starts_a_case_after_th4131233759/006/out/report.json: no space left on device
-            judge-eval: case i: incident T-1 at 21876e0c90ca
-            judge-eval: case i: arm thigh
-    --- FAIL: TestJudgeEvalArms/T-071_AC-3:_once_the_budget_is_spent_every_later_case_is_skipped_for_the_budget_for_the_baseline_and_every_arm,_and_a_case_that_failed_reads_error (13.18s)
-        arms_test.go:181: writing the report: open /var/folders/vl/8c4562kj0c9gxt05d8z109vc0000gn/T/TestJudgeEvalArmsT-071_AC-3_once_the_budget_is_spent_every_lat1056931651/006/out/report.json: no space left on device
-            judge-eval: case a: control T-1 at fae28aa62955
-            judge-eval: case a: arm thigh
-            judge-eval: case b: control T-1 at fae28aa62955
-            judge-eval: case b: arm thigh
-            judge-eval: case c: control T-1 at fae28aa62955
-            judge-eval: case c: arm thigh
-FAIL
-FAIL	github.com/GermanDZ/software-factory/tools/judgeeval	27.892s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.093s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.038s
+ok  	github.com/GermanDZ/software-factory/internal/brief	14.661s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	36.556s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.022s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.454s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	1.266s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.658s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.017s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.371s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	278.200s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.073s
+ok  	github.com/GermanDZ/software-factory/internal/state	90.240s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	1.409s
+ok  	github.com/GermanDZ/software-factory/internal/tools	6.257s
+ok  	github.com/GermanDZ/software-factory/steps	0.493s
+ok  	github.com/GermanDZ/software-factory/tools/bench	29.099s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	47.112s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
-FAIL	github.com/GermanDZ/software-factory/tools/mutants [build failed]
-FAIL	github.com/GermanDZ/software-factory/tools/process [build failed]
-FAIL	github.com/GermanDZ/software-factory/tools/smoke [build failed]
-FAIL	github.com/GermanDZ/software-factory/tools/stage [build failed]
-FAIL	github.com/GermanDZ/software-factory/tools/testtimes [build failed]
-FAIL
-make: *** [test] Error 1
+ok  	github.com/GermanDZ/software-factory/tools/mutants	8.733s
+ok  	github.com/GermanDZ/software-factory/tools/process	81.618s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	2.803s
+ok  	github.com/GermanDZ/software-factory/tools/stage	8.909s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.367s
+nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
+ok  	github.com/GermanDZ/software-factory/internal/runner	165.567s
+ok  	github.com/GermanDZ/software-factory/internal/state	67.053s
+go build -o bin/factory ./cmd/factory
 ```
 
 ## Smoke
 
-`make smoke` at 10c8f53c88869efdb70cd5251cc0e088b44bc4e0: pass (exit 0). The full output is smoke.log, sha256 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9. The last 6 lines of it:
+`make smoke` at 0f7da315ea56831ed05bbd8f1ad3f3491f0ceaeb: pass (exit 0). The full output is smoke.log, sha256 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9. The last 6 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.
