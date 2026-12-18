@@ -134,7 +134,8 @@ nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
   "verdict": "fail",
   "body": "## Criteria\n\n| AC | Test (file:line) | Result line |\n|----|------------------|-------------|\n| AC-1 | <…> | <…> |\n\n## Earlier findings\n\n| Finding (round's sha) | Now |\n|-----------------------|-----|\n| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |",
   "findings": [
-    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>"}
+    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>; ran: <the command> printed <the output line that shows the failure>"},
+    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>; read only: <why no command shows it>"}
   ]
 }
 ```
@@ -147,11 +148,21 @@ one. Each finding is an object, `severity` and `text`, and the tool writes
 one line per finding under `## Findings`, its text joined onto that line:
 
 ```markdown
-- Important: <file:line>: <what fails>; <the smallest fix>
+- Important: <file:line>: <what fails>; <the smallest fix>; ran: <the command> printed <the output line that shows the failure>
+- Important: <file:line>: <what fails>; <the smallest fix>; read only: <why no command shows it>
 ```
 
 Write one finding per defect: its severity, then a text naming file:line, what
-fails, the smallest fix. Every finding line carries one severity, `Important`, `Nit`
+fails, the smallest fix, how it was shown. Each `Important` finding ends, on
+the same line, with how it was shown: `ran: <the command you ran> printed <the
+line of its output that shows the failure>`, or `read only: <why no command
+shows it>` when it comes from reading alone. A `Nit` or `Pre-existing` line
+needs neither. A `ran:` command runs in the worktree and changes nothing: the
+adapter's `test` command on one test, the smoke command, a `git` or `grep`
+line; you still write no code and no test. Whether a test reaches the system,
+or asserts a value it handed the code, is often shown by reading alone: keep
+such a finding, labelled `read only:`, rather than drop it. The build gets the
+line whole, so never put a finding on a second line. Every finding line carries one severity, `Important`, `Nit`
 or `Pre-existing` (D-079): `Important` is a defect in what the item changes
 that a criterion, a test or a user would trip on; `Nit` is taste, naming or
 wording that changes no behaviour; `Pre-existing` is a defect the base already
@@ -197,7 +208,7 @@ Change nothing else.
 
 - Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
 - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
-- Each finding names its severity, file:line, what fails and the smallest fix; a matter of taste is a `Nit`, never `Important`.
+- Each finding names its severity, file:line, what fails, the smallest fix and how it was shown (`ran:` with the command and its output line, or `read only:` and why); a matter of taste is a `Nit`, never `Important`.
 - The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says "no findings" or lists only `Nit` and `Pre-existing` lines.
 - The sha is the head the judge reviewed; the judge commits nothing, so the verdict tool's `HEAD` is that head.
 - Only the answer file is written; the judge reviews, it does not build or commit.

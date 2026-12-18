@@ -42,6 +42,11 @@ If the item is refuted, the tests judge's findings, in the notes above or in
 `Important`, `Nit` or `Pre-existing`, and a line with no severity is read as
 `Important`; the `Important` lines, and those with no severity, are the whole job,
 listed first in the notes: fix each one, or answer it with a proposed decision.
+Where an `Important` finding ends with `ran:`, run that command first, in the
+worktree, and see the output it quotes before you change code: a fix for a
+failure you have not seen may fix nothing, and a command that no longer shows
+it is a finding wrongly raised, answered in a proposed decision. A `read only:`
+finding names no command: read what it names first.
 The `Nit` and `Pre-existing` lines, under their own heading in the notes, are
 each fixed or left under `## Not checked` in
 <items_dir>/$0/ship-notes.md with its reason. Delete <items_dir>/$0/judgments/tests.md in
