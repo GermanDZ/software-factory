@@ -81,12 +81,11 @@ func Probe(w Wrapper) error {
 // (Resolve) before it is written: sandbox-exec matches real paths only,
 // and /var and /tmp are links on macOS.
 type Spec struct {
-	Home      string   // the session's HOME
-	Worktree  string   // where it runs
-	GitDir    string   // the clone's git common directory
-	Tmp       string   // the session's own TMPDIR
-	ClaudeDir string   // $CLAUDE_CONFIG_DIR, else $HOME/.claude
-	Extra     []string // further writable directories (GOCACHE, GOMODCACHE)
+	Home      string // the session's HOME
+	Worktree  string // where it runs
+	GitDir    string // the clone's git common directory
+	Tmp       string // the session's own TMPDIR
+	ClaudeDir string // $CLAUDE_CONFIG_DIR, else $HOME/.claude
 	// Network, when set, fences the network: outbound only to loopback
 	// (where the proxy listens) and to unix sockets under Tmp and Worktree.
 	Network bool
@@ -100,6 +99,15 @@ var Credentials = []string{".ssh", ".aws", ".config/gcloud", ".config/gh", ".gnu
 // write, though the directory is writable: what would steer the operator's
 // next session (D-217 §3).
 var Instructions = []string{"settings.json", "settings.local.json", "CLAUDE.md", "commands", "agents", "skills", "hooks", "output-styles", "plugins"}
+
+// ClaudeJSON is the CLI's own state file, in HOME or in CLAUDE_CONFIG_DIR:
+// no session writes it, nor any name that starts with it (BUG-047).
+const ClaudeJSON = ".claude.json"
+
+// LegacyConfig is the older name of the CLI's state file in the Claude
+// directory, read in place of .claude.json when it holds anything: no
+// session writes it either (BUG-047).
+const LegacyConfig = ".config.json"
 
 // GitDenied are the entries of the clone's git directory a session cannot
 // write, though the directory is writable: what makes a later git run a
@@ -137,20 +145,34 @@ func Profile(s Spec) string {
 	var b strings.Builder
 	b.WriteString("(version 1)\n(allow default)\n")
 	b.WriteString("(deny file-write*)\n(allow file-write*\n")
-	for _, d := range append([]string{s.Worktree, s.GitDir, s.Tmp, s.ClaudeDir}, s.Extra...) {
+	for _, d := range []string{s.Worktree, s.GitDir, s.Tmp, s.ClaudeDir} {
 		if d = Resolve(d); d != "" && d != "/" {
 			fmt.Fprintf(&b, "  (subpath %s)\n", quote(d))
 		}
-	}
-	if home != "" && home != "/" {
-		// Claude Code rewrites ~/.claude.json through a file beside it.
-		fmt.Fprintf(&b, "  (regex %s)\n", quote("^"+regexp.QuoteMeta(home+"/.claude.json")+`(\.[^/]*)?$`))
 	}
 	for _, l := range []string{"/dev/null", "/dev/zero", "/dev/dtracehelper"} {
 		fmt.Fprintf(&b, "  (literal %s)\n", quote(l))
 	}
 	b.WriteString("  (regex #\"^/dev/tty\")\n  (regex #\"^/dev/fd/\"))\n")
 	b.WriteString("(deny file-write*\n")
+	// The CLI's .claude.json, in HOME or in the Claude directory, every
+	// name that starts with it, the file a link there names (the profile
+	// matches real paths), and the Claude directory's older .config.json,
+	// which the CLI reads in its place: their mcpServers start programs in
+	// the operator's later sessions (BUG-047, D-222).
+	for _, d := range []string{home, claude} {
+		if d == "" || d == "/" {
+			continue
+		}
+		cj := filepath.Join(d, ClaudeJSON)
+		fmt.Fprintf(&b, "  (regex %s)\n", quote("^"+regexp.QuoteMeta(cj)))
+		if r := Resolve(cj); r != cj {
+			fmt.Fprintf(&b, "  (literal %s)\n", quote(r))
+		}
+	}
+	if claude != "" && claude != "/" {
+		fmt.Fprintf(&b, "  (literal %s)\n", quote(filepath.Join(claude, LegacyConfig)))
+	}
 	if claude != "" && claude != "/" {
 		for _, f := range Instructions {
 			fmt.Fprintf(&b, "  (subpath %s)\n", quote(filepath.Join(claude, f)))

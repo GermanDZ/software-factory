@@ -166,12 +166,12 @@ func TestSandbox(t *testing.T) {
 		needDarwin(t)
 		f := sandboxRunner(t, "  sandbox: true\n", fakeFenced)
 		codes := f.step(t)
-		for _, k := range []string{"worktree", "tmp", "gitdir", "claudedir", "claudejson", "commit", "projects"} {
+		for _, k := range []string{"worktree", "tmp", "gitdir", "claudedir", "commit", "projects"} {
 			if codes[k] != "0" {
 				t.Errorf("write to %s exited %q, want 0\n%v", k, codes[k], codes)
 			}
 		}
-		for _, k := range []string{"outside", "home", "settings", "gitconfig", "githook", "runlog", "claudejsonx", "claudejsondir", "dotgit", "commondir", "memory"} {
+		for _, k := range []string{"outside", "home", "settings", "gitconfig", "githook", "runlog", "claudejson", "claudejsonx", "claudejsondir", "dotgit", "commondir", "memory"} {
 			if codes[k] == "0" || codes[k] == "" {
 				t.Errorf("write to %s exited %q, want a failure", k, codes[k])
 			}

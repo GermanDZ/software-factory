@@ -41,7 +41,7 @@ func TestQuote(t *testing.T) {
 		t.Errorf("quote = %s", got)
 	}
 	p := Profile(Spec{Home: `/h"x\y`})
-	if !strings.Contains(p, `(regex "^/h\"x\\\\y/\\.claude\\.json(\\.[^/]*)?$")`) {
+	if !strings.Contains(p, `(regex "^/h\"x\\\\y/\\.claude\\.json")`) {
 		t.Errorf("the .claude.json regex is not escaped:\n%s", p)
 	}
 }
