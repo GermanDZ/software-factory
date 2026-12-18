@@ -356,6 +356,7 @@ func TestBenchmarksAreWellFormed(t *testing.T) {
 		write("README.md", 0o644)
 		write(".hidden/x", 0o644)
 		write(judgeEvalDir+"/reports/x.json", 0o644)
+		write("replayish/cases.yml", 0o644)
 		got := benchmarkProblems(dir)
 		if len(got) != 3 {
 			t.Fatalf("problems %v, want one each for nobrief, notexec and norun", got)
@@ -373,8 +374,9 @@ func TestBenchmarksAreWellFormed(t *testing.T) {
 const judgeEvalDir = "judge-eval"
 
 // benchmarkProblems checks each direct subdirectory of dir, files,
-// dot-directories and judgeEvalDir aside, for brief.md and an executable
-// holdout/run.
+// dot-directories, judgeEvalDir and replay benchmarks aside, for brief.md and
+// an executable holdout/run. A directory holding cases.yml is a replay
+// benchmark (T-128, D-223), whose pins TestReplayCasesPinned checks.
 func benchmarkProblems(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -386,6 +388,9 @@ func benchmarkProblems(dir string) []string {
 			continue
 		}
 		d := filepath.Join(dir, e.Name())
+		if fi, err := os.Stat(filepath.Join(d, "cases.yml")); err == nil && fi.Mode().IsRegular() {
+			continue
+		}
 		if fi, err := os.Stat(filepath.Join(d, "brief.md")); err != nil || !fi.Mode().IsRegular() {
 			out = append(out, d+": no brief.md")
 		}

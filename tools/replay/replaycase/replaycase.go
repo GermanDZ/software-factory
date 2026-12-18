@@ -235,6 +235,16 @@ func (k *Checker) Bugs(merge string) ([]Bug, error) {
 	for _, l := range strings.Fields(own) {
 		mine[l] = true
 	}
+	// A line the merge wrote is in a file the merge changed: only those
+	// are blamed (a file renamed since is not followed).
+	changed, err := Git(k.Src, "diff", "--no-renames", "--name-only", merge+"^1", merge)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, p := range strings.Split(changed, "\n") {
+		files[p] = true
+	}
 	later, err := Git(k.Src, "rev-list", "--first-parent", "--merges", "--reverse", merge+".."+k.Until)
 	if err != nil {
 		return nil, err
@@ -246,7 +256,7 @@ func (k *Checker) Bugs(merge string) ([]Bug, error) {
 		if id == nil {
 			continue
 		}
-		hit, err := k.touches(m, mine)
+		hit, err := k.touches(m, mine, files)
 		if err != nil {
 			return nil, err
 		}
@@ -270,12 +280,15 @@ func (k *Checker) Bugs(merge string) ([]Bug, error) {
 }
 
 // touches says whether the merge m changed or removed a line of a non-test
-// file that one of mine wrote, read by git blame at m's first parent.
-func (k *Checker) touches(m string, mine map[string]bool) (bool, error) {
+// file of files that one of mine wrote, read by git blame at m's first
+// parent, one blame per file over every changed range.
+func (k *Checker) touches(m string, mine, files map[string]bool) (bool, error) {
 	diff, err := Git(k.Src, "diff", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U0", m+"^1", m)
 	if err != nil {
 		return false, err
 	}
+	ranges := map[string][]string{}
+	var order []string
 	var file string
 	sc := bufio.NewScanner(strings.NewReader(diff))
 	sc.Buffer(make([]byte, 1<<20), 1<<26)
@@ -284,7 +297,7 @@ func (k *Checker) touches(m string, mine map[string]bool) (bool, error) {
 		switch {
 		case strings.HasPrefix(l, "--- "):
 			file = ""
-			if p, ok := strings.CutPrefix(l, "--- a/"); ok && !strings.HasSuffix(p, "_test.go") {
+			if p, ok := strings.CutPrefix(l, "--- a/"); ok && !strings.HasSuffix(p, "_test.go") && files[p] {
 				file = p
 			}
 		case strings.HasPrefix(l, "@@ ") && file != "":
@@ -300,18 +313,28 @@ func (k *Checker) touches(m string, mine map[string]bool) (bool, error) {
 			if n == 0 {
 				continue
 			}
-			bl, err := Git(k.Src, "blame", "--porcelain", "-L", fmt.Sprintf("%d,+%d", start, n), m+"^1", "--", file)
-			if err != nil {
-				return false, err
+			if ranges[file] == nil {
+				order = append(order, file)
 			}
-			for _, bline := range strings.Split(bl, "\n") {
-				if s := blameSH.FindStringSubmatch(bline); s != nil && mine[s[1]] {
-					return true, nil
-				}
+			ranges[file] = append(ranges[file], "-L", fmt.Sprintf("%d,+%d", start, n))
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return false, err
+	}
+	for _, f := range order {
+		args := append(append([]string{"blame", "--porcelain"}, ranges[f]...), m+"^1", "--", f)
+		bl, err := Git(k.Src, args...)
+		if err != nil {
+			return false, err
+		}
+		for _, bline := range strings.Split(bl, "\n") {
+			if s := blameSH.FindStringSubmatch(bline); s != nil && mine[s[1]] {
+				return true, nil
 			}
 		}
 	}
-	return false, sc.Err()
+	return false, nil
 }
 
 // Git runs git in dir with no hooks and returns its trimmed stdout.

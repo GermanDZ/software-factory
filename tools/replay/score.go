@@ -53,10 +53,17 @@ type Score struct {
 // heldTest is one held-out top-level test.
 type heldTest struct{ name, file, kind, bug string }
 
-// score scores rev, pushed from the repository from into <dir>/score: each
-// held-out file written at its path as its merge left it, a result test
-// file that redeclares a held-out name removed, and go test -json run per
-// package on the held-out tests alone (decision §4).
+// heldFile is one held-out file: where it is, the commit it is read at,
+// own or bug, and the bug's id.
+type heldFile struct{ file, at, kind, bug string }
+
+// score scores rev, pushed from the repository from into <dir>/score, in
+// rounds: the case's own files, then each bug's files, so a bug's test that
+// cannot compile before its fix does not take the own tests of its package
+// with it. In each round the round's held-out files are written at their
+// paths as their merges left them, a result test file that redeclares a
+// held-out name is removed, go test -json runs per package on the round's
+// tests alone (decision §4), and the tree is put back.
 func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 	var s Score
 	sd := filepath.Join(dir, "score")
@@ -71,35 +78,64 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 			return s
 		}
 	}
-	type held struct{ file, at, kind, bug string }
-	var files []held
-	for _, p := range c.Own {
-		files = append(files, held{p, c.Merge, "own", ""})
+	parent := c.Merge + "^1"
+	if p, err := replaycase.Git(r.src, "rev-parse", parent); err == nil {
+		parent = p
 	}
+	var added []string
+	if out, err := replaycase.Git(sd, "diff", "--no-renames", "--name-only", "--diff-filter=A", parent, "HEAD"); err == nil {
+		added = strings.Split(out, "\n")
+	}
+	var rounds [][]heldFile
+	var own []heldFile
+	for _, p := range c.Own {
+		own = append(own, heldFile{p, c.Merge, "own", ""})
+	}
+	rounds = append(rounds, own)
 	for _, b := range c.Bugs {
+		var round []heldFile
 		for _, p := range b.Tests {
-			files = append(files, held{p, b.Merge, "bug", b.Item})
+			round = append(round, heldFile{p, b.Merge, "bug", b.Item})
+		}
+		if len(round) > 0 {
+			rounds = append(rounds, round)
 		}
 	}
+	for _, round := range rounds {
+		err := r.scoreRound(&s, c.Item, sd, round, added)
+		if out, rerr := environ.Command(env, "git", "-C", sd, "reset", "-q", "--hard").CombinedOutput(); rerr != nil && err == nil {
+			err = fmt.Errorf("git reset: %v\n%s", rerr, out)
+		}
+		if out, cerr := environ.Command(env, "git", "-C", sd, "clean", "-fdq").CombinedOutput(); cerr != nil && err == nil {
+			err = fmt.Errorf("git clean: %v\n%s", cerr, out)
+		}
+		if err != nil {
+			s.Err = err
+			return s
+		}
+	}
+	return s
+}
+
+// scoreRound writes one round's held-out files into the score tree sd and
+// counts their tests into s.
+func (r *run) scoreRound(s *Score, item, sd string, files []heldFile, added []string) error {
 	byPkg := map[string][]heldTest{}
 	declared := map[string]map[string]bool{} // package dir: names the held-out files declare
 	heldPath := map[string]bool{}
 	for _, h := range files {
 		body, err := replaycase.Git(r.src, "show", h.at+":"+h.file)
 		if err != nil {
-			s.Err = err
-			return s
+			return err
 		}
 		body += "\n"
 		heldPath[h.file] = true
 		to := filepath.Join(sd, filepath.FromSlash(h.file))
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			s.Err = err
-			return s
+			return err
 		}
 		if err := os.WriteFile(to, []byte(body), 0o644); err != nil {
-			s.Err = err
-			return s
+			return err
 		}
 		names, tests := decls(h.file, body)
 		pkg := path.Dir(h.file)
@@ -115,26 +151,20 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 	}
 	// A test file the result added that redeclares a held-out name would
 	// stop the package compiling for a reason that is not the build's.
-	parent := c.Merge + "^1"
-	if p, err := replaycase.Git(r.src, "rev-parse", parent); err == nil {
-		parent = p
-	}
-	if added, err := replaycase.Git(sd, "diff", "--no-renames", "--name-only", "--diff-filter=A", parent, "HEAD"); err == nil {
-		for _, f := range strings.Split(added, "\n") {
-			if f == "" || heldPath[f] || !strings.HasSuffix(f, "_test.go") || declared[path.Dir(f)] == nil {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(sd, filepath.FromSlash(f)))
-			if err != nil {
-				continue
-			}
-			names, _ := decls(f, string(b))
-			for _, n := range names {
-				if declared[path.Dir(f)][n] {
-					r.logf("%s: removing %s, which redeclares the held-out %s", c.Item, f, n)
-					os.Remove(filepath.Join(sd, filepath.FromSlash(f)))
-					break
-				}
+	for _, f := range added {
+		if f == "" || heldPath[f] || !strings.HasSuffix(f, "_test.go") || declared[path.Dir(f)] == nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(sd, filepath.FromSlash(f)))
+		if err != nil {
+			continue
+		}
+		names, _ := decls(f, string(b))
+		for _, n := range names {
+			if declared[path.Dir(f)][n] {
+				r.logf("%s: removing %s, which redeclares the held-out %s", item, f, n)
+				os.Remove(filepath.Join(sd, filepath.FromSlash(f)))
+				break
 			}
 		}
 	}
@@ -149,7 +179,7 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 		for _, t := range tests {
 			names = append(names, regexp.QuoteMeta(t.name))
 		}
-		cmd := environ.Command(env, "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./"+pkg)
+		cmd := environ.Command(r.environ(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./"+pkg)
 		cmd.Dir = sd
 		out, _ := cmd.Output()
 		result, ran := readJSON(out)
@@ -159,20 +189,22 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 				cnt = &s.Bug
 			}
 			cnt.Total++
+			cause := ""
 			switch a := result[t.name]; {
 			case a == "pass":
 				cnt.Passed++
 				continue
 			case a != "":
-				s.Failing = append(s.Failing, Failing{Test: t.name, File: t.file, Kind: t.kind, Bug: t.bug, Cause: "fail"})
+				cause = "fail"
 			case !ran:
-				s.Failing = append(s.Failing, Failing{Test: t.name, File: t.file, Kind: t.kind, Bug: t.bug, Cause: "build"})
+				cause = "build"
 			default:
-				s.Failing = append(s.Failing, Failing{Test: t.name, File: t.file, Kind: t.kind, Bug: t.bug, Cause: "missing"})
+				cause = "missing"
 			}
+			s.Failing = append(s.Failing, Failing{Test: t.name, File: t.file, Kind: t.kind, Bug: t.bug, Cause: cause})
 		}
 	}
-	return s
+	return nil
 }
 
 // decls reads a Go file's top-level names and its top-level tests.
