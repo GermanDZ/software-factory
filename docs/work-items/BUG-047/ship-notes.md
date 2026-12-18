@@ -1,5 +1,13 @@
 # BUG-047 ship notes
 
+## Summary
+
+A sandboxed session no longer writes `$HOME/.claude.json*` (denied; the real file is read) and gets its own `GOCACHE` and `GOMODCACHE` under its temp directory, seeded through a file proxy on the operator's module cache (D-222). The tests judge passed 4067bd0; no commit outside `docs/work-items` since, so `/code-review` and the acceptance reviewer did not run here. Merging origin/main was a no-op.
+
+Test plan: `make check` at the head; the judge's per-criterion runs (AC-1 to AC-5) are in its verdict.
+
+Gotchas: the session's empty module cache sends toolchain switches and unsummed modules to the network (see Not checked).
+
 ## Not checked
 
 - Important: the real `claude` running with `.claude.json` unwritable is not under test. A test would need the operator's login and would spend money. It was tried by hand once on 2026-12-18 with CLI 2.1.352: exit 0, file unchanged (D-222 §1).
