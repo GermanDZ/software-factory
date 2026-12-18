@@ -37,7 +37,14 @@ func named(doc, name string) bool { return strings.Contains(doc, "`"+name+"`") }
 func TestDevelopmentViewNamesEveryPackage(t *testing.T) {
 	t.Parallel()
 	t.Run("T-015 AC-1: every Go package is in the development view's package map", func(t *testing.T) {
-		view := readDoc(t, "docs/architecture/development-view.md")
+		// The package map alone: Package dependencies names every package too (T-134).
+		_, view, ok := strings.Cut(readDoc(t, "docs/architecture/development-view.md"), "\n## Package map\n")
+		if !ok {
+			t.Fatal("docs/architecture/development-view.md has no `## Package map` section")
+		}
+		if i := strings.Index(view, "\n## "); i >= 0 {
+			view = view[:i]
+		}
 		pkgs := map[string]bool{}
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
