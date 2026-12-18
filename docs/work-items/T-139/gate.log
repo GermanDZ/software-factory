@@ -1,47 +1,44 @@
 go vet ./...
 go tool staticcheck ./...
 nice -n 10 go test -count=1 -p 2 -parallel 4 ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	5.112s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	29.097s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	33.845s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	0.011s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	5.067s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	29.810s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	36.300s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	0.014s
 ?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
-ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	59.335s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	55.924s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	33.380s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	56.909s
-ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.042s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.018s
-ok  	github.com/GermanDZ/software-factory/internal/brief	7.634s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	18.814s
-ok  	github.com/GermanDZ/software-factory/internal/environ	0.009s
-ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.228s
-ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.766s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.365s
-ok  	github.com/GermanDZ/software-factory/internal/outcome	0.007s
-ok  	github.com/GermanDZ/software-factory/internal/product	0.115s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	57.561s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	57.035s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	35.285s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	55.577s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.037s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.015s
+ok  	github.com/GermanDZ/software-factory/internal/brief	7.302s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	21.321s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.014s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.297s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.789s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.342s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.006s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.110s
 ?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/runner	165.582s
+ok  	github.com/GermanDZ/software-factory/internal/runner	173.772s
 ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.035s
-ok  	github.com/GermanDZ/software-factory/internal/state	58.139s
-ok  	github.com/GermanDZ/software-factory/internal/testgit	0.667s
-ok  	github.com/GermanDZ/software-factory/internal/tools	3.559s
-ok  	github.com/GermanDZ/software-factory/steps	0.162s
-ok  	github.com/GermanDZ/software-factory/tools/bench	14.520s
+ok  	github.com/GermanDZ/software-factory/internal/state	54.055s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.749s
+ok  	github.com/GermanDZ/software-factory/internal/tools	4.141s
+ok  	github.com/GermanDZ/software-factory/steps	0.166s
+ok  	github.com/GermanDZ/software-factory/tools/bench	22.957s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	37.676s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	32.577s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/mutants	4.059s
---- FAIL: TestDoneItemsCriteriaAreNamedByTests (0.31s)
-    conformance_test.go:73: T-139 is done but no test declaration names "T-139 AC-1"
-    conformance_test.go:73: T-139 is done but no test declaration names "T-139 AC-2"
-    conformance_test.go:73: T-139 is done but no test declaration names "T-139 AC-3"
-FAIL
-FAIL	github.com/GermanDZ/software-factory/tools/process	95.252s
-ok  	github.com/GermanDZ/software-factory/tools/replay	63.078s
+ok  	github.com/GermanDZ/software-factory/tools/mutants	4.648s
+ok  	github.com/GermanDZ/software-factory/tools/process	97.653s
+ok  	github.com/GermanDZ/software-factory/tools/replay	58.181s
 ?   	github.com/GermanDZ/software-factory/tools/replay/replaycase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/smoke	2.366s
-ok  	github.com/GermanDZ/software-factory/tools/stage	10.087s
-ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.119s
-FAIL
-make: *** [test] Error 1
+ok  	github.com/GermanDZ/software-factory/tools/smoke	1.788s
+ok  	github.com/GermanDZ/software-factory/tools/stage	6.827s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.298s
+nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
+ok  	github.com/GermanDZ/software-factory/internal/runner	145.501s
+ok  	github.com/GermanDZ/software-factory/internal/state	60.256s
+go build -o bin/factory ./cmd/factory
