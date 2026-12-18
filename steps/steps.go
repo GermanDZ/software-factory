@@ -182,6 +182,15 @@ type Ctx struct {
 	// names, so a judge step says what such a change needs (T-044, D-117);
 	// a skill holds the sentence always, for a hand run to apply.
 	Checks bool
+	// Acceptance is true when the item's branch holds an acceptance record
+	// (T-127) and the step reads it, so the build says its stages are built
+	// until those tests pass and that they are not its to change; a skill
+	// holds the sentence always, for a hand run to apply.
+	Acceptance bool
+	// AcceptanceChanged is true when the branch changes an acceptance test
+	// since its record's commit, so the tests judge says what such a change
+	// needs (T-127); a skill holds the sentence always.
+	AcceptanceChanged bool
 	// Mutants is true when the adapter sets commands.mutants, so the
 	// tests judge reads the evidence's Mutants column (T-120, D-215); a
 	// skill holds the sentence always, for a hand run to apply.
@@ -252,11 +261,13 @@ var SkillCtx = Ctx{
 	Input:      "$ARGUMENTS",
 	// A skill run by hand has no adapter: it names the factory's own tool,
 	// which runs the repository's override if it has one.
-	Tool:        func(name string, args ...string) string { return factoryTool(name, "$0", args) },
-	Checks:      true,
-	Mutants:     true,
-	ReviewRules: true,
-	Verify:      "<verify>",
+	Tool:              func(name string, args ...string) string { return factoryTool(name, "$0", args) },
+	Checks:            true,
+	Acceptance:        true,
+	AcceptanceChanged: true,
+	Mutants:           true,
+	ReviewRules:       true,
+	Verify:            "<verify>",
 	// StepHash, Release, Model and Effort are filled per step by SkillFile.
 }
 

@@ -69,7 +69,7 @@ func (pr) Run(env Env) error {
 	decisionsText := decisionsSection(env, wt, head)
 	// The changed checks, with the added decisions naming each (T-044,
 	// D-117 §3, §4): reported, never part of the draft rule.
-	checksText := checksSection(env, head, true)
+	checksText := changedSections(env, head, true)
 	if checksText != "" {
 		checksText += "\n"
 	}

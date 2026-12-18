@@ -73,6 +73,7 @@ write application code; the first work item does that.
    # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
    # mutants_max: 10   # how many of commands.mutants' patches factory evidence tries an item, for its Mutants column; unset: 10
    # person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait; unset or 0: no limit
+   # acceptance_author: true   # a planned feature's acceptance tests are written by their own session (sf-acceptance) before the build, which does not see them as its to change (T-127); unset: off
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
    # observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)

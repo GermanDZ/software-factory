@@ -71,6 +71,11 @@ type Adapter struct {
 	// refuses a path that is blank, absolute or holds "..", and the field
 	// under merge: owner or forge: none.
 	MergeRubric string `yaml:"merge_rubric"`
+	// AcceptanceAuthor, when true, routes a planned feature whose branch
+	// holds no acceptance record to sf-acceptance before sf-build: its
+	// acceptance tests are written by a session that never sees the build
+	// (T-127). Unset or false routes as before.
+	AcceptanceAuthor bool `yaml:"acceptance_author"`
 	// Forge is where pull requests live: github (default), or none for a
 	// repository whose only remote is a plain git one. With none, the ship
 	// step fast-forwards the base itself and an item is done only once the

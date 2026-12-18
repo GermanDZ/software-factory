@@ -9,7 +9,7 @@ decisions: docs/decisions
 # branch that changes one is reported in evidence, the pull request and the
 # tests judge's brief, and needs a decision naming it. Read from origin/main,
 # so a branch's own edit here is reported, not obeyed.
-checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml, docs/product/]
+checks: [Makefile, tools/process/, "steps/judge-*.md", steps/acceptance.md, .claude/factory.yml, docs/product/]
 # The review rules a diff triggers (T-045, D-118), read from origin/main: the
 # tests judge and the build's and the ship's /code-review get the entries whose
 # paths: the diff touches.
@@ -57,6 +57,7 @@ read_first:
     - docs/process.md#seeds
 forge: github
 merge: self  # the ship step merges green work (T-035, D-054 §6, D-071)
+acceptance_author: true  # a planned feature's acceptance tests are written by sf-acceptance before the build, tried on ten features (T-127, D-220)
 # The milestones items name, by name and what each delivers (T-133, D-203):
 # only factory board reads them, from docs/vision.md's Milestones.
 milestones:
