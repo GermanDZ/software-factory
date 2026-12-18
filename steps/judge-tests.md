@@ -169,7 +169,9 @@ adapter's `test` command on one test, the smoke command, a `git` or `grep`
 line; you still write no code and no test. Whether a test reaches the system,
 or asserts a value it handed the code, is often shown by reading alone: keep
 such a finding, labelled `read only:`, rather than drop it. The build gets the
-line whole, so never put a finding on a second line. Every finding line carries one severity, `Important`, `Nit`
+line whole, so never put a finding on a second line, and the verdict tool
+joins its whitespace: write the command and its output line with single spaces,
+and pick a command whose meaning does not hang on two spaces in a row. Every finding line carries one severity, `Important`, `Nit`
 or `Pre-existing` (D-079): `Important` is a defect in what the item changes
 that a criterion, a test or a user would trip on; `Nit` is taste, naming or
 wording that changes no behaviour; `Pre-existing` is a defect the base already

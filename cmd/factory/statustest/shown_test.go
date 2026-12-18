@@ -23,6 +23,7 @@ func TestFindingsSayHowTheyWereShown(t *testing.T) {
 		for _, want := range []string{
 			"A `ran:` command runs in the worktree and changes nothing",
 			"never put a finding on a second line",
+			"write the command and its output line with single spaces",
 		} {
 			if !strings.Contains(judge, want) {
 				t.Errorf("the judge-tests brief lacks %q:\n%s", want, judge)
@@ -85,9 +86,15 @@ func TestFindingsSayHowTheyWereShown(t *testing.T) {
 			}
 		}
 		flat := reviewFlat(brief)
+		if strings.Contains(flat, "a command that no longer shows it is a finding wrongly raised") {
+			t.Errorf("the build brief lets a rerun that passes dismiss the finding:\n%s", flat)
+		}
 		for _, want := range []string{
 			"Where an `Important` finding ends with `ran:`, run that command first, in the worktree, and see the output it quotes before you change code",
 			"A `read only:` finding names no command: read what it names first",
+			// a run that does not show it again drops nothing, and only a read-only command is run
+			"when it is a test, smoke, `git` or `grep` command that changes nothing",
+			"A command that does not print what it quotes on your run is no reason to drop the finding",
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("the refuted item's build brief lacks %q:\n%s", want, flat)
