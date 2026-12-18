@@ -42,13 +42,8 @@ func (a Arm) Overlay() string {
 	return "text"
 }
 
-// ReadArm reads the arm at path; an arm that reads but is not well formed is
-// returned with its error.
-func ReadArm(path string) (Arm, error) {
-	return ReadArmFor(path, ArmSteps)
-}
-
-// ReadArmFor reads the arm at path as ReadArm does, its step one of allowed
+// ReadArmFor reads the arm at path, its step one of allowed; an arm that
+// reads but is not well formed is returned with its error
 // (make bench B=replay's arms may overlay any step, T-128).
 func ReadArmFor(path string, allowed []string) (Arm, error) {
 	a := Arm{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".md")}

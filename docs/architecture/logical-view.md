@@ -72,7 +72,7 @@ classDiagram
 
 ## Work items
 
-`items.Item`, one file `<items_dir>/<ID>.md` or `<items_dir>/<ID>-<slug>.md` with YAML frontmatter (T-141, D-208: `items.IDOf` reads the id from the name, up to the first `-` after the number, so `T-1-x.md` is `T-1`; every read finds the file by id at its ref through `Engine.ItemFiles`, `ItemFile` and `ItemPath`, memoised per items-directory tree, or `items.FilesAt` and `items.FileIn`; two files for one id at a ref are `items.Duplicate`, the item `unready` there with a note naming both, never one picked) ([process.md §1](../process.md#1-work-items) is the authoring rule):
+`items.Item`, one file `<items_dir>/<ID>.md` or `<items_dir>/<ID>-<slug>.md` with YAML frontmatter (T-141, D-208: `items.IDOf` reads the id from the name, up to the first `-` after the number, so `T-1-x.md` is `T-1`; every read finds the file by id at its ref through `Engine.ItemFiles`, `ItemFile` and `ItemPath`, memoised per items-directory tree, or `items.FileIn` on disk; two files for one id at a ref are `items.Duplicate`, the item `unready` there with a note naming both, never one picked) ([process.md §1](../process.md#1-work-items) is the authoring rule):
 
 | Field | Meaning to the engine |
 |---|---|
