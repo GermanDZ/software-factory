@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // modelsRepo is a clone of a bare origin whose main holds an adapter with no
@@ -17,10 +19,10 @@ func modelsRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
 	// factory claim commits in this clone: it needs an identity in its
 	// config, since testgit's refuses the host's (BUG-027).
-	plugGit(t, root, "clone", "-q", "--config", "user.name=t", "--config", "user.email=t@example.com", up, dir)
+	gitfixture.Clone(t, up, dir, "--config", "user.name=t", "--config", "user.email=t@example.com")
 	plugWrite(t, filepath.Join(dir, ".claude/factory.yml"), modelsBase)
 	plugWrite(t, filepath.Join(dir, "docs/work-items/BUG-1.md"), "---\nid: BUG-1\ntitle: a bug\nstatus: pending\nkind: bug\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	plugGit(t, dir, "add", "-A")

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // backupSuffixes are the suffixes sed gives the copy it leaves beside a file
@@ -136,7 +138,7 @@ func TestStrayBackups(t *testing.T) {
 			view + "-e": "# Development view (before the edit)\n",
 			"Makefile":  "all:\n",
 		})
-		mustGit(t, dir, "init", "-q", "-b", "main")
+		gitfixture.Init(t, dir, "-b", "main")
 		mustGit(t, dir, "add", "-f", "-A")
 		mustGit(t, dir, "commit", "-q", "-m", "merge with a sed backup")
 		err := trackedStrayBackups(dir)
@@ -157,7 +159,7 @@ func TestStrayBackups(t *testing.T) {
 			"café.md.bak":   "y\n",
 			"notes.md":      "z\n",
 		})
-		mustGit(t, odd, "init", "-q", "-b", "main")
+		gitfixture.Init(t, odd, "-b", "main")
 		mustGit(t, odd, "add", "-f", "-A")
 		mustGit(t, odd, "commit", "-q", "-m", "odd names")
 		err = trackedStrayBackups(odd)

@@ -10,6 +10,8 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // A fake filing session. It keeps its prompt and the directory it ran in,
@@ -180,7 +182,7 @@ func TestFileReadsANewItem(t *testing.T) {
 		t.Parallel()
 		r, root := setup(t, "nothing")
 		other := filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		sh(t, other, "git", "config", "user.email", "t@example.com")
 		sh(t, other, "git", "config", "user.name", "t")
 		if err := os.WriteFile(filepath.Join(other, "docs/work-items/T-3.md"), []byte("---\nid: T-3\ntitle: filed elsewhere\nstatus: pending\nkind: feature\npriority: low\nacceptance: [\"AC-1 something\"]\n---\n"), 0o644); err != nil {

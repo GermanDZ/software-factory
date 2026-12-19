@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // headFakeGH is a forge that behaves as GitHub's merge does (BUG-037).
@@ -80,7 +82,7 @@ func headPushBase(t *testing.T, w string) {
 	t.Helper()
 	url := claimGit(w, "remote", "get-url", "origin")
 	other := filepath.Join(t.TempDir(), "other")
-	toolsGit(t, filepath.Dir(other), "clone", "-q", url, other)
+	gitfixture.Clone(t, url, other)
 	toolsGit(t, other, "-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "-q", "--allow-empty", "-m", "the base moves on")
 	toolsGit(t, other, "push", "-q", "origin", "HEAD:main")
 }

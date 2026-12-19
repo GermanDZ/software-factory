@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // The helpers here are prefixed nextid*, so they sit beside the other test
@@ -32,7 +34,7 @@ func nextidCommit(t *testing.T, dir, path, body string, push bool) {
 // nextidClone clones origin into dir with a commit identity.
 func nextidClone(t *testing.T, origin, dir string) {
 	t.Helper()
-	toolsGit(t, filepath.Dir(dir), "clone", "-q", origin, dir)
+	gitfixture.Clone(t, origin, dir)
 	toolsGit(t, dir, "config", "user.email", "t@example.com")
 	toolsGit(t, dir, "config", "user.name", "t")
 }
@@ -47,7 +49,7 @@ func TestNextID(t *testing.T) {
 	t.Run("T-012 AC-2: next-id counts the base, every local and remote branch's files and the worktrees, and two clones asking after one pushes get different ids", func(t *testing.T) {
 		root := t.TempDir()
 		origin, a, b := filepath.Join(root, "o.git"), filepath.Join(root, "a"), filepath.Join(root, "b")
-		toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+		gitfixture.Init(t, origin, "--bare", "-b", "main")
 		nextidClone(t, origin, a)
 		toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\ntest_globs: [\"*_test.go\"]\n", 0o644)
 		toolsGit(t, a, "add", "-A")
@@ -101,7 +103,7 @@ func TestNextID(t *testing.T) {
 	t.Run("the widest id seen sets the padding; an id is a whole branch segment or the start of a file name", func(t *testing.T) {
 		root := t.TempDir()
 		origin, a := filepath.Join(root, "o.git"), filepath.Join(root, "a")
-		toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+		gitfixture.Init(t, origin, "--bare", "-b", "main")
 		nextidClone(t, origin, a)
 		toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions.md\n", 0o644)
 		toolsWrite(t, a, "docs/decisions.md", "# Decisions\n\n## D-0041 — x\n\nSee D-0099 and T-0500.\n", 0o644)
@@ -173,7 +175,7 @@ func nextidBase(t *testing.T, files ...string) string {
 	t.Helper()
 	root := t.TempDir()
 	origin, a := filepath.Join(root, "o.git"), filepath.Join(root, "a")
-	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
 	nextidClone(t, origin, a)
 	toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\n", 0o644)
 	for _, f := range files {
@@ -221,7 +223,7 @@ func TestNextIDWidth(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		origin, a := filepath.Join(root, "o.git"), filepath.Join(root, "a")
-		toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+		gitfixture.Init(t, origin, "--bare", "-b", "main")
 		nextidClone(t, origin, a)
 		toolsWrite(t, a, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions.md\n", 0o644)
 		toolsWrite(t, a, "docs/decisions.md", "# Decisions\n\n## D-1 — x\n", 0o644)

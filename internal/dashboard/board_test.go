@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 const boardAdapter = `items_dir: docs/work-items
@@ -92,8 +94,8 @@ func boardRepo(t *testing.T) *boardFix {
 		write(t, dir, "docs/work-items/"+id+".md", boardItem(id, status, ms, prio, deps))
 		f.marks[id], f.ms[id] = mark, ms
 	}
-	run(day1, "init", "-q", "--bare", "-b", "main", up)
-	run(day1, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(t, dir, ".claude/factory.yml", boardAdapter)
 	write(t, dir, "README.md", "x\n")
 	commit(time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC), "init")

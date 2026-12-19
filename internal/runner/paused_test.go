@@ -12,6 +12,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func TestFactoryRunReadsThePause(t *testing.T) {
@@ -23,7 +25,7 @@ func TestFactoryRunReadsThePause(t *testing.T) {
 			t.Fatal(err)
 		}
 		other = filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		sh(t, other, "git", "config", "user.email", "o@example.com")
 		sh(t, other, "git", "config", "user.name", "o")
 		if err := os.MkdirAll(filepath.Join(other, ".claude"), 0o755); err != nil {

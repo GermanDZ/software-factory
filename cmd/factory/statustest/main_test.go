@@ -114,8 +114,8 @@ func remote(t *testing.T, def, adapterOnDef string, others map[string]string) st
 	t.Helper()
 	root := t.TempDir()
 	up, seed, dir := filepath.Join(root, "o.git"), filepath.Join(root, "seed"), filepath.Join(root, "repo")
-	sh(t, root, "git", "init", "-q", "--bare", "-b", def, up)
-	sh(t, root, "git", "init", "-q", "-b", def, seed)
+	gitfixture.Init(t, up, "--bare", "-b", def)
+	gitfixture.Init(t, seed, "-b", def)
 	sh(t, seed, "git", "config", "user.email", "t@example.com")
 	sh(t, seed, "git", "config", "user.name", "t")
 	write(t, seed, "docs/work-items/BUG-1.md", item("BUG-1", "pending"))
@@ -133,7 +133,7 @@ func remote(t *testing.T, def, adapterOnDef string, others map[string]string) st
 		sh(t, seed, "git", "commit", "-qm", b)
 		sh(t, seed, "git", "push", "-q", up, b)
 	}
-	sh(t, root, "git", "clone", "-q", up, dir) // records origin/HEAD -> origin/<def>
+	gitfixture.Clone(t, up, dir) // records origin/HEAD -> origin/<def>
 	return dir
 }
 

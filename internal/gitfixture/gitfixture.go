@@ -176,7 +176,8 @@ func Init(t testing.TB, dir string, flags ...string) {
 // Clone clones src into dst with flags (--bare, -b <branch>,
 // --single-branch, --no-checkout, --config <k=v>) and no template, and
 // sets the clone's user.name and user.email (t, t@example.com) so a test,
-// the factory binary or a fake session can commit in it (BUG-027). It is
+// the factory binary or a fake session can commit in it (BUG-027), unless
+// flags set user.name themselves. It is
 // the one place a test starts git clone (T-143). Relative paths are the
 // process's.
 func Clone(t testing.TB, src, dst string, flags ...string) {
@@ -193,7 +194,11 @@ func Clone(t testing.TB, src, dst string, flags ...string) {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		t.Fatalf("gitfixture: %v", err)
 	}
-	args := append([]string{"clone", "--template=", "-q", "--config", "user.email=t@example.com", "--config", "user.name=t"}, flags...)
+	args := []string{"clone", "--template=", "-q"}
+	if !strings.Contains(strings.Join(flags, " "), "user.name=") {
+		args = append(args, "--config", "user.email=t@example.com", "--config", "user.name=t")
+	}
+	args = append(args, flags...)
 	if err := gitRun(filepath.Dir(abs), append(args, src, abs)...); err != nil {
 		t.Fatalf("gitfixture: %v", err)
 	}

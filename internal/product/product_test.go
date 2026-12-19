@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/gitcat"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // repo commits files in a new repository and returns it with the commit.
@@ -24,7 +26,7 @@ func repo(t *testing.T, files map[string]string) (dir, sha string) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	run("init", "-q")
+	gitfixture.Init(t, dir)
 	for p, body := range files {
 		full := filepath.Join(dir, p)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {

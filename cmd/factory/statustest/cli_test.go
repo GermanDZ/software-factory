@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // The read-only commands end to end (T-002): the binary the package's
@@ -47,6 +49,20 @@ func cliRepo(t *testing.T, more map[string]string) (dir, cfg string) {
 	tmp := t.TempDir()
 	write(t, tmp, "factory.yml", cliAdapter)
 	return dir, filepath.Join(tmp, "factory.yml")
+}
+
+// cliShared is cliRepo(t, nil) for a test that only reads it: the one
+// copy every such test of the process shares (gitfixture.Shared, T-143),
+// read-only; a test that commits, pushes or fetches asks cliRepo.
+func cliShared(t *testing.T) (dir, cfg string) {
+	t.Helper()
+	root := gitfixture.Shared(t, "statustest cliRepo", func(tb testing.TB) string {
+		d, _ := cliRepo(tb.(*testing.T), nil)
+		return filepath.Dir(d)
+	})
+	tmp := t.TempDir()
+	write(t, tmp, "factory.yml", cliAdapter)
+	return filepath.Join(root, "work"), filepath.Join(tmp, "factory.yml")
 }
 
 // cliRun runs the binary from a directory outside dir, so only --repo
@@ -98,7 +114,7 @@ func cliTable(t *testing.T, out string) (header []string, rows [][]string) {
 
 func TestReadOnlyCommands(t *testing.T) {
 	t.Parallel()
-	dir, cfg := cliRepo(t, nil)
+	dir, cfg := cliShared(t)
 
 	t.Run("T-002 AC-1: factory status --offline on a fixture with one claimed and one ready item prints one row, for the claimed item, with its state and next step; --all adds the ready one.", func(t *testing.T) {
 		header, rows := cliTable(t, cliOK(t, dir, cfg, "status"))

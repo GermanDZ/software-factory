@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // auditTitles are the titles of auditRepo's judged decisions, by id. None
@@ -77,8 +79,8 @@ func auditRepo(t *testing.T) string {
 		return "1. first-" + id + " decision words.\n2. second-" + id + " point words."
 	}
 	const start = "2026-11-01T10:00:00+01:00"
-	run(start, "init", "-q", "--bare", "-b", "main", up)
-	run(start, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(".claude/factory.yml", "forge: none\ndecisions: docs/decisions\njudges: [owner]\ntest_globs: [\"*_test.go\"]\n")
 	write("docs/decisions/D-1.md", dec("D-1", auditTitles["D-1"], "proposed", "", "why-D-1 context words.", first("D-1")))
 	write("docs/decisions/D-2.md", dec("D-2", auditTitles["D-2"], "proposed", "", "why-D-2 context words.", first("D-2")))
