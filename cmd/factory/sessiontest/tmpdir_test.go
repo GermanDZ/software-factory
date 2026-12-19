@@ -2,6 +2,7 @@ package sessiontest
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,6 +11,10 @@ import (
 // under env's extra entries, the runner's own TMPDIR left out unless one of
 // them sets it, and returns the env block of the --settings the session was
 // given, or nil with seen false when it was given none (BUG-050).
+// runnerSettingsVars are the only variables the runner's --settings may
+// carry (D-240): a block that grows past them fails here and in T-125 AC-2.
+var runnerSettingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST_P", "TEST_PARALLEL"}
+
 func settingsEnv(t *testing.T, extra ...string) (block map[string]string, seen bool) {
 	t.Helper()
 	repo := plugRepo(t)
@@ -19,7 +24,7 @@ func settingsEnv(t *testing.T, extra ...string) (block map[string]string, seen b
 	for _, kv := range plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir())) {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "TMPDIR", "GOCACHE", "GOMODCACHE", "GOTMPDIR":
+		case "TMPDIR", "GOCACHE", "GOMODCACHE", "GOTMPDIR", "TEST_P", "TEST_PARALLEL":
 			continue
 		}
 		env = append(env, kv)
@@ -51,6 +56,11 @@ func settingsEnv(t *testing.T, extra ...string) (block map[string]string, seen b
 	if err := json.Unmarshal(s["env"], &block); err != nil {
 		t.Fatalf("--settings %q: env is not a map of strings: %v", vals[0], err)
 	}
+	for k := range block {
+		if !slices.Contains(runnerSettingsVars, k) {
+			t.Errorf("--settings env names %s, not one of the runner's %v", k, runnerSettingsVars)
+		}
+	}
 	return block, true
 }
 
@@ -61,7 +71,7 @@ func TestSessionTmpdir(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		cache := t.TempDir()
-		block, seen := settingsEnv(t, "TMPDIR="+dir, "GOCACHE="+cache, "GH_TOKEN=secret-token", "GITHUB_TOKEN=secret-token")
+		block, seen := settingsEnv(t, "TMPDIR="+dir, "GOCACHE="+cache, "GH_TOKEN=secret-token", "GITHUB_TOKEN=secret-token", "TEST_P=3")
 		if !seen {
 			t.Fatal("the session was given no --settings")
 		}
@@ -70,6 +80,9 @@ func TestSessionTmpdir(t *testing.T) {
 		}
 		if block["GOCACHE"] != cache {
 			t.Errorf("--settings env GOCACHE %q, want %q", block["GOCACHE"], cache)
+		}
+		if block["TEST_P"] != "3" {
+			t.Errorf("--settings env TEST_P %q, want the operator's 3", block["TEST_P"])
 		}
 		if _, ok := block["GOMODCACHE"]; ok {
 			t.Errorf("--settings env names GOMODCACHE, which the runner's environment does not hold: %v", block)

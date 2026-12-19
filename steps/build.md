@@ -155,7 +155,7 @@ the stage that makes it true: take its id with {{tool "next-id" "D"}} right
 before writing it. Commit as `type(scope): description` naming {{.ID}}. Don't
 push; the ship step pushes after the gate.
 
-Never raise the tests' parallelism yourself: a session cannot tell whether the machine is idle, and it may be shared. Where the Makefile reads `TEST_P` and `TEST_PARALLEL` (D-183), run `make test`, `make check` and `make test-times` with its default `TEST_P` and `TEST_PARALLEL`, unless the operator's environment raises them; never set either on the command line (BUG-050).
+Never raise the tests' parallelism yourself: a session cannot tell whether the machine is idle, and it may be shared. Where the Makefile reads `TEST_P` and `TEST_PARALLEL`, run `make test`, `make check` and `make test-times` with its default `TEST_P` and `TEST_PARALLEL`, unless the operator's environment raises them; never set either on the command line (BUG-050).
 
 Done means you ran {{cmd "test"}} on what you touched and {{cmd "fast"}}, and
 read their output. If a check can't run here, say which and why instead of

@@ -2238,8 +2238,8 @@ const claudeMDEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
 
 // settingsVars are the variables a session's own shell commands get from
 // the runner's environment through --settings, so the Bash tool runs them
-// where the runner was told to (BUG-050, D-240).
-var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE"}
+// where, and as widely, as the operator told the runner (BUG-050, D-240).
+var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST_P", "TEST_PARALLEL"}
 
 // withSettings appends to cmd, whose Env is final, a --settings whose env
 // block holds each of settingsVars cmd.Env sets, and nothing when it sets

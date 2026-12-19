@@ -115,6 +115,13 @@ func TestSessionSettings(t *testing.T) {
 					t.Errorf("--settings %q holds %q; args %q", v, k, args)
 				}
 			}
+			var env map[string]string
+			_ = json.Unmarshal(s["env"], &env)
+			for k := range env {
+				if !slices.Contains(runnerSettingsVars, k) {
+					t.Errorf("--settings env names %s, not one of the runner's %v", k, runnerSettingsVars)
+				}
+			}
 		}
 		for _, a := range args {
 			if strings.Contains(a, "curl") || strings.Contains(a, "settings.json") {

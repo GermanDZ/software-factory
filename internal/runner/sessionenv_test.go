@@ -29,7 +29,7 @@ func TestSessionSettingsEnv(t *testing.T) {
 		needDarwin(t)
 		f := sandboxRunner(t, "  sandbox: true\n", fakeSettings)
 		runnerTmp := t.TempDir()
-		f.r.Environ = append(f.r.Environ, "TMPDIR="+runnerTmp)
+		f.r.Environ = append(f.r.Environ, "TMPDIR="+runnerTmp, "GOTMPDIR="+runnerTmp, "GOMODCACHE="+filepath.Join(runnerTmp, "mod"))
 		if _, err := f.r.Step("BUG-1", "build"); err != nil {
 			t.Fatal(err)
 		}
@@ -50,6 +50,11 @@ func TestSessionSettingsEnv(t *testing.T) {
 		}
 		if got != string(seen) {
 			t.Errorf("--settings env TMPDIR %q, the session's process had %q", got, seen)
+		}
+		for _, k := range []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE"} {
+			if v := s.Env[k]; got == "" || !strings.HasPrefix(v, got) {
+				t.Errorf("--settings env %s %q, want a path under the per-session TMPDIR %q", k, v, got)
+			}
 		}
 		if exists(got) {
 			t.Errorf("the per-session TMPDIR %s is left after the session", got)

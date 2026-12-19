@@ -101,6 +101,10 @@ func (r *Runner) sandboxed(a *adapter.Adapter, dir string, cmd *exec.Cmd, profil
 	}
 	proxy := fmt.Sprintf("http://127.0.0.1:%d", port)
 	env = append(env, "TMPDIR="+tmp)
+	if environ.Get(env, "GOTMPDIR") != "" {
+		// The operator's is outside the fence; go's work goes in ours.
+		env = append(env, "GOTMPDIR="+tmp)
+	}
 	env = append(env, sessionGo(goEnv(env), tmp)...)
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		env = append(env, k+"="+proxy)
