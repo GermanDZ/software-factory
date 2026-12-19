@@ -51,6 +51,7 @@ Read for D-019: Factory's *How Missions Work* (2026-04-10) and *Introducing Miss
 | Holdout | scenarios outside the codebase | none | behind |
 | Judge calibration | evaluator prompt tuned against a person's judgment | no record of whether a `verified` item was later fixed; each verdict now records the step, release, model and effort it was judged by (T-039), so two verdicts can be told apart by their rules; `v0.2.0` test set (`benchmarks/judge-eval/reports/v0.2.0.json`, step `3a0a46bb10a8`): recall 2/3, false flags 1/3, flagged, wrong reason 0, named, not failed 0 (T-051, D-129) | behind |
 | Running sessions, in parallel | native to the platform | `factory step` and `run`, with T-006 planned | duplicating the platform |
+| Following a pull request after it opens | Claude Ship (2026-11-23, beta): an agent fixes red checks, conflicts and review threads, and a policy file says who must approve | the ship step's gate and conflict loops, the `commented` loop (T-040) and the merge judge (D-155), each tied to the item's criteria and verdicts | duplicating the platform; kept for now, nothing handed over (ninth read, D-232) |
 | Outcome numbers | merge rate, rework, time in review, cost per merged change | first-attempt rate of reaching a state, cost per item, on one benchmark kept out of git | behind |
 | Ceremony by size | plan for features only | bugs and chores skip the plan | level |
 | Engine gates | hooks, constitutions | none (D-001) | a different bet, kept |
@@ -305,6 +306,41 @@ Most of pstack's verification is already here: a verdict only from someone who d
 - **A panel of reviewers on several models, candidates built in parallel and grafted** (pstack's `interrogate` and `arena`): D-019 §5 and the fifth read's "second, costlier reviewer" hold.
 - **Stacked pull requests landed as a run, and loops inside the agent with wake timers**: an item is one pull request (sixth read), and schedules are the platform's (D-019 §1).
 - **A push to the main line at the end, and a log of every action**: branches and pull requests (process.md §3), and the run log with each session's transcript.
+
+## Ninth read, 2026-12-19: the platform follows the pull request
+
+**This read is from Claude Ship's published sources alone. Nothing in it comes from running Claude Ship**: no Claude GitHub App was installed and no plan was bought for it (D-231). Every claim below is the vendor's. Read: *Introducing Claude Ship* (claude.com/blog/introducing-claude-ship, 2026-11-23) and the Claude Code docs page *Claude Approvals* (code.claude.com/docs/en/approvals.md), the two sources T-130 names, read on 2026-12-09 and again on 2026-12-19; on 2026-12-19 also the docs pages those link to for the policy file's reference (`approvals-policy.md`) and for the set as a whole (`claude-ship.md`). The pages on PR Steward, Code Review, classifiers, setup and the GitHub App's permissions were not read.
+
+### What it describes
+
+Claude Ship is "a set of agents that help get your team's GitHub pull requests ready to merge", in three parts:
+
+- **Code Review** (generally available) reads a pull request and posts inline comments ranked by severity.
+- **PR Steward** (beta) works on a pull request's failing checks, merge conflicts and review feedback (from Code Review, other bots or people), pushes the fixes, and after every push "comments with what it changed and how to undo it". `@claude` steers it and `@claude stop` stops it. It is "designed not to approve or merge". It can run on every pull request or only when asked (`Manual (@claude steward)`, the setting the setup guide starts with).
+- **Approvals** (beta) reads `.claude/approvals.yml` on the default branch and reports, as a GitHub check and as approving reviews from Claude's bot, who still has to approve. A rule names paths, a verdict for Claude (`approves`, `comments` or `blocks`), a number of human seats, and conditions on facts (files changed, diff lines, authors, base) or on classifiers (`claude/code_review = pass`, `repo/change_risk <= medium`, custom classifiers under `.claude/classifiers/`). Where several rules apply, the strictest verdict wins; the nearest policy file in the tree decides. `mode: observe` shows what the policy would decide without deciding it, and the blog advises starting there. Policy files, classifiers, `REVIEW.md`, `CODEOWNERS` and a few others are protected: a change to them is never Claude's to approve alone. Approvals cannot read CI results and does not merge: "your settings and GitHub branch rules determine what merges".
+
+`/ship` in Claude Code runs the same flow on one's own pull request. It is on GitHub only (github.com and Enterprise Cloud), on Team and Enterprise plans, billed as usage credits apart from the plan, observe mode included, and not available under Zero Data Retention. The one number given is the Claude Code team's own: merged pull requests "more than doubled from June to September" while the share reverted fell "by more than 40%". Its records are the comments, the check's title and the reviews on the pull request, and analytics for admins; no audit log is described.
+
+### What it shows about this factory
+
+Most of what the runner does once a pull request is open is now a vendor's product: the ship step's red-gate and conflict loops, the `commented` loop that answers threads (T-040), and a merge decided by rules the repository writes (D-155's merge judge, `merge: self`). The second read's "harness parts expire" and D-019 §1 ("running sessions is the platform's job") predicted this for the runner, and the vision's risk that the factory mostly works on itself (`docs/vision.md:78`) is the same risk Gas Town met.
+
+What Claude Ship does not have is the engine: an item's state derived from git, a brief cut to its step, criteria named by tests, a judge that tries to refute them, and evidence per criterion. A fix PR Steward pushes answers a red check or a thread; no criterion asked for it and nothing names it. Approvals' policy is close to the merge judge's rubric (paths, a risk class, a verdict per rule) with one difference: where two rules disagree, Approvals takes the strictest and the merge judge holds unless the rubric says which wins.
+
+D-232 is the call: the factory keeps its loops and hands nothing over now; a repository may run Code Review and Approvals beside it (review threads are already read as forge text, and the merge obeys the branch's required checks), and PR Steward only by hand, since a second writer on a branch the runner ships moves the head under the gate and the tests verdict. The conflict loop is the first part to hand over, if a trial shows PR Steward's resolution keeps the gate green and the verdict holding, at less than a re-ship.
+
+### Not yet, worth doing
+
+- **A trial, held for a person** (D-231): a scratch repository, three pull requests replayed from this one (one clean, one with a red check, one with a conflict), Approvals in observe mode. It installs the Claude GitHub App and needs a paid plan, so D-054 §2 cases 3 and 4 hold it; its findings amend this read and may move D-232 §2.
+- **A merge rubric never lets the factory merge a change to the rubric or the adapter.** Approvals keeps its own policy files and `CODEOWNERS` out of Claude's reach; T-044 makes a branch that changes its own checks say so in its evidence, but no step tells a rubric's author to hold one. (This repository names no `merge_rubric`, so its own merges under `merge: self` read no rubric.)
+- **An observe mode for a new merge rubric**: the merge judge's verdicts written and read beside the owner's merges for a while before `merge: self` follows them.
+
+### Not taken
+
+- **Handing the pull request loops over now**: GitHub only, two paid plans, not under Zero Data Retention, and a beta; the factory runs on any git origin (`forge: none`). A fix no session made from a brief breaks the chain from criterion to evidence (D-232 §1).
+- **PR Steward on every pull request of a factory branch**: two writers on one branch (D-232 §3).
+- **The strictest verdict wins**: the merge judge holds where two rules disagree and the rubric does not say which wins, and the owner decides; a rule that silently wins is a rule nobody wrote.
+- **Classifiers in natural language as a gate**: a required check is the repository's to set (D-001 holds); the engine adds none.
 
 ## Rejected, and why
 
