@@ -107,6 +107,7 @@ func (r *Runner) sandboxed(a *adapter.Adapter, dir string, cmd *exec.Cmd, profil
 	}
 	env = append(env, "NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	cmd.Env = env
+	withSettings(cmd)
 	args := w.Args(profile, cmd.Path, cmd.Args[1:]...)
 	cmd.Path, cmd.Args = args[0], args
 	return done, nil
