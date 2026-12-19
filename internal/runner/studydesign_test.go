@@ -11,6 +11,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // A fake study design session. It keeps its prompt and the directory it ran
@@ -72,7 +74,7 @@ func TestStudyDesign(t *testing.T) {
 	write := func(t *testing.T, root, branch string, files map[string]string) {
 		t.Helper()
 		other := filepath.Join(root, "other-"+strings.ReplaceAll(branch, "/", "-"))
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		sh(t, other, "git", "config", "user.email", "t@example.com")
 		sh(t, other, "git", "config", "user.name", "t")
 		if branch != "main" {

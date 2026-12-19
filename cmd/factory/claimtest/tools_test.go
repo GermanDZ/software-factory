@@ -13,6 +13,8 @@ import (
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/steps"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // The helpers here are prefixed tools*, so they sit beside the other test
@@ -30,8 +32,8 @@ func toolsRepo(t *testing.T, toolsYAML, branch string) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	toolsGit(t, root, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	toolsGit(t, dir, "config", "user.email", "t@example.com")
 	toolsGit(t, dir, "config", "user.name", "t")
 	for _, id := range []string{"T-1", "T-2"} {

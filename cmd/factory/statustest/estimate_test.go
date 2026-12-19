@@ -133,7 +133,7 @@ func TestStatusEstimates(t *testing.T) {
 	})
 
 	t.Run("with no run log every estimate is a dash", func(t *testing.T) {
-		d2, cfg2 := cliRepo(t, nil)
+		d2, cfg2 := cliShared(t)
 		_, rows := cliTable(t, cliOK(t, d2, cfg2, "status"))
 		if len(rows) != 1 || rows[0][4] != "-" || rows[0][5] != "-" {
 			t.Errorf("rows %q, want COST and DUE dashes", rows)

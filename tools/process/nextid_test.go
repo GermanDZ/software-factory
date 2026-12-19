@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // nextIDEnv is the test's environment without the variables an outer make
@@ -76,8 +78,8 @@ func nextIDRepo(t *testing.T) string {
 	origin := filepath.Join(tmp, "origin.git")
 	seed := filepath.Join(tmp, "seed")
 	clone := filepath.Join(tmp, "clone")
-	nextIDGit(t, tmp, "init", "-q", "--bare", "-b", "main", origin)
-	nextIDGit(t, tmp, "init", "-q", "-b", "main", seed)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Init(t, seed, "-b", "main")
 	nextIDUser(t, seed)
 	nextIDCommit(t, seed, "docs/decisions/D-008.md", "docs/work-items/BUG-002.md")
 	nextIDGit(t, seed, "remote", "add", "origin", origin)
@@ -85,7 +87,7 @@ func nextIDRepo(t *testing.T) string {
 	nextIDGit(t, seed, "checkout", "-q", "-b", "fix/other-work")
 	nextIDCommit(t, seed, "docs/decisions/D-009.md", "docs/work-items/BUG-003.md")
 	nextIDGit(t, seed, "push", "-q", "origin", "fix/other-work")
-	nextIDGit(t, tmp, "clone", "-q", origin, clone)
+	gitfixture.Clone(t, origin, clone)
 	nextIDUser(t, clone)
 	return clone
 }

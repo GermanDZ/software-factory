@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func TestMain(m *testing.M) { os.Exit(testgit.Main(m)) }
@@ -31,7 +33,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 func mutRepo(t *testing.T, base, head map[string]string) (dir, sha string) {
 	t.Helper()
 	dir = t.TempDir()
-	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	gitIn(t, dir, "config", "user.name", "t")
 	gitIn(t, dir, "config", "user.email", "t@example.com")
 	write := func(files map[string]string) {

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // root is the repository's root, two levels up.
@@ -47,8 +49,8 @@ func TestRepositoryMutants(t *testing.T) {
 		}
 
 		origin, w := filepath.Join(tmp, "o.git"), filepath.Join(tmp, "w")
-		gitIn(t, tmp, "init", "-q", "--bare", "-b", "main", origin)
-		gitIn(t, tmp, "clone", "-q", origin, w)
+		gitfixture.Init(t, origin, "--bare", "-b", "main")
+		gitfixture.Clone(t, origin, w)
 		gitIn(t, w, "config", "user.name", "t")
 		gitIn(t, w, "config", "user.email", "t@example.com")
 		yml := "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\njudges: []\nforge: none\ncommands:\n"

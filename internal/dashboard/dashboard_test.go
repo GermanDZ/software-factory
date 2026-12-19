@@ -17,6 +17,8 @@ import (
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/testgit"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func TestMain(m *testing.M) {
@@ -77,8 +79,8 @@ func dashRepo(t *testing.T) (root, dir string) {
 	root = t.TempDir()
 	up := filepath.Join(root, "o.git")
 	dir = filepath.Join(root, "repo")
-	sh(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	sh(t, root, "git", "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	sh(t, dir, "git", "config", "user.email", "t@example.com")
 	sh(t, dir, "git", "config", "user.name", "Pat Owner")
 	write(t, dir, ".claude/factory.yml", dashAdapter)
@@ -244,7 +246,7 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 			t.Fatalf("T-3 before the push: %+v", it)
 		}
 		other := filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		write(t, other, "docs/work-items/T-3.md", dashItem("T-3", "pending", "medium"))
 		sh(t, other, "git", "add", "-A")
 		sh(t, other, "git", "-c", "user.name=o", "-c", "user.email=o@example.com", "commit", "-qm", "docs(T-3): file")

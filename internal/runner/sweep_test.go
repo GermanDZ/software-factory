@@ -10,6 +10,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // sweepPaced is newPaced with commands.sweep set to line, which reads the
@@ -65,7 +67,7 @@ func TestRunSweeps(t *testing.T) {
 		park(t, p.dir)
 		// A commit the clone has not fetched: the sweep must see it.
 		other := filepath.Join(p.root, "other")
-		sh(t, p.root, "git", "clone", "-q", filepath.Join(p.root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(p.root, "o.git"), other)
 		sh(t, other, "git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "later")
 		sh(t, other, "git", "push", "-q", "origin", "HEAD:main")
 		tip, err := exec.Command("git", "-C", other, "rev-parse", "HEAD").Output()

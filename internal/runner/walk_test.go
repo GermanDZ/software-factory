@@ -16,6 +16,8 @@ import (
 	"github.com/GermanDZ/software-factory/internal/release"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/steps"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // A fake walk session: it keeps its prompt and where it ran beside the
@@ -307,7 +309,7 @@ func TestWalk(t *testing.T) {
 		}
 		// A walk from another clone fetches first and numbers on.
 		other := filepath.Join(f.root, "other")
-		sh(t, f.root, "git", "clone", "-q", origin, other)
+		gitfixture.Clone(t, origin, other)
 		sh(t, other, "git", "config", "user.email", "t@example.com")
 		sh(t, other, "git", "config", "user.name", "t")
 		f.r.Root = other
@@ -327,6 +329,9 @@ func TestWalk(t *testing.T) {
 		t.Parallel()
 		f := walkRepo(t, walkCommands, "")
 		hook := filepath.Join(f.root, "o.git", "hooks", "pre-receive")
+		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}

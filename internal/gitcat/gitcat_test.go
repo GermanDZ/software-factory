@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func TestReader(t *testing.T) {
@@ -22,7 +24,7 @@ func TestReader(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	git("init", "-q", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	if err := os.MkdirAll(filepath.Join(dir, "d"), 0o755); err != nil {
 		t.Fatal(err)
 	}

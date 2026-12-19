@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // unjudgedRepo is a clone whose base holds the adapter yml and the given
@@ -37,8 +39,8 @@ func unjudgedRepo(t *testing.T, yml string, decisions map[string]string) string 
 			t.Fatal(err)
 		}
 	}
-	run(root, "init", "-q", "--bare", "-b", "main", up)
-	run(root, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(".claude/factory.yml", yml)
 	write("README.md", "fixture\n")
 	for id, status := range decisions {

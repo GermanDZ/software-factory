@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMain(m *testing.M) { os.Exit(Main(m)) }
@@ -209,4 +212,58 @@ func TestNoHostIdentity(t *testing.T) {
 			t.Errorf("git commit with an identity of its own failed: %v\n%s", err, out)
 		}
 	})
+}
+
+// TestChurnChild writes three files under t.TempDir and keeps them past
+// the counter's interval; TestChurn runs it in a child with the counter on.
+func TestChurnChild(t *testing.T) {
+	if os.Getenv("TESTGIT_CHURN_CHILD") == "" {
+		t.Skip("run by TestChurn")
+	}
+	d := t.TempDir()
+	for _, n := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.Join(d, n), []byte(n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(4 * ChurnEvery)
+}
+
+func TestChurn(t *testing.T) {
+	t.Parallel()
+	for _, on := range []bool{true, false} {
+		tmp := t.TempDir()
+		cmd := exec.Command(os.Args[0], "-test.run", "^TestChurnChild$", "-test.count=1")
+		env := []string{"TESTGIT_CHURN_CHILD=1", "TMPDIR=" + tmp}
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(kv, ChurnVar+"=") && !strings.HasPrefix(kv, "TMPDIR=") {
+				env = append(env, kv)
+			}
+		}
+		if on {
+			env = append(env, ChurnVar+"=1")
+		}
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("child (counter %v): %v\n%s", on, err, out)
+		}
+		m := regexp.MustCompile(`(?m)^churn: (\d+) files$`).FindStringSubmatch(string(out))
+		if !on {
+			if m != nil {
+				t.Errorf("with %s unset the child printed %q", ChurnVar, m[0])
+			}
+			continue
+		}
+		if m == nil {
+			t.Fatalf("with %s set the child printed no churn line:\n%s", ChurnVar, out)
+		}
+		// Three files the test wrote and testgit's own config file.
+		if n, _ := strconv.Atoi(m[1]); n < 3 {
+			t.Errorf("churn counted %d files, want at least the 3 the test wrote:\n%s", n, out)
+		}
+		if ents, _ := os.ReadDir(tmp); len(ents) != 0 {
+			t.Errorf("the counted TMPDIR was left under %s: %v", tmp, ents)
+		}
+	}
 }

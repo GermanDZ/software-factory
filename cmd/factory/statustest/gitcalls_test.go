@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // T-062: the engine batches its git reads. gcBaseline holds how many git
@@ -44,8 +46,8 @@ func gcRepo(t *testing.T) string {
 		}
 	}
 	origin, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	run(root, "init", "-q", "--bare", "-b", "main", origin)
-	run(root, "init", "-q", "-b", "main", dir)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	run(dir, "remote", "add", "origin", origin)
 	feature := func(id, status, extra string) string {
 		return "---\nid: " + id + "\ntitle: " + id + " title\nstatus: " + status + "\nkind: feature\npriority: medium\nmilestone: M1\n" + extra + "acceptance:\n  - \"AC-1 something\"\n  - \"AC-2 something else\"\n---\n\n# " + id + "\n"

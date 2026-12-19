@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // TestClaimSingleBranch runs claim in a clone whose fetch refspec names the
@@ -18,7 +20,7 @@ func TestClaimSingleBranch(t *testing.T) {
 		t.Helper()
 		root := filepath.Dir(w)
 		s := filepath.Join(root, "s")
-		toolsGit(t, root, "clone", "-q", "--single-branch", "-b", "main", filepath.Join(root, "o.git"), s)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), s, "--single-branch", "-b", "main")
 		toolsGit(t, s, "config", "user.email", "s@example.com")
 		toolsGit(t, s, "config", "user.name", "s")
 		if got := pushGit(t, s, "config", "--get-all", "remote.origin.fetch"); got != "+refs/heads/main:refs/remotes/origin/main" {
