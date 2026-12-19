@@ -130,7 +130,7 @@ func unwired(t *testing.T, pkgs []goPkg) (runsGit, missing []string) {
 			wired := false
 			for _, name := range p.GoFiles {
 				f := parse(p.Dir, name)
-				if callsIn(f, "build", "testgit.Env") || callsIn(f, "Main", "testgit.Setup", "testgit.Main") {
+				if callsIn(f, "build", "testgit.Env") || callsIn(f, "gitRun", "testgit.Env") || callsIn(f, "Main", "testgit.Setup", "testgit.Main") {
 					wired = true
 				}
 			}

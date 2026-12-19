@@ -49,7 +49,7 @@ func TestStatusLeftOut(t *testing.T) {
 	})
 	t.Run("T-102 AC-1: a state with no left-out item is not named", func(t *testing.T) {
 		t.Parallel()
-		d, c := cliRepo(t, nil) // T-1 claimed, T-2 ready, nothing done
+		d, c := cliShared(t) // T-1 claimed, T-2 ready, nothing done
 		want := []string{"left out: 1 ready; factory status --all shows them"}
 		if got := leftOutLines(cliOK(t, d, c, "status")); strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("left out lines %q, want %q", got, want)
@@ -127,7 +127,7 @@ func TestStatusLeftOut(t *testing.T) {
 
 func TestStatusHelpLeftOut(t *testing.T) {
 	t.Parallel()
-	dir, cfg := cliRepo(t, nil)
+	dir, cfg := cliShared(t)
 	t.Run("T-102 AC-4: factory status --help says what status leaves out without --all and that --all lists every item, ready and done ones included", func(t *testing.T) {
 		t.Parallel()
 		out := cliOK(t, dir, cfg, "status", "--help")

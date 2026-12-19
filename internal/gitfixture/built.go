@@ -61,6 +61,72 @@ func Built(t testing.TB, key string, build func(t testing.TB) string) string {
 	return dst
 }
 
+// Shared is the fixture build makes for key, the one directory every
+// caller of the key in the process is handed (T-143): for a test that only
+// reads the repository. build runs once per key per test process, with the
+// first caller's t, as Built's does, and its directory is snapshotted once
+// under the fixture root; every caller, the first included, gets that
+// snapshot itself, so a second ask creates no file. The snapshot's
+// directories are made read-only, so a test that writes in it fails
+// rather than reach the next reader; such a test asks Built for its own.
+// git reads it with GIT_OPTIONAL_LOCKS=0 (testgit.Env), so parallel
+// readers take no index.lock. Cleanup makes it writable and removes it.
+func Shared(t testing.TB, key string, build func(t testing.TB) string) string {
+	t.Helper()
+	mu.Lock()
+	b, ok := shareds[key]
+	if !ok {
+		b = &built{}
+		shareds[key] = b
+	}
+	mu.Unlock()
+	b.once.Do(func() {
+		src := build(t)
+		dir, err := snapshotDir("shared\x00" + key)
+		if err == nil {
+			err = copyTree(src, dir)
+		}
+		if err == nil {
+			err = readOnly(dir)
+		}
+		b.dir, b.err, b.ok = dir, err, err == nil
+	})
+	if !b.ok {
+		t.Fatalf("gitfixture: the shared fixture %q did not build: %v", key, b.err)
+	}
+	return b.dir
+}
+
+var shareds = map[string]*built{}
+
+// readOnly takes the write bit off every directory under dir, so no file
+// can be added, removed or renamed there.
+func readOnly(dir string) error {
+	var dirs []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return err
+	})
+	for i := len(dirs) - 1; i >= 0 && err == nil; i-- {
+		err = os.Chmod(dirs[i], 0o555)
+	}
+	return err
+}
+
+// writable gives every directory under dir its write bit back, for
+// os.RemoveAll.
+func writable(dir string) {
+	_ = os.Chmod(dir, 0o755)
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o755)
+		}
+		return nil
+	})
+}
+
 // snapshotDir is a new directory for key's snapshot under the process's
 // fixture root, which Cleanup removes.
 func snapshotDir(key string) (string, error) {

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // ClaimItem is a work item file.
@@ -31,8 +33,8 @@ func ClaimRepoFiles(t *testing.T, toolsYAML string, files map[string]string) (w,
 	root := t.TempDir()
 	origin := filepath.Join(root, "o.git")
 	w, v = filepath.Join(root, "w"), filepath.Join(root, "v")
-	ToolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	ToolsGit(t, root, "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	for _, d := range []string{w} {
 		ToolsGit(t, d, "config", "user.email", "t@example.com")
 		ToolsGit(t, d, "config", "user.name", "t")
@@ -44,7 +46,7 @@ func ClaimRepoFiles(t *testing.T, toolsYAML string, files map[string]string) (w,
 	ToolsGit(t, w, "add", "-A")
 	ToolsGit(t, w, "commit", "-qm", "init")
 	ToolsGit(t, w, "push", "-q", "origin", "main")
-	ToolsGit(t, root, "clone", "-q", origin, v)
+	gitfixture.Clone(t, origin, v)
 	ToolsGit(t, v, "config", "user.email", "v@example.com")
 	ToolsGit(t, v, "config", "user.name", "v")
 	return w, v

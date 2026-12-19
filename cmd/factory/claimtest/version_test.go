@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // verModule copies this module's working tree (tracked and untracked files
@@ -45,8 +47,8 @@ func verModule(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
+	gitfixture.Init(t, dir)
 	for _, args := range [][]string{
-		{"init", "-q"},
 		{"add", "-A"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "copy"},
 		{"-c", "tag.gpgsign=false", "tag", "v1.2.3"},

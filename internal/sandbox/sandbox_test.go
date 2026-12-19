@@ -14,7 +14,10 @@ func TestProfile(t *testing.T) {
 	tmp := t.TempDir()
 	p := Profile(Spec{Home: tmp, Worktree: filepath.Join(tmp, "w"), Tmp: filepath.Join(tmp, "t"), ClaudeDir: filepath.Join(tmp, ".claude"), Network: true})
 	real := Resolve(tmp)
-	if runtime.GOOS == "darwin" && !strings.HasPrefix(real, "/private/") {
+	if want, err := filepath.EvalSymlinks(tmp); err != nil || real != want {
+		t.Fatalf("Resolve(%s) = %s, want the symlink-free path %s (%v)", tmp, real, want, err)
+	}
+	if runtime.GOOS == "darwin" && strings.HasPrefix(tmp, "/var/") && !strings.HasPrefix(real, "/private/") {
 		t.Fatalf("Resolve(%s) = %s, want the /private path", tmp, real)
 	}
 	if strings.Contains(p, `"`+tmp) && tmp != real {

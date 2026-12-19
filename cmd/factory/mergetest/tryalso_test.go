@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // alsoRepo is a clone whose base holds T-1 (AC-2 [tried]) and T-2 (AC-3
@@ -14,8 +16,8 @@ func alsoRepo(t *testing.T, extra string) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	plugGit(t, root, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	plugGit(t, dir, "config", "user.name", "t")
 	plugGit(t, dir, "config", "user.email", "t@example.com")
 	plugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\n")

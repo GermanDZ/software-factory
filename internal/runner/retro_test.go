@@ -9,6 +9,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // A fake retrospective session. It keeps its prompt and the directory it ran
@@ -70,7 +72,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 	earlier := func(t *testing.T, root string) {
 		t.Helper()
 		other := filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		sh(t, other, "git", "config", "user.email", "t@example.com")
 		sh(t, other, "git", "config", "user.name", "t")
 		sh(t, other, "git", "switch", "-q", "-c", "docs/retro-"+d)

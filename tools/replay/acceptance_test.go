@@ -26,6 +26,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // accRoot is the module's root, two levels up from tools/replay.
@@ -264,7 +266,7 @@ func accMakeSource(t *testing.T) accSource {
 		t.Fatal(err)
 	}
 	s := accSource{dir: d}
-	accGit(t, d, "init", "-q", "-b", "main")
+	gitfixture.Init(t, d, "-b", "main")
 	accGit(t, d, "config", "user.name", "Fixture")
 	accGit(t, d, "config", "user.email", "fixture@example.com")
 	accWrite(t, d, "go.mod", "module example.com/tiny\n\ngo 1.21\n")

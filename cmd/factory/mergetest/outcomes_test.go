@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // The helpers here are prefixed out*; they reuse toolsGit, toolsWrite,
@@ -37,8 +39,8 @@ func outRepo(t *testing.T, extra string) (string, map[string]string) {
 	t.Helper()
 	root := t.TempDir()
 	origin, w := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	toolsGit(t, root, "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	toolsGit(t, w, "config", "user.email", "t@example.com")
 	toolsGit(t, w, "config", "user.name", "t")
 	toolsWrite(t, w, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+extra, 0o644)

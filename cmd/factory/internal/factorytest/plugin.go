@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // PlugBuild builds the real binary into <tmp>/bin/factory. <tmp> holds no
@@ -51,11 +53,11 @@ func PlugRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-	PlugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
 	// The factory binary commits in this clone (claim, a walk's record):
 	// it needs an identity in its config, since testgit's refuses the
 	// host's (BUG-027).
-	PlugGit(t, root, "clone", "-q", "--config", "user.name=t", "--config", "user.email=t@example.com", up, dir)
+	gitfixture.Clone(t, up, dir, "--config", "user.name=t", "--config", "user.email=t@example.com")
 	PlugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n")
 	PlugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), "---\nid: T-1\ntitle: a feature\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	PlugGit(t, dir, "add", "-A")

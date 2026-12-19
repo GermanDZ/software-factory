@@ -10,6 +10,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
 	"github.com/GermanDZ/software-factory/tools/replay/replaycase"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // scoreRepo is a tiny module: init, an item merge adding a_test.go (TestF),
@@ -35,7 +37,7 @@ func scoreRepo(t *testing.T) (dir, item, dup, bug string) {
 			t.Fatal(err)
 		}
 	}
-	git("init", "-q", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	git("config", "user.name", "Fixture")
 	git("config", "user.email", "fixture@example.com")
 	write("go.mod", "module example.com/s\n\ngo 1.21\n")

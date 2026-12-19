@@ -11,6 +11,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
 	"github.com/GermanDZ/software-factory/steps"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // factoryBin is the factory binary under test, stamped as make judge-eval
@@ -168,7 +170,7 @@ func write(t *testing.T, path, s string) {
 func sourceRepo(t *testing.T) (dir, base, built string) {
 	t.Helper()
 	dir = t.TempDir()
-	git(t, dir, "init", "-q", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	write(t, filepath.Join(dir, ".claude/factory.yml"), "base: origin/main\nitems_dir: docs/work-items\nforge: none\nmerge: self\ntest_globs: [\"*_test.go\"]\njudges: [tests]\n")
 	item := "---\nid: T-1\ntitle: the page\nstatus: %s\nkind: feature\npriority: high\nmilestone: M1\nacceptance: [\"AC-1 the page answers\"]\n---\n"
 	write(t, filepath.Join(dir, "docs/work-items/T-1.md"), strings.Replace(item, "%s", "pending", 1))

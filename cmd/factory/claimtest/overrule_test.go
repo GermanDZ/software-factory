@@ -9,6 +9,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // overruleDecision is a decision file with the status given, whose body
@@ -25,7 +27,7 @@ func overruleRepo(t *testing.T, d1Status string) (w, origin string) {
 	t.Helper()
 	root := t.TempDir()
 	origin, w = filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
 	nextidClone(t, origin, w)
 	toolsWrite(t, w, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\nforge: none\ntest_globs: [\"*_test.go\"]\n", 0o644)
 	toolsWrite(t, w, "docs/work-items/T-1.md", nextidItem("T-1"), 0o644)

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // explainQuestions is T-5's plan section: two questions, each with its
@@ -49,8 +51,8 @@ func explainRepo(t *testing.T, judges string) string {
 			t.Fatal(err)
 		}
 	}
-	run("init", "-q", "--bare", "-b", "main", up)
-	run("clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(".claude/factory.yml", "forge: none\njudges: "+judges+"\ndecisions: docs/decisions\ntest_globs: [\"*_test.go\"]\n")
 	write("docs/decisions/D-1.md", "# D-1 — pilot region\n\n**Date**: 2026-12-07\n\n**status**: proposed\n\n**Context**: the pilot needs a region.\n\n**Decision**: "+explainDecision+"\n\n**Consequences**: the other regions wait.\n")
 	write("docs/decisions/D-2.md", "# D-2: no part\n\n**status**: proposed\n\n**Context**: only context.\n")
