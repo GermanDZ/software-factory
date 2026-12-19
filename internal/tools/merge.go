@@ -55,7 +55,18 @@ func (mergeTool) Run(env Env) error {
 		if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remote); err != nil {
 			return err
 		}
-		fresh, err := state.NewListed(env.Root, e.Adapter, e.LookupPR, e.ListPRs)
+		// The listing may not hold yet the pull request pr just opened:
+		// read as one that stopped at its bound, a branch it lacks is
+		// asked of the forge on its own (BUG-048).
+		list := e.ListPRs
+		if list != nil && e.LookupPR != nil {
+			full := list
+			list = func() ([]state.PR, bool, error) {
+				prs, _, err := full()
+				return prs, false, err
+			}
+		}
+		fresh, err := state.NewListed(env.Root, e.Adapter, e.LookupPR, list)
 		if err != nil {
 			return err
 		}

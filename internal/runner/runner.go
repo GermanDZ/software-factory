@@ -810,6 +810,11 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	unreadNoted := map[string]bool{} // items whose forge-unread line printed (BUG-041)
 	heldNoted := map[string]bool{}   // items a live run holds whose line printed (BUG-039)
 	stuckNoted := map[string]bool{}  // items an earlier run left stuck whose line printed (BUG-040)
+	// Items whose step's own read owed no session (BUG-048): left for the
+	// next pick only, read again after it, and left for the run the
+	// second time.
+	passLeft := map[string]bool{}
+	timesLeft := map[string]int{}
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 or a 5xx refused, run again after the wait
@@ -888,6 +893,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			if err != nil {
 				return out, err
 			}
+			if len(passLeft) > 0 {
+				left = maps.Clone(left)
+				if left == nil {
+					left = map[string]bool{}
+				}
+				maps.Copy(left, passLeft)
+			}
 			// Items an earlier run left stuck, with nothing moved since,
 			// each said once per run (BUG-040).
 			if left, err = r.leaveStuck(e, left, stuckNoted); err != nil {
@@ -910,6 +922,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				}
 			}
 			id = p.id
+			if id == "" && len(passLeft) > 0 {
+				// The items left this pass are read again, on the next
+				// pass's fetch, before the run ends (BUG-048).
+				clear(passLeft)
+				continue
+			}
+			clear(passLeft) // a pass that picked: read them again after it
 		}
 		if id == "" {
 			r.logf("no item needs a session")
@@ -1035,6 +1054,21 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			if !heldNoted[id] {
 				r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, he.PID)
 				heldNoted[id] = true
+			}
+			continue
+		}
+		var ns *brief.NoSessionError
+		if errors.As(err, &ns) && res == nil {
+			// The step's own read owes no session, though the pick's
+			// did (a forge lookup that failed between them, BUG-041): no
+			// session started, so no step counts. The item is left for
+			// this pass and read again on a later one; twice, for the run.
+			r.logf("%s left this pass: %v", id, err)
+			if timesLeft[id]++; timesLeft[id] >= 2 {
+				r.logf("%s left for the rest of the run: its step's read owed no session twice", id)
+				skip[id] = true
+			} else {
+				passLeft[id] = true
 			}
 			continue
 		}
