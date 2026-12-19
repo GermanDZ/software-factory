@@ -6,11 +6,14 @@
 package testgit
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Config is the global git config the tests run with. Git starts no
@@ -63,6 +66,7 @@ func Env() []string {
 // global file (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT and its keys). Call
 // it from TestMain, before any test runs.
 func Setup() {
+	startChurn()
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if k == "GIT_CONFIG_PARAMETERS" || k == "GIT_CONFIG_COUNT" || strings.HasPrefix(k, "GIT_CONFIG_KEY_") || strings.HasPrefix(k, "GIT_CONFIG_VALUE_") {
@@ -80,6 +84,7 @@ func Setup() {
 // Cleanup removes the config file; a later Env or Setup writes it again.
 // Call it from TestMain after the tests.
 func Cleanup() {
+	stopChurn()
 	if dir != "" {
 		os.RemoveAll(dir)
 	}
@@ -92,4 +97,92 @@ func Main(m *testing.M) int {
 	Setup()
 	defer Cleanup()
 	return m.Run()
+}
+
+// ChurnVar names the variable make test-churn sets (T-143, D-NNN-A). With
+// it set, Setup gives the test process a TMPDIR of its own, before any test
+// runs, so t.TempDir, os.MkdirTemp and every child the tests start (git,
+// the factory binary, a fake session, go build) write under it, and walks
+// it every ChurnEvery, keeping every path it sees that is not a directory.
+// Cleanup takes a last walk, prints "churn: <n> files" on stdout, which go
+// test -json gives the package, and removes the directory. A file that
+// lives less than one interval is not counted. Cleanup puts TMPDIR back, so
+// a later Setup counts again in a directory of its own and prints its own
+// line, which tools/churn adds to the package's. Unset, nothing changes.
+const ChurnVar = "FACTORY_TEST_CHURN"
+
+// ChurnEvery is how often the counter walks the process's TMPDIR.
+const ChurnEvery = 25 * time.Millisecond
+
+var churn struct {
+	dir  string
+	was  string // TMPDIR before the counter's
+	had  bool
+	seen map[string]bool
+	stop chan struct{}
+	done chan struct{}
+}
+
+func startChurn() {
+	if os.Getenv(ChurnVar) == "" || churn.dir != "" {
+		return
+	}
+	churn.was, churn.had = os.LookupEnv("TMPDIR")
+	d, err := os.MkdirTemp("", "churn-")
+	if err != nil {
+		panic("testgit: churn: " + err.Error())
+	}
+	if err := os.Setenv("TMPDIR", d); err != nil {
+		panic("testgit: churn: " + err.Error())
+	}
+	churn.dir, churn.seen = d, map[string]bool{}
+	churn.stop, churn.done = make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(churn.done)
+		tick := time.NewTicker(ChurnEvery)
+		defer tick.Stop()
+		for {
+			walkChurn()
+			select {
+			case <-churn.stop:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+}
+
+// walkChurn adds every non-directory path under the counted TMPDIR to the
+// set; a path removed while it walks is skipped.
+func walkChurn() {
+	_ = filepath.WalkDir(churn.dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			churn.seen[p] = true
+		}
+		return nil
+	})
+}
+
+func stopChurn() {
+	if churn.dir == "" {
+		return
+	}
+	close(churn.stop)
+	<-churn.done
+	walkChurn()
+	fmt.Printf("churn: %d files\n", len(churn.seen))
+	_ = os.Chmod(churn.dir, 0o755)
+	_ = filepath.WalkDir(churn.dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o755)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(churn.dir)
+	if churn.had {
+		_ = os.Setenv("TMPDIR", churn.was)
+	} else {
+		_ = os.Unsetenv("TMPDIR")
+	}
+	churn.dir, churn.seen = "", nil
 }

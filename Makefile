@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast test-race test-times fuzz lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
+.PHONY: build test test-fast test-race test-times test-churn fuzz lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -58,6 +58,16 @@ test-race:
 # starts with the pipeline, before go run builds the tool.
 test-times:
 	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
+
+# The files make test creates (T-143, D-NNN-C): the same packages and flags
+# as make test (GOTEST), with TMPDIR a fresh directory removed after and
+# FACTORY_TEST_CHURN set, so internal/testgit counts the files each test
+# process leaves under its own TMPDIR and prints the count; tools/churn sums
+# them per package and fails above its bound. A person's and a try's
+# command, like test-times: make check does not run it, since the gate
+# would run the suite twice.
+test-churn:
+	@d="$$(mktemp -d)"; { TMPDIR="$$d" FACTORY_TEST_CHURN=1 $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/churn; s=$$?; rm -rf "$${d:?}"; exit $$s
 
 # Every fuzz target under ./... fuzzed for T, one after another (T-136,
 # D-226): make fuzz T=30s. A failing target prints its input's path and the

@@ -1,0 +1,120 @@
+// Command churn reads go test -json on stdin and prints how many files each
+// package's tests created under their TMPDIR, largest first, then the total
+// (T-143, make test-churn, D-NNN-A). A package's count is the line
+// "churn: <n> files" internal/testgit prints after its tests when
+// FACTORY_TEST_CHURN is set; a package that prints none counts 0 and is not
+// listed. It exits 1 naming the total and the bound when the total is above
+// bound, and naming each package whose tests fail or do not build, or go
+// test's exit when a last line `go-test-exit N` says it was not 0. It is a
+// person's and a try's command, never a check (D-001, as make test-times,
+// D-152).
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// baseline is the files make test created on origin/main (5c995e85) with
+// only the counter added (T-143's stage 1), measured 2026-12-19 on the
+// owner's Mac with make test-churn TEST_P=4 TEST_PARALLEL=8: the median of
+// three runs, 255947, 255077 and 255783.
+const baseline = 255783
+
+// bound is the most files make test may create: a tenth of baseline,
+// rounded up.
+const bound = (baseline + 9) / 10
+
+// event is the part of a go test -json event this tool reads.
+type event struct {
+	Action  string
+	Package string
+	Test    string
+	Output  string
+}
+
+var churnLine = regexp.MustCompile(`^churn: (\d+) files\s*$`)
+
+func main() {
+	os.Exit(run(os.Stdin, os.Stdout, os.Stderr, bound))
+}
+
+func run(in io.Reader, stdout, stderr io.Writer, limit int) int {
+	counts := map[string]int{}
+	failed := map[string]bool{}
+	goExit := 0
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 1<<20), 1<<26)
+	for sc.Scan() {
+		if n, ok := strings.CutPrefix(sc.Text(), "go-test-exit "); ok {
+			goExit, _ = strconv.Atoi(strings.TrimSpace(n))
+			continue
+		}
+		var ev event
+		if json.Unmarshal(sc.Bytes(), &ev) != nil {
+			continue
+		}
+		if ev.Action == "build-output" {
+			fmt.Fprint(stderr, ev.Output)
+			continue
+		}
+		if ev.Package == "" || ev.Test != "" {
+			continue
+		}
+		switch ev.Action {
+		case "output":
+			if m := churnLine.FindStringSubmatch(ev.Output); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				counts[ev.Package] += n
+			}
+		case "fail":
+			failed[ev.Package] = true
+		}
+	}
+	if err := sc.Err(); err != nil {
+		fmt.Fprintf(stderr, "churn: %v\n", err)
+		return 1
+	}
+	names := make([]string, 0, len(counts))
+	total := 0
+	for p, n := range counts {
+		names = append(names, p)
+		total += n
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if counts[names[i]] != counts[names[j]] {
+			return counts[names[i]] > counts[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	for _, p := range names {
+		fmt.Fprintf(stdout, "%8d  %s\n", counts[p], p)
+	}
+	fmt.Fprintf(stdout, "total %d files (bound %d)\n", total, limit)
+	code := 0
+	var bad []string
+	for p := range failed {
+		bad = append(bad, p)
+	}
+	sort.Strings(bad)
+	for _, p := range bad {
+		fmt.Fprintf(stderr, "FAIL %s\n", p)
+		code = 1
+	}
+	if goExit != 0 && len(bad) == 0 {
+		fmt.Fprintf(stderr, "go test exited %d\n", goExit)
+		code = 1
+	}
+	if total > limit {
+		fmt.Fprintf(stderr, "churn: the suite created %d files, above the bound of %d\n", total, limit)
+		code = 1
+	}
+	return code
+}
