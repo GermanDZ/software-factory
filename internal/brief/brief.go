@@ -60,6 +60,19 @@ type File struct {
 	Note  string `json:"note,omitempty"`
 }
 
+// NoSessionError is Build's refusal of an item whose read owes no session:
+// its next step is none, a person's or a merge. factory run leaves such an
+// item for the pass and goes on (BUG-048).
+type NoSessionError struct {
+	ID    string
+	State state.Name
+	Why   string // "it waits on none, not on a session", or why no step is owed
+}
+
+func (e *NoSessionError) Error() string {
+	return fmt.Sprintf("%s is %s: %s. Name a step with --step to brief one anyway", e.ID, e.State, e.Why)
+}
+
 // Build renders the brief for id. stepName is a step (build) or skill
 // (sf-build); empty means the step the engine says is next.
 func Build(e *state.Engine, id, stepName string) (*Brief, error) {
@@ -86,7 +99,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			case len(s.Waiting) > 0:
 				why = "it waits on " + strings.Join(s.Waiting, ", ")
 			}
-			return nil, fmt.Errorf("%s is %s: %s. Name a step with --step to brief one anyway", id, s.State, why)
+			return nil, &NoSessionError{ID: id, State: s.State, Why: why}
 		}
 	}
 	st, err := steps.Get(stepName)
