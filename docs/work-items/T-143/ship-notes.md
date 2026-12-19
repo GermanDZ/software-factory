@@ -16,6 +16,20 @@ A third fewer, not nine tenths: `tools/churn`'s bound is 173000, recorded with w
 - AC-4: run `make test-times` three times at T-143's merge-base and three times at `origin/main` after the merge, on the same idle machine with the same `TEST_P` and `TEST_PARALLEL`; the wall clock after is no worse than before within the noise.
 - AC-5: run `make check` with `top -o cpu` (or Activity Monitor) open and watch `fseventsd`'s CPU.
 
+## Summary
+
+Ship round: `git merge origin/main` was a no-op; `factory state` read `verified` (tests judge passed at 1a4eec3, no findings), and no commits outside `docs/work-items` since that verdict, so `/code-review` and the acceptance reviewer did not run. `make check` is green with `TMPDIR` under `/private`; with this machine's `/Volumes/FactoryScratch` TMPDIR only `internal/sandbox`'s `TestProfile` fails (pre-existing, below). No pull request template exists in the repository.
+
+## Test plan
+
+`make check TEST_P=4 TEST_PARALLEL=4` (and again with a `/private` TMPDIR: green).
+
+## Owed checks
+
+AC-4 and AC-5 are `[tried]`: see Tries after the merge.
+
+Gotchas: run `make check` with `env TMPDIR=/private/tmp/...` on the scratch volume machine.
+
 ## Not checked
 
 - Important: the title's "a tenth" is not reached; the bound is the reached figure, 173000 (D-236). Lowering it further means making the writing tests share histories, a later item.
