@@ -248,7 +248,7 @@ Tejas Kumar, *AI Software Factories Were a Mistake: We're Not There Yet* (tej.as
 
 ### Not yet, worth doing
 
-- **Where each item came from.** "A factory makes new features feel free", and Peter Piekarczyk's *Personal software factories are a waste of time* says the factory is more comfortable to work on than the product. The vision names the same risk ("the factory mostly works on itself"). An item already records an `issue` or a `finding` when it was filed from one, so `factory log --outcomes` could report, per release, the share of items filed from use (an issue, a study finding) beside those filed from a sentence.
+- **Where each item came from.** "A factory makes new features feel free", and Peter Piekarczyk's *Personal software factories are a waste of time* says the factory is more comfortable to work on than the product. The vision names the same risk ("the factory mostly works on itself"). An item already records an `issue` or a `finding` when it was filed from one, so `factory log --outcomes` could report, per release, the share of items filed from use (an issue, a study finding) beside those filed from a sentence. Done in total, not per release: the outcomes end with `origins: <i> issue, <f> finding, <n> neither` (T-131, D-233); the per-release split is not done.
 
 ### Not taken
 
