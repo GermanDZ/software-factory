@@ -28,10 +28,10 @@ Ship round: `git merge origin/main` was a no-op; `factory state` read `verified`
 
 AC-4 and AC-5 are `[tried]`: see Tries after the merge.
 
-Gotchas: run `make check` with `env TMPDIR=/private/tmp/...` on the scratch volume machine.
+Gotchas: none.
 
 ## Not checked
 
 - Important: the title's "a tenth" is not reached; the bound is the reached figure, 173000 (D-236). Lowering it further means making the writing tests share histories, a later item.
-- Pre-existing: `internal/sandbox`'s `TestProfile` fails when `TMPDIR` is outside `/private` (this machine's `/Volumes/FactoryScratch/tmp`), on any tree; it passes with `env -u TMPDIR`. Not touched here.
+- Pre-existing, fixed in ship: `internal/sandbox`'s `TestProfile` failed when `TMPDIR` was outside `/private` (the gate failed on it); it now compares `Resolve` with `filepath.EvalSymlinks`.
 - Nit: of the statustest tests, only those on `cliRepo(t, nil)` that run read-only commands share a repository (`cliShared`); the others build per test, since nearly all commit after building.
