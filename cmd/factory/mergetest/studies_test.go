@@ -236,7 +236,13 @@ func TestOutcomesStudies(t *testing.T) {
 			if strings.Contains(out, "STUDY") || strings.Contains(out, "finding ") {
 				t.Errorf("%s: a study section or a stray line:\n%s", name, out)
 			}
-			if !strings.Contains(out, "\nMERGE ") || !strings.HasSuffix(out, "reworked\n") {
+			// T-131's origins line ends every outcomes report; the rest
+			// ends where it did.
+			rest, _, cut := strings.Cut(out, "\n\norigins: ")
+			if !cut {
+				t.Errorf("%s: no origins line last:\n%s", name, out)
+			}
+			if !strings.Contains(out, "\nMERGE ") || !strings.HasSuffix(rest+"\n", "reworked\n") {
 				t.Errorf("%s: the rest of the output is not what it was:\n%s", name, out)
 			}
 			for _, k := range []string{"studies", "stray_findings"} {
