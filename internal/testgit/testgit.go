@@ -54,10 +54,11 @@ func file() string {
 }
 
 // Env is the environment that points git at Config and away from the
-// system config: entries to append to a command's environment, after any
+// system config, and takes no optional lock (GIT_OPTIONAL_LOCKS=0, T-143),
+// so tests reading one shared repository never race for its index.lock: entries to append to a command's environment, after any
 // GIT_CONFIG_GLOBAL it holds, since the last entry wins.
 func Env() []string {
-	return []string{"GIT_CONFIG_GLOBAL=" + file(), "GIT_CONFIG_NOSYSTEM=1"}
+	return []string{"GIT_CONFIG_GLOBAL=" + file(), "GIT_CONFIG_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0"}
 }
 
 // Setup sets Env in the process's environment, so every git a test starts,
