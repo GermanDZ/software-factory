@@ -22,8 +22,8 @@ func TestRun(t *testing.T) {
 		limit, out int
 		want, errs []string
 	}{
-		{"under the bound", stream + "go-test-exit 0\n", 19, 0, []string{"      12  m/b\n       7  m/a\n", "total 19 files (bound 19)"}, nil},
-		{"above the bound", stream + "go-test-exit 0\n", 18, 1, []string{"total 19 files (bound 18)"}, []string{"created 19 files, above the bound of 18"}},
+		{"under the bound", stream + "go-test-exit 0\n", 19, 0, []string{"      12  m/b\n       7  m/a\n", "total 19 files (bound 19;"}, nil},
+		{"above the bound", stream + "go-test-exit 0\n", 18, 1, []string{"total 19 files (bound 18;"}, []string{"created 19 files, above the bound of 18"}},
 		{"a failed package", stream + `{"Action":"fail","Package":"m/c"}` + "\ngo-test-exit 1\n", 100, 1, nil, []string{"FAIL m/c"}},
 		{"go test failed alone", stream + "go-test-exit 2\n", 100, 1, nil, []string{"go test exited 2"}},
 	} {

@@ -103,7 +103,7 @@ func Main(m *testing.M) int {
 	return m.Run()
 }
 
-// ChurnVar names the variable make test-churn sets (T-143, D-NNN-A). With
+// ChurnVar names the variable make test-churn sets (T-143, D-235). With
 // it set, Setup gives the test process a TMPDIR of its own, before any test
 // runs, so t.TempDir, os.MkdirTemp and every child the tests start (git,
 // the factory binary, a fake session, go build) write under it, and walks

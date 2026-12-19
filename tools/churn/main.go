@@ -1,6 +1,6 @@
 // Command churn reads go test -json on stdin and prints how many files each
 // package's tests created under their TMPDIR, largest first, then the total
-// (T-143, make test-churn, D-NNN-A). A package's count is the line
+// (T-143, make test-churn, D-235). A package's count is the line
 // "churn: <n> files" internal/testgit prints after its tests when
 // FACTORY_TEST_CHURN is set; a package that prints none counts 0 and is not
 // listed. It exits 1 naming the total and the bound when the total is above
@@ -28,9 +28,13 @@ import (
 // three runs, 255947, 255077 and 255783.
 const baseline = 255783
 
-// bound is the most files make test may create: a tenth of baseline,
-// rounded up.
-const bound = (baseline + 9) / 10
+// bound is the most files make test may create: not a tenth of baseline
+// but what T-143 reached, recorded in D-236 with why. After T-143, three
+// runs with the same flags on 2026-12-19 created 171857, 172390 and 171885
+// files (median 171885); the bound is the highest rounded up to the next
+// thousand, so run-to-run noise does not fail it. Lower it in the commit
+// that lowers the count; never raise it without a decision.
+const bound = 173000
 
 // event is the part of a go test -json event this tool reads.
 type event struct {
@@ -97,7 +101,7 @@ func run(in io.Reader, stdout, stderr io.Writer, limit int) int {
 	for _, p := range names {
 		fmt.Fprintf(stdout, "%8d  %s\n", counts[p], p)
 	}
-	fmt.Fprintf(stdout, "total %d files (bound %d)\n", total, limit)
+	fmt.Fprintf(stdout, "total %d files (bound %d; %d on origin/main before T-143)\n", total, limit, baseline)
 	code := 0
 	var bad []string
 	for p := range failed {

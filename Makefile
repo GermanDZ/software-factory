@@ -59,7 +59,7 @@ test-race:
 test-times:
 	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
 
-# The files make test creates (T-143, D-NNN-C): the same packages and flags
+# The files make test creates (T-143, D-237): the same packages and flags
 # as make test (GOTEST), with TMPDIR a fresh directory removed after and
 # FACTORY_TEST_CHURN set, so internal/testgit counts the files each test
 # process leaves under its own TMPDIR and prints the count; tools/churn sums
