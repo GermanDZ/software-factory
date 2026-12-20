@@ -4,7 +4,7 @@ Cause: `runner.claudeWith` (`internal/runner/runner.go:1759`, `sessionSources` a
 
 Fix: `runner.withSettings` passes `--settings '{"env":{…}}'` with `TMPDIR`, `GOTMPDIR`, `GOCACHE`, `GOMODCACHE`, `TEST_P` and `TEST_PARALLEL` from the session's final environment (the sandbox's per-session ones when it is on); the build and tests-judge steps say to keep the Makefile's parallelism. D-240.
 
-Review: the head is the one the tests judge passed (b3ff6d4); no commit outside `docs/work-items` since its verdict, so `/code-review` and the acceptance reviewer did not run. Merging origin/main was a no-op. `make check` run here did not finish inside the session's time limit (the machine is shared) and was stopped; the runner's `gate` runs it after the session. Owed after the merge: AC-3 [tried], `bin/factory step <ID>` with `TMPDIR`/`GOCACHE` on the scratch volume.
+Review: the head's code is the one the tests judge passed (b3ff6d4); no commit outside `docs/work-items` since its verdict, so `/code-review` and the acceptance reviewer did not run. origin/main merged cleanly (12 commits) and `make check` passed here after the merge. Owed after the merge: AC-3 [tried], `bin/factory step <ID>` with `TMPDIR`/`GOCACHE` on the scratch volume.
 
 Gotchas: `make check` can outlast the Bash tool's 600000 ms limit on a loaded machine.
 
