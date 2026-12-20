@@ -110,15 +110,21 @@ func (r *Runner) sweepCaches(tmp string) {
 }
 
 // trim empties the cache when it holds more than its cap, before a step.
+// It removes what is in the directory and keeps the directory itself: its
+// name is predictable, so one removed and made again could be another
+// user's, made in between, on a shared TMPDIR.
 func (c *runCache) trim(r *Runner) {
 	n := dirSize(c.dir)
 	if n <= c.cap {
 		return
 	}
-	environ.RemoveAll(c.dir)
-	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		r.logf("the run's Go build cache could not be made again: %v", err)
+	ents, err := os.ReadDir(c.dir)
+	if err != nil {
+		r.logf("the run's Go build cache could not be read to empty it: %v", err)
 		return
+	}
+	for _, e := range ents {
+		environ.RemoveAll(filepath.Join(c.dir, e.Name()))
 	}
 	r.logf("the run's Go build cache held %s, over its cap of %s: emptied", mib(n), mib(c.cap))
 }
