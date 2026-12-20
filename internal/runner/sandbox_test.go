@@ -218,8 +218,11 @@ func TestSandbox(t *testing.T) {
 		if !exists(filepath.Join(f.outside, "f")) {
 			t.Error("the write outside the worktree left no file")
 		}
-		if strings.Contains(codes["tmpdir"], "factory-session-") {
-			t.Errorf("the session's TMPDIR %q is the sandbox's", codes["tmpdir"])
+		// The session's TMPDIR is one of its own since BUG-049 (D-241 §2),
+		// as the sandbox's is, and removed after it; no profile and no
+		// proxy say it is not fenced.
+		if codes["tmpdir"] == "" || exists(codes["tmpdir"]) {
+			t.Errorf("the session's TMPDIR %q is left after it", codes["tmpdir"])
 		}
 		if codes["env"] != "" {
 			t.Errorf("the session's environment names a proxy: %s", codes["env"])

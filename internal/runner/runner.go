@@ -828,6 +828,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
 	pruned := false                               // kept sessions are pruned once per run (T-124)
+	// One Go build cache for every session and tool of the run, never the
+	// operator's, capped between steps and removed at the end (BUG-049).
+	cache, cacheDone, err := r.startCache()
+	if err != nil {
+		return out, fmt.Errorf("the run's Go build cache: %w", err)
+	}
+	defer cacheDone()
 	for {
 		if steps >= max {
 			// The limit ends the run as before (D-059); one more pick, with
@@ -973,6 +980,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 		}
 		again = ""
+		cache.trim(r)
 		res, err := r.Step(id, "")
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
@@ -1829,7 +1837,13 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 		}
 		defer done()
 	} else {
-		withSettings(cmd)
+		held := cmd.Env
+		done, terr := sessionTmp(cmd)
+		if terr != nil {
+			return nil, terr
+		}
+		defer done()
+		withSettingsOf(cmd, held)
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
@@ -2279,9 +2293,18 @@ var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST
 // block holds each of settingsVars cmd.Env sets, and nothing when it sets
 // none. --settings is a flag, not a setting source: its content is the
 // runner's, never the branch's (D-216).
-func withSettings(cmd *exec.Cmd) {
+func withSettings(cmd *exec.Cmd) { withSettingsOf(cmd, cmd.Env) }
+
+// withSettingsOf is withSettings for each of settingsVars held sets, with
+// cmd.Env's value: an unsandboxed session's own TMPDIR reaches its Bash
+// tool through the block only where the runner's environment named one,
+// and through its process environment always (BUG-049).
+func withSettingsOf(cmd *exec.Cmd, held []string) {
 	env := map[string]string{}
 	for _, k := range settingsVars {
+		if environ.Get(held, k) == "" {
+			continue
+		}
 		if v := environ.Get(cmd.Env, k); v != "" {
 			env[k] = v
 		}

@@ -2,6 +2,7 @@ package sessiontest
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -75,8 +76,9 @@ func TestSessionTmpdir(t *testing.T) {
 		if !seen {
 			t.Fatal("the session was given no --settings")
 		}
-		if block["TMPDIR"] != dir {
-			t.Errorf("--settings env TMPDIR %q, want %q; env %v", block["TMPDIR"], dir, block)
+		// The session's own TMPDIR, under the operator's (BUG-049, D-241 §5).
+		if !strings.HasPrefix(block["TMPDIR"], dir+string(filepath.Separator)) {
+			t.Errorf("--settings env TMPDIR %q, want a directory under %q; env %v", block["TMPDIR"], dir, block)
 		}
 		if block["GOCACHE"] != cache {
 			t.Errorf("--settings env GOCACHE %q, want %q", block["GOCACHE"], cache)
