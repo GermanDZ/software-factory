@@ -251,7 +251,7 @@ func TestFactoryRunWaitsOnA429(t *testing.T) {
 			if len(p.untils) != 1 || !p.untils[0].Equal(reset) || p.callsAt[0] != 1 {
 				t.Errorf("slept until %v after %v sessions, want once until %v after the refused one", p.untils, p.callsAt, reset)
 			}
-			if w := "waiting until " + reset.Format("2006-01-02 15:04 MST"); !strings.Contains(p.out.String(), w) {
+			if w := "waiting until " + local.Format("2006-01-02 15:04 MST"); !strings.Contains(p.out.String(), w) {
 				t.Errorf("the output lacks %q:\n%s", w, p.out)
 			}
 			if e[1].Wait.Reason != WaitRefused || len(res) != 2 {
