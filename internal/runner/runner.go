@@ -1828,6 +1828,8 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 			return nil, serr
 		}
 		defer done()
+	} else {
+		withSettings(cmd)
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
@@ -2267,6 +2269,32 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 // claudeMDEnv has the CLI load CLAUDE.md from an --add-dir directory, as it
 // loads the project's: its @imports expanded and a link followed (T-125).
 const claudeMDEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
+
+// settingsVars are the variables a session's own shell commands get from
+// the runner's environment through --settings, so the Bash tool runs them
+// where, and as widely, as the operator told the runner (BUG-050, D-240).
+var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST_P", "TEST_PARALLEL"}
+
+// withSettings appends to cmd, whose Env is final, a --settings whose env
+// block holds each of settingsVars cmd.Env sets, and nothing when it sets
+// none. --settings is a flag, not a setting source: its content is the
+// runner's, never the branch's (D-216).
+func withSettings(cmd *exec.Cmd) {
+	env := map[string]string{}
+	for _, k := range settingsVars {
+		if v := environ.Get(cmd.Env, k); v != "" {
+			env[k] = v
+		}
+	}
+	if len(env) == 0 {
+		return
+	}
+	b, err := json.Marshal(map[string]any{"env": env})
+	if err != nil {
+		return
+	}
+	cmd.Args = append(cmd.Args, "--settings", string(b))
+}
 
 // sessionSources are the arguments that keep a session to what the runner
 // names (T-125, D-216): no setting source, so neither the operator's user

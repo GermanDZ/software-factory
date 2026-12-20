@@ -1,6 +1,7 @@
 package sessiontest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,8 +101,27 @@ func TestSessionSettings(t *testing.T) {
 		if src := settingSources(t, args); len(src) != 0 {
 			t.Errorf("--setting-sources names %q; args %q", src, args)
 		}
-		if _, seen := flagArgs(args, "--settings"); seen {
-			t.Errorf("--settings given; args %q", args)
+		// The runner's own --settings carries only an env block from its
+		// environment (BUG-050), never the branch's file or its rules.
+		vals, _ := flagArgs(args, "--settings")
+		for _, v := range vals {
+			var s map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(v), &s); err != nil {
+				t.Errorf("--settings %q is not the runner's JSON: %v", v, err)
+				continue
+			}
+			for k := range s {
+				if k != "env" {
+					t.Errorf("--settings %q holds %q; args %q", v, k, args)
+				}
+			}
+			var env map[string]string
+			_ = json.Unmarshal(s["env"], &env)
+			for k := range env {
+				if !slices.Contains(runnerSettingsVars, k) {
+					t.Errorf("--settings env names %s, not one of the runner's %v", k, runnerSettingsVars)
+				}
+			}
 		}
 		for _, a := range args {
 			if strings.Contains(a, "curl") || strings.Contains(a, "settings.json") {

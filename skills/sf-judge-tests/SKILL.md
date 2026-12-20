@@ -27,6 +27,8 @@ the head the verdict names, since you commit nothing.
 The diff is `git diff <base>...HEAD`. The adapter's `test` command is
 the adapter's `test` command.
 
+Never raise the tests' parallelism yourself: a session cannot tell whether the machine is idle, and it may be shared. Where the Makefile reads `TEST_P` and `TEST_PARALLEL`, run `make test`, `make check` and `make test-times` with its default `TEST_P` and `TEST_PARALLEL`, unless the operator's environment raises them; never set either on the command line (BUG-050).
+
 Run `factory evidence $0` first and read its `On base` column: each criterion's
 tests run again on the base's code with the branch's tests laid over it. It
 answers what reading cannot; reason only about what it does not show.
