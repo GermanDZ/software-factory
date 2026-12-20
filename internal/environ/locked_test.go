@@ -78,6 +78,11 @@ func TestLocked(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	t.Run("T-142 AC-1: the property holds on a nil environment, read as the process's own", func(t *testing.T) {
+		if !prop(lockedInput{env: nil}) {
+			t.Error("the property failed on lockedInput{env: nil}")
+		}
+	})
 	t.Run("the operator's own git config entries are kept, renumbered, before the lock's", func(t *testing.T) {
 		out, err := Locked([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.x", "GIT_CONFIG_VALUE_0=y", "GIT_CONFIG_PARAMETERS='credential.helper'='osxkeychain'", "GH_TOKEN=s"}, dir)
 		if err != nil {
