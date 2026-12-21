@@ -49,10 +49,11 @@ func Copy(t testing.TB, dir, branch, origin, clone string) (string, string) {
 		t.Fatalf("gitfixture: base for %s: %v", branch, err)
 	}
 	o, c := filepath.Join(dir, origin), filepath.Join(dir, clone)
-	if err := os.CopyFS(o, os.DirFS(filepath.Join(src, baseOrigin))); err != nil {
+	// The base's objects are borrowed, never copied (T-144, D-245).
+	if err := borrowTree(filepath.Join(src, baseOrigin), o); err != nil {
 		t.Fatalf("gitfixture: copy origin: %v", err)
 	}
-	if err := os.CopyFS(c, os.DirFS(filepath.Join(src, baseClone))); err != nil {
+	if err := borrowTree(filepath.Join(src, baseClone), c); err != nil {
 		t.Fatalf("gitfixture: copy clone: %v", err)
 	}
 	if err := setURL(filepath.Join(c, ".git", "config"), o); err != nil {
@@ -109,7 +110,12 @@ func baseFor(branch string) (string, error) {
 		bases[branch] = b
 	}
 	mu.Unlock()
-	b.once.Do(func() { b.err = build(b.dir, branch) })
+	b.once.Do(func() {
+		if b.err = build(b.dir, branch); b.err == nil {
+			// Borrowers name its objects: nothing may change them.
+			b.err = readOnly(b.dir)
+		}
+	})
 	return b.dir, b.err
 }
 
