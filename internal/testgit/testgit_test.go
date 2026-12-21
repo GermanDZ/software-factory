@@ -297,7 +297,7 @@ func TestChurnPutsTheEnvironmentBack(t *testing.T) {
 	counted := os.Getenv("TMPDIR")
 	left, set := os.LookupEnv("GOTMPDIR")
 	Cleanup()
-	if filepath.Dir(counted) != tmp {
+	if filepath.Dir(counted) != filepath.Clean(tmp) {
 		t.Errorf("TMPDIR while counting = %q, want a directory under %s", counted, tmp)
 	}
 	if set {
