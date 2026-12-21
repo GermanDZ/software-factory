@@ -26,8 +26,16 @@ TEST_P ?= 2
 TEST_PARALLEL ?= 4
 GOTEST = nice -n 10 $(GO) test -count=1 -p $(TEST_P) -parallel $(TEST_PARALLEL)
 
+# The factory binary is built once per run (T-144, D-243): BINRUN makes a
+# directory, FACTORY_TEST_BIN_DIR, that internal/testbin builds cmd/factory
+# into under a lock the first time a test package asks, and every other
+# package runs that build; BINEND removes it, keeping go test's exit status.
+# A lone go test, without the variable, builds once per test process.
+BINRUN = b="$$(mktemp -d)"; export FACTORY_TEST_BIN_DIR="$$b";
+BINEND = s=$$?; rm -rf "$${b:?}"; exit $$s
+
 test:
-	$(GOTEST) ./...
+	@$(BINRUN) $(GOTEST) ./...; $(BINEND)
 
 # The loop while working (T-069, D-105): every package go list ./... returns
 # but cmd/factory's six command-test packages, which run whole factory
@@ -37,7 +45,7 @@ test:
 FAST_PKGS = $(shell $(GO) list ./... | grep -v -E '/cmd/factory/(claim|gate|merge|pr|session|status)test$$')
 
 test-fast:
-	$(GOTEST) $(or $(FAST_PKGS),$(error go list ./... returned no packages))
+	@$(BINRUN) $(GOTEST) $(or $(FAST_PKGS),$(error go list ./... returned no packages)); $(BINEND)
 
 # The race detector over the packages whose code shares buffers between
 # goroutines (T-113, D-210; BUG-018 was such a race in internal/runner):
@@ -57,7 +65,7 @@ test-race:
 # the tool fails naming each failed package, or that exit. The wall clock
 # starts with the pipeline, before go run builds the tool.
 test-times:
-	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
+	@$(BINRUN) { $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"; $(BINEND)
 
 # The files make test creates (T-143, D-237): the same packages and flags
 # as make test (GOTEST), with TMPDIR a fresh directory removed after and
@@ -67,7 +75,7 @@ test-times:
 # command, like test-times: make check does not run it, since the gate
 # would run the suite twice.
 test-churn:
-	@d="$$(mktemp -d)"; { TMPDIR="$$d" FACTORY_TEST_CHURN=1 $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/churn; s=$$?; rm -rf "$${d:?}"; exit $$s
+	@d="$$(mktemp -d)"; $(BINRUN) { TMPDIR="$$d" FACTORY_TEST_CHURN=1 $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/churn; s=$$?; rm -rf "$${d:?}" "$${b:?}"; exit $$s
 
 # Every fuzz target under ./... fuzzed for T, one after another (T-136,
 # D-226): make fuzz T=30s. A failing target prints its input's path and the

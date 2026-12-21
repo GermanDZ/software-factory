@@ -3,6 +3,7 @@ package process
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"os"
 	"os/exec"
 	"path"
@@ -61,12 +62,7 @@ func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
 
 		// The real binary lists it, at a remote-tracking ref of this commit.
 		tmp := t.TempDir()
-		bin := filepath.Join(tmp, "factory")
-		build := exec.Command("go", "build", "-o", bin, "./cmd/factory")
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("go build: %v\n%s", err, out)
-		}
+		bin := testbin.Factory(t)
 		clone := filepath.Join(tmp, "clone")
 		abs, err := filepath.Abs(root)
 		if err != nil {
