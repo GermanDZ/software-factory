@@ -1,5 +1,21 @@
 # T-144 ship notes
 
+## Summary
+
+The tests judge passed this head (80e14ef, round 2); origin/main is already merged, and no commit outside `docs/work-items` since the verdict, so `/code-review` did not run here. `make test-churn` at the defaults is bounded at 140,000 files (D-247, superseding D-236), `tools/process` at 5,000; writing tests borrow the fixture's objects by alternates (D-245); the factory binary is built once per run (D-243). The two round-2 nits are handled: the AC-1 line of `acceptance.md` now states the 150,000 ceiling, and the acceptance-test change is recorded below.
+
+## Test plan
+
+`make check` (lint, test, race, build) at the shipped head; `make test-churn` three times at the defaults, earlier rounds.
+
+## Gotchas
+
+A churn figure is measured at `make test`'s defaults, three runs, scratch-volume `TMPDIR`: D-236's 173,000 was at other flags.
+
+## Owed checks
+
+AC-5 `[tried]`: a person runs `make test-times` three times before and after the merge and compares medians.
+
 ## Acceptance tests changed
 
 - `tools/churn/acceptance_t144_test.go`: `t144Ceiling` is 150,000 (was 86,500), `t144Target` is gone, and its table cases follow, as the revised AC-1 (a7bd447a) and the tests judge's finding at 132b33c ask: every bound needs a decision superseding D-236 that records it, and a bound above 150,000 fails whatever a decision says.
