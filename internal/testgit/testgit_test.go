@@ -214,8 +214,9 @@ func TestNoHostIdentity(t *testing.T) {
 	})
 }
 
-// TestChurnChild writes three files under t.TempDir and keeps them past
-// the counter's interval; TestChurn runs it in a child with the counter on.
+// TestChurnChild writes three files under t.TempDir and, with the counter
+// on, keeps them until it has seen all three: a fixed sleep loses to a
+// loaded machine. TestChurn runs it in a child.
 func TestChurnChild(t *testing.T) {
 	if os.Getenv("TESTGIT_CHURN_CHILD") == "" {
 		t.Skip("run by TestChurn")
@@ -226,7 +227,26 @@ func TestChurnChild(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(4 * ChurnEvery)
+	if churn.dir == "" {
+		return
+	}
+	for deadline := time.Now().Add(time.Minute); seenUnder(d) < 3; time.Sleep(ChurnEvery) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the counter saw %d of the 3 files under %s in a minute", seenUnder(d), d)
+		}
+	}
+}
+
+// seenUnder is how many paths under dir the running counter has recorded.
+func seenUnder(dir string) (n int) {
+	churn.mu.Lock()
+	defer churn.mu.Unlock()
+	for p := range churn.seen {
+		if strings.HasPrefix(p, dir+string(filepath.Separator)) {
+			n++
+		}
+	}
+	return n
 }
 
 func TestChurn(t *testing.T) {

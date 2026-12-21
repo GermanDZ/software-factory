@@ -12,6 +12,10 @@ The tests judge passed this head (80e14ef, round 2); origin/main is already merg
 
 A churn figure is measured at `make test`'s defaults, three runs, scratch-volume `TMPDIR`: D-236's 173,000 was at other flags.
 
+## Gate fix
+
+The runner's gate at ef0bec2 failed on `TestChurn` (`internal/testgit`): its child kept three files for a fixed 100 ms and counted on the 25 ms walk seeing them, which a loaded machine does not promise (removing the sleep gives the same `churn counted 1 files`). The child now waits until the counter has recorded the three files, and a mutex guards what the counter has seen. This is code the tests judge has not seen, so the branch goes back to it.
+
 ## Owed checks
 
 AC-5 `[tried]`: a person runs `make test-times` three times before and after the merge and compares medians.

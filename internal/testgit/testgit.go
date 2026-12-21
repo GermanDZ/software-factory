@@ -125,6 +125,7 @@ var churn struct {
 	dir  string
 	was  string // TMPDIR before the counter's
 	had  bool
+	mu   sync.Mutex // guards seen while the counter runs
 	seen map[string]bool
 	stop chan struct{}
 	done chan struct{}
@@ -162,6 +163,8 @@ func startChurn() {
 // walkChurn adds every non-directory path under the counted TMPDIR to the
 // set; a path removed while it walks is skipped.
 func walkChurn() {
+	churn.mu.Lock()
+	defer churn.mu.Unlock()
 	_ = filepath.WalkDir(churn.dir, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			churn.seen[p] = true
