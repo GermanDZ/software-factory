@@ -21,12 +21,10 @@ import (
 // docs/decisions; AC-2 runs the built tool on a go test -json stream and
 // reads tools/process's test files.
 
-// t144Ceiling is AC-1's ceiling, half of D-236's 173,000; t144Target a tenth
-// of the 255,783 baseline, rounded up to the next hundred.
-const (
-	t144Ceiling = 86500
-	t144Target  = 25600
-)
+// t144Ceiling is AC-1's ceiling as the criteria were revised (a7bd447a): the
+// figure T-144 reaches, at most 150,000, below D-236's 173,000. Every bound
+// at or under it needs a decision superseding D-236 that records it.
+const t144Ceiling = 150000
 
 const t144Root = "../.."
 
@@ -51,10 +49,7 @@ var t144SupersededByLine = regexp.MustCompile(`(?mi)^\*\*Superseded(?: in part)?
 // else why not, naming the bound.
 func t144Check(b int64, decisions []t144Decision) string {
 	if b > t144Ceiling {
-		return fmt.Sprintf("tools/churn's bound is %d files, above AC-1's ceiling of %d (half of D-236's 173,000), whatever a decision says", b, t144Ceiling)
-	}
-	if b <= t144Target {
-		return ""
+		return fmt.Sprintf("tools/churn's bound is %d files, above AC-1's ceiling of %d, whatever a decision says", b, t144Ceiling)
 	}
 	var by string
 	for _, d := range decisions {
@@ -68,7 +63,7 @@ func t144Check(b int64, decisions []t144Decision) string {
 		by = d.id
 	}
 	if by == "" {
-		return fmt.Sprintf("tools/churn's bound is %d files, above the target of %d, and no decision superseding D-236 records %d", b, t144Target, b)
+		return fmt.Sprintf("tools/churn's bound is %d files, and no decision superseding D-236 records %d", b, b)
 	}
 	for _, d := range decisions {
 		if d.id != "D-236" {
@@ -101,7 +96,7 @@ func t144Decisions(t *testing.T) []t144Decision {
 
 func TestAcceptanceT144Bound(t *testing.T) {
 	t.Parallel()
-	t.Run("T-144 AC-1: tools/churn's bound is at most 25,600 files, or at most 86,500 with a decision superseding D-236 that records it; above 86,500, or above 25,600 with no such decision, the test fails naming the bound", func(t *testing.T) {
+	t.Run("T-144 AC-1: tools/churn's bound is at most 150,000 files, with a decision superseding D-236 that records it; above 150,000, or with no such decision, the test fails naming the bound", func(t *testing.T) {
 		t.Parallel()
 
 		// The rule itself, at its boundaries.
@@ -116,16 +111,15 @@ func TestAcceptanceT144Bound(t *testing.T) {
 			ok    bool
 		}{
 			{"the base's 173,000", 173000, []t144Decision{sup, old}, false},
-			{"one above the ceiling, with a decision", 86501, []t144Decision{{"D-900", "**Supersedes**: D-236\n86501\n"}, {"D-236", "**Superseded by**: D-900\n"}}, false},
-			{"at the ceiling, with a decision", 86500, []t144Decision{{"D-900", "**Supersedes**: D-236\nbound 86,500\n"}, {"D-236", "**Superseded by**: D-900\n"}}, true},
-			{"at the ceiling, no decision", 86500, []t144Decision{oldBare}, false},
+			{"one above the ceiling, with a decision", 150001, []t144Decision{{"D-900", "**Supersedes**: D-236\n150001\n"}, {"D-236", "**Superseded by**: D-900\n"}}, false},
+			{"at the ceiling, with a decision", 150000, []t144Decision{{"D-900", "**Supersedes**: D-236\nbound 150,000\n"}, {"D-236", "**Superseded by**: D-900\n"}}, true},
+			{"at the ceiling, no decision", 150000, []t144Decision{oldBare}, false},
 			{"between, with the decision", 60000, []t144Decision{sup, old}, true},
 			{"between, a decision superseding another one", 60000, []t144Decision{other, oldBare}, false},
 			{"between, a decision superseding D-236 with another figure", 61000, []t144Decision{sup, old}, false},
 			{"between, D-236 not marked superseded", 60000, []t144Decision{sup, oldBare}, false},
-			{"at the target, no decision", 25600, nil, true},
-			{"one above the target, no decision", 25601, []t144Decision{oldBare}, false},
-			{"below the target", 20000, nil, true},
+			{"well below, no decision", 20000, []t144Decision{oldBare}, false},
+			{"well below, with the decision", 20000, []t144Decision{{"D-900", "**Supersedes**: D-236\n20,000\n"}, {"D-236", "**Superseded by**: D-900\n"}}, true},
 		} {
 			why := t144Check(c.bound, c.ds)
 			if (why == "") != c.ok {

@@ -28,13 +28,20 @@ import (
 // three runs, 255947, 255077 and 255783.
 const baseline = 255783
 
-// bound is the most files make test may create: not a tenth of baseline
-// but what T-143 reached, recorded in D-236 with why. After T-143, three
-// runs with the same flags on 2026-12-19 created 171857, 172390 and 171885
-// files (median 171885); the bound is the highest rounded up to the next
-// thousand, so run-to-run noise does not fail it. Lower it in the commit
+// startT144 is what make test created at make test's defaults (TEST_P=2,
+// TEST_PARALLEL=4), TMPDIR on the scratch volume, on origin/main 48e51b11
+// after T-143, measured 2026-12-21 (one run): above D-236's 173,000, which
+// was measured at TEST_P=4 TEST_PARALLEL=8. T-144 is measured against it.
+const startT144 = 173053
+
+// bound is the most files make test may create, recorded in D-247 with what
+// stays and why (it supersedes D-236's 173,000). After T-144, three runs at
+// make test's defaults, TMPDIR on the scratch volume, on 2026-12-21 created
+// 138668, 138473 and 138639 files (median 138639); the bound is the highest
+// rounded up to the next thousand, and one thousand more, since the counter
+// catches more short-lived files on a loaded machine. Lower it in the commit
 // that lowers the count; never raise it without a decision.
-const bound = 173000
+const bound = 140000
 
 // packageBounds is the most files one package's tests may create, for the
 // packages a criterion bounds on their own (T-144 AC-2, D-244):
@@ -112,7 +119,7 @@ func run(in io.Reader, stdout, stderr io.Writer, limit int) int {
 		}
 		fmt.Fprintf(stdout, "%8d  %s\n", counts[p], p)
 	}
-	fmt.Fprintf(stdout, "total %d files (bound %d; %d on origin/main before T-143)\n", total, limit, baseline)
+	fmt.Fprintf(stdout, "total %d files (bound %d; %d on origin/main before T-143, %d before T-144 at the defaults)\n", total, limit, baseline, startT144)
 	code := 0
 	var bad []string
 	for p := range failed {
