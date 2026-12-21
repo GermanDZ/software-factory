@@ -1,48 +1,50 @@
 go vet ./...
 go tool staticcheck ./...
-ok  	github.com/GermanDZ/software-factory/cmd/factory	3.548s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	18.293s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	24.110s
+ok  	github.com/GermanDZ/software-factory/cmd/factory	3.515s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	18.480s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	24.971s
 ok  	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	0.011s
 ?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
-ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	33.148s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	30.480s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	21.796s
-ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	34.711s
-ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.024s
-ok  	github.com/GermanDZ/software-factory/internal/adapter	0.011s
-ok  	github.com/GermanDZ/software-factory/internal/brief	4.536s
-ok  	github.com/GermanDZ/software-factory/internal/dashboard	11.751s
-ok  	github.com/GermanDZ/software-factory/internal/environ	0.010s
-ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.159s
-ok  	github.com/GermanDZ/software-factory/internal/gitfixture	1.240s
-ok  	github.com/GermanDZ/software-factory/internal/items	0.326s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	32.069s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	30.694s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	23.292s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	33.985s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.025s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.013s
+ok  	github.com/GermanDZ/software-factory/internal/brief	4.769s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	12.252s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.008s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.175s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	1.117s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.256s
 ok  	github.com/GermanDZ/software-factory/internal/outcome	0.006s
-ok  	github.com/GermanDZ/software-factory/internal/product	0.098s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.092s
 ?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/runner	145.560s
+ok  	github.com/GermanDZ/software-factory/internal/runner	105.517s
 ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.031s
-ok  	github.com/GermanDZ/software-factory/internal/state	49.304s
-ok  	github.com/GermanDZ/software-factory/internal/testbin	0.008s
---- FAIL: TestChurn (0.22s)
-    testgit_test.go:263: churn counted 1 files, want at least the 3 the test wrote:
-        PASS
+ok  	github.com/GermanDZ/software-factory/internal/state	45.562s
+ok  	github.com/GermanDZ/software-factory/internal/testbin	0.010s
+--- FAIL: TestChurn (60.02s)
+    testgit_test.go:269: child (counter true): exit status 1
+        --- FAIL: TestChurnChild (60.01s)
+            testgit_test.go:235: the counter saw 0 of the 3 files under /Volumes/FactoryScratch/tmp/factory-locked-2074146765/tmp/TestChurnChild2824999878/001 in a minute
+        FAIL
         churn: 1 files
 FAIL
-FAIL	github.com/GermanDZ/software-factory/internal/testgit	0.459s
-ok  	github.com/GermanDZ/software-factory/internal/tools	1.970s
-ok  	github.com/GermanDZ/software-factory/steps	0.140s
-ok  	github.com/GermanDZ/software-factory/tools/bench	26.741s
-ok  	github.com/GermanDZ/software-factory/tools/churn	0.203s
+FAIL	github.com/GermanDZ/software-factory/internal/testgit	60.036s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.541s
+ok  	github.com/GermanDZ/software-factory/steps	0.150s
+ok  	github.com/GermanDZ/software-factory/tools/bench	25.763s
+ok  	github.com/GermanDZ/software-factory/tools/churn	0.167s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	21.458s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	26.017s
 ?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/mutants	2.269s
-ok  	github.com/GermanDZ/software-factory/tools/process	64.108s
-ok  	github.com/GermanDZ/software-factory/tools/replay	31.373s
+ok  	github.com/GermanDZ/software-factory/tools/mutants	1.703s
+ok  	github.com/GermanDZ/software-factory/tools/process	51.878s
+ok  	github.com/GermanDZ/software-factory/tools/replay	25.650s
 ?   	github.com/GermanDZ/software-factory/tools/replay/replaycase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/smoke	1.396s
-ok  	github.com/GermanDZ/software-factory/tools/stage	5.108s
-ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.052s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	2.038s
+ok  	github.com/GermanDZ/software-factory/tools/stage	8.588s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	9.056s
 FAIL
 make: *** [test] Error 1
