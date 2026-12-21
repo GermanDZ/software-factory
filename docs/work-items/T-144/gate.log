@@ -1,0 +1,48 @@
+go vet ./...
+go tool staticcheck ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	3.548s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	18.293s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	24.110s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	0.011s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	33.148s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	30.480s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	21.796s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	34.711s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.024s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.011s
+ok  	github.com/GermanDZ/software-factory/internal/brief	4.536s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	11.751s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.010s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.159s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	1.240s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.326s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.006s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.098s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	145.560s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.031s
+ok  	github.com/GermanDZ/software-factory/internal/state	49.304s
+ok  	github.com/GermanDZ/software-factory/internal/testbin	0.008s
+--- FAIL: TestChurn (0.22s)
+    testgit_test.go:263: churn counted 1 files, want at least the 3 the test wrote:
+        PASS
+        churn: 1 files
+FAIL
+FAIL	github.com/GermanDZ/software-factory/internal/testgit	0.459s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.970s
+ok  	github.com/GermanDZ/software-factory/steps	0.140s
+ok  	github.com/GermanDZ/software-factory/tools/bench	26.741s
+ok  	github.com/GermanDZ/software-factory/tools/churn	0.203s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	21.458s
+?   	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/mutants	2.269s
+ok  	github.com/GermanDZ/software-factory/tools/process	64.108s
+ok  	github.com/GermanDZ/software-factory/tools/replay	31.373s
+?   	github.com/GermanDZ/software-factory/tools/replay/replaycase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/smoke	1.396s
+ok  	github.com/GermanDZ/software-factory/tools/stage	5.108s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.052s
+FAIL
+make: *** [test] Error 1
