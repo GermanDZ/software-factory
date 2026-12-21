@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,9 +26,7 @@ func TestMain(m *testing.M) {
 	// No global git config reaches the fixtures (author, signing, hooks),
 	// and no automatic maintenance runs (T-068).
 	code := testgit.Main(m)
-	if factoryErr == nil && factoryBin != "" {
-		os.RemoveAll(filepath.Dir(factoryBin)) // tried_test.go's binary
-	}
+	testbin.Cleanup() // tried_test.go's binary, when this process built it
 	os.Exit(code)
 }
 

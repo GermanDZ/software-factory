@@ -30,9 +30,12 @@ import (
 // (BUG-027). No reflog is kept, and a push or fetch keeps the pack it
 // received rather than unpack it into loose objects, a file each: no test
 // reads a reflog, and both cut the files a test repository holds (T-143).
+// A kept pack gets no reverse index (.rev) beside it: git computes one in
+// memory when it needs it, and a tenth of a writing package's files were
+// .rev files (T-144, D-246).
 // Nothing else is in it: the operator's signing, hooks and identity stay
 // out (D-022).
-const Config = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n\tlogAllRefUpdates = false\n[transfer]\n\tunpackLimit = 1\n[user]\n\tuseConfigOnly = true\n"
+const Config = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n\tlogAllRefUpdates = false\n[transfer]\n\tunpackLimit = 1\n[pack]\n\twriteReverseIndex = false\n[user]\n\tuseConfigOnly = true\n"
 
 var (
 	once sync.Once
@@ -108,9 +111,11 @@ func Main(m *testing.M) int {
 // runs, so t.TempDir, os.MkdirTemp and every child the tests start (git,
 // the factory binary, a fake session, go build) write under it, and walks
 // it every ChurnEvery, keeping every path it sees that is not a directory.
+// It unsets GOTMPDIR, which the gate sets (BUG-049) and t.TempDir and go
+// build prefer to TMPDIR, or their files would land where it does not walk.
 // Cleanup takes a last walk, prints "churn: <n> files" on stdout, which go
 // test -json gives the package, and removes the directory. A file that
-// lives less than one interval is not counted. Cleanup puts TMPDIR back, so
+// lives less than one interval is not counted. Cleanup puts both back, so
 // a later Setup counts again in a directory of its own and prints its own
 // line, which tools/churn adds to the package's. Unset, nothing changes.
 const ChurnVar = "FACTORY_TEST_CHURN"
@@ -120,8 +125,7 @@ const ChurnEvery = 25 * time.Millisecond
 
 var churn struct {
 	dir  string
-	was  string // TMPDIR before the counter's
-	had  bool
+	was  map[string]string // TMPDIR and GOTMPDIR, those set before the counter's
 	seen map[string]bool
 	stop chan struct{}
 	done chan struct{}
@@ -131,12 +135,20 @@ func startChurn() {
 	if os.Getenv(ChurnVar) == "" || churn.dir != "" {
 		return
 	}
-	churn.was, churn.had = os.LookupEnv("TMPDIR")
+	churn.was = map[string]string{}
+	for _, k := range []string{"TMPDIR", "GOTMPDIR"} {
+		if v, ok := os.LookupEnv(k); ok {
+			churn.was[k] = v
+		}
+	}
 	d, err := os.MkdirTemp("", "churn-")
 	if err != nil {
 		panic("testgit: churn: " + err.Error())
 	}
 	if err := os.Setenv("TMPDIR", d); err != nil {
+		panic("testgit: churn: " + err.Error())
+	}
+	if err := os.Unsetenv("GOTMPDIR"); err != nil {
 		panic("testgit: churn: " + err.Error())
 	}
 	churn.dir, churn.seen = d, map[string]bool{}
@@ -183,10 +195,9 @@ func stopChurn() {
 		return nil
 	})
 	_ = os.RemoveAll(churn.dir)
-	if churn.had {
-		_ = os.Setenv("TMPDIR", churn.was)
-	} else {
-		_ = os.Unsetenv("TMPDIR")
+	_ = os.Unsetenv("TMPDIR")
+	for k, v := range churn.was {
+		_ = os.Setenv(k, v)
 	}
 	churn.dir, churn.seen = "", nil
 }

@@ -23,7 +23,28 @@ func makeDry(t *testing.T, target string) string {
 	if err != nil {
 		t.Fatalf("make -s -n %s: %v\n%s", target, err, out)
 	}
-	return strings.TrimSpace(string(out))
+	return binUnwrapped(strings.TrimSpace(string(out)))
+}
+
+// binWrap is what make test's and make test-fast's recipes put around their
+// go test since T-144 (D-243): a directory for the run's shared factory
+// binary, made before and removed after, go test's exit kept.
+const (
+	binWrapHead = `b="$(mktemp -d "${TMPDIR:-/tmp}/factory-testbin.XXXXXX")"; export FACTORY_TEST_BIN_DIR="$b"; `
+	binWrapTail = `; s=$?; rm -rf "${b:?}"; exit $s`
+)
+
+// binUnwrapped is each line of a dry run with binWrap taken off when the line
+// carries both its ends, so the tests of go test's own command read it as
+// they did before T-144; TestAcceptanceT144SharedBinary holds the wrapping.
+func binUnwrapped(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, binWrapHead) && strings.HasSuffix(l, binWrapTail) {
+			lines[i] = strings.TrimSuffix(strings.TrimPrefix(l, binWrapHead), binWrapTail)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func TestTestFast(t *testing.T) {

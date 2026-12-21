@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,12 +38,7 @@ func TestRepositoryMutants(t *testing.T) {
 		}
 
 		tmp := t.TempDir()
-		bin := filepath.Join(tmp, "factory")
-		build := exec.Command("go", "build", "-o", bin, "./cmd/factory")
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("go build: %v\n%s", err, out)
-		}
+		bin := testbin.Factory(t)
 		src, err := os.ReadFile(filepath.Join(root, "tools/mutants/main.go"))
 		if err != nil {
 			t.Fatal(err)

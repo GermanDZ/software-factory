@@ -2,6 +2,7 @@ package factorytest
 
 import (
 	"errors"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,16 +13,12 @@ import (
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
-// PlugBuild builds the real binary into <tmp>/bin/factory. <tmp> holds no
-// .claude-plugin, so the binary is outside any factory checkout.
+// PlugBuild returns the run's shared binary, <dir>/bin/factory
+// (internal/testbin, T-144). <dir> holds no .claude-plugin, so the binary is
+// outside any factory checkout.
 func PlugBuild(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "bin", "factory")
-	cmd := exec.Command("go", "build", "-o", bin, "github.com/GermanDZ/software-factory/cmd/factory")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
+	return testbin.Factory(t)
 }
 
 // PlugGit runs git in dir with an identity for that one command, since
