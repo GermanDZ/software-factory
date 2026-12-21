@@ -12,7 +12,7 @@ import (
 
 // offlineGo is the environment a lint run gets here: the module proxy off
 // and go.mod read-only, so a staticcheck that is not pinned in go.mod fails
-// instead of fetching (T-113). The test downloads the pinned module first,
+// instead of fetching (T-113). lintTreeLocked downloads the pinned modules first,
 // with the process's own proxy, as a first make lint on a machine does.
 func offlineGo() []string {
 	var env []string
@@ -110,6 +110,15 @@ var (
 func lintTreeLocked(t *testing.T) string {
 	t.Helper()
 	if lintDir == "" {
+		// A cold module cache is filled here, online, with every module
+		// go.mod requires (staticcheck's, and deadcode's
+		// golang.org/x/telemetry), whichever test asks first; every run on
+		// the copy is offline (offlineGo).
+		dl := exec.Command("go", "mod", "download")
+		dl.Dir = root
+		if out, err := dl.CombinedOutput(); err != nil {
+			t.Fatalf("go mod download: %v\n%s", err, out)
+		}
 		d, err := os.MkdirTemp("", "process-lint-")
 		if err != nil {
 			t.Fatal(err)
@@ -184,14 +193,6 @@ func TestLintStaticcheck(t *testing.T) {
 	t.Run("T-113 AC-1: make lint fails on a tree with an unused function, which go vet does not report, and passes on this tree", func(t *testing.T) {
 		t.Parallel()
 		env := offlineGo()
-		// A cold module cache is filled once, online, with every module
-		// go.mod requires, since make lint builds deadcode too (T-135);
-		// every run below is offline.
-		dl := exec.Command("go", "mod", "download")
-		dl.Dir = root
-		if out, err := dl.CombinedOutput(); err != nil {
-			t.Fatalf("go mod download: %v\n%s", err, out)
-		}
 
 		// The version is pinned: go.mod names staticcheck as a tool and
 		// requires its module at a version.
