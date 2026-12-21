@@ -16,6 +16,10 @@ A churn figure is measured at `make test`'s defaults, three runs, scratch-volume
 
 The gate at ef0bec2 and ecdc911 failed on `TestChurn` (`internal/testgit`). The cause is `GOTMPDIR`, not load: the gate sets it beside `TMPDIR` (`internal/tools/shell.go:78`), Go 1.26's `t.TempDir` and `go build` prefer it, and `startChurn` moved only `TMPDIR`, so the counter walked a directory the test's files never reached. The counter now unsets `GOTMPDIR` while it counts and puts both variables back after; `TestChurn` runs its child with `GOTMPDIR` set outside its `TMPDIR` too, whatever environment it runs in. ecdc9112's poll and mutex, written for the wrong cause (load), are reverted. This is code the tests judge has not seen, so the branch goes back to it.
 
+## Binary fix
+
+The tests judge refuted fc2c546 (round 4): a lone `go test` of `tools/process` or `tools/mutants` left the factory binary it built in `TMPDIR`, since neither `TestMain` called `testbin.Cleanup`. Both do now, and `testbin.CheckRemoved` holds it there and in `internal/dashboard`. Its three nits are fixed too: the Makefile's directories are made under `TMPDIR` (`TestRunDirsUnderTMPDIR`), the development view says who builds the binary, and `TestLintTreeShared` holds that a second asker of the lint copy creates no file.
+
 ## Owed checks
 
 AC-5 `[tried]`: a person runs `make test-times` three times before and after the merge and compares medians.

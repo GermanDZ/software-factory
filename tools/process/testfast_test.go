@@ -30,7 +30,7 @@ func makeDry(t *testing.T, target string) string {
 // go test since T-144 (D-243): a directory for the run's shared factory
 // binary, made before and removed after, go test's exit kept.
 const (
-	binWrapHead = `b="$(mktemp -d)"; export FACTORY_TEST_BIN_DIR="$b"; `
+	binWrapHead = `b="$(mktemp -d "${TMPDIR:-/tmp}/factory-testbin.XXXXXX")"; export FACTORY_TEST_BIN_DIR="$b"; `
 	binWrapTail = `; s=$?; rm -rf "${b:?}"; exit $s`
 )
 

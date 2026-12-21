@@ -30,8 +30,9 @@ GOTEST = nice -n 10 $(GO) test -count=1 -p $(TEST_P) -parallel $(TEST_PARALLEL)
 # directory, FACTORY_TEST_BIN_DIR, that internal/testbin builds cmd/factory
 # into under a lock the first time a test package asks, and every other
 # package runs that build; BINEND removes it, keeping go test's exit status.
-# A lone go test, without the variable, builds once per test process.
-BINRUN = b="$$(mktemp -d)"; export FACTORY_TEST_BIN_DIR="$$b";
+# A lone go test, without the variable, builds once per test process. The
+# template names TMPDIR, which macOS's mktemp -d alone ignores.
+BINRUN = b="$$(mktemp -d "$${TMPDIR:-/tmp}/factory-testbin.XXXXXX")"; export FACTORY_TEST_BIN_DIR="$$b";
 BINEND = s=$$?; rm -rf "$${b:?}"; exit $$s
 
 test:
@@ -75,7 +76,7 @@ test-times:
 # command, like test-times: make check does not run it, since the gate
 # would run the suite twice.
 test-churn:
-	@d="$$(mktemp -d)"; $(BINRUN) { TMPDIR="$$d" FACTORY_TEST_CHURN=1 $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/churn; s=$$?; rm -rf "$${d:?}" "$${b:?}"; exit $$s
+	@d="$$(mktemp -d "$${TMPDIR:-/tmp}/factory-churn.XXXXXX")"; $(BINRUN) { TMPDIR="$$d" FACTORY_TEST_CHURN=1 $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/churn; s=$$?; rm -rf "$${d:?}" "$${b:?}"; exit $$s
 
 # Every fuzz target under ./... fuzzed for T, one after another (T-136,
 # D-226): make fuzz T=30s. A failing target prints its input's path and the

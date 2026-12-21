@@ -8,12 +8,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/testgit"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
-func TestMain(m *testing.M) { os.Exit(testgit.Main(m)) }
+func TestMain(m *testing.M) {
+	code := testgit.Main(m)
+	testbin.Cleanup() // evidence_test.go's binary, when this process built it
+	os.Exit(code)
+}
 
 // gitIn runs git in dir and fails the test on an error.
 func gitIn(t *testing.T, dir string, args ...string) string {
