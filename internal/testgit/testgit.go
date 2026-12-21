@@ -30,9 +30,12 @@ import (
 // (BUG-027). No reflog is kept, and a push or fetch keeps the pack it
 // received rather than unpack it into loose objects, a file each: no test
 // reads a reflog, and both cut the files a test repository holds (T-143).
+// A kept pack gets no reverse index (.rev) beside it: git computes one in
+// memory when it needs it, and a tenth of a writing package's files were
+// .rev files (T-144, D-246).
 // Nothing else is in it: the operator's signing, hooks and identity stay
 // out (D-022).
-const Config = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n\tlogAllRefUpdates = false\n[transfer]\n\tunpackLimit = 1\n[user]\n\tuseConfigOnly = true\n"
+const Config = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n\tlogAllRefUpdates = false\n[transfer]\n\tunpackLimit = 1\n[pack]\n\twriteReverseIndex = false\n[user]\n\tuseConfigOnly = true\n"
 
 var (
 	once sync.Once
