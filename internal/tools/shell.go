@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/GermanDZ/software-factory/internal/environ"
 )
@@ -53,17 +54,26 @@ func childEnv(env Env) []string {
 // lockedEnv is childEnv locked as a runner session's is (environ.Locked,
 // D-096): the environment of a command that runs the branch's own code,
 // the gate, the smoke and the evidence's tests (BUG-033). Its empty gh
-// config lives in a directory of its own that done removes.
+// config lives in a directory of its own under the operator's TMPDIR,
+// and so do the command's TMPDIR and GOTMPDIR (BUG-049): whatever the
+// command and its tests leave there, on a pass, a failure, a timeout's
+// panic or a kill, done removes with the directory.
 func lockedEnv(env Env) (vars []string, done func(), err error) {
-	dir, err := os.MkdirTemp("", "factory-locked-")
+	base := childEnv(env)
+	dir, err := environ.MkdirTemp(base, "factory-locked-")
 	if err != nil {
 		return nil, func() {}, err
 	}
-	done = func() { os.RemoveAll(dir) }
-	vars, err = environ.Locked(childEnv(env), dir)
+	done = func() { environ.RemoveAll(dir) }
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		done()
+		return nil, func() {}, err
+	}
+	vars, err = environ.Locked(base, dir)
 	if err != nil {
 		done()
 		return nil, func() {}, err
 	}
-	return vars, done, nil
+	return append(vars, "TMPDIR="+tmp, "GOTMPDIR="+tmp), done, nil
 }

@@ -144,7 +144,7 @@ func (r *Runner) walk(journey, persona string, at walkAt) (res WalkResult, err e
 	defer func() {
 		stopGroups(groups)
 		for _, d := range dirs {
-			removeAll(d)
+			environ.RemoveAll(d)
 		}
 	}()
 	work, err := os.MkdirTemp("", "factory-walk-*")
@@ -398,21 +398,6 @@ func stopGroups(groups []int) {
 		}
 		_ = syscall.Kill(-g, syscall.SIGKILL)
 	}
-}
-
-// removeAll removes dir, making what is read-only in it writable when a
-// first try fails (a Go build's module cache is 0555).
-func removeAll(dir string) {
-	if os.RemoveAll(dir) == nil {
-		return
-	}
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			_ = os.Chmod(p, 0o755)
-		}
-		return nil
-	})
-	_ = os.RemoveAll(dir)
 }
 
 // outsideCheckout refuses a directory inside root, as TMPDIR could put it.

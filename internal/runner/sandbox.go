@@ -80,10 +80,10 @@ func (r *Runner) sandboxed(a *adapter.Adapter, dir string, cmd *exec.Cmd, profil
 	p := &sandbox.Proxy{Allow: allow, Dial: r.sandboxDial, Listen: r.sandboxListen, Log: func(s string) { r.logf("%s", s) }}
 	port, stop, err := p.Start()
 	if err != nil {
-		removeAll(tmp)
+		environ.RemoveAll(tmp)
 		return nil, fmt.Errorf("session.sandbox is on and the sandbox cannot start: the proxy did not start: %w", err)
 	}
-	done = func() { stop(); removeAll(tmp) }
+	done = func() { stop(); environ.RemoveAll(tmp) }
 
 	home := environ.Get(env, "HOME")
 	claudeDir := environ.Get(env, "CLAUDE_CONFIG_DIR")
