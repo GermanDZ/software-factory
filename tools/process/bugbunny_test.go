@@ -68,7 +68,7 @@ func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gitfixture.Clone(t, abs, clone, "--no-checkout")
+		gitfixture.Clone(t, abs, clone, "--shared", "--no-checkout")
 		head := strings.TrimSpace(git(t, "rev-parse", "HEAD"))
 		git(t, "-C", clone, "update-ref", "refs/remotes/origin/t038-status", head)
 		st := exec.Command(bin, "--offline", "--json", "--repo", clone, "status", "--base", "origin/t038-status")
@@ -172,7 +172,11 @@ func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
 		}
 		for _, status := range []string{"in-progress", "done"} {
 			clone := filepath.Join(t.TempDir(), "clone")
-			gitfixture.Clone(t, abs, clone)
+			// Borrowed objects and no checkout (T-144): the commit below is
+			// HEAD's tree with T-057's file edited, from an index read off
+			// HEAD, so no file of this repository is copied.
+			gitfixture.Clone(t, abs, clone, "--shared", "--no-checkout")
+			mustGit(t, clone, "read-tree", "HEAD")
 			// The extra commit is built from the file as T-038 filed it, which
 			// never changes, so T-057's own later edits cannot break this test.
 			sha, rel, problem := pilotFiling(t, clone)
@@ -246,7 +250,7 @@ func pilotRepo(t *testing.T, item string, extra map[string]string) string {
 func pilotCommit(t *testing.T, dir, msg, item string) {
 	t.Helper()
 	writeFiles(t, dir, map[string]string{"docs/work-items/T-057.md": item})
-	mustGit(t, dir, "add", "-A")
+	mustGit(t, dir, "add", "docs/work-items/T-057.md")
 	mustGit(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
 }
 

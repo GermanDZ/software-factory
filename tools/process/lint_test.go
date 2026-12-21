@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -24,19 +25,57 @@ func offlineGo() []string {
 	return append(env, "GOFLAGS=-mod=readonly", "GOPROXY=off", "GOWORK=off")
 }
 
-// checkoutCopy copies the repository's tracked and untracked, not ignored,
-// files into a new directory and returns it: the tree make lint reads,
-// without its .git or bin/.
-func checkoutCopy(t *testing.T) string {
+// lintInputs lists the files make lint reads, relative to the repository's
+// root (T-144): every .go file git lists as tracked or untracked and not
+// ignored, every go.mod and go.sum (a nested module's included, so its files
+// stay out of this one), the Makefile, and each file a package embeds, its
+// tests' included. About 560 files where the whole checkout holds 2,500.
+func lintInputs(t *testing.T) []string {
 	t.Helper()
 	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard").Output()
 	if err != nil {
 		t.Fatalf("git ls-files: %v", err)
 	}
-	dst := t.TempDir()
+	var files []string
 	for _, rel := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		// A file deleted in the working tree, an untracked nested
-		// repository (listed as dir/) or a symlink is not copied.
+		base := filepath.Base(rel)
+		if strings.HasSuffix(rel, ".go") || base == "go.mod" || base == "go.sum" || rel == "Makefile" {
+			files = append(files, rel)
+		}
+	}
+	list := exec.Command("go", "list", "-f", `{{$d := .Dir}}{{range .EmbedFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{range .TestEmbedFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{range .XTestEmbedFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}`, "./...")
+	list.Dir = root
+	emb, err := list.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range strings.Fields(string(emb)) {
+		if f, err = filepath.EvalSymlinks(f); err != nil {
+			t.Fatal(err)
+		}
+		rel, err := filepath.Rel(abs, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, rel)
+	}
+	return files
+}
+
+// copyInputs copies lintInputs into dst: the tree make lint reads, without
+// its .git, bin/ or any file make lint does not read.
+func copyInputs(t *testing.T, dst string) {
+	t.Helper()
+	for _, rel := range lintInputs(t) {
+		// A file deleted in the working tree, or a symlink, is not copied.
 		info, err := os.Lstat(filepath.Join(root, rel))
 		if os.IsNotExist(err) || (err == nil && !info.Mode().IsRegular()) {
 			continue
@@ -56,7 +95,54 @@ func checkoutCopy(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
+}
+
+// lintCopy is a tree of make lint's inputs of a test's own, for a test that
+// adds a file to it and expects another result than this tree's.
+func lintCopy(t *testing.T) string {
+	t.Helper()
+	dst := t.TempDir()
+	copyInputs(t, dst)
 	return dst
+}
+
+var (
+	lintMu       sync.Mutex
+	lintDir      string
+	lintOut      string
+	lintErr      error
+	lintRan      bool
+	lintCopyDone bool
+)
+
+// lintThisTree runs make lint once per test process on one copy of this
+// tree's inputs, made the first time a test asks; a second asker reads the
+// first's output and creates no file (T-144 AC-2). TestMain removes the copy.
+func lintThisTree(t *testing.T, env []string) (string, error) {
+	t.Helper()
+	lintMu.Lock()
+	defer lintMu.Unlock()
+	if !lintCopyDone {
+		d, err := os.MkdirTemp("", "process-lint-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lintDir = d
+		copyInputs(t, d)
+		lintCopyDone = true
+	}
+	if !lintRan {
+		lintOut, lintErr = runIn(lintDir, env, "make", "lint")
+		lintRan = true
+	}
+	return lintOut, lintErr
+}
+
+// lintCleanup removes lintThisTree's copy.
+func lintCleanup() {
+	if lintDir != "" {
+		os.RemoveAll(lintDir)
+	}
 }
 
 // goModTool reports whether go.mod names path as a tool, on a tool line of
@@ -103,14 +189,14 @@ func TestLintStaticcheck(t *testing.T) {
 
 		t.Run("this tree", func(t *testing.T) {
 			t.Parallel()
-			if out, err := runIn(checkoutCopy(t), env, "make", "lint"); err != nil {
+			if out, err := lintThisTree(t, env); err != nil {
 				t.Fatalf("make lint on this tree: %v\n%s", err, out)
 			}
 		})
 
 		t.Run("an unused function", func(t *testing.T) {
 			t.Parallel()
-			dir := checkoutCopy(t)
+			dir := lintCopy(t)
 			src := "package items\n\nfunc t113Unused() int { return 1 }\n"
 			if err := os.WriteFile(filepath.Join(dir, "internal/items/t113_unused.go"), []byte(src), 0o644); err != nil {
 				t.Fatal(err)

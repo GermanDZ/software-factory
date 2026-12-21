@@ -36,6 +36,13 @@ const baseline = 255783
 // that lowers the count; never raise it without a decision.
 const bound = 173000
 
+// packageBounds is the most files one package's tests may create, for the
+// packages a criterion bounds on their own (T-144 AC-2, D-244):
+// tools/process reads this tree from one copy per test process.
+var packageBounds = map[string]int{
+	"github.com/GermanDZ/software-factory/tools/process": 5000,
+}
+
 // event is the part of a go test -json event this tool reads.
 type event struct {
 	Action  string
@@ -99,6 +106,10 @@ func run(in io.Reader, stdout, stderr io.Writer, limit int) int {
 		return names[i] < names[j]
 	})
 	for _, p := range names {
+		if b, ok := packageBounds[p]; ok {
+			fmt.Fprintf(stdout, "%8d  %s (bound %d)\n", counts[p], p, b)
+			continue
+		}
 		fmt.Fprintf(stdout, "%8d  %s\n", counts[p], p)
 	}
 	fmt.Fprintf(stdout, "total %d files (bound %d; %d on origin/main before T-143)\n", total, limit, baseline)
@@ -115,6 +126,12 @@ func run(in io.Reader, stdout, stderr io.Writer, limit int) int {
 	if goExit != 0 && len(bad) == 0 {
 		fmt.Fprintf(stderr, "go test exited %d\n", goExit)
 		code = 1
+	}
+	for _, p := range names {
+		if b, ok := packageBounds[p]; ok && counts[p] > b {
+			fmt.Fprintf(stderr, "churn: %s created %d files, above its bound of %d\n", p, counts[p], b)
+			code = 1
+		}
 	}
 	if total > limit {
 		fmt.Fprintf(stderr, "churn: the suite created %d files, above the bound of %d\n", total, limit)

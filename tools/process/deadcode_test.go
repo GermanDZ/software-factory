@@ -30,14 +30,14 @@ func TestLintDeadcode(t *testing.T) {
 
 		t.Run("this tree", func(t *testing.T) {
 			t.Parallel()
-			if out, err := runIn(checkoutCopy(t), env, "make", "lint"); err != nil {
+			if out, err := lintThisTree(t, env); err != nil {
 				t.Fatalf("make lint on this tree: %v\n%s", err, out)
 			}
 		})
 
 		t.Run("an exported function nothing reaches", func(t *testing.T) {
 			t.Parallel()
-			dir := checkoutCopy(t)
+			dir := lintCopy(t)
 			src := "package items\n\n// T135Dead is called by nothing.\nfunc T135Dead() int { return 1 }\n"
 			if err := os.WriteFile(filepath.Join(dir, "internal/items/t135_dead.go"), []byte(src), 0o644); err != nil {
 				t.Fatal(err)
@@ -58,7 +58,7 @@ func TestLintDeadcode(t *testing.T) {
 
 		t.Run("a function only a test calls is reached", func(t *testing.T) {
 			t.Parallel()
-			dir := checkoutCopy(t)
+			dir := lintCopy(t)
 			src := "package items\n\n// T135TestOnly is called by a test alone.\nfunc T135TestOnly() int { return 1 }\n"
 			test := "package items\n\nimport \"testing\"\n\nfunc TestT135TestOnly(t *testing.T) { _ = T135TestOnly() }\n"
 			if err := os.WriteFile(filepath.Join(dir, "internal/items/t135_testonly.go"), []byte(src), 0o644); err != nil {
