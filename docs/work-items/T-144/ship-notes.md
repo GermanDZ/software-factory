@@ -4,9 +4,11 @@
 
 The tests judge passed 80e14ef (round 2) and refuted 736ed0c (round 3) for a gate red on `TestChurn`; see Gate fix. `make test-churn` at the defaults is bounded at 140,000 files (D-247, superseding D-236), `tools/process` at 5,000; writing tests borrow the fixture's objects by alternates (D-245); the factory binary is built once per run (D-243). The two round-2 nits are handled: the AC-1 line of `acceptance.md` now states the 150,000 ceiling, and the acceptance-test change is recorded below.
 
+The judge's last verdict (round 5, pass at 64276da, no findings) holds for the shipped code: no commit outside `docs/work-items` follows it, so the ship ran neither `/code-review` nor the acceptance reviewer. `origin/main` had no commit the branch lacked.
+
 ## Test plan
 
-`make check` (lint, test, race, build) at the shipped head; `make test-churn` three times at the defaults, earlier rounds.
+`make check` (lint, test, race, build) passed at c504b51 in the ship session; `make test-churn` three times at the defaults in earlier rounds, and once by the judge at 64276da (138,974 files, bound 140,000).
 
 ## Gotchas
 
