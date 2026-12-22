@@ -73,6 +73,9 @@ milestones:
   - id: M4
     name: Product feedback
     delivers: The factory reads a product as its users would, and what it finds comes back as work.
+  - id: M5
+    name: It pays off elsewhere
+    delivers: Other repositories ship their work through the factory, and most of what it costs is spent on them.
 # The product's personas, journeys and studies (T-077, D-140, D-147). filings
 # is unset, so a study files nothing (observe, D-140 §6): the owner raises it.
 product: {dir: docs/product}
