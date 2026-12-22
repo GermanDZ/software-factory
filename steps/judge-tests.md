@@ -105,11 +105,12 @@ For each AC-n of the item not marked `[tried]`, try to refute it:
    Where the `On base` column shows it, that is the answer.
 5. Take its result from the evidence table's `Result` column, which has just
    run it at the head, and report that. Run the test yourself, with the
-   adapter's `test` command, only where the table does not settle it: the row
-   is not a `pass`; something you read suggests its red or green is a
-   neighbour's (the table runs a file or a package, not one test) or that the
-   test was skipped (which can read `pass` there); or you doubt the test and
-   want to see it fail. Then report its result line.
+   adapter's `test` command, only where the table does not settle it: there
+   is no table, since the evidence could not run; the row is not a `pass`;
+   something you read suggests its red or green is a neighbour's (the table
+   runs a file or a package, not one test) or that the test was skipped (which
+   can read `pass` there); or you doubt the test and want to see it fail. Then
+   report its result line.
 
 Then check the diff for:
 

@@ -48,6 +48,7 @@ func resultFromTheTable(t *testing.T, text string) {
 	for _, want := range []string{
 		"Take its result from the evidence table's `Result` column",
 		"Run the test yourself, with the adapter's `test` command, only where the table does not settle it",
+		"there is no table",
 		"the row is not a `pass`",
 		"a neighbour's",
 		"a file or a package, not one test",
