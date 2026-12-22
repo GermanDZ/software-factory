@@ -98,6 +98,7 @@ type CaseResult struct {
 	Release  string  `json:"release,omitempty"`
 	Model    string  `json:"model,omitempty"`
 	Effort   string  `json:"effort,omitempty"`
+	ModelID  string  `json:"model_id,omitempty"` // the exact model the case's session said it started on (T-146)
 	CostUSD  float64 `json:"cost_usd"`
 }
 
