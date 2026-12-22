@@ -154,7 +154,7 @@ pull request's body is a finding to weigh here like any other.
 
 ## What good looks like
 
-- The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
+- The gate runs after the base's merge, at the sha being shipped, and its record says so (under the runner, its own `gate` after the session does both); a red gate is fixed, not shipped.
 - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
 - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
 - `/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked.

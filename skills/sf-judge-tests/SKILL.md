@@ -96,7 +96,13 @@ For each AC-n of the item not marked `[tried]`, try to refute it:
    handed it (a fixture value, an echoed parameter, a constant copied from the
    code)? Would it still pass with the feature's branch or template deleted?
    Where the `On base` column shows it, that is the answer.
-5. Run it with the adapter's `test` command and report its result line.
+5. Take its result from the evidence table's `Result` column, which has just
+   run it at the head, and report that. Run the test yourself, with the
+   adapter's `test` command, only where the table does not settle it: the row
+   is not a `pass`; something you read suggests its red or green is a
+   neighbour's (the table runs a file or a package, not one test) or that the
+   test was skipped (which can read `pass` there); or you doubt the test and
+   want to see it fail. Then report its result line.
 
 Then check the diff for:
 
@@ -134,7 +140,7 @@ nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
 ```json
 {
   "verdict": "fail",
-  "body": "## Criteria\n\n| AC | Test (file:line) | Result line |\n|----|------------------|-------------|\n| AC-1 | <…> | <…> |\n\n## Earlier findings\n\n| Finding (round's sha) | Now |\n|-----------------------|-----|\n| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |",
+  "body": "## Criteria\n\n| AC | Test (file:line) | Result |\n|----|------------------|--------|\n| AC-1 | <…> | <…> |\n\n## Earlier findings\n\n| Finding (round's sha) | Now |\n|-----------------------|-----|\n| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |",
   "findings": [
     {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>; ran: <the command> printed <the output line that shows the failure>"},
     {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>; read only: <why no command shows it>"}
@@ -142,7 +148,7 @@ nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
 }
 ```
 
-The `body` is markdown: the `## Criteria` table with each test's result line
+The `body` is markdown: the `## Criteria` table with each test's result
 and its other rows (the smoke's, and any the steps above add), the `## Earlier findings` table and the
 review rules' table. Its rows start with `|`; no line of it starts with `- ` or
 `* `, which the engine would read as a finding, and the verdict tool refuses
@@ -210,7 +216,7 @@ Change nothing else.
 
 ## What good looks like
 
-- Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
+- Every AC-n not marked `[tried]` was tried against the five questions, and its test's result, the evidence table's or that of the judge's own run, is in the verdict; a marked one is a person's, unless a test could reach it.
 - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
 - Each finding names its severity, file:line, what fails, the smallest fix and how it was shown (`ran:` with the command and its output line, or `read only:` and why); a matter of taste is a `Nit`, never `Important`.
 - The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says "no findings" or lists only `Nit` and `Pre-existing` lines.
