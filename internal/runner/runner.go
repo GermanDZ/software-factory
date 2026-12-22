@@ -359,8 +359,10 @@ type Result struct {
 	// to the item's next step.
 	SentBack bool
 	// Held: under merge: self, a ship that left its pull request open
-	// (red, a draft, or a merge refused): logged advanced, not resumed, and
-	// factory run skips the item for the rest of the run (T-035, D-071 §4).
+	// (a draft, a red check, or a merge refused): logged advanced, not
+	// resumed, and factory run skips the item for the rest of the run
+	// (T-035, D-071 §4). A ship whose gate tool failed is resumed instead
+	// (T-147, D-251).
 	Held     bool
 	Attempts int
 	CostUSD  float64
@@ -597,7 +599,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
-		if !never && st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() {
+		// A red gate is the session's to fix, as from any other state: the
+		// ship step leaves a clean merge of the base to the runner's gate
+		// (T-147, D-251), so this is the first the session hears of it.
+		// With no gate command the tool ran nothing there is to fix.
+		redGate := failed == "gate" && e.Adapter.Commands["gate"] != ""
+		if !never && st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() && !redGate {
 			entry.Outcome = "advanced"
 			res.Advanced, res.Held = true, true
 			r.record(entry)

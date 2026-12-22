@@ -82,7 +82,9 @@ product: {dir: docs/product}
 commands:
   gate: make check
   smoke: make smoke
-  fast: make lint test
+  # The build's last check; the six command-test packages it leaves out run in
+  # the gate (T-147, D-251).
+  fast: make lint test-fast
   test: go test -count=1 {packages}
   test_build: go test -count=1 -vet=off -run '^$' {packages}
   # factory evidence's Mutants column (T-120, D-213, D-214): mutants of the Go
