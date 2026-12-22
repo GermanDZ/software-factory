@@ -32,6 +32,16 @@ echo "fake gh: unknown call: $*" >&2
 exit 1
 `
 
+// workGPG signs anything and says every signature is good, as gpg does.
+const workGPG = `#!/bin/sh
+case "$*" in
+  *--verify*) echo "gpg: Good signature" >&2; echo "[GNUPG:] GOODSIG 0 t"; exit 0 ;;
+esac
+cat > /dev/null
+echo "[GNUPG:] SIG_CREATED D" >&2
+printf -- '-----BEGIN PGP SIGNATURE-----\n\nx\n-----END PGP SIGNATURE-----\n'
+`
+
 // workMissing is a commit no clone holds.
 const workMissing = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 
@@ -253,6 +263,24 @@ func TestOutcomesWork(t *testing.T) {
 			if n := strings.Count(out, `"`+k+`": null`); n != 4 {
 				t.Errorf("offline: %d rows with %s null, want 4:\n%s", n, k, out)
 			}
+		}
+	})
+
+	t.Run("BUG-052 AC-1: a signed commit under items_dir is no change to the work when the operator's git log shows signatures", func(t *testing.T) {
+		gpg := filepath.Join(toolsPathDir(t, map[string]string{"gpg": workGPG}), "gpg")
+		for k, v := range map[string]string{"gpg.program": gpg, "log.showSignature": "true"} {
+			toolsGit(t, w, "config", k, v)
+			t.Cleanup(func() { toolsGit(t, w, "config", "--unset", k) })
+		}
+		// T-3's done commit again, signed.
+		done := prs["T-3"].after[2]
+		signed := claimGit(w, "commit-tree", "-S", "-p", done+"^", "-m", "docs(T-3): done", done+"^{tree}")
+		if shown := claimGit(w, "log", "-1", "--format=%H", signed); shown == signed || !strings.HasSuffix(shown, signed) {
+			t.Fatalf("git log shows no signature above %q: %q", signed, shown)
+		}
+		rows, merged := workJSON(t, w, workWith(prs, "T-3", prs["T-3"].after[0], signed))
+		if merged != (outCount{2, 4}) || rows["T-3"]["work_commits_after_opening"] != 0.0 {
+			t.Errorf("merged as opened %+v, work %v; want 2 of 4 and 0", merged, rows["T-3"]["work_commits_after_opening"])
 		}
 	})
 }

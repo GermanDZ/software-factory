@@ -317,7 +317,7 @@ func workCommits(root, itemsDir string, shas []string) (int, error) {
 	// heeds only before --stdin, leaves out a commit not in the clone.
 	// strings.Fields drops an empty sha, whose blank line would end the list.
 	list := strings.Join(strings.Fields(strings.Join(shas, "\n")), "\n") + "\n"
-	out, err := gitIn(root, list, "log", "--no-walk=unsorted", "--ignore-missing", "--stdin",
+	out, err := gitIn(root, list, "log", "--no-show-signature", "--no-walk=unsorted", "--ignore-missing", "--stdin",
 		"--root", "--no-renames", "--name-only", "-z", "--format=%x01%H %P")
 	if err != nil {
 		return 0, err
