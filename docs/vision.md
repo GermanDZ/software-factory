@@ -50,7 +50,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 
 | Measure | Direction and size | Where the number comes from |
 |---|---|---|
-| Pull requests merged as opened, with no commit after they opened | at least 3 in 4 | `factory log --outcomes` (T-019), from the forge |
+| Pull requests merged as opened: no commit after they opened changed the work, where commits that touch only `items_dir` and merges do not count (D-249) | at least 3 in 4 | `factory log --outcomes` (T-019, BUG-052), from the forge and the clone |
 | Shipped items reworked: a `fix` commit names the item after its merge | at most 1 in 10, reported apart for items the tests judge passed | `factory log --outcomes` (T-019), from the base's log |
 | Time from a pull request opening to its merge | reported per item; no target; on a `merge: owner` repository it is owner time | `factory log --outcomes` (T-019), from the forge |
 | Held-out scenarios the pinned benchmark's result passes, beside the share of its own tests | reported per release; the gap between the two falling | the `make bench` report (T-016) |

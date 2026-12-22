@@ -110,8 +110,11 @@ func outGH(t *testing.T, prs string, extra ...string) (env []string, logFile str
 	return append(env, extra...), logFile
 }
 
+// outNote is the note under the item rows, as the report prints it.
+const outNote = "merged as opened passes over commits that change only work item files, and merges, one with conflicts resolved by hand included; reworked counts only fix commits that name the item: a floor."
+
 // outRows are the report's rows as fields, by item, after checking the
-// header, the two totals lines and the floor note; "(totals)" holds the
+// header, the two totals lines and the note; "(totals)" holds the
 // totals lines as written.
 func outRows(t *testing.T, out string) map[string][]string {
 	t.Helper()
@@ -119,11 +122,11 @@ func outRows(t *testing.T, out string) map[string][]string {
 	// below it (T-049).
 	out, _, _ = strings.Cut(out, "\n\n")
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) < 4 || strings.Join(strings.Fields(lines[0]), " ") != "ITEM PR HOURS AFTER TESTS REWORKED" {
+	if len(lines) < 4 || strings.Join(strings.Fields(lines[0]), " ") != "ITEM PR HOURS AFTER WORK TESTS REWORKED" {
 		t.Fatalf("no header:\n%s", out)
 	}
-	if last := lines[len(lines)-1]; last != "reworked counts only fix commits that name the item: a floor." {
-		t.Fatalf("last line %q, want the floor note:\n%s", last, out)
+	if last := lines[len(lines)-1]; last != outNote {
+		t.Fatalf("last line %q, want the note:\n%s", last, out)
 	}
 	totals := lines[len(lines)-3 : len(lines)-1]
 	if !strings.HasPrefix(totals[0], "merged as opened  ") || !strings.HasPrefix(totals[1], "reworked  ") {
@@ -197,11 +200,11 @@ func TestOutcomes(t *testing.T) {
 		if got := strings.Join(rows["(order)"], " "); got != "T-1 T-15" {
 			t.Fatalf("rows %q, want T-1 T-15 (no row for the filing pull request):\n%s", got, out)
 		}
-		if got := strings.Join(rows["T-1"], " "); got != "T-1 #2 3.5 0 pass -" {
-			t.Errorf("T-1 row %q, want T-1 #2 3.5 0 pass -", got)
+		if got := strings.Join(rows["T-1"], " "); got != "T-1 #2 3.5 0 0 pass -" {
+			t.Errorf("T-1 row %q, want T-1 #2 3.5 0 0 pass -", got)
 		}
-		if got := strings.Join(rows["T-15"][:5], " "); got != "T-15 #3 12.0 1 -" {
-			t.Errorf("T-15 row %q, want T-15 #3 12.0 1 -", got)
+		if got := strings.Join(rows["T-15"][:6], " "); got != "T-15 #3 12.0 1 1 -" {
+			t.Errorf("T-15 row %q, want T-15 #3 12.0 1 1 -", got)
 		}
 		if calls := outLogged(t, logFile); calls != "api graphql --paginate\n" {
 			t.Errorf("gh calls %q, want one paginated call", calls)
@@ -216,10 +219,10 @@ func TestOutcomes(t *testing.T) {
 				t.Fatalf("exit %d:\n%s%s", code, out, errs)
 			}
 			rows := outRows(t, out)
-			if got := strings.Join(rows["T-1"], " "); got != "T-1 - - - pass -" {
-				t.Errorf("T-1 row %q, want T-1 - - - pass -", got)
+			if got := strings.Join(rows["T-1"], " "); got != "T-1 - - - - pass -" {
+				t.Errorf("T-1 row %q, want T-1 - - - - pass -", got)
 			}
-			if got := strings.Join(rows["T-15"][:6], " "); got != "T-15 - - - - "+m["fix"][:7] {
+			if got := strings.Join(rows["T-15"][:7], " "); got != "T-15 - - - - - "+m["fix"][:7] {
 				t.Errorf("T-15 row %q, want dashes and the fix %s", got, m["fix"][:7])
 			}
 			return errs
@@ -257,7 +260,7 @@ func TestOutcomes(t *testing.T) {
 			t.Fatalf("exit %d:\n%s%s", code, out, errs)
 		}
 		rows := outRows(t, out)
-		if got := strings.Join(rows["T-15"][5:], " "); got != m["fix"][:7]+" fix(b): y (T-15)" {
+		if got := strings.Join(rows["T-15"][6:], " "); got != m["fix"][:7]+" fix(b): y (T-15)" {
 			t.Errorf("T-15 reworked %q, want %s fix(b): y (T-15)", got, m["fix"][:7])
 		}
 		if got := rows["T-1"][len(rows["T-1"])-1]; got != "-" {
@@ -320,7 +323,7 @@ func TestOutcomes(t *testing.T) {
 		if rw != (outSplit{All: outCount{1, 2}, TestsPassed: outCount{0, 1}, NotPassed: outCount{1, 1}}) {
 			t.Errorf("reworked %+v, want the table's 1/2 (0/1, 1/1)", rw)
 		}
-		if got.Note != "reworked counts only fix commits that name the item: a floor." {
+		if got.Note != outNote {
 			t.Errorf("note %q", got.Note)
 		}
 

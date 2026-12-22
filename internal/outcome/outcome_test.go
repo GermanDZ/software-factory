@@ -36,9 +36,9 @@ func TestSum(t *testing.T) {
 	t.Run("T-019 AC-3: merged as opened counts rows with a pull request and none after it, over rows with one; reworked counts over all rows; each split by the tests verdict", func(t *testing.T) {
 		fix := []Fix{{SHA: "a", Subject: "fix: T-3"}}
 		rows := []Row{
-			{ID: "T-1", PR: ip(1), After: ip(0), TestsPassed: true},
-			{ID: "T-2", PR: ip(2), After: ip(2), TestsPassed: true, Reworked: fix},
-			{ID: "T-3", PR: ip(3), After: ip(0), Reworked: fix},
+			{ID: "T-1", PR: ip(1), After: ip(2), Work: ip(0), TestsPassed: true},
+			{ID: "T-2", PR: ip(2), After: ip(2), Work: ip(1), TestsPassed: true, Reworked: fix},
+			{ID: "T-3", PR: ip(3), After: ip(0), Work: ip(0), Reworked: fix},
 			{ID: "T-4", Reworked: fix}, // no pull request read: only in reworked
 		}
 		got := Sum(rows)
