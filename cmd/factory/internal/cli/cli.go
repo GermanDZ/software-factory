@@ -995,9 +995,9 @@ func (p *proc) outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer)
 func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge, observed []outcome.Observed, studies []outcome.Study, strays []outcome.Stray, origins outcome.Origins) error {
 	totals := outcome.Sum(rows)
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
+	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tWORK\tTESTS\tREWORKED")
 	for _, r := range rows {
-		pr, hours, after, tests, rw := "-", "-", "-", "-", "-"
+		pr, hours, after, work, tests, rw := "-", "-", "-", "-", "-", "-"
 		if r.TestsPassed {
 			tests = "pass"
 		}
@@ -1010,6 +1010,9 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 		if r.After != nil {
 			after = fmt.Sprintf("%d", *r.After)
 		}
+		if r.Work != nil {
+			work = fmt.Sprintf("%d", *r.Work)
+		}
 		if len(r.Reworked) > 0 {
 			f := r.Reworked[0]
 			rw = f.SHA[:7] + " " + f.Subject
@@ -1017,7 +1020,7 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 				rw += fmt.Sprintf(" (+%d more)", n)
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, tests, rw)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, work, tests, rw)
 	}
 	if err := w.Flush(); err != nil {
 		return err

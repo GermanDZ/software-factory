@@ -20,9 +20,10 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
-// Note is what the report says under its rows: the convention it counts by
-// misses a fix whose subject forgets the id.
-const Note = "reworked counts only fix commits that name the item: a floor."
+// Note is what the report says under its rows: what each total leaves out. A
+// merge whose conflicts were resolved by hand can change the work and is
+// passed over (D-249); a fix whose subject forgets the id is not counted.
+const Note = "merged as opened passes over commits that change only work item files, and merges, one with conflicts resolved by hand included; reworked counts only fix commits that name the item: a floor."
 
 // PR is a merged pull request, in the shape GitHub's fields have.
 type PR struct {
@@ -35,6 +36,7 @@ type PR struct {
 	} `json:"mergeCommit"`
 	HeadRefOid string `json:"headRefOid"`
 	Commits    []struct {
+		OID           string    `json:"oid"`
 		CommittedDate time.Time `json:"committedDate"`
 	} `json:"commits"`
 }
@@ -52,7 +54,7 @@ const prQuery = `query($owner: String!, $name: String!, $endCursor: String) {
     pullRequests(states: MERGED, first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
       nodes { number url createdAt mergedAt mergeCommit { oid } headRefOid
-        commits(first: 100) { nodes { commit { committedDate } } } }
+        commits(first: 100) { nodes { commit { oid committedDate } } } }
     }
   }
 }`
@@ -105,11 +107,14 @@ type Row struct {
 	// item's file reads status: done.
 	Merge     string    `json:"merge"`
 	MergeTime time.Time `json:"merge_time"`
-	// PR, Hours and After are nil when no pull request was read for it.
+	// PR, Hours, After and Work are nil when no pull request was read for
+	// it. After is every commit dated after it opened; Work is those of
+	// them that changed the work (workCommits).
 	PR    *int     `json:"pr"`
 	URL   string   `json:"url,omitempty"`
 	Hours *float64 `json:"hours"`
 	After *int     `json:"commits_after_opening"`
+	Work  *int     `json:"work_commits_after_opening"`
 	// Reworked are the fix commits after Merge that name the item, oldest
 	// first; empty when none.
 	Reworked []Fix `json:"reworked"`
@@ -146,8 +151,8 @@ func (s *Split) add(passed, hit bool) {
 }
 
 // Totals are the measures over the rows (D-019 §3). MergedAsOpened counts
-// rows with a pull request and no commit after it opened, over rows with a
-// pull request; nil when no row has one (offline). Reworked counts rows
+// rows with a pull request and no commit that changed the work after it
+// opened (D-249), over rows with a pull request; nil when no row has one (offline). Reworked counts rows
 // with a fix after the merge, over all rows.
 type Totals struct {
 	MergedAsOpened *Split `json:"merged_as_opened"`
@@ -159,8 +164,8 @@ func Sum(rows []Row) Totals {
 	var t Totals
 	var mao Split
 	for _, r := range rows {
-		if r.PR != nil && r.After != nil {
-			mao.add(r.TestsPassed, *r.After == 0)
+		if r.PR != nil && r.Work != nil {
+			mao.add(r.TestsPassed, *r.Work == 0)
 		}
 		t.Reworked.add(r.TestsPassed, len(r.Reworked) > 0)
 	}
@@ -183,7 +188,7 @@ func Reworks(subject, id string) bool {
 
 // Rows is a row per item the base holds as done, ordered by its merge's
 // committer date, then id. merged are the forge's merged pull requests;
-// with none, each row's PR, Hours and After stay nil.
+// with none, each row's PR, Hours, After and Work stay nil.
 func Rows(e *state.Engine, merged []PR) ([]Row, error) {
 	base := e.Adapter.Base
 	byMerge := make(map[string]*PR, len(merged))
@@ -211,13 +216,18 @@ func Rows(e *state.Engine, merged []PR) ([]Row, error) {
 				return nil, err
 			}
 			if pr != nil {
-				n, h, after := pr.Number, round1(pr.MergedAt.Sub(pr.CreatedAt).Hours()), 0
+				n, h, after := pr.Number, round1(pr.MergedAt.Sub(pr.CreatedAt).Hours()), []string{}
 				for _, c := range pr.Commits {
 					if c.CommittedDate.After(pr.CreatedAt) {
-						after++
+						after = append(after, c.OID)
 					}
 				}
-				r.PR, r.URL, r.Hours, r.After = &n, pr.URL, &h, &after
+				work, err := workCommits(e.Root, e.Adapter.ItemsDir, after)
+				if err != nil {
+					return nil, err
+				}
+				count := len(after)
+				r.PR, r.URL, r.Hours, r.After, r.Work = &n, pr.URL, &h, &count, &work
 			}
 		}
 		if r.Reworked, err = reworked(e.Root, base, m, id); err != nil {
@@ -294,6 +304,49 @@ func prFor(root, base, m string, byMerge map[string]*PR) (*PR, error) {
 	return nil, nil
 }
 
+// workCommits is how many of shas changed the work: a commit that is not a
+// merge and changes a file outside itemsDir, told by its files and not its
+// subject (D-249). One the clone does not hold counts too, since nothing
+// here can say it did not.
+func workCommits(root, itemsDir string, shas []string) (int, error) {
+	if len(shas) == 0 {
+		return 0, nil
+	}
+	// A rename is its two paths, so a file moved into itemsDir shows the
+	// path it left. --ignore-missing, which git
+	// heeds only before --stdin, leaves out a commit not in the clone.
+	// strings.Fields drops an empty sha, whose blank line would end the list.
+	list := strings.Join(strings.Fields(strings.Join(shas, "\n")), "\n") + "\n"
+	out, err := gitIn(root, list, "log", "--no-walk=unsorted", "--ignore-missing", "--stdin",
+		"--root", "--no-renames", "--name-only", "-z", "--format=%x01%H %P")
+	if err != nil {
+		return 0, err
+	}
+	// Each commit is "\x01<sha> <parents>", then its paths, the first after
+	// a newline, all NUL-terminated; a merge lists no path.
+	records := map[string]bool{} // by sha, whether it changed the work
+	sha, merge := "", false
+	for _, f := range strings.Split(out, "\x00") {
+		if head, ok := strings.CutPrefix(f, "\x01"); ok {
+			ids := strings.Fields(head)
+			sha, merge = ids[0], len(ids) > 2
+			records[sha] = false
+			continue
+		}
+		p := strings.TrimPrefix(f, "\n")
+		if p != "" && !merge && !strings.HasPrefix(p, itemsDir+"/") {
+			records[sha] = true
+		}
+	}
+	n := 0
+	for _, s := range shas {
+		if work, held := records[s]; work || !held {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // reworked are the commits in m..base that rework id, oldest first.
 func reworked(root, base, m, id string) ([]Fix, error) {
 	out, err := git(root, "log", "--reverse", "--format=%H%x00%s", m+".."+base)
@@ -316,8 +369,14 @@ func round1(h float64) float64 {
 }
 
 func git(dir string, args ...string) (string, error) {
+	return gitIn(dir, "", args...)
+}
+
+// gitIn runs git in dir with stdin as its input.
+func gitIn(dir, stdin string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
