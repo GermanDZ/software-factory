@@ -110,6 +110,9 @@ type Session struct {
 	// the factory directory (sessions/<name>.jsonl); empty when it could
 	// not write it (T-124).
 	Transcript string `json:"-"`
+	// ModelID: the exact model the session started on (startedOn); empty
+	// when its stream did not say (T-146).
+	ModelID string `json:"-"`
 }
 
 // resultJSON reads a session's result from what claude printed: with
@@ -136,6 +139,24 @@ func resultJSON(b []byte, s *Session) error {
 		}
 	}
 	return fmt.Errorf("the session printed no result event")
+}
+
+// startedOn is the exact model a session says it started on: the model of
+// its stream's first init event, which a hook's events may precede. Empty
+// when there is none or it names no model, never a guess from modelUsage,
+// which lists subagents' models too (T-146, D-250).
+func startedOn(stream []byte) string {
+	for l := range bytes.Lines(stream) {
+		var ev struct {
+			Type    string `json:"type"`
+			Subtype string `json:"subtype"`
+			Model   string `json:"model"`
+		}
+		if json.Unmarshal(l, &ev) == nil && ev.Type == "system" && ev.Subtype == "init" {
+			return ev.Model
+		}
+	}
+	return ""
 }
 
 // sessionJSON decodes a session's result. Its api_error_status is nil
@@ -221,7 +242,11 @@ type Entry struct {
 	Model   string    `json:"model"`
 	// Effort is the --effort the session ran with; absent on a line
 	// written before T-010 (D-040 §8).
-	Effort  string   `json:"effort,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	// ModelID: the exact model the session said it started on, beside the
+	// name the step asked for in Model (T-146, D-250); absent on a line
+	// written before T-146, on a start line, and when the session said none.
+	ModelID string   `json:"model_id,omitempty"`
 	Session string   `json:"session,omitempty"`
 	Turns   int      `json:"turns"`
 	CostUSD float64  `json:"cost_usd"`
@@ -485,7 +510,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			entry.Tools = before
 		}
 		lastReport := prev // what the session reported before this attempt
-		entry.Transcript = transcriptOf(sess, runErr)
+		entry.fromStream(sess, runErr)
 		if sess != nil {
 			sessionID = sess.ID
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
@@ -1406,7 +1431,7 @@ func (r *Runner) Inception(input string) error {
 	sess, runErr := r.claude(a, r.Root, st, b.String(), "", "inception")
 	promptBytes := b.Len()
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
-	entry.Transcript = transcriptOf(sess, runErr)
+	entry.fromStream(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
@@ -1514,7 +1539,7 @@ func (r *Runner) file(text string) (filing, error) {
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "file")
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
-	entry.Transcript = transcriptOf(sess, runErr)
+	entry.fromStream(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
@@ -1859,17 +1884,18 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 		}
 		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o600)
 	}
+	modelID := startedOn(stdout.Bytes())
 	var s Session
 	if jerr := resultJSON(stdout.Bytes(), &s); jerr != nil {
 		if ended != nil {
-			return nil, kept(withStderr(ended, stderr.String()), transcript)
+			return nil, kept(withStderr(ended, stderr.String()), transcript, modelID)
 		}
 		if err == nil {
 			err = fmt.Errorf("claude printed no JSON result: %v", jerr)
 		}
-		return nil, kept(fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())), transcript)
+		return nil, kept(fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())), transcript, modelID)
 	}
-	s.Transcript = transcript
+	s.Transcript, s.ModelID = transcript, modelID
 	if ended != nil {
 		// What ended it comes first, ahead of the exit it caused; the
 		// session's id, cost and turns are still kept (T-110).
@@ -1879,35 +1905,36 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 }
 
 // keptError is a session that printed no result, with the stream the
-// runner kept of it, so its run log line still names it (T-124). Its text
-// is err's alone.
+// runner kept of it (T-124) and the model it said it started on (T-146), so
+// its run log line still names them. Its text is err's alone.
 type keptError struct {
 	err        error
 	transcript string
+	modelID    string
 }
 
 func (e *keptError) Error() string { return e.err.Error() }
 func (e *keptError) Unwrap() error { return e.err }
 
-// kept wraps err with the transcript, when one was written.
-func kept(err error, transcript string) error {
-	if transcript == "" {
+// kept wraps err with the transcript and the model's id, when it has either.
+func kept(err error, transcript, modelID string) error {
+	if transcript == "" && modelID == "" {
 		return err
 	}
-	return &keptError{err: err, transcript: transcript}
+	return &keptError{err: err, transcript: transcript, modelID: modelID}
 }
 
-// transcriptOf is the kept stream of a session: its result's, or, for one
-// that printed no result, its error's (T-124).
-func transcriptOf(sess *Session, err error) string {
-	if sess != nil {
-		return sess.Transcript
-	}
+// fromStream sets what the line takes from the session's stream, its kept
+// file and the model it started on: from its result, or, for a session that
+// printed none, from its error (T-124, T-146).
+func (e *Entry) fromStream(sess *Session, err error) {
 	var k *keptError
-	if errors.As(err, &k) {
-		return k.transcript
+	switch {
+	case sess != nil:
+		e.Transcript, e.ModelID = sess.Transcript, sess.ModelID
+	case errors.As(err, &k):
+		e.Transcript, e.ModelID = k.transcript, k.modelID
 	}
-	return ""
 }
 
 // withStderr adds stderr's last line to what ended a session, so a timed

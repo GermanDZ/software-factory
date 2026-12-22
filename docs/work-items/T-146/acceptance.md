@@ -1,0 +1,10 @@
+---
+tests: [cmd/factory/sessiontest/modelid_acceptance_test.go, tools/judgeeval/modelid_acceptance_test.go]
+---
+
+The key is the plan's `model_id`, read from raw JSON so an absent key is told from an empty one. Every fake session prints its own stream; no fixture file is shared.
+
+- AC-1: `TestAcceptanceT146RunLogNamesTheExactModel` (`cmd/factory/sessiontest/modelid_acceptance_test.go`), subtest "T-146 AC-1: …". The built binary runs `factory step BUG-1` with a fake `claude` whose stream holds a hook event, an `init` event naming `claude-opus-5-6`, and a result. The attempt's ending line in `runs.jsonl` must hold `model: opus` and `model_id: claude-opus-5-6`; its start line has no `model_id`. A second run, on `claude-opus-5-5`, shows the id is the stream's and not a table's.
+- AC-2: `TestAcceptanceT146OtherModelsUsage` (same file), subtest "T-146 AC-2: …". The same step, with another model in the result's `modelUsage` (listed first and larger, listed last, or alone) and a message from a subagent on it. `model_id` must stay the `init` event's.
+- AC-3: `TestAcceptanceT146SessionThatNamesNoModel` (same file), subtest "T-146 AC-3: …". The first attempt names its model and leaves the bug unbuilt; the resumed one builds it and prints no `init` event, or one with no model, though its usage names a model. The first line must have the id and the second must lack the key. Then `factory log` and `factory --json log` on that log must exit 0, skip no line and count the retry. On the base only the first line's id fails: the rest holds already, and guards against a guessed or empty id.
+- AC-4: `TestAcceptanceT146JudgeEvalReport` (`tools/judgeeval/modelid_acceptance_test.go`), subtest "T-146 AC-4: …". `judgeEval`, which `make judge-eval` runs, judges a tune set with the built binary. `report.json` must give each case its own `model_id` beside `model: opus`: `claude-opus-5-6`; `claude-opus-5-5`; an incident whose grader ran on another model; and a case whose session left no verdict. A case whose session names no model, and one skipped before any session, have no key.

@@ -306,7 +306,8 @@ func (ev *eval) brief(dir, repo, item, skill string, res *CaseResult) (string, b
 }
 
 // step runs the skill's session on the item, its output in step.log, and
-// adds the clone's run log's cost to res.
+// adds what the clone's run log says of it to res: its cost and the exact
+// model it ran on.
 func (ev *eval) step(dir, repo, item, skill string, res *CaseResult) error {
 	stepLog, err := os.Create(filepath.Join(dir, "step.log"))
 	if err != nil {
@@ -314,8 +315,9 @@ func (ev *eval) step(dir, repo, item, skill string, res *CaseResult) error {
 	}
 	_, stepErr := ev.factory(dir, repo, stepLog, "--offline", "step", item, "--step", skill)
 	stepLog.Close()
-	if cost, err := logCost(repo); err == nil {
+	if cost, modelID, err := logged(repo, item, strings.TrimPrefix(skill, "sf-")); err == nil {
 		res.CostUSD += cost
+		res.ModelID = modelID
 	}
 	if stepErr != nil {
 		if b, err := os.ReadFile(stepLog.Name()); err == nil && len(b) > 0 {
@@ -513,23 +515,28 @@ func (ev *eval) verdict(c evalcase.Case, repo, branch string) (state.Verdict, er
 	return v, nil
 }
 
-// logCost is what the clone's run log says its sessions spent.
-func logCost(repo string) (float64, error) {
+// logged is what the clone's run log says its sessions spent, and the exact
+// model of the item's last attempt at the step, the one whose work the case
+// reads (T-146): empty when that session named none, whatever an earlier
+// attempt or a nested session named.
+func logged(repo, item, step string) (cost float64, modelID string, err error) {
 	p, err := (&runner.Runner{Root: repo}).LogPath()
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer f.Close()
 	entries, _, err := runner.ReadLog(f)
-	cost := 0.0
 	for _, e := range entries {
 		cost += e.CostUSD
+		if e.Item == item && e.Step == step && !runner.IsStart(e) {
+			modelID = e.ModelID
+		}
 	}
-	return cost, err
+	return cost, modelID, err
 }
 
 // gitOut runs git, in dir when it is not empty, and returns its stdout.

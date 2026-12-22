@@ -184,6 +184,80 @@ func TestTranscriptIsKept(t *testing.T) {
 	})
 }
 
+// modelStream is transcriptStream with a hook's event ahead of an init
+// event that names the model.
+var modelStream = `{"type":"system","subtype":"hook_started"}` + "\n" +
+	strings.Replace(transcriptStream, `"subtype":"init",`, `"subtype":"init","model":"claude-opus-5-6",`, 1)
+
+func TestModelIDOutsideAResultOrAStep(t *testing.T) {
+	t.Parallel()
+	last := func(t *testing.T, r *Runner) Entry {
+		t.Helper()
+		p, err := r.LogPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := readEndedFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
+		var l Entry
+		if err := json.Unmarshal(lines[len(lines)-1], &l); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		return l
+	}
+	setup := func(t *testing.T, out, script string) *Runner {
+		t.Helper()
+		r, stream := transcriptRunner(t)
+		if err := os.WriteFile(stream, []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.Claude, []byte("#!/bin/sh\ncat > /dev/null\ncat \"$FAKE_STREAM\"\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	t.Run("a session that ends before its result event still names its model", func(t *testing.T) {
+		t.Parallel()
+		cut := strings.Join(strings.Split(modelStream, "\n")[:4], "\n") + "\n"
+		r := setup(t, cut, "exit 1\n")
+		if _, err := r.Step("BUG-1", ""); err != nil {
+			t.Fatal(err)
+		}
+		if l := last(t, r); l.Outcome != "stuck" || l.Session != "" || l.ModelID != "claude-opus-5-6" {
+			t.Errorf("line %+v, want stuck with no session and model_id claude-opus-5-6", l)
+		}
+	})
+
+	t.Run("a session outside Step, a filing's, names its model", func(t *testing.T) {
+		t.Parallel()
+		r := setup(t, modelStream, "")
+		_, _ = r.File("an idea") // the fake files nothing: stuck, and logged
+		if l := last(t, r); l.Step != "item" || l.Session != "s-stream" || l.ModelID != "claude-opus-5-6" {
+			t.Errorf("line %+v, want step item, session s-stream and model_id claude-opus-5-6", l)
+		}
+	})
+}
+
+func TestStartedOn(t *testing.T) {
+	t.Parallel()
+	const first = `{"type":"system","subtype":"init","model":"claude-opus-5-6"}`
+	for name, c := range map[string]struct{ in, want string }{
+		"nothing printed":            {"", ""},
+		"the first of two inits":     {first + "\n" + `{"type":"system","subtype":"init","model":"claude-opus-5-5"}` + "\n", "claude-opus-5-6"},
+		"after a line not JSON":      {"warning: x\n\n" + first, "claude-opus-5-6"},
+		"a truncated init":           {first[:len(first)-5], ""},
+		"another event with a model": {`{"type":"system","subtype":"status","model":"claude-opus-5-5"}` + "\n" + `{"type":"assistant","subtype":"init","model":"claude-opus-5-5"}`, ""},
+	} {
+		if got := startedOn([]byte(c.in)); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestResultJSONReadsTheLastResultEvent(t *testing.T) {
 	t.Parallel()
 	for name, in := range map[string]string{
