@@ -1,16 +1,16 @@
 ---
 tool: gate
 command: s="$(git show origin/main:tools/gate/gate.sh)" && sh -c "$s"
-sha: 74b3a70eaca9ffe9d5876a8c39e31e984c4b85df
+sha: 0f8e30d0b9f20525ab1096d0163177edd0a03acb
 result: fail
 exit: 3
-tree: 3c39f3c7445fa3d7d76fbbb308ff8d3a027ddda4
+tree: 504cfff6ac8fbc104f8af1ebfb50ef5631bbc03a
 host: Darwin 27.0.0 arm64
 log: gate.log
-log_sha256: 606c67740154051c9d988cbc8d07c946c52ee906af8cae77c94affef099a8112
+log_sha256: 515d7de6249c39d78aac123e11b19a8217f96e92437d4e8f1049c03e19d7358a
 signed: "no"
 smoke_command: make smoke
-smoke_sha: 74b3a70eaca9ffe9d5876a8c39e31e984c4b85df
+smoke_sha: 0f8e30d0b9f20525ab1096d0163177edd0a03acb
 smoke_result: pass
 smoke_exit: 0
 smoke_log: smoke.log
@@ -19,34 +19,34 @@ smoke_log_sha256: 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8f
 
 # Gate: fail
 
-`s="$(git show origin/main:tools/gate/gate.sh)" && sh -c "$s"` at 74b3a70eaca9ffe9d5876a8c39e31e984c4b85df, exit 3. The full output is gate.log, sha256 606c67740154051c9d988cbc8d07c946c52ee906af8cae77c94affef099a8112. The last 30 lines of it:
+`s="$(git show origin/main:tools/gate/gate.sh)" && sh -c "$s"` at 0f8e30d0b9f20525ab1096d0163177edd0a03acb, exit 3. The full output is gate.log, sha256 515d7de6249c39d78aac123e11b19a8217f96e92437d4e8f1049c03e19d7358a. The last 30 lines of it:
 
 ```
-ok  	github.com/GermanDZ/software-factory/internal/product	0.089s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.100s
 ?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
-ok  	github.com/GermanDZ/software-factory/internal/runner	140.307s
-ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.031s
-ok  	github.com/GermanDZ/software-factory/internal/state	46.132s
-ok  	github.com/GermanDZ/software-factory/internal/testbin	0.009s
-ok  	github.com/GermanDZ/software-factory/internal/testgit	0.480s
-ok  	github.com/GermanDZ/software-factory/internal/tools	2.087s
-ok  	github.com/GermanDZ/software-factory/steps	0.275s
-ok  	github.com/GermanDZ/software-factory/tools/bench	27.969s
-ok  	github.com/GermanDZ/software-factory/tools/churn	0.202s
-ok  	github.com/GermanDZ/software-factory/tools/gate	2.302s
+ok  	github.com/GermanDZ/software-factory/internal/runner	145.118s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.030s
+ok  	github.com/GermanDZ/software-factory/internal/state	46.675s
+ok  	github.com/GermanDZ/software-factory/internal/testbin	0.008s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.478s
+ok  	github.com/GermanDZ/software-factory/internal/tools	2.126s
+ok  	github.com/GermanDZ/software-factory/steps	0.155s
+ok  	github.com/GermanDZ/software-factory/tools/bench	26.347s
+ok  	github.com/GermanDZ/software-factory/tools/churn	0.200s
+ok  	github.com/GermanDZ/software-factory/tools/gate	2.442s
 ?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval	22.355s
-ok  	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	0.013s
-ok  	github.com/GermanDZ/software-factory/tools/mutants	2.173s
-ok  	github.com/GermanDZ/software-factory/tools/process	69.072s
-ok  	github.com/GermanDZ/software-factory/tools/replay	50.723s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	28.118s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	0.015s
+ok  	github.com/GermanDZ/software-factory/tools/mutants	2.165s
+ok  	github.com/GermanDZ/software-factory/tools/process	71.868s
+ok  	github.com/GermanDZ/software-factory/tools/replay	59.497s
 ?   	github.com/GermanDZ/software-factory/tools/replay/replaycase	[no test files]
-ok  	github.com/GermanDZ/software-factory/tools/smoke	2.310s
-ok  	github.com/GermanDZ/software-factory/tools/stage	8.563s
-ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.083s
+ok  	github.com/GermanDZ/software-factory/tools/smoke	2.268s
+ok  	github.com/GermanDZ/software-factory/tools/stage	9.396s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.113s
 nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
-ok  	github.com/GermanDZ/software-factory/internal/runner	124.722s
-ok  	github.com/GermanDZ/software-factory/internal/state	56.021s
+ok  	github.com/GermanDZ/software-factory/internal/runner	157.026s
+ok  	github.com/GermanDZ/software-factory/internal/state	62.505s
 go build -o bin/factory ./cmd/factory
 gate: make check passed; the owner merges this one, since the branch changes paths under checks: against its merge-base:
   tools/stage/plugin_test.go
@@ -56,7 +56,7 @@ gate: make check passed; the owner merges this one, since the branch changes pat
 
 ## Smoke
 
-`make smoke` at 74b3a70eaca9ffe9d5876a8c39e31e984c4b85df: pass (exit 0). The full output is smoke.log, sha256 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9. The last 6 lines of it:
+`make smoke` at 0f8e30d0b9f20525ab1096d0163177edd0a03acb: pass (exit 0). The full output is smoke.log, sha256 35f805e3946f25ddcf6a9a31e5077cd3f79d156fa4d642664734f1190a9e8fb9. The last 6 lines of it:
 
 ```
 warning: You appear to have cloned an empty repository.
