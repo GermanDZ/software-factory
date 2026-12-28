@@ -4,9 +4,9 @@
 
 The branch changes `tools/stage/`, a path under the adapter's `checks:`, so the pull request is a draft the owner reads and merges by hand (D-254).
 
-The ship ran no `/code-review`: the branch has no commit of its own outside `docs/work-items` since the tests verdict at `ed0b814`, and `factory state` read `verified` after the merge of `origin/main`.
+The ship ran no `/code-review`: the branch has no commit of its own outside `docs/work-items` since the tests verdict at `02a178f`, and `factory state` read `verified` after the merge of `origin/main` (already up to date).
 
-The runner's gate then failed at `c1c9905`: the AC-2 test names sat in a table, where the conformance test does not read them. `tools/stage/plugin_test.go` now writes them as literal `t.Run` calls, so the branch goes back to the tests judge.
+The runner's gate then failed at `c1c9905`: the AC-2 test names sat in a table, where the conformance test does not read them. `tools/stage/plugin_test.go` now writes them as literal `t.Run` calls (`19604aa`), and the tests judge passed that at `02a178f`.
 
 Test plan: after that merge, `go test -count=1 ./tools/stage ./tools/process` passed. The full gate and the smoke are the runner's `gate`.
 
