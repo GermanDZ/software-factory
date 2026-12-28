@@ -13,12 +13,28 @@ import (
 	"github.com/GermanDZ/software-factory/internal/environ"
 )
 
-// PrepareText builds a text arm's factory: a copy of the module at
-// <dir>/src with the arm's step overlaid and the skills regenerated from it,
-// built to <dir>/bin/factory stamped with the baseline's version (D-131).
-// It returns the binary and the plugin directory its sessions load. Both
-// make judge-eval and make bench B=replay call it (T-071, T-128).
+// PrepareText builds a text arm's factory: the module's copy with the arm's
+// step overlaid (buildEdited). Both make judge-eval and make bench B=replay
+// call it (T-071, T-128).
 func PrepareText(env []string, a Arm, module, baseline, dir string) (bin, plugin string, err error) {
+	return buildEdited(env, module, baseline, dir, func(src string) error {
+		stepFile := filepath.Join(src, "steps", a.Step+".md")
+		b, err := os.ReadFile(stepFile)
+		if err != nil {
+			return err
+		}
+		if b, err = a.Apply(b); err != nil {
+			return err
+		}
+		return os.WriteFile(stepFile, b, 0o644)
+	})
+}
+
+// buildEdited builds an arm's factory: a copy of the module at <dir>/src,
+// edited by edit and its skills regenerated, built to <dir>/bin/factory
+// stamped with the baseline's version (D-131). It returns the binary and the
+// plugin directory its sessions load.
+func buildEdited(env []string, module, baseline, dir string, edit func(src string) error) (bin, plugin string, err error) {
 	src := filepath.Join(dir, "src")
 	ls, err := gitOut(module, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
@@ -45,15 +61,7 @@ func PrepareText(env []string, a Arm, module, baseline, dir string) (bin, plugin
 			return "", "", err
 		}
 	}
-	stepFile := filepath.Join(src, "steps", a.Step+".md")
-	b, err := os.ReadFile(stepFile)
-	if err != nil {
-		return "", "", err
-	}
-	if b, err = a.Apply(b); err != nil {
-		return "", "", err
-	}
-	if err := os.WriteFile(stepFile, b, 0o644); err != nil {
+	if err := edit(src); err != nil {
 		return "", "", err
 	}
 	ver, err := environ.Command(env, baseline, "version").Output()
@@ -76,7 +84,8 @@ func PrepareText(env []string, a Arm, module, baseline, dir string) (bin, plugin
 
 // WriteConfig writes <dir>/factory.yml: the clone's base adapter, with the
 // arm's model for its step when it is a model arm, and each key of set
-// (forge: none for a case whose after tools would reach a forge). It
+// (forge: none for a case whose after tools would reach a forge, which
+// takes gate_owner_exit out: adapter.Parse refuses the two together). It
 // returns the path, or "" when nothing differs from the base's adapter.
 func WriteConfig(repo, dir string, a *Arm, set map[string]any) (string, error) {
 	if (a == nil || !a.IsModel()) && len(set) == 0 {
@@ -93,6 +102,9 @@ func WriteConfig(repo, dir string, a *Arm, set map[string]any) (string, error) {
 	}
 	for k, v := range set {
 		raw[k] = v
+	}
+	if raw["forge"] == "none" {
+		delete(raw, "gate_owner_exit")
 	}
 	if a != nil && a.IsModel() {
 		models, _ := raw["models"].(map[string]any)

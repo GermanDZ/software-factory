@@ -63,7 +63,8 @@ func TestMain(m *testing.M) {
 // leaves. A grader runs in …/cases/<case>/grade: it copies <kind> grade (an
 // incident's) or gradebuild (a fix case's) as grade.md. Each session's first
 // prompt line, its case and arm, its --model and whether the prompt holds
-// ARM-OVERLAY-MARK are appended to $FAKE_LOG.
+// ARM-OVERLAY-MARK are appended to $FAKE_LOG; a judge session's whole prompt
+// is kept as $FAKE_DIR/<case>.<arm>.prompt.
 const fakeClaude = `#!/bin/sh
 p=$(cat)
 first=$(printf '%s\n' "$p" | head -n 1)
@@ -82,6 +83,7 @@ arm=baseline
 [ "$(basename "$(dirname "$top")")" = arms ] && arm=$(basename "$top")
 pick() { if [ -f "$FAKE_DIR/$name.$arm.$1" ]; then echo "$FAKE_DIR/$name.$arm.$1"; else echo "$FAKE_DIR/$name.$1"; fi; }
 echo "$first $name arm=$arm model=$model overlay=$overlay" >> "$FAKE_LOG"
+case "$first" in "# sf-judge-tests "*) printf '%s\n' "$p" > "$FAKE_DIR/$name.$arm.prompt" ;; esac
 case "$first" in
 "# sf-judge-tests "*)
   id=$(printf '%s\n' "$first" | sed 's/^# sf-judge-tests \([^:]*\).*/\1/')

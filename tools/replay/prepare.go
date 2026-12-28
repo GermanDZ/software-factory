@@ -12,14 +12,16 @@ import (
 )
 
 // prepared is a case's repository: its bare origin, the clone and the
-// adapter every factory command of the case reads.
-type prepared struct{ origin, repo, config string }
+// adapter every factory command of the case reads, but a joined step, which
+// reads joined ("" unless the arm joins).
+type prepared struct{ origin, repo, config, joined string }
 
 // prepare makes <dir>/origin.git, bare, holding only the merge's first
 // parent as main (pushed from the source with no tags and no hooks, so it
 // holds no later commit and no held-out file), its clone <dir>/repo, and
 // <dir>/factory.yml: the parent's adapter with forge: none and merge: self,
-// and a model arm's model (decision §2).
+// and a model arm's model (decision §2). For an arm that joins it also writes
+// the joined step's adapter, <dir>/factory-joined.yml (evalcase.JoinConfig).
 func prepare(env []string, src string, c replaycase.Case, a *evalcase.Arm, dir string) (prepared, error) {
 	p := prepared{origin: filepath.Join(dir, "origin.git"), repo: filepath.Join(dir, "repo")}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -48,5 +50,8 @@ func prepare(env []string, src string, c replaycase.Case, a *evalcase.Arm, dir s
 		}
 	}
 	p.config, err = evalcase.WriteConfig(p.repo, dir, a, map[string]any{"forge": "none", "merge": "self"})
+	if err == nil && a != nil && a.IsJoin() {
+		p.joined, err = evalcase.JoinConfig(p.config)
+	}
 	return p, err
 }

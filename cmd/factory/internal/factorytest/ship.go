@@ -70,18 +70,22 @@ func ShipPRRepoGate(t *testing.T, gate, extra string) (w, wt, branch string) {
 // copied into each caller's directory (gitfixture.Built, T-086, D-158).
 func ShipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[string]string) (w, wt, branch string) {
 	t.Helper()
-	root := gitfixture.Built(t, shipKey(gate, extra, onMain, onBranch), func(tb testing.TB) string {
+	root := gitfixture.Built(t, fixtureKey("ShipPRRepoFiles", []string{gate, extra}, onMain, onBranch), func(tb testing.TB) string {
 		w, _, _ := shipPRRepoFiles(tb.(*testing.T), gate, extra, onMain, onBranch)
 		return filepath.Dir(w)
 	})
 	return filepath.Join(root, "w"), filepath.Join(root, "w-worktrees", "T-1"), "feat/T-1-ship-it"
 }
 
-// shipKey names every argument that shapes ShipPRRepoFiles' fixture.
-func shipKey(gate, extra string, onMain, onBranch map[string]string) string {
+// fixtureKey is the gitfixture.Built key of the helper named name: every
+// argument that shapes its fixture, the files by name in sorted order.
+func fixtureKey(name string, args []string, files ...map[string]string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "ShipPRRepoFiles\x00%q\x00%q", gate, extra)
-	for _, m := range []map[string]string{onMain, onBranch} {
+	b.WriteString(name)
+	for _, a := range args {
+		fmt.Fprintf(&b, "\x00%q", a)
+	}
+	for _, m := range files {
 		keys := make([]string, 0, len(m))
 		for k := range m {
 			keys = append(keys, k)
@@ -98,7 +102,9 @@ func shipKey(gate, extra string, onMain, onBranch map[string]string) string {
 // shipPRRepoFiles builds ShipPRRepoFiles' fixture in a directory of t's.
 func shipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[string]string) (w, wt, branch string) {
 	t.Helper()
-	w, _ = ClaimRepo(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": ClaimItem("T-1", "Ship it", "pending", "feature")})
+	// Built directly, not through ClaimRepoFiles: ShipPRRepoFiles snapshots
+	// the result, and a snapshot of this part too would only add files.
+	w = filepath.Join(claimRepoFiles(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1.md": ClaimItem("T-1", "Ship it", "pending", "feature")}), "w")
 	if len(onMain) > 0 {
 		for p, c := range onMain {
 			if c == "" {
