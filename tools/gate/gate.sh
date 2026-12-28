@@ -31,7 +31,8 @@ for entry in $list; do set -- "$@" ":(glob)${entry%/}"; done
 unset IFS
 changed="$(git diff --no-renames --ignore-submodules=none --name-only "$base...HEAD" -- "$@")" || fail "the branch could not be compared with $base"
 
-make check || fail "make check failed"
+# -f: a bare make reads a GNUmakefile, which no checks: entry names, first.
+make -f Makefile check || fail "make check failed"
 
 [ -n "$changed" ] || exit 0
 echo "gate: make check passed; the owner merges this one, since the branch changes paths under checks: against its merge-base:"

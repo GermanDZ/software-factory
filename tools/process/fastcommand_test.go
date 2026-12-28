@@ -26,7 +26,7 @@ func TestTheFastCommandLeavesTheCommandTestsToTheGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(script), "\nmake check ||") {
+		if !strings.Contains(string(script), "\nmake -f Makefile check ||") {
 			t.Error("tools/gate/gate.sh does not run make check")
 		}
 	})

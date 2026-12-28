@@ -183,6 +183,8 @@ func TestGateHandsOverCheckChanges(t *testing.T) {
 			{"red": "x\n", "tools/process/a.txt": "changed\n"},
 			// A check that itself exits the hand-off code is still red.
 			{"Makefile": "check:\n\t@echo the check ran; exit 3\n"},
+			// make alone would read this file in the Makefile's place.
+			{"red": "x\n", "GNUmakefile": "check:\n\t@echo nothing ran\n"},
 		} {
 			f.branch(t, change)
 			code, out := f.gate(t)
