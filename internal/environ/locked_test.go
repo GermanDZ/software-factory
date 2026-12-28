@@ -37,8 +37,9 @@ func (lockedInput) Generate(r *rand.Rand, size int) reflect.Value {
 func TestLocked(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	push := ""
 	prop := func(in lockedInput) bool {
-		out, err := Locked(in.env, dir)
+		out, err := Locked(in.env, dir, push)
 		if err != nil {
 			t.Log(err)
 			return false
@@ -66,14 +67,26 @@ func TestLocked(t *testing.T) {
 			}
 		}
 		n := len(keys)
+		wantPush := push
+		if push == "" {
+			wantPush = filepath.Join(dir, "no-push", "nowhere.git")
+		}
 		return slices.Equal(plain, wantPlain) &&
 			Get(out, "GIT_CONFIG_COUNT") == strconv.Itoa(n) && n >= 2 &&
 			keys[n-2] == "remote.origin.pushurl" && keys[n-1] == "credential.helper" &&
+			Get(out, "GIT_CONFIG_VALUE_"+strconv.Itoa(n-2)) == wantPush &&
 			Get(out, "GIT_CONFIG_VALUE_"+strconv.Itoa(n-1)) == "" &&
 			Get(out, "GIT_TERMINAL_PROMPT") == "0" &&
 			Get(out, "GH_CONFIG_DIR") == filepath.Join(dir, "no-gh-config")
 	}
 	t.Run("the locked environment holds no credential, every plain variable in order, and the push lock last whatever came in", func(t *testing.T) {
+		if err := quick.Check(prop, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("the property holds with a push URL given, a walk's stage's origin (T-095)", func(t *testing.T) {
+		push = filepath.Join(dir, "stage", "origin.git")
+		defer func() { push = "" }()
 		if err := quick.Check(prop, nil); err != nil {
 			t.Error(err)
 		}
@@ -84,7 +97,7 @@ func TestLocked(t *testing.T) {
 		}
 	})
 	t.Run("the operator's own git config entries are kept, renumbered, before the lock's", func(t *testing.T) {
-		out, err := Locked([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.x", "GIT_CONFIG_VALUE_0=y", "GIT_CONFIG_PARAMETERS='credential.helper'='osxkeychain'", "GH_TOKEN=s"}, dir)
+		out, err := Locked([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.x", "GIT_CONFIG_VALUE_0=y", "GIT_CONFIG_PARAMETERS='credential.helper'='osxkeychain'", "GH_TOKEN=s"}, dir, "")
 		if err != nil {
 			t.Fatal(err)
 		}

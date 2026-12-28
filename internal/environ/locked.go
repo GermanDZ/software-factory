@@ -15,18 +15,21 @@ var CredentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
 // Locked is env (the process's when nil) without the forge and SSH
 // credentials, with gh pointed at an empty config (made under dir), no
 // terminal prompt, and git told, after env's own GIT_CONFIG_COUNT entries,
-// that origin pushes to a path under dir that does not exist and that no
-// credential helper answers. A runner session starts with it (D-096), and
+// that origin pushes to push (empty: a path under dir that does not exist)
+// and that no credential helper answers. push is only ever a throwaway
+// repository on disk: a walk's stage (T-095). A runner session starts with it (D-096), and
 // so do the commands the gate and the evidence run from a branch (BUG-033).
 // GIT_CONFIG_PARAMETERS, which git reads after the COUNT entries, is left
 // out too. It checks nothing (D-001).
-func Locked(env []string, dir string) ([]string, error) {
+func Locked(env []string, dir, push string) ([]string, error) {
 	ghDir := filepath.Join(dir, "no-gh-config")
 	if err := os.MkdirAll(ghDir, 0o700); err != nil {
 		return nil, err
 	}
-	nowhere := filepath.Join(dir, "no-push", "nowhere.git")
-	ours := [][2]string{{"remote.origin.pushurl", nowhere}, {"credential.helper", ""}}
+	if push == "" {
+		push = filepath.Join(dir, "no-push", "nowhere.git")
+	}
+	ours := [][2]string{{"remote.origin.pushurl", push}, {"credential.helper", ""}}
 	var out []string
 	theirs := map[string]string{}
 	n := 0
