@@ -1,6 +1,7 @@
 package process
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ func TestThisRepositoryNamesItsChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"Makefile", "tools/process", "steps/judge-*.md", "steps/acceptance.md", ".claude/factory.yml", "docs/product"}
+		want := []string{"Makefile", "tools/process", "tools/gate", "tools/smoke", "tools/stage", "go.mod", ".github", "steps/judge-*.md", "steps/acceptance.md", ".claude/factory.yml", "docs/product"}
 		if !slices.Equal(a.Checks, want) {
 			t.Fatalf("this repository's checks are %q, want %q", a.Checks, want)
 		}
@@ -31,6 +32,23 @@ func TestThisRepositoryNamesItsChecks(t *testing.T) {
 			}
 			if strings.TrimSpace(string(out)) == "" {
 				t.Errorf("checks entry %q matches no tracked file", a.Checks[i])
+			}
+		}
+	})
+	t.Run("T-111 AC-3: this repository's adapter sets gate_owner_exit, and its checks name the smoke and stage tools, go.mod, .github and the gate script's directory", func(t *testing.T) {
+		a, err := adapter.Load(filepath.Join(root, ".claude/factory.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.GateOwnerExit != 3 {
+			t.Errorf("gate_owner_exit is %d, want 3, the code tools/gate/gate.sh exits", a.GateOwnerExit)
+		}
+		for _, p := range []string{"tools/smoke/smoke.sh", "tools/stage/stage.sh", "go.mod", ".github/workflows/check.yml", "tools/gate/gate.sh"} {
+			if a.ChecksEntry(p) == "" {
+				t.Errorf("no checks entry covers %s", p)
+			}
+			if _, err := os.Stat(filepath.Join(root, p)); err != nil {
+				t.Errorf("the checked path is gone: %v", err)
 			}
 		}
 	})

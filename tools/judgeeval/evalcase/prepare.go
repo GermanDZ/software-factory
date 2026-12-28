@@ -76,7 +76,8 @@ func PrepareText(env []string, a Arm, module, baseline, dir string) (bin, plugin
 
 // WriteConfig writes <dir>/factory.yml: the clone's base adapter, with the
 // arm's model for its step when it is a model arm, and each key of set
-// (forge: none for a case whose after tools would reach a forge). It
+// (forge: none for a case whose after tools would reach a forge, which
+// takes gate_owner_exit out: adapter.Parse refuses the two together). It
 // returns the path, or "" when nothing differs from the base's adapter.
 func WriteConfig(repo, dir string, a *Arm, set map[string]any) (string, error) {
 	if (a == nil || !a.IsModel()) && len(set) == 0 {
@@ -93,6 +94,9 @@ func WriteConfig(repo, dir string, a *Arm, set map[string]any) (string, error) {
 	}
 	for k, v := range set {
 		raw[k] = v
+	}
+	if raw["forge"] == "none" {
+		delete(raw, "gate_owner_exit")
 	}
 	if a != nil && a.IsModel() {
 		models, _ := raw["models"].(map[string]any)

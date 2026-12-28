@@ -8,8 +8,11 @@ decisions: docs/decisions
 # The paths that judge a change, the gate's own machinery (T-044, D-117): a
 # branch that changes one is reported in evidence, the pull request and the
 # tests judge's brief, and needs a decision naming it. Read from origin/main,
-# so a branch's own edit here is reported, not obeyed.
-checks: [Makefile, tools/process/, "steps/judge-*.md", steps/acceptance.md, .claude/factory.yml, docs/product/]
+# so a branch's own edit here is reported, not obeyed. A pull request that
+# changes one is the owner's to merge (T-111, D-254): commands.gate exits
+# gate_owner_exit for it. tools/gate/gate.sh reads this list too: keep it on
+# one line.
+checks: [Makefile, tools/process/, tools/gate/, tools/smoke/, tools/stage/, go.mod, .github/, "steps/judge-*.md", steps/acceptance.md, .claude/factory.yml, docs/product/]
 # The review rules a diff triggers (T-045, D-118), read from origin/main: the
 # tests judge and the build's and the ship's /code-review get the entries whose
 # paths: the diff touches.
@@ -56,6 +59,7 @@ read_first:
   study:
     - docs/process.md#seeds
 forge: github
+gate_owner_exit: 3  # tools/gate/gate.sh's exit for a green branch that changes a checks: path: the owner merges it (T-111, D-254, D-151)
 merge: self  # the ship step merges green work (T-035, D-054 §6, D-071)
 acceptance_author: true  # a planned feature's acceptance tests are written by sf-acceptance before the build, tried on ten features (T-127, D-220)
 # The milestones items name, by name and what each delivers (T-133, D-203):
@@ -80,7 +84,10 @@ milestones:
 # is unset, so a study files nothing (observe, D-140 §6): the owner raises it.
 product: {dir: docs/product}
 commands:
-  gate: make check
+  # make check, then gate_owner_exit when the branch changes a checks: path
+  # (T-111, D-254). The script is the base's, not the branch's, and runs
+  # directly, since make exits 2 whatever its recipe exits.
+  gate: 's="$(git show origin/main:tools/gate/gate.sh)" && sh -c "$s"'
   smoke: make smoke
   # The build's last check; the six command-test packages it leaves out run in
   # the gate (T-147, D-251).
