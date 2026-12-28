@@ -13,12 +13,28 @@ import (
 	"github.com/GermanDZ/software-factory/internal/environ"
 )
 
-// PrepareText builds a text arm's factory: a copy of the module at
-// <dir>/src with the arm's step overlaid and the skills regenerated from it,
-// built to <dir>/bin/factory stamped with the baseline's version (D-131).
-// It returns the binary and the plugin directory its sessions load. Both
-// make judge-eval and make bench B=replay call it (T-071, T-128).
+// PrepareText builds a text arm's factory: the module's copy with the arm's
+// step overlaid (buildEdited). Both make judge-eval and make bench B=replay
+// call it (T-071, T-128).
 func PrepareText(env []string, a Arm, module, baseline, dir string) (bin, plugin string, err error) {
+	return buildEdited(env, module, baseline, dir, func(src string) error {
+		stepFile := filepath.Join(src, "steps", a.Step+".md")
+		b, err := os.ReadFile(stepFile)
+		if err != nil {
+			return err
+		}
+		if b, err = a.Apply(b); err != nil {
+			return err
+		}
+		return os.WriteFile(stepFile, b, 0o644)
+	})
+}
+
+// buildEdited builds an arm's factory: a copy of the module at <dir>/src,
+// edited by edit and its skills regenerated, built to <dir>/bin/factory
+// stamped with the baseline's version (D-131). It returns the binary and the
+// plugin directory its sessions load.
+func buildEdited(env []string, module, baseline, dir string, edit func(src string) error) (bin, plugin string, err error) {
 	src := filepath.Join(dir, "src")
 	ls, err := gitOut(module, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
@@ -45,15 +61,7 @@ func PrepareText(env []string, a Arm, module, baseline, dir string) (bin, plugin
 			return "", "", err
 		}
 	}
-	stepFile := filepath.Join(src, "steps", a.Step+".md")
-	b, err := os.ReadFile(stepFile)
-	if err != nil {
-		return "", "", err
-	}
-	if b, err = a.Apply(b); err != nil {
-		return "", "", err
-	}
-	if err := os.WriteFile(stepFile, b, 0o644); err != nil {
+	if err := edit(src); err != nil {
 		return "", "", err
 	}
 	ver, err := environ.Command(env, baseline, "version").Output()
