@@ -208,8 +208,8 @@ MD
 cat <<EOF
 The factory is staged in $stage (seed $seed):
   $stage/factory   the factory, built from this release
-  $stage/plugin    the plugin the staged factory loads in every session it
-                   starts; there is nothing to install or set
+  $stage/plugin    the plugin the staged factory loads in the sessions it
+                   starts, on this stage only
   $stage/repo      a repository on the factory (forge: none), cloned from
                    $stage/origin.git, with items waiting, in flight and done
 Run it in the clone:
