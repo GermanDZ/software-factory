@@ -45,8 +45,19 @@ func PlugWrite(t *testing.T, path, body string) {
 }
 
 // PlugRepo is a clone of a bare origin whose main holds an adapter and one
-// ready feature, T-1.
+// ready feature, T-1. It is built once per test process and copied into
+// each caller's directory (gitfixture.Built, T-123, D-158).
 func PlugRepo(t *testing.T) string {
+	t.Helper()
+	root := gitfixture.Built(t, fixtureKey("PlugRepo", nil), func(tb testing.TB) string {
+		return plugRepo(tb.(*testing.T))
+	})
+	return filepath.Join(root, "repo")
+}
+
+// plugRepo builds PlugRepo's fixture in a directory of t's and returns the
+// directory.
+func plugRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
@@ -60,7 +71,7 @@ func PlugRepo(t *testing.T) string {
 	PlugGit(t, dir, "add", "-A")
 	PlugGit(t, dir, "commit", "-qm", "init")
 	PlugGit(t, dir, "push", "-q", "origin", "main")
-	return dir
+	return root
 }
 
 // PlugFake puts a fake claude in a new directory and returns the directory
