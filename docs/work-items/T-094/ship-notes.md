@@ -6,6 +6,8 @@ The branch changes `tools/stage/`, a path under the adapter's `checks:`, so the 
 
 The ship ran no `/code-review`: the branch has no commit of its own outside `docs/work-items` since the tests verdict at `ed0b814`, and `factory state` read `verified` after the merge of `origin/main`.
 
+The runner's gate then failed at `c1c9905`: the AC-2 test names sat in a table, where the conformance test does not read them. `tools/stage/plugin_test.go` now writes them as literal `t.Run` calls, so the branch goes back to the tests judge.
+
 Test plan: after that merge, `go test -count=1 ./tools/stage ./tools/process` passed. The full gate and the smoke are the runner's `gate`.
 
 Gotchas: `tools/stage/` is a check path, so any change to the stage waits for the owner to merge it.

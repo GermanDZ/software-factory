@@ -130,23 +130,22 @@ func TestStagePlugin(t *testing.T) {
 
 	// The stub does no work, so the commands share one stage, as a walk's do.
 	clone := filepath.Join(stage, "repo")
-	for _, c := range []struct {
-		name, factory string
-		args          []string
-	}{
-		{"T-094 AC-2: factory step in the staged clone starts a capped session with the staged plugin",
-			"../factory", []string{"step", "T-2"}},
-		{"T-094 AC-2: factory file in the staged clone starts a capped session with the staged plugin",
-			"../factory", []string{"file", "greet says goodbye too"}},
-		{"T-094 AC-3: factory run in the staged clone starts a capped session with the staged plugin",
-			filepath.Join(stage, "factory"), []string{"run", "--max", "1"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			calls := newWalker(t).session(t, clone, c.factory, c.args...)
-			wantFlag(t, calls, "--plugin-dir", plugin)
-			wantFlag(t, calls, "--max-budget-usd", "1.00")
-		})
+	staged := filepath.Join(stage, "factory")
+	capped := func(t *testing.T, factory string, args ...string) {
+		t.Helper()
+		calls := newWalker(t).session(t, clone, factory, args...)
+		wantFlag(t, calls, "--plugin-dir", plugin)
+		wantFlag(t, calls, "--max-budget-usd", "1.00")
 	}
+	t.Run("T-094 AC-2: factory step in the staged clone starts a capped session with the staged plugin", func(t *testing.T) {
+		capped(t, "../factory", "step", "T-2")
+	})
+	t.Run("T-094 AC-2: factory file in the staged clone starts a capped session with the staged plugin", func(t *testing.T) {
+		capped(t, "../factory", "file", "greet says goodbye too")
+	})
+	t.Run("T-094 AC-3: factory run in the staged clone starts a capped session with the staged plugin", func(t *testing.T) {
+		capped(t, staged, "run", "--max", "1")
+	})
 
 	inception := func(t *testing.T, w walker) {
 		t.Helper()
