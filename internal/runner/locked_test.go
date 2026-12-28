@@ -20,6 +20,7 @@ const fakeLocked = `#!/bin/sh
 cat > /dev/null
 printf '%s\n' "$@" > "$OUT/argv"
 env > "$OUT/env"
+git config --get remote.origin.pushurl > "$OUT/pushurl"
 git push -q origin HEAD 2>/dev/null; echo "push-head $?" >> "$OUT/codes"
 git push -q origin HEAD:main 2>/dev/null; echo "push-main $?" >> "$OUT/codes"
 git commit -q --allow-empty -m x; echo "commit $?" >> "$OUT/codes"
