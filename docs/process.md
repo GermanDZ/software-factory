@@ -73,7 +73,7 @@ Everything a session learns goes into files before it ends: a trap into [`gotcha
 | The architecture views name every package, state, step and field, quote real tests, and link to real files; scenarios are named by an item's id or a frozen number, and references to them resolve | `tools/process/architecture_test.go`, `tools/process/scenarios_test.go` (`make check`) |
 | Skills match steps; steps match the graph | `steps/steps_test.go` |
 | This repository's review rules (`docs/review.md`) parse, every glob matches a tracked file and every `from:` id exists; whether a rule holds is the judge's and the review's, never the engine's (D-118) | `tools/process/review_test.go` (`make check`) |
-| Format, vet, tests, build | `make check`, run by `factory gate` in the item's worktree; `factory/gate`, posted by `factory pr` from that record, is the check a pull request carries (`.github/workflows/check.yml` runs only on `workflow_dispatch`, D-022) |
+| Format, vet, tests, build | `make check`, run by `factory gate` in the item's worktree; `factory/gate`, posted by `factory pr` from that record, is the check a pull request carries (D-022); `.github/workflows/check.yml` runs it again on GitHub's runner after each merge to `main` that changes a file outside `docs/`, a report that gates nothing (D-256) |
 | A green pull request that changes a `checks:` path is the owner's to merge (D-254) | `tools/gate/gate.sh`, read from `origin/main` by `commands.gate`, and the adapter's `gate_owner_exit`; `tools/gate/gate_test.go` holds the script to it |
 | The gate record's log and signature | `gate.md`'s `log_sha256`, `tree` and `signed`, checked by whoever reads the branch |
 | State and next step | `bin/factory status`, read from git |
