@@ -1,7 +1,7 @@
 ---
 judge: spec
-verdict: owner
-sha: c2952e433f5761a17720324354972619f8bac391
+verdict: pass
+sha: 8a8bac9966c833161812ea32dde29ca85c7a2282
 step_hash: 95d10e9d3084
 release: v0.4.2-0.20261228125553-74026a66532a
 model: opus
@@ -10,22 +10,14 @@ effort: medium
 
 | Point | Holds | Where |
 |---|---|---|
-| 1 testable from outside | no | AC-1 |
-| 2 one session's worth | yes | one gate script, three adapter lines, one conformance test, one decision |
-| 3 scope in and out | no | Scope: a `make` target cannot exit the code |
-| 4 no open call | no | Notes: the owner question; D-117 not answered |
-| 5 within the vision | no | `docs/vision.md`, Out of scope, "Stopping for a human" |
+| 1 testable from outside | yes | AC-1 and AC-2 are exit codes of the adapter's gate command in a fixture repository; AC-3 is read from the adapter; AC-4 is `[tried]`, on live pull requests after the merge, with how to try it |
+| 2 one session's worth | yes | one script, the adapter's lines, two pinned tests and the fixture test, one decision, the doc lines Scope names |
+| 3 scope in and out | yes | Scope: no engine change, no other repository, no merge rubric |
+| 4 no open call | yes | the owner question is answered in `judgments/owner.md` and drafted in Notes, with D-117 and D-054 §6 superseded in part |
+| 5 within the vision | yes | the wait before the merge is new to `docs/vision.md`'s "Stopping for a human"; the owner judge took the call (D-054 §2) and Scope has the build amend that line with the decision |
 
-Owner case: D-005 §3 case 1, a change to the vision's scope. The item's own owner question, "should a pull request that changes the checks wait for you to merge it?", is unanswered, and the whole item rests on it. The vision says only D-054 §2's cases and a `[tried]` criterion wait on a person, and that a try waits after the merge, not before it; this item adds a wait before the merge.
-
-What it would cost, counted for this verdict on `origin/main`'s first-parent merges (all merges, filings and decisions included): with the widened `checks:` list, 84 of the last 380 changed one of those paths, and 21 of the last 100. That is about 1 in 5.
-
-Recommendation: yes, as the item gives it, for the `checks:` paths only, recorded as a decision that says why this repository takes the wait. If 1 in 5 is too many, narrow which paths hand over rather than drop the item: `tools/process/` holds most of the conformance tests, and ordinary items add to it. The findings below need fixing in the same rewrite.
+The five findings of the earlier verdict are answered in the item. Checked against the code: the engine compares only the exit code and the adapter's command (`state.OwnerExit`), `merge` declines such an item (`internal/tools/merge.go:66-68`), and `gate` fetches and merges the base before it runs the command, so `origin/main` is current when the script is read from it. The cost in Notes was counted again and agrees: 85 of 382 first-parent merges, 21 of the last 100. The command form in Notes (`git show` into `sh -c`) was read, not run; AC-1 and AC-2 cover it.
 
 ## Findings
 
-- 4 no open call, Notes: the owner question is open (D-005 §3 case 1); replace it with the answer and its reasons as a draft decision, giving the count above, so the build does not start by asking what it costs.
-- 5 within the vision, Scope: `docs/vision.md`'s Out of scope lists what waits on a person and this wait is not on it; if the answer is yes, add to Scope that the build amends that line for this repository's `checks:` pull requests, in the commit that adds the decision.
-- 4 no open call, Notes: D-117 (accepted) lists "Drafting the pull request on a check change: that is a gate (D-001). The judge's finding is the route" under "Not taken", which is what this item does, and the item does not cite it; have the draft decision name D-117, say why the call changes (the hand-off is the repository's own gate exit, D-151, not the engine's), and supersede that part.
-- 3 scope in and out, Scope: "`commands.gate` becomes a target that runs `make check` and then exits the `gate_owner_exit` code" cannot work, since `make` exits 2 for any failing recipe (a recipe with `exit 3` gives `make` exit 2), and setting `gate_owner_exit: 2` would hand every red gate to the owner as well; say instead that `commands.gate` is a script run directly, e.g. `sh tools/gate/gate.sh`, which runs `make check`, and that `checks:` names the script's directory.
-- 1 testable from outside, AC-1: a test that only reads the adapter cannot show that the gate command exits the code when the branch changes a `checks:` path, and no criterion covers a failing check or an untouched list; split it, e.g. "AC-1 Run in a fixture repository, the command this repository's adapter names as `commands.gate` exits its `gate_owner_exit` when `make check` passes and the branch changes a `checks:` path against its merge-base with the base, exits 0 when it passes and the branch changes none, and exits another non-zero code when `make check` fails, whatever the branch changes" and "AC-2 This repository's adapter sets `gate_owner_exit`, and its `checks:` also names `tools/smoke/`, `tools/stage/`, `go.mod`, `.github/` and the gate script's directory", with today's AC-2 becoming AC-3.
+None.
