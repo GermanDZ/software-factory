@@ -1759,9 +1759,12 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 // checkSession and whatever --allow-cmd gave; deny adds --disallowedTools
 // rules, which hold under permission_mode auto, where a command absent from
 // --allowedTools may still run (T-080). Every caller but factory study's
-// passes none, and its arguments are as they were.
+// passes neither, and its arguments are as they were.
 type sessionOpts struct {
 	drop, deny []string
+	// pushURL is where a locked session's origin pushes, in place of the
+	// path that does not exist: a walk's stage's own origin (T-095).
+	pushURL string
 	// sandbox runs the session under the OS sandbox (T-126, D-217).
 	sandbox bool
 }
@@ -1837,7 +1840,7 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	cmd := environ.Command(r.Environ, bin, args...)
 	cmd.Dir = dir
 	if locked {
-		env, err := r.lockedEnv()
+		env, err := r.lockedEnv(o.pushURL)
 		if err != nil {
 			return nil, err
 		}
@@ -2070,13 +2073,14 @@ const mergeDenied = "Bash(gh pr merge:*)"
 var lockedOut = []string{"Bash(git push:*)", "Bash(gh:*)", "Bash(git -c:*)"}
 
 // lockedEnv is the operator's environment, locked (environ.Locked, D-096),
-// its empty gh config and push path under the run log's directory.
-func (r *Runner) lockedEnv() ([]string, error) {
+// its empty gh config under the run log's directory, and origin's push URL
+// push, or a path there that does not exist when push is empty.
+func (r *Runner) lockedEnv(push string) ([]string, error) {
 	base, err := r.logDir()
 	if err != nil {
 		base = os.TempDir()
 	}
-	return environ.Locked(r.Environ, base)
+	return environ.Locked(r.Environ, base, push)
 }
 
 // SafeCommands are the commands an adapter may allow by name: build,

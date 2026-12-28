@@ -70,7 +70,7 @@ func lockedEnv(env Env) (vars []string, done func(), err error) {
 		done()
 		return nil, func() {}, err
 	}
-	vars, err = environ.Locked(base, dir)
+	vars, err = environ.Locked(base, dir, "")
 	if err != nil {
 		done()
 		return nil, func() {}, err
