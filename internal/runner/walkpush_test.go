@@ -90,6 +90,41 @@ func TestWalkPushesToItsStage(t *testing.T) {
 			t.Errorf("the stage's origin holds %q, want %q", refs, want)
 		}
 	})
+	t.Run("T-095 AC-1: a walk started inside a locked session pushes to its stage alone", func(t *testing.T) {
+		t.Parallel()
+		f := walkPushRepo(t, "")
+		env, err := environ.Locked(f.r.Environ, t.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.r.Environ = env
+		refs := f.walked(t)
+		if code := f.saw(t, "push.code"); code != "0" || !strings.Contains(refs, "refs/heads/walked ") {
+			t.Errorf("the push exited %s and left %q on the stage's origin: %s", code, refs, f.saw(t, "push.err"))
+		}
+	})
+	t.Run("T-095 AC-3: a session locked inside a walk's session pushes nowhere, its stage's origin included", func(t *testing.T) {
+		t.Parallel()
+		r, root, out := lockedRunner(t)
+		stage := filepath.Join(t.TempDir(), "origin.git")
+		gitfixture.Init(t, stage, "--bare", "-b", "main")
+		env, err := environ.Locked(r.Environ, t.TempDir(), stage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Environ = env
+		before := remoteRefs(t, root)
+		_, _ = r.File("an idea") // the fake files nothing; its pushes are what is read
+		if codes := readOut(t, filepath.Join(out, "codes")); strings.Contains(codes, "push-head 0") {
+			t.Errorf("exit codes %q, want the push non-zero", codes)
+		}
+		if refs := gitText(t, stage, "for-each-ref"); refs != "" {
+			t.Errorf("the walk's stage origin got %q", refs)
+		}
+		if after := remoteRefs(t, root); after != before {
+			t.Errorf("origin's refs moved:\n%s\nwant\n%s", after, before)
+		}
+	})
 	for name, after := range map[string]string{
 		"no origin.git":                ` && rm -rf "$FACTORY_STAGE/origin.git"`,
 		"an origin.git that is a file": ` && rm -rf "$FACTORY_STAGE/origin.git" && touch "$FACTORY_STAGE/origin.git"`,

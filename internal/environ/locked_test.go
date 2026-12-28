@@ -21,7 +21,11 @@ func (lockedInput) Generate(r *rand.Rand, size int) reflect.Value {
 	var env []string
 	n := r.Intn(4)
 	for i := 0; i < n; i++ {
-		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=k%d.v", i, i), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%d", i, r.Int()))
+		key := fmt.Sprintf("k%d.v", i)
+		if r.Intn(3) == 0 {
+			key = []string{"remote.origin.pushurl", "Remote.origin.pushURL"}[r.Intn(2)] // a lock around this one
+		}
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, key), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%d", i, r.Int()))
 	}
 	if n > 0 || r.Intn(2) == 0 {
 		env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(n))
@@ -70,6 +74,12 @@ func TestLocked(t *testing.T) {
 		wantPush := push
 		if push == "" {
 			wantPush = filepath.Join(dir, "no-push", "nowhere.git")
+		}
+		for _, k := range keys[:max(n-2, 0)] {
+			if strings.EqualFold(k, "remote.origin.pushurl") {
+				t.Logf("an inherited push URL is kept beside the lock's: %s", k)
+				return false
+			}
 		}
 		return slices.Equal(plain, wantPlain) &&
 			Get(out, "GIT_CONFIG_COUNT") == strconv.Itoa(n) && n >= 2 &&

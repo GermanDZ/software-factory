@@ -12,6 +12,9 @@ import (
 // CredentialVars are left out of a locked environment (T-041, D-096).
 var CredentialVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS"}
 
+// pushKey is the config entry the lock sets for origin's pushes.
+const pushKey = "remote.origin.pushurl"
+
 // Locked is env (the process's when nil) without the forge and SSH
 // credentials, with gh pointed at an empty config (made under dir), no
 // terminal prompt, and git told, after env's own GIT_CONFIG_COUNT entries,
@@ -29,7 +32,7 @@ func Locked(env []string, dir, push string) ([]string, error) {
 	if push == "" {
 		push = filepath.Join(dir, "no-push", "nowhere.git")
 	}
-	ours := [][2]string{{"remote.origin.pushurl", push}, {"credential.helper", ""}}
+	ours := [][2]string{{pushKey, push}, {"credential.helper", ""}}
 	var out []string
 	theirs := map[string]string{}
 	n := 0
@@ -48,12 +51,17 @@ func Locked(env []string, dir, push string) ([]string, error) {
 		}
 		out = append(out, kv)
 	}
-	// env's entries first, renumbered; ours last, so they win.
+	// env's entries first, renumbered; ours last, so they win. git pushes to
+	// every push URL it is given, so one of env's (a lock this one is
+	// inside) is replaced, not joined.
 	var all [][2]string
 	for i := 0; i < n; i++ {
 		key, ok := theirs["GIT_CONFIG_KEY_"+strconv.Itoa(i)]
 		if !ok {
 			break
+		}
+		if strings.EqualFold(key, pushKey) {
+			continue
 		}
 		all = append(all, [2]string{key, theirs["GIT_CONFIG_VALUE_"+strconv.Itoa(i)]})
 	}
