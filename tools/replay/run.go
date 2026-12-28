@@ -31,7 +31,7 @@ type run struct {
 	cases                            []replaycase.Case
 
 	spent float64
-	bins  map[string]armBin // a text arm's binary and plugin
+	bins  map[string]armBin // a text or a joined arm's binary and plugin
 }
 
 type armBin struct{ bin, plugin, hash string }
@@ -53,17 +53,21 @@ func (r *run) all() error {
 	rep := &Report{Source: r.src, Until: r.until, Budget: r.budget, Max: r.max, Reference: r.reference}
 	r.bins = map[string]armBin{}
 	for _, a := range r.arms {
-		info := ArmInfo{Name: a.Name, Step: a.Step, Overlay: a.Overlay(), Model: a.Model, Effort: a.Effort}
+		info := ArmInfo{Name: a.Name, Step: a.Step, Join: a.Join, Overlay: a.Overlay(), Model: a.Model, Effort: a.Effort}
 		if st, err := steps.Get(a.Step); err == nil {
 			info.StepHash = st.Hash
 		}
 		if !a.IsModel() {
-			r.logf("building the text arm %s", a.Name)
-			bin, plugin, err := evalcase.PrepareText(r.environ(), a, r.module, r.factory, filepath.Join(r.out, "arms", a.Name))
+			r.logf("building the %s arm %s", a.Overlay(), a.Name)
+			step, build := a.Step, evalcase.PrepareText
+			if a.IsJoin() {
+				step, build = evalcase.JoinedStep, evalcase.PrepareJoin
+			}
+			bin, plugin, err := build(r.environ(), a, r.module, r.factory, filepath.Join(r.out, "arms", a.Name))
 			if err != nil {
 				info.Error = err.Error()
 			} else {
-				h, _ := replaycase.Git(plugin, "hash-object", filepath.Join("steps", a.Step+".md"))
+				h, _ := replaycase.Git(plugin, "hash-object", filepath.Join("steps", step+".md"))
 				if len(h) > 12 {
 					h = h[:12]
 				}
@@ -127,21 +131,30 @@ type itemState struct {
 }
 
 // replayCase prepares the case's repository in dir, steps its item with
-// the factory under a, and scores what it reached.
+// the factory under a, and scores what it reached. An arm that joins runs its
+// own factory only for the step that stands where the item reads next
+// sf-plan: every other step, and so every step of a case with no plan, is the
+// baseline's (T-145).
 func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result {
 	name := baseline
 	res := &Result{}
 	bin, plugin := r.factory, ""
+	var join armBin
+	joins := a != nil && a.IsJoin()
 	if a != nil {
 		name = a.Name
 		res.Overlay = a.Overlay()
 		if !a.IsModel() {
 			b, ok := r.bins[a.Name]
 			if !ok {
-				res.State, res.Note = "error", "the text arm did not build"
+				res.State, res.Note = "error", "the "+a.Overlay()+" arm did not build"
 				return res
 			}
-			bin, plugin, res.StepHash = b.bin, b.plugin, b.hash
+			if joins {
+				join = b
+			} else {
+				bin, plugin, res.StepHash = b.bin, b.plugin, b.hash
+			}
 		} else if st, err := steps.Get(a.Step); err == nil {
 			res.StepHash = st.Hash
 		}
@@ -156,17 +169,18 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 		res.State, res.Note = "error", err.Error()
 		return res
 	}
-	env := r.factoryEnv(bin, plugin)
-	factory := func(args ...string) ([]byte, error) {
-		full := append([]string{"--repo", p.repo, "--config", p.config, "--offline"}, args...)
-		cmd := environ.Command(env, bin, full...)
+	factoryAs := func(bin, plugin, config string, args ...string) ([]byte, error) {
+		full := append([]string{"--repo", p.repo, "--config", config, "--offline"}, args...)
+		cmd := environ.Command(r.factoryEnv(bin, plugin), bin, full...)
 		cmd.Dir = p.repo
 		cmd.Stderr = r.stderr
 		return cmd.Output()
 	}
+	factory := func(args ...string) ([]byte, error) { return factoryAs(bin, plugin, p.config, args...) }
 	before := r.spent
 	var st itemState
 	prev, same := "", 0
+	joined := false // the step before was a joined one
 	for {
 		b, err := factory("--json", "state", c.Item)
 		if err != nil {
@@ -177,6 +191,9 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 		if err := json.Unmarshal(b, &st); err != nil {
 			res.Note = fmt.Sprintf("factory state: %v", err)
 			break
+		}
+		if joined && res.Split == "" && st.State != "built" && st.State != "shipped" {
+			res.Split = fmt.Sprintf("the joined session ended at %s, next %s", st.State, st.Next)
 		}
 		if st.State == "done" || !strings.HasPrefix(st.Next, "sf-") {
 			break
@@ -200,7 +217,14 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 			break
 		}
 		r.logf("%s (%s): %s at %s", c.Item, name, st.Next, st.State)
-		out, err := factory("step", c.Item)
+		var out []byte
+		if joined = joins && st.Next == "sf-plan"; joined {
+			res.Joined++
+			res.StepHash = join.hash
+			out, err = factoryAs(join.bin, join.plugin, p.joined, "step", c.Item, "--step", evalcase.JoinedStep)
+		} else {
+			out, err = factory("step", c.Item)
+		}
 		r.stderr.Write(out)
 		if err != nil {
 			res.Note = fmt.Sprintf("factory step: %v", err)

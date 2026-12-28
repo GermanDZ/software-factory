@@ -23,13 +23,14 @@ type Report struct {
 
 // ArmInfo is one arm as the run read it.
 type ArmInfo struct {
-	Name     string `json:"name"`
-	Step     string `json:"step"`
-	Overlay  string `json:"overlay"`
-	Model    string `json:"model,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	StepHash string `json:"step_hash,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Name     string   `json:"name"`
+	Step     string   `json:"step"`
+	Join     []string `json:"join,omitempty"`
+	Overlay  string   `json:"overlay"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	StepHash string   `json:"step_hash,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // CaseReport is one case: a run per arm (the baseline's under baseline),
@@ -43,6 +44,8 @@ type CaseReport struct {
 
 // Result is one case under one arm: the state reached, the steps, the
 // sessions and their cost from the case's run log, and the held-out score.
+// Joined counts the steps run as plan and build in one session; Split says
+// where the first of them that did not reach built ended (T-145).
 type Result struct {
 	State    string    `json:"state"`
 	Next     string    `json:"next,omitempty"`
@@ -52,6 +55,8 @@ type Result struct {
 	Seconds  float64   `json:"seconds"`
 	Overlay  string    `json:"overlay,omitempty"`
 	StepHash string    `json:"step_hash,omitempty"`
+	Joined   int       `json:"joined,omitempty"`
+	Split    string    `json:"split,omitempty"`
 	Scored   string    `json:"scored,omitempty"`
 	Own      *Count    `json:"own,omitempty"`
 	Bug      *Count    `json:"bug,omitempty"`
