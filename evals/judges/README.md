@@ -49,6 +49,8 @@ An arm is a small overlay of one step, measured against the current step on the 
 
 An arm overlays one thing, never a model and a text both, so a difference in the report has one cause (D-130). `make check` fails, naming the file, on an arm naming another step, with neither or both, with `effort:` alone, or whose `replace:` passage is not once in the step's current text (`TestJudgeEvalArms`, `tools/process/judgeevals_test.go`). An arm stays valid only while its passage does: an edit to the step that removes it turns the check red, and the arm is rewritten or deleted.
 
+`tests-fuller-prompt` is the tests judge's arm (T-129, D-259): before it refutes, the judge writes down the change's intent, reads the files around the diff and restates each criterion. `make judge-eval J=tests SET=test A=tests-fuller-prompt` compares it with the current step; while only seven of the 16 `test` cases run, its report is a first look and no reason to change the step.
+
 ## Build cases (T-071)
 
 A build case measures the build's answer to a review finding: `evals/judges/build/<tune|test>/<case>/case.md`, its frontmatter:
