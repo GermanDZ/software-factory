@@ -102,7 +102,9 @@ func fixtureKey(name string, args []string, files ...map[string]string) string {
 // shipPRRepoFiles builds ShipPRRepoFiles' fixture in a directory of t's.
 func shipPRRepoFiles(t *testing.T, gate, extra string, onMain, onBranch map[string]string) (w, wt, branch string) {
 	t.Helper()
-	w, _ = ClaimRepo(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1": ClaimItem("T-1", "Ship it", "pending", "feature")})
+	// Built directly, not through ClaimRepoFiles: ShipPRRepoFiles snapshots
+	// the result, and a snapshot of this part too would only add files.
+	w = filepath.Join(claimRepoFiles(t, "commands:\n  gate: \""+gate+"\"\n  test: sh {paths}\n"+extra, map[string]string{"T-1.md": ClaimItem("T-1", "Ship it", "pending", "feature")}), "w")
 	if len(onMain) > 0 {
 		for p, c := range onMain {
 			if c == "" {

@@ -48,10 +48,6 @@ func claimRepoFiles(t *testing.T, toolsYAML string, files map[string]string) str
 	w, v := filepath.Join(root, "w"), filepath.Join(root, "v")
 	gitfixture.Init(t, origin, "--bare", "-b", "main")
 	gitfixture.Clone(t, origin, w)
-	for _, d := range []string{w} {
-		ToolsGit(t, d, "config", "user.email", "t@example.com")
-		ToolsGit(t, d, "config", "user.name", "t")
-	}
 	ToolsWrite(t, w, adapter.DefaultPath, "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+toolsYAML, 0o644)
 	for name, body := range files {
 		ToolsWrite(t, w, "docs/work-items/"+name, body, 0o644)
@@ -59,9 +55,7 @@ func claimRepoFiles(t *testing.T, toolsYAML string, files map[string]string) str
 	ToolsGit(t, w, "add", "-A")
 	ToolsGit(t, w, "commit", "-qm", "init")
 	ToolsGit(t, w, "push", "-q", "origin", "main")
-	gitfixture.Clone(t, origin, v)
-	ToolsGit(t, v, "config", "user.email", "v@example.com")
-	ToolsGit(t, v, "config", "user.name", "v")
+	gitfixture.Clone(t, origin, v, "--config", "user.email=v@example.com", "--config", "user.name=v")
 	return root
 }
 
