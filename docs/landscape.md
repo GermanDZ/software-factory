@@ -342,6 +342,54 @@ D-232 is the call: the factory keeps its loops and hands nothing over now; a rep
 - **The strictest verdict wins**: the merge judge holds where two rules disagree and the rubric does not say which wins, and the owner decides; a rule that silently wins is a rule nobody wrote.
 - **Classifiers in natural language as a gate**: a required check is the repository's to set (D-001 holds); the engine adds none.
 
+## Tenth read, 2026-12-21: how much harness a strong agent needs
+
+Read whole, all 45 pages with the appendices: Brilliantov, Hernández-Cano and Abbé, *How Much of a Harness Does a Strong Agent Need for Autonomous ML Engineering?* (EPFL and Apple, arXiv 2609.40303v1, 2026-09-30). Its tasks are ML engineering (30 MLE-bench competitions, 40 NatureBench papers), not changes to a repository; every number below is the paper's.
+
+### What it describes
+
+The authors hold the model, the hardware (one A100), the time budget (24 hours) and the tasks fixed, and add one family of harness parts at a time, each built in one codebase over OpenCode. Three kinds of attempt: **Chat**, one completion that writes a script, re-prompted with the error; **Oneshot**, one bounded coding-agent session that must leave fixed deliverables (`main.py`, the submission, `design.md`, `score.txt`), which the harness checks and re-prompts for until they exist; and **Malena**, one session for the whole budget, re-prompted with the time left whenever it ends a turn, with three tools (register a submission, read the resources and time left, run background jobs).
+
+- **Shell and filesystem are the largest effect** measured: Oneshot over Chat at every frontier model, and the gap follows how much agentic post-training a model had, not its size (the DeepSeek V4 previews against the releases).
+- **The search over attempts barely matters.** Chain (refine the latest), Greedy (refine the best), UCB1 and Best-of-N over Oneshot attempts are indistinguishable paired by task (its Table 5).
+- **One long session beats a chain of bounded ones**: Malena over Chain by +4.58 percentile (95% CI +0.97 to +8.35) and +7.7 medal points (+1.1 to +14.8), and over Best-of-N by +11.9 medal points (Table 5).
+- **More agents add nothing.** Subagents (+D), three parallel sessions (+P3) and parallel sessions that message each other (+B+P3): only the last is significantly worse, by 22.4 medal points (Table 10). Parallel sessions raise the best result found, but the agent's own pick loses it again.
+- **Against four published harnesses** (MLEvolve, AiScientist, Arbor, ScienceFlow) under the same model and budget, Malena is not beaten at any frontier model: 62.5% medals against 47.1% for the best of them at GLM 5.2 (Table 15). The weaker model, Gemma 4 31B, still does better with MLEvolve's tree on percentile.
+- **The selection gap** (the agent's own pick against the best it produced) is 1.9 points for Malena and 6.8 for Best-of-N (Table 6). The authors' reading: candidates from one session share one validation split, so their scores compare; independent attempts each invent their own. A shared baseline attempt that fixes the validation setup for the others gave the smallest gap of the fixes tried (Table 7).
+- **Inside the long session, pushed messages hurt and asked-for information helps** (Tables 9 and 10): time nudges at 25/50/75/90% cost 5.5 percentile and 10.6 medal points; a nudge when the hardware idles cost 7.8 percentile; taking away the tool that tells time and resources cost 8.9 medal points. Eight ML-strategy skills, a model-search tool and strict validation rules in the prompt gave nothing.
+- **Inside a bounded session, scaffolding helps**: all the additions together +2.8 percentile and +5 medal points over a bare Oneshot at GLM 5.2, and a stripped prompt cost DeepSeek V4 Pro 4.1 percentile (Tables 13 and 14).
+- **Costs of the long session**: about six times the cache-read tokens of the others ($12.12 against $1.95 a run at GLM 5.2, Section 5.1), and with its context capped at 64k and compacted, 50% medals against 57.5% (CIs overlap, Table 12).
+- **Effort against budget**: MLEvolve at reasoning effort `max` on DeepSeek V4 Flash won 0% of medals, at `medium` 25%, because it finished three times as many search steps in the budget at the same quality per step (Table 17).
+
+Its limits, by the authors: 3 to 4 seeds per task at 24 hours, so only "no worse than" claims are firm; coordination of several workers left for later; a run with no submission scored as the worst; tuning effort possibly uneven, mitigated by fixing the other harnesses' bugs on each model (Appendix D.3).
+
+### What it shows about this factory
+
+It is the second read's "harness parts expire" measured: every hand-built structure the authors removed (search trees, planner and executor, several workers) cost nothing at a frontier model, and their reading is that agentic post-training has absorbed what the harness did. D-001's engine that adds no checks and D-019's parallel runs left to the platform are on the side the paper finds.
+
+Two findings sit close to how a step runs:
+
+- **A step session is a Oneshot.** It is bounded, it must leave named deliverables, and the runner counts it done only when the engine reads the state the step names, which is the paper's re-prompt until the guarantees hold. The paper finds scaffolding still pays in exactly that shape, so the step texts are not what it argues against.
+- **A feature is a short Chain.** Plan, then build, each a fresh session reading the other's files, is the arrangement the long session beat by 7.7 medal points. The split has reasons of its own (a session needs no chat history, the plan is read by the questions judge and the owner), but its effect on the work has never been measured here. T-145 measures it.
+
+The selection gap is the case for the shared checks: the gate, the `AC-n` tests and the `evidence` table are one validation setup that the build and the tests judge both read (D-007): this factory's counterpart of the shared baseline the paper found to close the gap. And the cost goes the other way: short fresh sessions are what keep this factory off the long session's cache bill.
+
+### Filed
+
+- **Plan and build as one session, measured** (T-145): a replay arm that joins them for features, reported beside the baseline on held-out tests, sessions, cost and seconds; the owner's run decides whether the split stays.
+
+### Not yet, worth doing
+
+- **Build at `effort: medium` against `high`**, a replay arm the format already allows (D-130), once a replay run's budget is spent anyway: the paper's effort result was a budget effect, and a step session has a timeout (D-189).
+- **Time and budget a session can ask for, never pushed.** If the runner or a hook ever tells a running session about its time or spend, it should be something the session reads when it chooses (a file, a command), not a message in its turn.
+- **Re-run the replay on each new model.** If the paper's reading holds, each model with more agentic post-training makes another part of the harness unneeded; the replay report per model says which.
+
+### Not taken
+
+- **One session for a whole item, judges included**: the tests judge is the separate party SpecBench and the second read call for, and the paper does not test a verifier at all; its own selection gap shows the builder's pick is the weak point.
+- **Dropping the step texts' guidance**: the paper's bounded sessions gained from it, and its stripped prompt lost.
+- **Parallel sessions on one item**: the ceiling rose and the pick lost it, and the paper leaves coordination open.
+
 ## Rejected, and why
 
 - **State held by an orchestrator** (Factory Missions, InterCode's planner agent): state here is derived from git on every read, so stopping the engine loses nothing.
