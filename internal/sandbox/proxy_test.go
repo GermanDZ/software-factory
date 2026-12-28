@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // connect sends one request line to the proxy on port and returns the
@@ -112,16 +113,81 @@ func TestProxy(t *testing.T) {
 	}
 }
 
+// checkStop starts a proxy, stops it twice, and returns an error when the
+// listener it opened is not closed. wrap gets that listener and returns the
+// one the proxy is given. The check asks the listener, not the port: a child
+// another test forks holds a copy of the descriptor until it execs, and a
+// dial reaches that copy after the proxy closed its own (BUG-053).
+func checkStop(wrap func(*net.TCPListener) net.Listener) error {
+	var own *net.TCPListener
+	p := &Proxy{Listen: func(network, addr string) (net.Listener, error) {
+		l, err := net.Listen(network, addr)
+		if err != nil {
+			return nil, err
+		}
+		own = l.(*net.TCPListener)
+		return wrap(own), nil
+	}}
+	_, stop, err := p.Start()
+	if err != nil {
+		return err
+	}
+	stop()
+	stop()
+	// A deadline already past makes Accept on an open listener return at once.
+	_ = own.SetDeadline(time.Unix(1, 0))
+	c, err := own.Accept()
+	if err == nil {
+		c.Close()
+	}
+	if !errors.Is(err, net.ErrClosed) {
+		return fmt.Errorf("the proxy still listens after stop: Accept returned %v, want %v", err, net.ErrClosed)
+	}
+	return nil
+}
+
 func TestProxyStop(t *testing.T) {
 	t.Parallel()
-	port, stop, err := (&Proxy{}).Start()
-	if err != nil {
-		t.Fatal(err)
+	if err := checkStop(func(l *net.TCPListener) net.Listener { return l }); err != nil {
+		t.Error(err)
 	}
-	stop()
-	stop()
-	if c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+}
+
+// openListener is a listener its owner cannot close.
+type openListener struct{ net.Listener }
+
+func (openListener) Close() error { return nil }
+
+func TestProxyStopCheck(t *testing.T) {
+	t.Parallel()
+	t.Run("BUG-053 AC-1: the stop check passes while a duplicate of the closed listener's descriptor is held", func(t *testing.T) {
+		var addr string
+		err := checkStop(func(l *net.TCPListener) net.Listener {
+			addr = l.Addr().String()
+			// A child between fork and exec holds the same copy.
+			dup, err := l.File()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { dup.Close() })
+			return l
+		})
+		if err != nil {
+			t.Errorf("a proxy that closed its listener: %v", err)
+		}
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatalf("the duplicate does not hold the port open, so this test reproduces nothing: %v", err)
+		}
 		c.Close()
-		t.Error("the proxy still listens after stop")
-	}
+	})
+	t.Run("BUG-053 AC-1: the stop check fails while the proxy's own listener is open", func(t *testing.T) {
+		err := checkStop(func(l *net.TCPListener) net.Listener {
+			t.Cleanup(func() { l.Close() })
+			return openListener{l}
+		})
+		if err == nil || !strings.Contains(err.Error(), "still listens after stop") {
+			t.Errorf("a proxy whose listener outlives stop: %v, want it reported", err)
+		}
+	})
 }
