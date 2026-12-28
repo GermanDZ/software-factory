@@ -96,6 +96,7 @@ func (r *run) all() error {
 		rep.Cases = append(rep.Cases, cr)
 	}
 	rep.CostUSD = r.spent
+	rep.total()
 	if err := rep.write(filepath.Join(r.out, "report.json")); err != nil {
 		return err
 	}
@@ -261,7 +262,8 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 }
 
 // logTotals reads the case repository's run log: the item's cost, the
-// sessions it started and their seconds.
+// sessions it started and their seconds. A session resumed is one session; an
+// entry with turns and no id is one of its own (D-258 §7).
 func logTotals(repo, item string) (cost float64, sessions int, seconds float64) {
 	p, err := (&runner.Runner{Root: repo}).LogPath()
 	if err != nil {
@@ -273,15 +275,17 @@ func logTotals(repo, item string) (cost float64, sessions int, seconds float64) 
 	}
 	defer f.Close()
 	entries, _, _ := runner.ReadLog(f)
+	seen := map[string]bool{}
 	for _, e := range entries {
 		if e.Item != item {
 			continue
 		}
 		cost += e.CostUSD
 		seconds += e.Seconds
-		if e.Session != "" || e.Turns > 0 {
+		if e.Session != "" && !seen[e.Session] || e.Session == "" && e.Turns > 0 {
 			sessions++
 		}
+		seen[e.Session] = true
 	}
 	return cost, sessions, seconds
 }

@@ -66,6 +66,9 @@ func TestJoinedSessionSplits(t *testing.T) {
 					t.Errorf("session %d: plan part %v under a cap of %s, want %v under %s", i, call.planPart, call.cap, joined, limit)
 				}
 			}
+			if want := "\nnote: T-3 (joined): " + c.split + "\n"; !strings.Contains(stdout, want) || strings.Contains(stdout, "note: T-3 (baseline)") {
+				t.Errorf("the table does not say the arm's case split, and only it, as %q:\n%s", want, stdout)
+			}
 			var rep struct {
 				Arms []struct {
 					Join     []string `json:"join"`

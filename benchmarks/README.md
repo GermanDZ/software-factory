@@ -14,13 +14,21 @@ A benchmark is a stakeholder brief the factory builds from nothing, and a held-o
 
 ## replay
 
-`benchmarks/replay/` is a replay benchmark (T-128, D-223): `cases.yml` pins ten merged items of this repository (`source: self`, `until` the commit they were pinned at), each with its merge, the `cmd/factory` test files that merge added (`own`) and the later bugs whose fixes changed lines the merge wrote, with the tests those fixes added (`bugs`). `arms/` holds its arms, in `make judge-eval`'s format, overlaying any step (`build-sonnet`: the build on sonnet).
+`benchmarks/replay/` is a replay benchmark (T-128, D-223): `cases.yml` pins ten merged items of this repository (`source: self`, `until` the commit they were pinned at), each with its merge, the `cmd/factory` test files that merge added (`own`) and the later bugs whose fixes changed lines the merge wrote, with the tests those fixes added (`bugs`). `arms/` holds its arms, in `make judge-eval`'s format, overlaying any step (`build-sonnet`: the build on sonnet), or joining two (`joined`: a feature's plan and build as one session, T-145, D-258).
 
 ```sh
 make bench B=replay [ARM=build-sonnet,...] [O=<out dir>] [BUDGET=80] [MAX=200]
 ```
 
-Per case, and per arm beside the baseline, it makes `origin.git` holding only the merge's first parent as `main` and its clone, steps the item with `factory --offline step` under `forge: none`, then scores what the item reached (main once done, else its branch) with the held-out tests in a scratch clone, the own files in one round and each bug's in its own. `report.json` and the table give, a row a case, each run's state, own and bug passed of total, sessions and cost; each failing test says `own` or `bug` and `fail`, `build` or `missing`. `-reference` (run `go run ./tools/replay -cases benchmarks/replay/cases.yml -out <dir> -reference` by hand) scores each merge itself, with no session.
+Per case, and per arm beside the baseline, it makes `origin.git` holding only the merge's first parent as `main` and its clone, steps the item with `factory --offline step` under `forge: none`, then scores what the item reached (main once done, else its branch) with the held-out tests in a scratch clone, the own files in one round and each bug's in its own. `report.json` and the table give, a row a case, each run's state, own and bug passed of total, sessions (a resumed one counts once), cost and seconds, then each run's totals (`totals` in `report.json`, with `cases`, how many of the cases were scored); each failing test says `own` or `bug` and `fail`, `build` or `missing`. `-reference` (run `go run ./tools/replay -cases benchmarks/replay/cases.yml -out <dir> -reference` by hand) scores each merge itself, with no session.
+
+`joined` measures the split between the plan and the build. Run it over every case, with a budget that leaves none `not run: budget` (two runs of the ten cost about $177 by the run log):
+
+```sh
+make bench B=replay ARM=joined BUDGET=250
+```
+
+Read it from the total row, the baseline beside `joined`: OWN and BUG for quality; SESSIONS, COST and SECONDS for what it took. Three things to check first. `cases` in `totals` must be the same for both, or the sums do not compare. A `note:` line under the table names a run that stopped short, or whose joined session did not hold (`the joined session ended at <state>`, also `split` in `report.json`): that case is not one session's work. And the bug cases (T-107, T-108) have no plan and run the same in both columns, so their difference is the noise of one run.
 
 The reference on 2026-12-18 at `until` (CPU only, about three minutes): every case's own tests pass on its merge (20 of 20: T-092 1/1, T-097 1/1, T-048 2/2, T-107 1/1, T-108 1/1, T-096 1/1, T-112 2/2, T-110 4/4, T-076 2/2, T-044 5/5), and every bug test fails there (0 of 8): BUG-029's and BUG-023's by their assertions (`fail`), BUG-034's three (T-097) and BUG-036's (T-076) as `build`, since they use test helpers their fixes added, which a replay never carries. A real run is the owner's and costs about what the ten items first cost.
 
