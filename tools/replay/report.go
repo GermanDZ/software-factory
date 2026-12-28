@@ -48,7 +48,7 @@ type CaseReport struct {
 // Result is one case under one arm: the state reached, the steps, the
 // sessions and their cost from the case's run log, and the held-out score.
 // Joined counts the steps run as plan and build in one session; Split says
-// where the first of them that did not reach built ended (T-145).
+// how the first of them that did not both plan and reach built ended (T-145).
 type Result struct {
 	State    string    `json:"state"`
 	Next     string    `json:"next,omitempty"`

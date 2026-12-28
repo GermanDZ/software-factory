@@ -8,19 +8,22 @@ import (
 	"testing"
 )
 
-// A joined session that leaves only a plan, and cannot be resumed: the case
-// goes on from where it stands on the baseline's factory and adapter, and
-// the report says it did not hold as one session.
+// A joined session that leaves only a plan and cannot be resumed, or that
+// builds with no plan: the case goes on from where it stands on the
+// baseline's factory and adapter, and the report says it did not hold as one
+// session doing both.
 func TestJoinedSessionSplits(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, questions, steps, split, state string
-		sessions                             int
+		name, mode, questions, steps, split, state string
+		sessions                                   int
 	}{
-		{"a plan with nothing to ask is built by the baseline's build", "None.",
+		{"a plan with nothing to ask is built by the baseline's build", "stops", "None.",
 			"sf-build sf-build sf-ship", "the joined session ended at planned, next sf-build", "done", 3},
-		{"a plan with an open question ends where the baseline's would", "1. Which name? I recommend ann.",
+		{"a plan with an open question ends where the baseline's would", "stops", "1. Which name? I recommend ann.",
 			"sf-build", "the joined session ended at needs-owner, next owner", "needs-owner", 1},
+		{"a build that skipped its plan does not read as the two joined", "no-plan", "None.",
+			"sf-build sf-ship", "the joined session ended at built with no plan on its branch", "done", 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -28,7 +31,7 @@ func TestJoinedSessionSplits(t *testing.T) {
 			benchDir := t.TempDir()
 			cases := accWriteBench(t, benchDir, s.accSource, s.feature)
 			accWrite(t, benchDir, "replay/arms/joined.md", joinArm)
-			fake := joinFakes(t, "stops")
+			fake := joinFakes(t, c.mode)
 			claude := filepath.Join(fake, "claude")
 			b, err := os.ReadFile(claude)
 			if err != nil {
@@ -40,6 +43,9 @@ func TestJoinedSessionSplits(t *testing.T) {
 			text = strings.Replace(text, "<<'EOF'\n# The plan\n\n## Owner questions\n\nNone.\n", "<<EOF\n# The plan\n\n## Owner questions\n\n$ask\n", 1)
 			if !strings.Contains(text, "sid= ask=") || !strings.Contains(text, "\n$ask\n") {
 				t.Fatalf("fixture: the fake was not changed:\n%s", text)
+			}
+			if c.mode == "no-plan" {
+				text = strings.Replace(text, "  else\n    write_plan\n    write_greet\n", "  else\n    write_greet\n", 1)
 			}
 			if err := os.WriteFile(claude, []byte(text), 0o755); err != nil {
 				t.Fatal(err)

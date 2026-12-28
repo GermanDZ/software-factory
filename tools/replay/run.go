@@ -193,8 +193,12 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 			res.Note = fmt.Sprintf("factory state: %v", err)
 			break
 		}
-		if joined && res.Split == "" && st.State != "built" && st.State != "shipped" {
-			res.Split = fmt.Sprintf("the joined session ended at %s, next %s", st.State, st.Next)
+		if joined && res.Split == "" {
+			if st.State != "built" && st.State != "shipped" {
+				res.Split = fmt.Sprintf("the joined session ended at %s, next %s", st.State, st.Next)
+			} else if !p.hasPlan(c.Item, st) {
+				res.Split = fmt.Sprintf("the joined session ended at %s with no plan on its branch", st.State)
+			}
 		}
 		if st.State == "done" || !strings.HasPrefix(st.Next, "sf-") {
 			break
@@ -238,20 +242,7 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 	res.CostUSD, res.Sessions, res.Seconds = logTotals(p.repo, c.Item)
 	r.spent = before + res.CostUSD
 
-	// What to score: main when the item is done there, else its branch as
-	// origin holds it, else the clone's.
-	from, rev := "", ""
-	switch {
-	case st.State == "done":
-		from, rev = p.origin, "refs/heads/main"
-	case st.Branch != "":
-		b := strings.TrimPrefix(st.Branch, "origin/")
-		if _, err := replaycase.Git(p.origin, "rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
-			from, rev = p.origin, "refs/heads/"+b
-		} else if _, err := replaycase.Git(p.repo, "rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
-			from, rev = p.repo, "refs/heads/"+b
-		}
-	}
+	from, rev := p.reached(st)
 	if from == "" {
 		res.Scored = "none"
 		return res
@@ -259,6 +250,44 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 	res.Scored = rev
 	res.apply(r.score(c, from, rev, dir))
 	return res
+}
+
+// reached is the repository and the ref that hold what the item reached:
+// main when it is done there, else its branch as origin holds it, else the
+// clone's; "" when it has none.
+func (p prepared) reached(st itemState) (from, rev string) {
+	if st.State == "done" {
+		return p.origin, "refs/heads/main"
+	}
+	if st.Branch == "" {
+		return "", ""
+	}
+	rev = "refs/heads/" + strings.TrimPrefix(st.Branch, "origin/")
+	for _, from := range []string{p.origin, p.repo} {
+		if _, err := replaycase.Git(from, "rev-parse", "--verify", "-q", rev); err == nil {
+			return from, rev
+		}
+	}
+	return "", ""
+}
+
+// hasPlan says whether what the item reached holds its plan. Nothing in
+// built asks for one: a build may start with none (T-145).
+func (p prepared) hasPlan(item string, st itemState) bool {
+	from, rev := p.reached(st)
+	if from == "" {
+		return false
+	}
+	files, err := replaycase.Git(from, "ls-tree", "-r", "--name-only", rev)
+	if err != nil {
+		return false
+	}
+	for _, f := range strings.Split(files, "\n") {
+		if strings.HasSuffix(f, "/"+item+"/plan.md") {
+			return true
+		}
+	}
+	return false
 }
 
 // logTotals reads the case repository's run log: the item's cost, the
