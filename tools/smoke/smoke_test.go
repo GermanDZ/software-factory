@@ -1,3 +1,6 @@
+// Package smoke runs the real smoke.sh with the git config environment of a
+// session's push lock (T-050, T-073), its push URL a repository that refuses
+// every push: the smoke must still pass and that repository hold no ref.
 package smoke
 
 import (
