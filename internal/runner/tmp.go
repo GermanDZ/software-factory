@@ -44,9 +44,16 @@ const (
 	gocacheCapDefault = int64(8) << 30
 )
 
+// staticcheckCache is the directory, in a run's cache or a sandboxed
+// session's TMPDIR, that STATICCHECK_CACHE names: staticcheck does not
+// read GOCACHE, and keeps its cache in the user's when the variable is
+// unset (BUG-054).
+const staticcheckCache = "staticcheck"
+
 // runCache is the Go build cache one factory run gives every session and
-// tool it starts (BUG-049): never the operator's, bounded by cap between
-// steps, and removed when the run ends.
+// tool it starts (BUG-049), staticcheck's cache inside it (BUG-054): never
+// the operator's, bounded by cap between steps, and removed when the run
+// ends.
 type runCache struct {
 	dir string
 	cap int64
@@ -54,7 +61,7 @@ type runCache struct {
 
 // startCache removes the caches of runs that are no longer alive, makes
 // this run's under the operator's TMPDIR and points r.Environ's GOCACHE at
-// it. done restores r.Environ and removes the cache.
+// it and STATICCHECK_CACHE inside it. done restores r.Environ and removes the cache.
 func (r *Runner) startCache() (c *runCache, done func(), err error) {
 	env := environ.Of(r.Environ)
 	tmp := environ.Get(env, "TMPDIR")
@@ -82,7 +89,7 @@ func (r *Runner) startCache() (c *runCache, done func(), err error) {
 		}
 	}
 	old := r.Environ
-	r.Environ = append(slices.Clip(env), "GOCACHE="+dir)
+	r.Environ = append(slices.Clip(env), "GOCACHE="+dir, "STATICCHECK_CACHE="+filepath.Join(dir, staticcheckCache))
 	return c, func() { r.Environ = old; environ.RemoveAll(dir) }, nil
 }
 

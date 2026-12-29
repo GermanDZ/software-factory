@@ -51,7 +51,7 @@ func TestSessionSettingsEnv(t *testing.T) {
 		if got != string(seen) {
 			t.Errorf("--settings env TMPDIR %q, the session's process had %q", got, seen)
 		}
-		for _, k := range []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE"} {
+		for _, k := range []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE", "STATICCHECK_CACHE"} {
 			if v := s.Env[k]; got == "" || !strings.HasPrefix(v, got) {
 				t.Errorf("--settings env %s %q, want a path under the per-session TMPDIR %q", k, v, got)
 			}

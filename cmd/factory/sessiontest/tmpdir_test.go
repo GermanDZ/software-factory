@@ -14,7 +14,7 @@ import (
 // given, or nil with seen false when it was given none (BUG-050).
 // runnerSettingsVars are the only variables the runner's --settings may
 // carry (D-240): a block that grows past them fails here and in T-125 AC-2.
-var runnerSettingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST_P", "TEST_PARALLEL"}
+var runnerSettingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "STATICCHECK_CACHE", "TEST_P", "TEST_PARALLEL"}
 
 func settingsEnv(t *testing.T, extra ...string) (block map[string]string, seen bool) {
 	t.Helper()
@@ -25,7 +25,7 @@ func settingsEnv(t *testing.T, extra ...string) (block map[string]string, seen b
 	for _, kv := range plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir())) {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "TMPDIR", "GOCACHE", "GOMODCACHE", "GOTMPDIR", "TEST_P", "TEST_PARALLEL":
+		case "TMPDIR", "GOCACHE", "GOMODCACHE", "GOTMPDIR", "STATICCHECK_CACHE", "TEST_P", "TEST_PARALLEL":
 			continue
 		}
 		env = append(env, kv)
@@ -72,7 +72,8 @@ func TestSessionTmpdir(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		cache := t.TempDir()
-		block, seen := settingsEnv(t, "TMPDIR="+dir, "GOCACHE="+cache, "GH_TOKEN=secret-token", "GITHUB_TOKEN=secret-token", "TEST_P=3")
+		static := t.TempDir()
+		block, seen := settingsEnv(t, "TMPDIR="+dir, "GOCACHE="+cache, "STATICCHECK_CACHE="+static, "GH_TOKEN=secret-token", "GITHUB_TOKEN=secret-token", "TEST_P=3")
 		if !seen {
 			t.Fatal("the session was given no --settings")
 		}
@@ -82,6 +83,9 @@ func TestSessionTmpdir(t *testing.T) {
 		}
 		if block["GOCACHE"] != cache {
 			t.Errorf("--settings env GOCACHE %q, want %q", block["GOCACHE"], cache)
+		}
+		if block["STATICCHECK_CACHE"] != static {
+			t.Errorf("--settings env STATICCHECK_CACHE %q, want %q", block["STATICCHECK_CACHE"], static)
 		}
 		if block["TEST_P"] != "3" {
 			t.Errorf("--settings env TEST_P %q, want the operator's 3", block["TEST_P"])

@@ -115,7 +115,7 @@ func sandboxRunner(t *testing.T, session, fake string) *sandboxFix {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if k != "HOME" && k != "CLAUDE_CONFIG_DIR" && !strings.HasSuffix(strings.ToUpper(k), "_PROXY") {
+		if k != "HOME" && k != "CLAUDE_CONFIG_DIR" && k != "STATICCHECK_CACHE" && !strings.HasSuffix(strings.ToUpper(k), "_PROXY") {
 			env = append(env, kv)
 		}
 	}
