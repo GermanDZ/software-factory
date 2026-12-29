@@ -18,10 +18,7 @@ func verdictJudgeFake(t *testing.T, answer string) string {
 	script := "#!/bin/sh\ncat > /dev/null\ngit rev-parse HEAD > '" + dir + "/head'\n" +
 		"mkdir -p docs/work-items/T-1/judgments\ncp '" + dir + "/answer.json' docs/work-items/T-1/judgments/tests.answer.json\n" +
 		`echo '{"session_id":"","total_cost_usd":0.1,"num_turns":2,"is_error":false,"result":"ok"}'` + "\n"
-	plugWrite(t, filepath.Join(dir, "claude"), script)
-	if err := os.Chmod(filepath.Join(dir, "claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	toolsWrite(t, dir, "claude", script, 0o755)
 	return dir
 }
 

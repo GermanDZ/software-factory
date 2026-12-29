@@ -12,6 +12,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake filing session. It keeps its prompt and the directory it ran in,
@@ -66,7 +67,7 @@ func TestFileReadsANewItem(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "none", Merge: "self"}
@@ -231,7 +232,7 @@ func TestFileReadsANewItem(t *testing.T) {
 		t.Parallel()
 		r, root := setup(t, "branch")
 		bad := strings.Replace(fakeFile, "kind: feature", "kind: [", 1)
-		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(bad), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(bad), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := r.File("an idea"); err == nil || !strings.Contains(err.Error(), "T-2") {

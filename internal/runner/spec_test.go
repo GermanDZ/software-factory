@@ -1,13 +1,13 @@
 package runner
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake spec judge: it claims BUG-1, and writes a pass at the item's blob
@@ -32,7 +32,7 @@ func TestAJudgeThatLeavesItselfNextHasNotAdvanced(t *testing.T) {
 	run := func(t *testing.T, verdict string) (Result, string) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeSpecJudge), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeSpecJudge), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

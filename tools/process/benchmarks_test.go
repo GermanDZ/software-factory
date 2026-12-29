@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // The section of the ShareShed brief the holdout drives (D-030, T-043).
@@ -343,7 +345,7 @@ func TestBenchmarksAreWellFormed(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(p, []byte("x\n"), mode); err != nil {
+			if err := testbin.WriteFile(p, []byte("x\n"), mode); err != nil {
 				t.Fatal(err)
 			}
 		}

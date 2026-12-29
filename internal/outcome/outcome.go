@@ -2,6 +2,11 @@
 // opened: the hours to its merge, the commits added after it opened, and
 // the fix commits that name it after the merge (T-019, D-025). It is derived
 // on every read from the base's log and one forge call; nothing is stored.
+//
+// Beside those rows it reads, from the base alone, how each merge was
+// verified (Merges, T-049), what became of each study report's findings
+// (Studies, T-081), and how many rows' items came from an issue or a finding
+// (CountOrigins, T-131).
 package outcome
 
 import (

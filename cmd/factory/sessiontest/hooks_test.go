@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestAdoptRunsNoHooks(t *testing.T) {
@@ -26,7 +27,7 @@ func TestAdoptRunsNoHooks(t *testing.T) {
 				fakeDir = strings.Split(p, string(os.PathListSeparator))[0]
 			}
 		}
-		if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		marks := factorytest.MarkHooks(t, repo)

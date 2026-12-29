@@ -16,7 +16,7 @@ func TestInDirBuildsOnce(t *testing.T) {
 	old := Build
 	Build = func(out string) error {
 		builds.Add(1)
-		return os.WriteFile(out, []byte("#!/bin/sh\n"), 0o755)
+		return WriteFile(out, []byte("#!/bin/sh\n"), 0o755)
 	}
 	defer func() { Build = old }()
 	var wg sync.WaitGroup

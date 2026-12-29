@@ -1,13 +1,13 @@
 package runner
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake build that finds the item does not match the code: it writes a
@@ -53,7 +53,7 @@ func TestABuildThatStops(t *testing.T) {
 	t.Run("a build session that commits a current spec-mismatch stop is sent back to unready, next sf-revise-item, on its one attempt, not resumed", func(t *testing.T) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeBuildStop), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeBuildStop), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -86,7 +86,7 @@ func TestABuildThatStops(t *testing.T) {
 	t.Run("T-076: a build session whose third unchanged stop reads needs-owner is sent back, not resumed", func(t *testing.T) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeBuildStopsThrice), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeBuildStopsThrice), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

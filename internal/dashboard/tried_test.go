@@ -138,7 +138,7 @@ func TestDashboardTries(t *testing.T) {
 		root, dir, ghLog := tryRepo(t)
 		s := dashServer(t, dir)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeBugFiler), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeBugFiler), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		s.Runner.Claude = fake

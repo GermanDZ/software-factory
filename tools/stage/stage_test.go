@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
@@ -68,7 +69,7 @@ func export(t *testing.T) string {
 				exportErr = err
 				return
 			}
-			if err := os.WriteFile(dst, b, info.Mode().Perm()); err != nil {
+			if err := testbin.WriteFile(dst, b, info.Mode().Perm()); err != nil {
 				exportErr = err
 				return
 			}
@@ -172,6 +173,36 @@ func processSeeds(t *testing.T) []string {
 	return names
 }
 
+// noSource fails for every file of this repository's source, steps or docs
+// in the stage. The plugin an adopter installs, its skills included, is
+// allowed under $FACTORY_STAGE/plugin alone (T-094).
+func noSource(t *testing.T, stage string) {
+	t.Helper()
+	forbidden := map[string]bool{"steps": true, "skills": true, "cmd": true, "internal": true, "architecture": true}
+	docs := map[string]bool{"process.md": true, "design.md": true, "vision.md": true, "gotchas.md": true}
+	pluginSkills := filepath.Join("plugin", "skills")
+	err := filepath.WalkDir(stage, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(stage, p)
+		switch {
+		case d.IsDir() && forbidden[d.Name()] && rel != pluginSkills:
+			t.Errorf("the stage holds a %s directory: %s", d.Name(), rel)
+		case d.Name() == "SKILL.md" && !strings.HasPrefix(rel, pluginSkills+string(filepath.Separator)):
+			t.Errorf("the stage holds a skill outside the plugin: %s", rel)
+		case strings.HasSuffix(d.Name(), ".go"), d.Name() == "go.mod", d.Name() == "Makefile", d.Name() == "CLAUDE.md":
+			t.Errorf("the stage holds this repository's %s", rel)
+		case docs[d.Name()]:
+			t.Errorf("the stage holds this repository's docs: %s", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStageRoadmap(t *testing.T) {
 	t.Parallel()
 	t.Run("T-082 AC-1: make stage with the roadmap seed leaves the binary and a seeded clone, and no source of this repository", func(t *testing.T) {
@@ -207,26 +238,7 @@ func TestStageRoadmap(t *testing.T) {
 				t.Errorf("the seed's %s reads %q, want %q (all: %v)", id, got[id], s, got)
 			}
 		}
-		forbidden := map[string]bool{"steps": true, "skills": true, "cmd": true, "internal": true, "architecture": true}
-		docs := map[string]bool{"process.md": true, "design.md": true, "vision.md": true, "gotchas.md": true}
-		err = filepath.WalkDir(stage, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			rel, _ := filepath.Rel(stage, p)
-			switch {
-			case d.IsDir() && forbidden[d.Name()]:
-				t.Errorf("the stage holds a %s directory: %s", d.Name(), rel)
-			case strings.HasSuffix(d.Name(), ".go"), d.Name() == "go.mod", d.Name() == "Makefile", d.Name() == "CLAUDE.md", d.Name() == "SKILL.md":
-				t.Errorf("the stage holds this repository's %s", rel)
-			case docs[d.Name()]:
-				t.Errorf("the stage holds this repository's docs: %s", rel)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noSource(t, stage)
 	})
 }
 

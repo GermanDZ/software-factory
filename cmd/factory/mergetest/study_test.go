@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // studyFake is a fake session for factory study: a walk writes a record;
@@ -37,7 +38,7 @@ func TestStudyCommand(t *testing.T) {
 		t.Helper()
 		fake := t.TempDir()
 		out = t.TempDir()
-		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(studyFake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(studyFake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return out, plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "STUDY_OUT="+out, "STUDY_MODE="+mode)

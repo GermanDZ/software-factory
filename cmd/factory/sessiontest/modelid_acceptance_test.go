@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // T-146's acceptance tests for AC-1 to AC-3, written before the build from
@@ -58,7 +60,7 @@ git add -A && git commit -qm "fix(x): BUG-1"
 	} else {
 		script += "case \" $* \" in\n*\" --resume \"*)\n" + build + "cat '" + dir + "/resumed' ;;\n*) cat '" + dir + "/first' ;;\nesac\n"
 	}
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir

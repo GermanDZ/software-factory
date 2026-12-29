@@ -13,6 +13,7 @@ import (
 	"github.com/GermanDZ/software-factory/steps"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // factoryBin is the factory binary under test, stamped as make judge-eval
@@ -121,7 +122,7 @@ echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":1,\"is_err
 func evalEnv(t *testing.T) (fakeDir, log string, env []string) {
 	t.Helper()
 	fakeDir = t.TempDir()
-	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fakeClaude), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fakeClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	log = filepath.Join(t.TempDir(), "fake.log")

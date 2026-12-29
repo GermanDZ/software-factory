@@ -10,6 +10,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -23,7 +24,7 @@ func mergeArgv(t *testing.T, merge string, allowed, allowCmd []string) []string 
 	t.Helper()
 	root := t.TempDir()
 	fake, argv := filepath.Join(root, "claude"), filepath.Join(root, "argv")
-	if err := os.WriteFile(fake, []byte(argvClaude), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(argvClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{Merge: merge, Forge: "github"}
@@ -148,13 +149,13 @@ func TestMergeSelfOneAtATime(t *testing.T) {
 	t.Run("T-035 AC-7: factory run ships one green pull request at a time, re-reads the base, and the other re-ships with its gate behind; a ship that leaves its pull request open runs once and is skipped", func(t *testing.T) {
 		root, dir := mergeQueueRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(mergeQueueClaude), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(mergeQueueClaude), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		// the ship's after tools call the forge (T-041): a fake gh on this
 		// runner's PATH only, since the test runs in parallel
 		ghBin := t.TempDir()
-		if err := os.WriteFile(filepath.Join(ghBin, "gh"), []byte(fakeGHLog), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(ghBin, "gh"), []byte(fakeGHLog), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		environ := append(os.Environ(), "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_LOG="+filepath.Join(ghBin, "gh.log"))

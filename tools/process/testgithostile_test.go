@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // This file is one of the two places that point GIT_CONFIG_GLOBAL at a
@@ -23,7 +24,7 @@ func TestOperatorConfigStaysOut(t *testing.T) {
 		if err := os.Mkdir(hooks, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho hostile pre-commit >&2\nexit 1\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho hostile pre-commit >&2\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		cfg := filepath.Join(dir, "gitconfig")

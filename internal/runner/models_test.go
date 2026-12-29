@@ -2,13 +2,13 @@ package runner
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // modelsLog is every entry of r's run log.
@@ -42,7 +42,7 @@ func modelsRunner(t *testing.T, fake string, models map[string]adapter.ModelOver
 	t.Helper()
 	root, dir := bugRepo(t)
 	bin := filepath.Join(root, "claude")
-	if err := os.WriteFile(bin, []byte(fake), 0o755); err != nil {
+	if err := testbin.WriteFile(bin, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Models: models, Judges: []string{"questions", "tests"}} // not about the spec judge: a ready bug goes to sf-build

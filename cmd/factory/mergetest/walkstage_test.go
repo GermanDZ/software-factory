@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // stagedWalkFake is a fake claude that is both the walk's session, which
@@ -51,10 +53,7 @@ func stagedSource(t *testing.T, repo string) {
 		if err != nil || !info.Mode().IsRegular() || strings.HasSuffix(f, "_test.go") || strings.Contains(f, "/testdata/") {
 			continue // deleted in the working tree, a link, or a test's
 		}
-		plugWrite(t, filepath.Join(repo, f), shipRead(t, filepath.Join(root, f)))
-		if err := os.Chmod(filepath.Join(repo, f), info.Mode().Perm()); err != nil {
-			t.Fatal(err)
-		}
+		toolsWrite(t, repo, f, shipRead(t, filepath.Join(root, f)), info.Mode().Perm())
 	}
 }
 
@@ -71,7 +70,7 @@ func TestWalkOnThisRepositorysStage(t *testing.T) {
 		plugGit(t, repo, "push", "-q", "origin", "main")
 
 		fake, out := t.TempDir(), t.TempDir()
-		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(stagedWalkFake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(stagedWalkFake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		// The stage builds with this test's caches, not a new HOME's, and

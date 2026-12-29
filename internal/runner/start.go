@@ -13,9 +13,9 @@ import (
 
 // Running are the start lines no ending line matches by item, step,
 // attempt and time, newest first: the sessions in flight (T-033, D-064
-// §2). One whose pid names no live process on this machine is not
-// running; Orphans returns those. A start line with no pid counts as
-// running.
+// §2). One whose pid names no live process on this machine, or one that
+// started after the line (aliveSince), is not running; orphans are those.
+// A start line with no pid counts as running.
 func Running(entries []Entry) (running, orphans []Entry) {
 	type key struct {
 		item, step string
@@ -41,7 +41,7 @@ func Running(entries []Entry) (running, orphans []Entry) {
 		}
 		switch {
 		case done:
-		case e.PID != 0 && !alive(e.PID):
+		case e.PID != 0 && !aliveSince(e.PID, e.Time):
 			orphans = append(orphans, e)
 		default:
 			running = append(running, e)
@@ -60,6 +60,25 @@ func Running(entries []Entry) (running, orphans []Entry) {
 func alive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// startSlack is how much later than what it wrote a process may seem to
+// have started and still be the run that wrote it: start times are coarse
+// and the wall clock can be adjusted while a run is alive. A larger step
+// makes a live run read as gone: known limit, D-266.
+const startSlack = time.Minute
+
+// aliveSince says whether pid is still the run that wrote something at the
+// time written, a start line or its cache directory: a live process that
+// started no later. One that started after it took the pid of a run that is
+// gone (BUG-055). A start time the system does not give counts as the
+// run's, since calling a live run dead starts a second session on its item.
+func aliveSince(pid int, written time.Time) bool {
+	if !alive(pid) {
+		return false
+	}
+	start, ok := processStart(pid)
+	return !ok || !start.After(written.Add(startSlack))
 }
 
 // StatusRow is a state with its estimate, as factory status --json and
@@ -101,9 +120,9 @@ func (e *HeldError) Error() string {
 // Held are the items a live factory process of this clone holds, each with
 // its pid: a start line no ending line matches (Running) whose pid names a
 // running process other than this one (BUG-039, D-194). With the item's
-// last line such a start line, the item is held. The pid alone decides: a
-// start line with no pid holds nothing, and a reused pid holds the item
-// until that process ends.
+// last line such a start line, the item is held. A start line with no pid
+// holds nothing, nor does one whose pid another process has taken since
+// (aliveSince, BUG-055, D-266).
 func Held(entries []Entry) map[string]int {
 	running, _ := Running(entries)
 	held := map[string]int{}

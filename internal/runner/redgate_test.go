@@ -8,6 +8,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // redGateClaude keeps each call's prompt in $Q/prompt-<n> and, when $Q/fix
@@ -49,7 +50,7 @@ func TestARedGateResumesAShippedShip(t *testing.T) {
 			}
 			fake, ghBin := filepath.Join(root, "claude"), t.TempDir()
 			for path, script := range map[string]string{fake: redGateClaude, filepath.Join(ghBin, "gh"): fakeGHLog} {
-				if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+				if err := testbin.WriteFile(path, []byte(script), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}

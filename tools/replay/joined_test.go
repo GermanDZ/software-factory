@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A joined session that leaves only a plan and cannot be resumed, or that
@@ -47,7 +49,7 @@ func TestJoinedSessionSplits(t *testing.T) {
 			if c.mode == "no-plan" {
 				text = strings.Replace(text, "  else\n    write_plan\n    write_greet\n", "  else\n    write_greet\n", 1)
 			}
-			if err := os.WriteFile(claude, []byte(text), 0o755); err != nil {
+			if err := testbin.WriteFile(claude, []byte(text), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			out := filepath.Join(t.TempDir(), "run")

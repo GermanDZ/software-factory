@@ -13,6 +13,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/gitcat"
 	"github.com/GermanDZ/software-factory/internal/product"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake session for a study: it tells the walk's prompt from the
@@ -108,7 +109,7 @@ func studyRepo(t *testing.T, yml string, env ...string) studyFixture {
 	sh(t, dir, "git", "commit", "-qm", "product")
 	sh(t, dir, "git", "push", "-q", "origin", "main")
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeStudy), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeStudy), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(yml, "product:") {

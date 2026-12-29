@@ -12,6 +12,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -70,7 +71,7 @@ func aroundRepo(t *testing.T, overrides map[string]string, before, after []strin
 	t.Helper()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeAround), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeAround), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	fakeDir := filepath.Join(root, "fake")

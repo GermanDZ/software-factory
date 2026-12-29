@@ -20,6 +20,14 @@ import (
 // when the adapter sets commands.mutants. Like fillBase, it never returns
 // an error: what keeps it from running is the column's word, the reason
 // on stderr.
+//
+// The command runs once in wt, locked, {base} the merge base, {max}
+// mutants_max and {out} an empty directory. The first mutants_max patches by
+// name are applied one at a time in a scratch worktree of the head, reset
+// between them, where each runnable row's test lines first run unmutated. A
+// mutant is killed when a line fails and its commands.test_build line passes;
+// one that does not apply or does not build is not tried. The column never
+// changes the exit, NotPassing or pr's draft rule (D-001).
 func fillMutants(env Env, wt, sha string, ev *Evidence, files [][]string) {
 	a := env.Engine.Adapter
 	command := strings.TrimSpace(a.Commands["mutants"])

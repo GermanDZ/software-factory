@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestProfile(t *testing.T) {
@@ -55,7 +57,7 @@ func TestFindAndProbe(t *testing.T) {
 		t.Errorf("Find(linux) = %v, want bwrap not built", err)
 	}
 	bad := filepath.Join(t.TempDir(), "wrap")
-	if err := os.WriteFile(bad, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
+	if err := testbin.WriteFile(bad, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := Probe(Wrapper{Path: bad}); err == nil || !strings.Contains(err.Error(), "refused") {

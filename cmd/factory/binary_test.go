@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // binBuild builds the real binary, stamped with version, into <tmp>/bin.
@@ -122,7 +124,7 @@ func TestBinary(t *testing.T) {
 	t.Run("T-064 AC-3: a session command finds the plugin and starts the claude first on PATH (PlugRun)", func(t *testing.T) {
 		repo := plugRepo(t)
 		fake, out := t.TempDir(), t.TempDir()
-		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		plugin := plugPlugin(t, t.TempDir())
@@ -142,7 +144,7 @@ func TestBinary(t *testing.T) {
 	t.Run("T-064 AC-3: a tool the binary starts sees the binary's environment and the FACTORY_* variables", func(t *testing.T) {
 		repo := plugRepo(t)
 		tools := t.TempDir()
-		if err := os.WriteFile(filepath.Join(tools, "factory-tool-envsee"), []byte("#!/bin/sh\necho \"$T064_SEEN $FACTORY_ID\"\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(tools, "factory-tool-envsee"), []byte("#!/bin/sh\necho \"$T064_SEEN $FACTORY_ID\"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		env := plugEnv(t.TempDir(), tools, "T064_SEEN=from-the-shell")

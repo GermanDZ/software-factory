@@ -10,6 +10,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // stuckFake is a claude that leaves BUG-1 short of built: it commits a
@@ -33,7 +34,7 @@ func stuckBug(t *testing.T, claim string) (r *Runner, root string, out *strings.
 	t.Helper()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(stuckFake), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(stuckFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

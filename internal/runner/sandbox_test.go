@@ -19,6 +19,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/sandbox"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -100,7 +101,7 @@ func sandboxRunner(t *testing.T, session, fake string) *sandboxFix {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(root, "claude")
-	if err := os.WriteFile(bin, []byte(fake), 0o755); err != nil {
+	if err := testbin.WriteFile(bin, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a, err := adapter.Parse([]byte("test_globs: ['*_test.go']\nforge: none\nmerge: self\njudges: [questions]\nsession:\n"+session), "factory.yml")
@@ -115,7 +116,7 @@ func sandboxRunner(t *testing.T, session, fake string) *sandboxFix {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if k != "HOME" && k != "CLAUDE_CONFIG_DIR" && !strings.HasSuffix(strings.ToUpper(k), "_PROXY") {
+		if k != "HOME" && k != "CLAUDE_CONFIG_DIR" && k != "STATICCHECK_CACHE" && !strings.HasSuffix(strings.ToUpper(k), "_PROXY") {
 			env = append(env, kv)
 		}
 	}
@@ -294,7 +295,7 @@ func TestSandboxCannotStart(t *testing.T) {
 	t.Parallel()
 	wrapper := func(t *testing.T, body string) string {
 		p := filepath.Join(t.TempDir(), "sandbox-exec")
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		if err := testbin.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return p

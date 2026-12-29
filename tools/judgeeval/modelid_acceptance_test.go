@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // T-146's acceptance test for AC-4, written before the build from the item
@@ -45,7 +47,7 @@ func TestAcceptanceT146JudgeEvalReport(t *testing.T) {
 	t.Run("T-146 AC-4: make judge-eval's report.json gives, for each case it ran, the exact id the judged step's session ran on, beside the model it gives today", func(t *testing.T) {
 		t.Parallel()
 		fakeDir, _, env := evalEnv(t)
-		if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(t146Claude), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fakeDir, "claude"), []byte(t146Claude), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		src, _, built := sourceRepo(t)

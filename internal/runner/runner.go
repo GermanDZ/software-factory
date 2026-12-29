@@ -860,8 +860,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
 	pruned := false                               // kept sessions are pruned once per run (T-124)
-	// One Go build cache for every session and tool of the run, never the
-	// operator's, capped between steps and removed at the end (BUG-049).
+	// One Go build cache, staticcheck's inside it, for every session and
+	// tool of the run, never the operator's, capped between steps and
+	// removed at the end (BUG-049, BUG-054).
 	cache, cacheDone, err := r.startCache()
 	if err != nil {
 		return out, fmt.Errorf("the run's Go build cache: %w", err)
@@ -928,7 +929,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if id == "" {
 			// The items a live run of this clone holds are left to it,
 			// each said once per run (BUG-039).
-			left, err := r.leaveHeld(skip, heldNoted)
+			left, err := r.leaveHeld(e, skip, heldNoted)
 			if err != nil {
 				return out, err
 			}
@@ -1166,7 +1167,7 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 	if err != nil {
 		return "", "", err
 	}
-	left, err := r.leaveHeld(skip, heldNoted)
+	left, err := r.leaveHeld(e, skip, heldNoted)
 	if err != nil {
 		return "", "", err
 	}
@@ -1188,8 +1189,9 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 // leaveHeld is skip with every item a live run of this clone holds added,
 // skip itself unchanged, so an item is picked again once its holder ends
 // (BUG-039). Each held item not yet in noted prints its line once, and is
-// added to it; a nil noted prints nothing.
-func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error) {
+// added to it; a done item's prints none, since nothing is left to do on it
+// (BUG-055). A nil noted prints nothing.
+func (r *Runner) leaveHeld(e *state.Engine, skip, noted map[string]bool) (map[string]bool, error) {
 	held, err := r.held()
 	if err != nil || len(held) == 0 {
 		return skip, err
@@ -1202,6 +1204,9 @@ func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error)
 	for _, id := range ids {
 		left[id] = true
 		if noted != nil && !noted[id] {
+			if s, err := e.Of(id); err == nil && s.State == state.Done {
+				continue
+			}
 			r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, held[id])
 			noted[id] = true
 		}
@@ -2325,7 +2330,7 @@ const claudeMDEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
 // settingsVars are the variables a session's own shell commands get from
 // the runner's environment through --settings, so the Bash tool runs them
 // where, and as widely, as the operator told the runner (BUG-050, D-240).
-var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST_P", "TEST_PARALLEL"}
+var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "STATICCHECK_CACHE", "TEST_P", "TEST_PARALLEL"}
 
 // withSettings appends to cmd, whose Env is final, a --settings whose env
 // block holds each of settingsVars cmd.Env sets, and nothing when it sets
