@@ -94,8 +94,9 @@ func (r *Runner) startCache() (c *runCache, done func(), err error) {
 }
 
 // sweepCaches removes every factory-gocache-<pid> under tmp whose pid is
-// not a live process: a killed run's. A live pid's, or a name with no pid,
-// is left alone.
+// not a live process, or one that started after the directory was last
+// modified (aliveSince, BUG-055): a killed run's. A live run's, or a name
+// with no pid, is left alone.
 func (r *Runner) sweepCaches(tmp string) {
 	ents, err := os.ReadDir(tmp)
 	if err != nil {
@@ -108,7 +109,11 @@ func (r *Runner) sweepCaches(tmp string) {
 		}
 		rest, _, _ = strings.Cut(rest, "-")
 		pid, err := strconv.Atoi(rest)
-		if err != nil || pid <= 0 || alive(pid) {
+		if err != nil || pid <= 0 {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil || aliveSince(pid, fi.ModTime()) {
 			continue
 		}
 		environ.RemoveAll(filepath.Join(tmp, e.Name()))

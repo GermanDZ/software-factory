@@ -1,0 +1,48 @@
+go vet ./...
+go tool staticcheck ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	2.310s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	26.967s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	29.717s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	0.010s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	35.263s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	30.270s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	24.623s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	35.009s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.023s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.013s
+ok  	github.com/GermanDZ/software-factory/internal/brief	4.612s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	9.801s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.009s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.151s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	1.606s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.288s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.006s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.089s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	152.491s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.032s
+ok  	github.com/GermanDZ/software-factory/internal/state	47.121s
+ok  	github.com/GermanDZ/software-factory/internal/testbin	0.008s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.483s
+ok  	github.com/GermanDZ/software-factory/internal/tools	2.121s
+ok  	github.com/GermanDZ/software-factory/steps	0.149s
+ok  	github.com/GermanDZ/software-factory/tools/bench	26.647s
+ok  	github.com/GermanDZ/software-factory/tools/churn	0.195s
+ok  	github.com/GermanDZ/software-factory/tools/gate	2.353s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	30.343s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	0.015s
+ok  	github.com/GermanDZ/software-factory/tools/mutants	2.308s
+ok  	github.com/GermanDZ/software-factory/tools/process	67.052s
+ok  	github.com/GermanDZ/software-factory/tools/replay	50.724s
+?   	github.com/GermanDZ/software-factory/tools/replay/replaycase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/smoke	1.963s
+ok  	github.com/GermanDZ/software-factory/tools/stage	10.842s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	7.503s
+nice -n 10 go test -count=1 -p 2 -parallel 4 -race ./internal/runner ./internal/state
+ok  	github.com/GermanDZ/software-factory/internal/runner	136.324s
+ok  	github.com/GermanDZ/software-factory/internal/state	60.583s
+go build -o bin/factory ./cmd/factory
+gate: make check passed; the owner merges this one, since the branch changes paths under checks: against its merge-base:
+  go.mod
