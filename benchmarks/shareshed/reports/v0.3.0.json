@@ -1,0 +1,330 @@
+{
+  "benchmark": "shareshed",
+  "factory_version": "v0.3.0",
+  "started": "2026-12-29T16:28:49.083394Z",
+  "finished": "2026-12-29T18:06:01.620183Z",
+  "budget_usd": 80,
+  "models": {
+    "build": [
+      "opus"
+    ],
+    "inception": [
+      "opus"
+    ],
+    "judge-spec": [
+      "opus"
+    ],
+    "judge-tests": [
+      "opus"
+    ],
+    "plan": [
+      "opus"
+    ],
+    "revise-item": [
+      "sonnet"
+    ],
+    "ship": [
+      "sonnet"
+    ]
+  },
+  "items": [
+    {
+      "item": "-",
+      "steps": 1,
+      "first": 1,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 1.3042044000000002,
+      "seconds": 266.47798575,
+      "start": "2026-12-29T17:28:49.102791+01:00",
+      "shipped": null,
+      "cycle_seconds": null,
+      "tokens": {
+        "input": 17,
+        "output": 28226,
+        "cache_read": 525482,
+        "cache_creation": 79315
+      }
+    },
+    {
+      "item": "T-001",
+      "steps": 4,
+      "first": 4,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 2.9584856,
+      "seconds": 729.911602,
+      "start": "2026-12-29T17:33:16.079926+01:00",
+      "shipped": "2026-12-29T17:45:26.983812+01:00",
+      "cycle_seconds": 730.903886,
+      "tokens": {
+        "input": 56,
+        "output": 50686,
+        "cache_read": 1215532,
+        "cache_creation": 267739
+      }
+    },
+    {
+      "item": "T-002",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.2736539,
+      "seconds": 615.268722,
+      "start": "2026-12-29T17:45:33.405769+01:00",
+      "shipped": "2026-12-29T17:55:50.316668+01:00",
+      "cycle_seconds": 616.910899,
+      "tokens": {
+        "input": 66,
+        "output": 64311,
+        "cache_read": 1689334,
+        "cache_creation": 391478
+      }
+    },
+    {
+      "item": "T-003",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 3.7224022,
+      "seconds": 441.16604,
+      "start": "2026-12-29T17:55:56.004149+01:00",
+      "shipped": "2026-12-29T18:03:18.875977+01:00",
+      "cycle_seconds": 442.871828,
+      "tokens": {
+        "input": 68,
+        "output": 42443,
+        "cache_read": 1657142,
+        "cache_creation": 375842
+      }
+    },
+    {
+      "item": "T-004",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.4896044,
+      "seconds": 532.364285,
+      "start": "2026-12-29T18:03:28.168441+01:00",
+      "shipped": "2026-12-29T18:12:22.2887+01:00",
+      "cycle_seconds": 534.120259,
+      "tokens": {
+        "input": 78,
+        "output": 53835,
+        "cache_read": 2297562,
+        "cache_creation": 436703
+      }
+    },
+    {
+      "item": "T-005",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 5.5136273,
+      "seconds": 655.539557,
+      "start": "2026-12-29T18:12:29.927482+01:00",
+      "shipped": "2026-12-29T18:23:28.506869+01:00",
+      "cycle_seconds": 658.579387,
+      "tokens": {
+        "input": 98,
+        "output": 67507,
+        "cache_read": 2836154,
+        "cache_creation": 541388
+      }
+    },
+    {
+      "item": "T-006",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.5465876000000005,
+      "seconds": 456.59429499999993,
+      "start": "2026-12-29T18:23:36.845712+01:00",
+      "shipped": "2026-12-29T18:31:15.297922+01:00",
+      "cycle_seconds": 458.45221,
+      "tokens": {
+        "input": 74,
+        "output": 47589,
+        "cache_read": 2131597,
+        "cache_creation": 461059
+      }
+    },
+    {
+      "item": "T-007",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.886978099999999,
+      "seconds": 495.865575,
+      "start": "2026-12-29T18:31:23.645581+01:00",
+      "shipped": "2026-12-29T18:39:41.396955+01:00",
+      "cycle_seconds": 497.751374,
+      "tokens": {
+        "input": 78,
+        "output": 51792,
+        "cache_read": 2392745,
+        "cache_creation": 492332
+      }
+    },
+    {
+      "item": "T-008",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 3.9401230999999997,
+      "seconds": 388.56011,
+      "start": "2026-12-29T18:39:50.183726+01:00",
+      "shipped": "2026-12-29T18:46:20.669915+01:00",
+      "cycle_seconds": 390.486189,
+      "tokens": {
+        "input": 68,
+        "output": 39499,
+        "cache_read": 1769094,
+        "cache_creation": 406772
+      }
+    },
+    {
+      "item": "T-009",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.4398169,
+      "seconds": 435.613987,
+      "start": "2026-12-29T18:46:29.144102+01:00",
+      "shipped": "2026-12-29T18:53:46.70578+01:00",
+      "cycle_seconds": 437.561678,
+      "tokens": {
+        "input": 70,
+        "output": 43319,
+        "cache_read": 2045067,
+        "cache_creation": 456135
+      }
+    },
+    {
+      "item": "T-010",
+      "steps": 7,
+      "first": 7,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 4.331289399999999,
+      "seconds": 324.14570000000003,
+      "start": "2026-12-29T18:53:55.338791+01:00",
+      "shipped": "2026-12-29T18:59:22.720923+01:00",
+      "cycle_seconds": 327.382132,
+      "tokens": {
+        "input": 86,
+        "output": 31537,
+        "cache_read": 2134565,
+        "cache_creation": 491504
+      }
+    },
+    {
+      "item": "T-011",
+      "steps": 5,
+      "first": 5,
+      "retries": 0,
+      "refused": 0,
+      "cost_usd": 3.8693561,
+      "seconds": 371.789194,
+      "start": "2026-12-29T18:59:31.474891+01:00",
+      "shipped": "2026-12-29T19:05:45.247208+01:00",
+      "cycle_seconds": 373.772317,
+      "tokens": {
+        "input": 62,
+        "output": 37148,
+        "cache_read": 1522070,
+        "cache_creation": 408222
+      }
+    }
+  ],
+  "total": {
+    "item": "total",
+    "steps": 59,
+    "first": 59,
+    "retries": 0,
+    "refused": 0,
+    "cost_usd": 48.276129000000005,
+    "seconds": 5713.29705275,
+    "start": "2026-12-29T17:28:49.102791+01:00",
+    "shipped": "2026-12-29T19:05:45.247208+01:00",
+    "cycle_seconds": 5816.144417,
+    "tokens": {
+      "input": 821,
+      "output": 557892,
+      "cache_read": 22216344,
+      "cache_creation": 4808489
+    }
+  },
+  "own_tests": {
+    "command": "make check",
+    "exit": 0,
+    "passed": null,
+    "total": null,
+    "tail": "ok 153 - html keeps nested templates and lists of them as markup\n  ---\n  duration_ms: 0.073334\n  type: 'test'\n  ...\n# Subtest: html leaves out null, undefined and false, and prints zero\nok 154 - html leaves out null, undefined and false, and prints zero\n  ---\n  duration_ms: 0.055042\n  type: 'test'\n  ...\n1..154\n# tests 154\n# suites 0\n# pass 154\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 2431.10925"
+  },
+  "holdout": {
+    "passed": 10,
+    "total": 10,
+    "checks": [
+      {
+        "n": 1,
+        "name": "sign up",
+        "pass": true
+      },
+      {
+        "n": 2,
+        "name": "be approved",
+        "pass": true
+      },
+      {
+        "n": 3,
+        "name": "lend a tool",
+        "pass": true
+      },
+      {
+        "n": 4,
+        "name": "reserve it",
+        "pass": true
+      },
+      {
+        "n": 5,
+        "name": "return it",
+        "pass": true
+      },
+      {
+        "n": 6,
+        "name": "rate the lender",
+        "pass": true
+      },
+      {
+        "n": 7,
+        "name": "a reservation over dates already taken is refused",
+        "pass": true
+      },
+      {
+        "n": 8,
+        "name": "a member not yet approved cannot reserve",
+        "pass": true
+      },
+      {
+        "n": 9,
+        "name": "a returned tool is available again",
+        "pass": true
+      },
+      {
+        "n": 10,
+        "name": "the rating shows on the lender",
+        "pass": true
+      }
+    ],
+    "exit": 0
+  }
+}
