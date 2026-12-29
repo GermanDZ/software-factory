@@ -4,6 +4,13 @@
 // process each have their own: a library package reads a variable with Get
 // and starts a child with Command, never os.Getenv or a bare exec.Command
 // whose lookup and environment are the process's.
+//
+// The git reads of the engine and its helpers (state, gitcat, adapter,
+// outcome, the runner's gitOut, the tools' git.go) keep the process's
+// environment. Every git the runner and the tools start, and the command
+// line's fetches, turns hooks off (core.hooksPath at /dev/null, BUG-034,
+// D-204); config that runs a program another way (core.fsmonitor, filters,
+// gpg.program) is not covered (D-204 §4).
 package environ
 
 import (

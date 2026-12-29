@@ -1,3 +1,6 @@
+// Package gate tests gate.sh, this repository's commands.gate (T-111, D-254),
+// with the adapter's own command line, in a clone whose base holds this
+// checkout's adapter and script over a small Makefile.
 package gate
 
 import (
