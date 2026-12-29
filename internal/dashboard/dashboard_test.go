@@ -199,7 +199,7 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 		if len(v.Running) != 0 {
 			t.Errorf("running %+v with no run log, want none", v.Running)
 		}
-		started := now.Add(-2 * time.Minute)
+		started := now // after this process, the line's pid, started (BUG-055)
 		writeLog(t, s,
 			runner.Entry{Time: now.Add(-3 * time.Hour), Item: "T-1", Step: "build", Attempt: 1, Model: "opus", Outcome: runner.OutcomeStarted},
 			runner.Entry{Time: now.Add(-3 * time.Hour), Item: "T-1", Step: "build", Attempt: 1, Model: "opus", CostUSD: 1.25, Seconds: 60, Outcome: "advanced"},
@@ -235,6 +235,31 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 		writeLog(t, s, runner.Entry{Time: started, Item: "T-2", Step: "judge-spec", Attempt: 1, Model: "opus", CostUSD: 0.5, Outcome: "advanced"})
 		if v = apiState(t, h); len(v.Running) != 0 {
 			t.Errorf("running %+v once the start has its end, want none", v.Running)
+		}
+	})
+
+	t.Run("BUG-055 AC-5: a start line whose pid is a process that started an hour after it is not running, and the timeline shows it as ended with no line", func(t *testing.T) {
+		_, dir := dashRepo(t)
+		s := dashServer(t, dir)
+		other := exec.Command("sleep", "300")
+		if err := other.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+		at := time.Now().Round(0).Add(-time.Hour)
+		writeLog(t, s, runner.Entry{Time: at, Item: "T-2", Step: "judge-spec", Attempt: 1, Model: "opus", Outcome: runner.OutcomeStarted, PID: other.Process.Pid})
+		v := apiState(t, s.Handler())
+		if len(v.Running) != 0 {
+			t.Errorf("running %+v, want none: the pid is another process's", v.Running)
+		}
+		var ended []Event
+		for _, e := range v.Timeline {
+			if e.Kind == "orphan" {
+				ended = append(ended, e)
+			}
+		}
+		if len(ended) != 1 || ended[0].Item != "T-2" || !ended[0].Time.Equal(at) || ended[0].Outcome != "ended with no line" {
+			t.Errorf("timeline %+v, want T-2's session of %v ended with no line", v.Timeline, at)
 		}
 	})
 

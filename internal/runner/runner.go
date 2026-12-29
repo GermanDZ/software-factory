@@ -929,7 +929,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if id == "" {
 			// The items a live run of this clone holds are left to it,
 			// each said once per run (BUG-039).
-			left, err := r.leaveHeld(skip, heldNoted)
+			left, err := r.leaveHeld(e, skip, heldNoted)
 			if err != nil {
 				return out, err
 			}
@@ -1167,7 +1167,7 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 	if err != nil {
 		return "", "", err
 	}
-	left, err := r.leaveHeld(skip, heldNoted)
+	left, err := r.leaveHeld(e, skip, heldNoted)
 	if err != nil {
 		return "", "", err
 	}
@@ -1189,8 +1189,9 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 // leaveHeld is skip with every item a live run of this clone holds added,
 // skip itself unchanged, so an item is picked again once its holder ends
 // (BUG-039). Each held item not yet in noted prints its line once, and is
-// added to it; a nil noted prints nothing.
-func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error) {
+// added to it; a done item's prints none, since nothing is left to do on it
+// (BUG-055). A nil noted prints nothing.
+func (r *Runner) leaveHeld(e *state.Engine, skip, noted map[string]bool) (map[string]bool, error) {
 	held, err := r.held()
 	if err != nil || len(held) == 0 {
 		return skip, err
@@ -1203,6 +1204,9 @@ func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error)
 	for _, id := range ids {
 		left[id] = true
 		if noted != nil && !noted[id] {
+			if s, err := e.Of(id); err == nil && s.State == state.Done {
+				continue
+			}
 			r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, held[id])
 			noted[id] = true
 		}
