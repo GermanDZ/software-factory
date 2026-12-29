@@ -117,6 +117,7 @@ func TestReadFirstFallsBackOnCitedFiles(t *testing.T) {
 			want             []string
 		}{
 			{"repeats and line ranges", "\n`tests/run.sh:1-3`, `bin/greet:2`, `tests/run.sh`\n", "\n`bin/greet`\n", []string{"tests/run.sh", "bin/greet"}},
+			{"several lines, and a line with its column", "\n`tests/run.sh:1,3-4`\n", "\n`bin/greet:2:5`\n", []string{"tests/run.sh", "bin/greet"}},
 			{"links resolve from the citing file", "\n[g](../../bin/greet)\n", "\n[t](../../../tests/run.sh:2) [no](../../bin/greet) [w](https://example.com/bin/greet) [h](#top)\n", []string{"bin/greet", "tests/run.sh"}},
 			{"a heading that resolves is a section, one that does not is the file", "\n`docs/doc.md#B`\n", "\n`docs/doc.md#Nope`\n", []string{"docs/doc.md#B", "docs/doc.md"}},
 			{"a path from the root written with ./", "\n`./bin/greet`\n", "", []string{"bin/greet"}},

@@ -5,3 +5,4 @@
 
 ## Not checked
 
+The review left nothing: its one finding (a citation of several lines, `path:3,7-9`, dropped from the list) is fixed with a test case.

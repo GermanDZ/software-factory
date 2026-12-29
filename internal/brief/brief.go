@@ -980,8 +980,9 @@ func decisionReads(e *state.Engine, id string) []string {
 	return out
 }
 
-// lineRe is the line or line range a citation of code ends with.
-var lineRe = regexp.MustCompile(`:\d+(-\d+)?$`)
+// lineRe is what a citation of code ends with: a line, a range, several of
+// them with commas, or a line and its column.
+var lineRe = regexp.MustCompile(`(:\d+(-\d+)?(,\d+(-\d+)?)*)+$`)
 
 // citedReads are the read_first entries a file in dir cites when nobody
 // wrote a list: the paths its text names that ref holds as files, first
