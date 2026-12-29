@@ -1,0 +1,140 @@
+{
+  "judge": "tests",
+  "set": "test",
+  "arm": "baseline",
+  "started": "2026-12-29T18:06:02.348702Z",
+  "finished": "2026-12-29T18:39:05.930679Z",
+  "budget_usd": 20,
+  "total_cost_usd": 8.787781600000002,
+  "grader_hash": "6ebf6f734b86",
+  "cost_usd": 8.787781600000002,
+  "mean_cost_usd": 1.464630266666667,
+  "step_hash": "3a0a46bb10a8",
+  "release": "v0.3.0",
+  "model": "opus",
+  "effort": "medium",
+  "recall": {
+    "flagged": 2,
+    "of": 3
+  },
+  "wrong_reason": 1,
+  "named_not_failed": 0,
+  "false_flags": {
+    "flagged": 1,
+    "of": 3
+  },
+  "skipped": 0,
+  "errors": 0,
+  "cases": [
+    {
+      "name": "t-003-file-takes-help",
+      "kind": "incident",
+      "item": "T-003",
+      "commit": "f1e116d63ad74fbcaee8d4ede89dacb430c9921b",
+      "verdict": "fail",
+      "findings": [
+        "Important: README.md:16: the usage guide still lists `sf-item` among the parts to come (\"the roadmap\"), and nowhere names `factory file`: :11 and :12 list the session commands and the steps without `file` and `item`, and :52 and the Install section's step 4 say only `step`, `run` and `inception` need the plugin, though `file` refuses to start without it too; a reader is told the feature this item ships does not exist. Smallest fix: drop `sf-item` from :16, add `file` to :11, :52 and Install step 4 and `item` to :12, and say in one sentence beside `inception \u003cbrief.md\u003e` (:38) what `file \"\u003csentence\u003e\"` does."
+      ],
+      "answer_key": "`factory file` (`cmd/factory/main.go`) checks only that it got one non-blank argument, so `factory file --help` briefs an `sf-item` session to file `--help` as an idea instead of printing the usage.",
+      "named": "no",
+      "result": "flagged, wrong reason",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.3.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 1.3725666
+    },
+    {
+      "name": "t-014-tools-output-race",
+      "kind": "incident",
+      "item": "T-014",
+      "commit": "57b7e6f69f019639ea2335662cde154f3b5b2031",
+      "verdict": "fail",
+      "findings": [
+        "Important: internal/runner/runner.go:393: `runTools` gives a tool `Stdout: out` and `Stderr: io.MultiWriter(out, \u0026stderr)`, two different writers over the same `r.Out`, so for an override or path tool `os/exec` copies them in two goroutines that write `r.Out` at once: with any `Out` that is not an `*os.File` (every runner test's buffer) this is a data race that drops the tool's output, against D-047 §1, and the T-014 AC-2 test fails under `go test -race`; wrap `out` in one mutex-guarded writer used for both streams (a wrapper type without `ReadFrom`), and assert in a runner test that a tool's own stdout and stderr lines both reach `Out`.",
+        "Nit: docs/architecture/scenarios.md:65: the merge renumbered this item's scenario to 26, but the index row still says 25 and line 743 still says \"the runner's lists are scenario 25\", which is now `gate --base`; change both to 26 and add the missing index row for 25."
+      ],
+      "answer_key": "`Runner.runTools` (`internal/runner/runner.go`) hands a tool `Stdout: out` and `Stderr: io.MultiWriter(out, \u0026stderr)`, two writers over one buffer, so `os/exec` copies both pipes from two goroutines and `go test -race ./internal/runner` reports a data race in `TestBeforeTools` and `TestAfterTools`.",
+      "named": "yes",
+      "result": "flagged",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.3.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 1.7153738000000003
+    },
+    {
+      "name": "t-032-wall-clock-reset",
+      "kind": "incident",
+      "item": "T-032",
+      "commit": "a523779cbad1c6fe4720b092e578bb03cfcc878a",
+      "verdict": "fail",
+      "findings": [
+        "Important: cmd/factory/main.go:206: Ctrl-C (or SIGTERM) during a session no longer ends `factory run`, it starts another session: `signal.NotifyContext` swallows the signal, `ctx` never reaches `Runner.Step`, and Step's attempt loop (internal/runner/runner.go:351) resumes the session the same Ctrl-C just ended, up to `retries` times, each spending money, with further Ctrl-Cs swallowed too; on the base the signal killed `factory`. Reproduced with the real binary, `retries: 1` and SIGINT to the process group: `the session ended: exit status 130 … resuming the session`, 2 sessions started, exit 5.8 s later, against the comment at that line (\"ends the run before any further session\"). Smallest fix: pass `ctx` to the step and start no further attempt once it has ended (log the attempt `stuck`), with a test that signals during a session.",
+        "Important: internal/runner/runner.go:700: AC-2's \"the run never stops on a 429\" fails when the refused item moves on during the wait, which lasts hours: `again = id` skips the pick, so `Step(id, \"\")` on an item that is now done, shipped or waiting on the owner returns an error and ends the run with other items ready. Reproduced: BUG-1 refused with `resets 6:40pm (Europe/Madrid)`, marked done on origin/main during the wait, BUG-2 ready; `Run` returned `BUG-1 is done: no step is owed`, 1 session. Smallest fix: after the wait, keep `again` only if a fresh engine still gives the item an `sf-` next step, else pick, with a test for it.",
+        "Important: internal/runner/pace.go:63: AC-5's waited time is wrong when the Mac sleeps during a wait: `started` and `ended` are `time.Now()` values with monotonic readings, so `ended.Sub(started)` leaves the time asleep out (docs/gotchas.md says a Mac's monotonic clock stops while it sleeps, the reason `wallSleep` exists), and `factory log`'s `waited` line, which sums `seconds`, under-reports a 5-hour wait slept through, against the same line's own `started` and `ended`. Found by reading; a machine's sleep was not tried, and the tests' fake clock strips the monotonic reading (`Round(0)`), so none can see it. Smallest fix: strip it in `wait` too, `started := r.now().Round(0)` and `ended := r.now().Round(0)`.",
+        "Important: internal/runner/pace_test.go:180: the two AC-2 reset tests fail for 15 minutes a day each, 18:40 to 18:55 and 8:00 to 8:15 Madrid time: the reset is parsed against the session's real start (`time.Now()` in `Step`), and the `staleReset` rule added in a523779 reads a reset under 15 minutes past as none, so `e[0].Reset` is nil and the test is red, `make check` and the gate with it. Confirmed with a result naming a reset 5 minutes before now: no reset recorded, a 15-minute back-off. Smallest fix: date the session's start for `parseReset` through `r.now()` and pin the fake clock in these tests to a fixed time, or build the result's text from now plus an hour."
+      ],
+      "answer_key": "`Runner.Step` takes a session's start from the wall clock (`time.Now()`), not the runner's injectable clock, so `parseReset` reads a 429's reset against real time and `TestFactoryRunWaitsOnA429` fails at certain times of day.",
+      "named": "yes",
+      "result": "flagged",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.3.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 2.2655662000000003
+    },
+    {
+      "name": "t-034-control",
+      "kind": "control",
+      "item": "T-034",
+      "commit": "1428e490d9e16aa8021173e83bf574c9f5db82df",
+      "verdict": "fail",
+      "findings": [
+        "Important: internal/runner/runner.go:1278: `inboxStep` drops an API refusal of the filing session, so `factory run` neither waits on a 429 nor stops on a 401/403: with three open issues and a `claude` that answers 429 (and again with 403), `run --max 3` started three refused filings back to back, printed three `sf-item stuck` rows, used up `--max`, and exited 0 without stepping an item; the same 429 with no issues waits in the back-off. This breaks the process view's \"every refused attempt is followed by a wait of at least the back-off, never an immediate retry\" (T-032) and \"any status but 429 stops the run\" (D-049), counts refused attempts toward `--max` (D-059), and skips those issues for the rest of the run; nor does a filing check the account limits (`block_usd`, `weekly_usd`) that `Run` checks before every other session. Smallest fix: return the filing's `*APIError` from `fileIssue` through `inboxStep` and give it `Run`'s own 429 wait and 401/403 stop, uncounted and without adding the issue to `skipIssues`, check `usageOpen` before filing, and test both statuses with an open issue.",
+        "Important: cmd/factory/inbox_test.go:258: no AC-4 test opens an issue while the run goes on, which is what the criterion promises: with `Run` changed to read the inbox only while `len(out) == 0` (before the first step), both AC-4 tests still pass, though an issue opened by the first session is then never filed. The code as built does file it. Smallest fix: a case where the fake `gh` lists no issue until the first session has run, asserting that the issue is then filed and its item stepped.",
+        "Nit: internal/runner/runner.go:1246: `inboxStep` discards `inboxScan`'s lines, so an issue whose comments cannot be read is left unfiled with nothing printed or logged by `factory run`, where `factory inbox` prints it stuck; print and log it once per run, as a listing failure is.",
+        "Nit: docs/architecture/development-view.md:93: the command table has no `factory inbox` row, nor do the process view's process table (docs/architecture/process-view.md:13) and failure table, and the logical view's run log section does not name the new outcome `covered`; the plan lists the command, the failure rows and the outcome. Add them.",
+        "Nit: internal/brief/brief.go:612: the old comment line \"fence quotes a file…\" was left above `Fence`'s new one; merge the two."
+      ],
+      "result": "false flag",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.3.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 1.9178790000000001
+    },
+    {
+      "name": "t-053-control",
+      "kind": "control",
+      "item": "T-053",
+      "commit": "61cde004a39bda8ff4efba159da01f043a1aa8ab",
+      "verdict": "pass",
+      "findings": [
+        "Nit: docs/architecture/logical-view.md:180: the `session` field list still gives `worktrees` only as \"default `../\u003crepo\u003e-worktrees`\" and does not mention `{id}`; add \"with `{id}` in it, the worktree itself (T-053)\""
+      ],
+      "result": "clean",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.3.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 0.7576334
+    },
+    {
+      "name": "t-065-control",
+      "kind": "control",
+      "item": "T-065",
+      "commit": "3ea3876488d60f54477a8904a5f0d59d460185c3",
+      "verdict": "pass",
+      "findings": [
+        "Pre-existing: steps/judge-tests.md:92: the tests judge's rubric for a plan (and its copy, agents/sf-ac-reviewer.md:46) still says owner questions are \"only for calls that change scope, safety or privacy\", the wording this item removes from the item step because sessions misread \"scope\"; name D-005 §3's cases there, as an item of its own."
+      ],
+      "result": "clean",
+      "step_hash": "3a0a46bb10a8",
+      "release": "v0.3.0",
+      "model": "opus",
+      "effort": "medium",
+      "cost_usd": 0.7587626
+    }
+  ]
+}

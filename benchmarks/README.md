@@ -10,7 +10,7 @@ A benchmark is a stakeholder brief the factory builds from nothing, and a held-o
 
 ## judge-eval
 
-`benchmarks/judge-eval/` is no benchmark: `reports/<tag>.json` is the `report.json` of `make judge-eval J=tests SET=test` run by a person from a clean worktree at the tag `<tag>`, copied by hand to this branch (D-129, T-051). Its counts are copied into `docs/landscape.md`'s "Judge calibration" row, and `TestJudgeEvalReport` checks the file against the tag's test set and the row against the file.
+`benchmarks/judge-eval/` is no benchmark: `reports/<tag>.json` is the `report.json` of `make judge-eval J=tests SET=test` run by a person from a clean worktree at the tag `<tag>`, copied by hand to this branch (D-129, T-051). Its counts are copied into `docs/landscape.md`'s "Judge calibration" row, and `TestJudgeEvalReport` (`v0.2.0`) and `TestJudgeEvalReportV030` check the file against the tag's test set and the row against the file.
 
 ## replay
 
@@ -39,6 +39,19 @@ make bench B=shareshed [O=<out dir>] [BUDGET=80] [MAX=200]
 ```
 
 It builds `bin/factory` stamped with `git describe`, makes a bare origin and a clone in `O` (by default `../software-factory-bench/<name>-<UTC stamp>`, never inside this checkout), runs `factory inception` on the brief and `factory --offline run` with the budget inception left, then the holdout against a clone of the result, then the result's own tests, and writes `report.json` (D-030, D-031, D-032). A real ShareShed run costs about $52 plus the judges; it is the owner's, at a release.
+
+## A release's reports
+
+Every tag from `v0.3.0` on gets both reports, the ShareShed one and the judge-eval test-set one, and a retrospective dated after the tag (T-116, D-211). A person runs both from one clean detached worktree at the tag, outside this checkout, because neither run fits in a session's 600000 ms command:
+
+```sh
+git worktree add --detach ../software-factory-bench/<tag>-src <tag>
+cd ../software-factory-bench/<tag>-src
+make bench B=shareshed BUDGET=80 O=<a directory outside both checkouts>
+make judge-eval J=tests SET=test BUDGET=20 O=<another such directory>
+```
+
+Then copy each `report.json` byte for byte to `shareshed/reports/<tag>.json` and `judge-eval/reports/<tag>.json` on the release item's branch, and commit them there. The item's build stops while either file is missing. ShareShed cost 32.13 USD at `v0.1.0` and 48.28 USD at `v0.3.0` (97 minutes, 10 of 10 held-out scenarios both times); the judge evaluation cost 6.57 USD at `v0.2.0` and 8.79 USD at `v0.3.0` (33 minutes).
 
 ## The holdout contract
 

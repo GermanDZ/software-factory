@@ -218,7 +218,7 @@ Where each layer lives and what it proves. A test's own name and comments hold i
 | The dashboard and the board | `internal/dashboard/` | What the page and `/api/state` show, and each steering route's guard, commit and refusal. |
 | The sandbox | `internal/sandbox/`, `internal/runner/` | What the profile lets a session write, read and reach. |
 | This repository's tools | `tools/bench/`, `tools/judgeeval/`, `tools/replay/`, `tools/mutants/`, `tools/testtimes/`, `tools/churn/`, `tools/gate/`, `tools/smoke/`, `tools/stage/` | Each run as its `make` target or adapter command runs it, on a fixture, no real session started. |
-| This repository's process | `tools/process/` | Items, decisions, scenarios and views are well formed and name the code; done criteria are named by tests; the budgets of `docs/gotchas.md` and of these views; the pinned benchmarks and reports. |
+| This repository's process | `tools/process/` | Items, decisions, scenarios and views are well formed and name the code; done criteria are named by tests; the budgets of `docs/gotchas.md` and of these views; the pinned benchmarks and reports; `v0.3.0`'s two reports and the retrospective after it (`TestJudgeEvalReportV030`, `TestShareShedReportV030`, `TestRetroAfterV030`, T-116). |
 
 Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fetch`, `--allow-cmd`, the result table `step` and `run` print, the bare usage and an unknown command; `runner.Run`'s pick order.
 
