@@ -860,8 +860,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
 	pruned := false                               // kept sessions are pruned once per run (T-124)
-	// One Go build cache for every session and tool of the run, never the
-	// operator's, capped between steps and removed at the end (BUG-049).
+	// One Go build cache, staticcheck's inside it, for every session and
+	// tool of the run, never the operator's, capped between steps and
+	// removed at the end (BUG-049, BUG-054).
 	cache, cacheDone, err := r.startCache()
 	if err != nil {
 		return out, fmt.Errorf("the run's Go build cache: %w", err)
@@ -2325,7 +2326,7 @@ const claudeMDEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
 // settingsVars are the variables a session's own shell commands get from
 // the runner's environment through --settings, so the Bash tool runs them
 // where, and as widely, as the operator told the runner (BUG-050, D-240).
-var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "TEST_P", "TEST_PARALLEL"}
+var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "STATICCHECK_CACHE", "TEST_P", "TEST_PARALLEL"}
 
 // withSettings appends to cmd, whose Env is final, a --settings whose env
 // block holds each of settingsVars cmd.Env sets, and nothing when it sets

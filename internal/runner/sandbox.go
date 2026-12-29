@@ -106,6 +106,7 @@ func (r *Runner) sandboxed(a *adapter.Adapter, dir string, cmd *exec.Cmd, profil
 		env = append(env, "GOTMPDIR="+tmp)
 	}
 	env = append(env, sessionGo(goEnv(env), tmp)...)
+	env = append(env, "STATICCHECK_CACHE="+filepath.Join(tmp, staticcheckCache))
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		env = append(env, k+"="+proxy)
 	}
