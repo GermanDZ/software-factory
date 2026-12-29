@@ -2,9 +2,11 @@
 # make stage (T-082, D-147): the product a study walks (D-144). It builds the
 # factory from the tree it runs in into $FACTORY_STAGE, and seeds there a bare
 # origin and a clone from the seed $FACTORY_SEED names; it prints how to run
-# the binary in the clone. The stage holds no source, test, step or docs of
-# this repository: a walker meets the factory as an adopter does. The seeds
-# are listed in docs/process.md's "## Seeds"; unset or empty is roadmap.
+# the binary in the clone. It copies the plugin into $FACTORY_STAGE/plugin, and
+# $FACTORY_STAGE/factory loads that copy (T-094, D-261). The stage holds no
+# source, test, step or docs of this repository: a walker meets the factory as
+# an adopter does. The seeds are listed in docs/process.md's "## Seeds"; unset
+# or empty is roadmap.
 set -eu
 
 # The seeds this script knows; process.md's ## Seeds lists the same.
@@ -36,8 +38,25 @@ stage=$(cd "$FACTORY_STAGE" && pwd)
 trap 'code=$?; if [ "$code" -ne 0 ]; then find "$stage" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; fi' EXIT
 trap 'exit 1' INT TERM
 
+# The plugin, as the marketplace entry installs it: a command that starts a
+# session needs it, and the walk cannot set FACTORY_PLUGIN_DIR for the walker.
+plugin=$stage/plugin
+mkdir "$plugin"
+cp -R "$here/.claude-plugin" "$here/skills" "$here/agents" "$plugin/"
+
 # The stage runs in an export with no .git (D-144 §1): no VCS stamp.
-(cd "$here" && "${GO:-go}" build -buildvcs=false -trimpath -o "$stage/factory" ./cmd/factory)
+(cd "$here" && "${GO:-go}" build -buildvcs=false -trimpath -o "$plugin/bin/factory" ./cmd/factory)
+
+# What the walker runs: the binary with FACTORY_PLUGIN_DIR set, whatever the
+# walker's shell holds. The path is single-quoted, its own quotes escaped.
+quoted=$(printf '%s\n' "$plugin" | sed "s/'/'\\\\''/g")
+cat > "$stage/factory" <<SH
+#!/bin/sh
+FACTORY_PLUGIN_DIR='$quoted'
+export FACTORY_PLUGIN_DIR
+exec "\$FACTORY_PLUGIN_DIR/bin/factory" "\$@"
+SH
+chmod +x "$stage/factory"
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 # A runner session's push lock reaches git as GIT_CONFIG_COUNT and its
@@ -103,6 +122,8 @@ merge: self
 commands:
   gate: sh tests/run.sh
   test: sh tests/run.sh
+# Each session attempt of factory run, step and file is capped at $1 (D-262).
+session: {max_budget_usd: 1}
 YML
 	cat > README.md <<'MD'
 # greeter
@@ -187,6 +208,8 @@ MD
 cat <<EOF
 The factory is staged in $stage (seed $seed):
   $stage/factory   the factory, built from this release
+  $stage/plugin    the plugin the staged factory loads in the sessions it
+                   starts, on this stage only
   $stage/repo      a repository on the factory (forge: none), cloned from
                    $stage/origin.git, with items waiting, in flight and done
 Run it in the clone:
