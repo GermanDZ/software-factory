@@ -17,13 +17,13 @@ make bench B=shareshed BUDGET=80 O=<a directory outside both checkouts>
 make judge-eval J=tests SET=test BUDGET=20 O=<another such directory>
 ```
 
-Then copy each `report.json` byte for byte to `shareshed/reports/<tag>.json` and `judge-eval/reports/<tag>.json` on the release item's branch, and commit them there. The item's build stops while either file is missing. `v0.1.0` cost 32.13 USD (ShareShed); the `v0.2.0` judge evaluation cost 6.57 USD.
+Then copy each `report.json` byte for byte to `shareshed/reports/<tag>.json` and `judge-eval/reports/<tag>.json` on the release item's branch, and commit them there. The item's build stops while either file is missing. ShareShed cost 32.13 USD at `v0.1.0` and 48.28 USD at `v0.3.0` (97 minutes, 10 of 10 held-out scenarios both times); the judge evaluation cost 6.57 USD at `v0.2.0` and 8.79 USD at `v0.3.0` (33 minutes).
 
 `make check` fails, naming the directory, when a directory here other than `judge-eval/` lacks `brief.md` or an executable `holdout/run` (`TestBenchmarksAreWellFormed`).
 
 ## judge-eval
 
-`benchmarks/judge-eval/` is no benchmark: `reports/<tag>.json` is the `report.json` of `make judge-eval J=tests SET=test` run by a person from a clean worktree at the tag `<tag>`, copied by hand to this branch (D-129, T-051). Its counts are copied into `docs/landscape.md`'s "Judge calibration" row, and `TestJudgeEvalReport` checks the file against the tag's test set and the row against the file.
+`benchmarks/judge-eval/` is no benchmark: `reports/<tag>.json` is the `report.json` of `make judge-eval J=tests SET=test` run by a person from a clean worktree at the tag `<tag>`, copied by hand to this branch (D-129, T-051). Its counts are copied into `docs/landscape.md`'s "Judge calibration" row, and `TestJudgeEvalReport` (`v0.2.0`) and `TestJudgeEvalReportV030` check the file against the tag's test set and the row against the file.
 
 ## Running one
 
