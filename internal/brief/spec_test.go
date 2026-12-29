@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // specFixture: a clone with one ready feature, T-7, on the base: criteria,
@@ -15,8 +17,8 @@ func specFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	run(t, root, "git", "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	run(t, dir, "git", "config", "user.email", "t@example.com")
 	run(t, dir, "git", "config", "user.name", "t")
 	write(t, dir, "docs/work-items/T-7.md", "---\nid: T-7\ntitle: seventh\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n\n# T-7\n")

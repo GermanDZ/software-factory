@@ -23,8 +23,7 @@ func steerRepo(t *testing.T) (root, dir, ghLog string) {
 	sh(t, dir, "git", "push", "-q", "origin", "main")
 	bin := filepath.Join(root, "bin")
 	ghLog = filepath.Join(root, "gh.log")
-	write(t, bin, "gh", "#!/bin/sh\necho \"$*\" >> "+ghLog+"\ncase \"$1 $2\" in\n\"pr list\") echo '[]' ;;\n\"pr create\") echo https://github.com/o/r/pull/7 ;;\nesac\n")
-	os.Chmod(filepath.Join(bin, "gh"), 0o755)
+	writeProgram(t, bin, "gh", "#!/bin/sh\necho \"$*\" >> "+ghLog+"\ncase \"$1 $2\" in\n\"pr list\") echo '[]' ;;\n\"pr create\") echo https://github.com/o/r/pull/7 ;;\nesac\n")
 	return root, dir, ghLog
 }
 

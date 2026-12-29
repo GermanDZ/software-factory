@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // judgedRepo is a clone whose base holds four decisions: D-1, D-2 and D-3
@@ -53,8 +55,8 @@ func judgedRepo(t *testing.T) string {
 		run(when, "commit", "-qm", msg)
 	}
 	const start = "2026-11-01T10:00:00+01:00"
-	run(start, "init", "-q", "--bare", "-b", "main", up)
-	run(start, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(".claude/factory.yml", "forge: none\ndecisions: docs/decisions\njudges: [owner]\ntest_globs: [\"*_test.go\"]\n")
 	dec := func(id, title, status string) string {
 		return "# " + id + " — " + title + "\n\n**Date**: 2026-11-01\n\n**status**: " + status + "\n\n**Decision**: something.\n"

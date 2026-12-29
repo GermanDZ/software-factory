@@ -3,6 +3,8 @@ package factorytest
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 const OwnerBase = "forge: none\ndecisions: docs/decisions\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\nread_first: {all: [docs/rules.md], judge-owner: [docs/rules.md]}\n"
@@ -18,8 +20,8 @@ func OwnerRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-	PlugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	PlugGit(t, root, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	files := map[string]string{
 		".claude/factory.yml":         OwnerBase,
 		"docs/decisions/D-2.md":       "# D-2 — Earlier\n\n**status**: accepted\n\nSee `docs/rules.md`.\n",

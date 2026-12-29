@@ -18,6 +18,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"io"
 	"maps"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
+	"github.com/GermanDZ/software-factory/internal/sandbox"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
@@ -76,6 +78,11 @@ type Runner struct {
 	// resolved, so a test lists tools on a real step without editing its
 	// file. A field, not a package variable, so such tests run in parallel.
 	stepOverride func(*steps.Step)
+	// The sandbox's seams (T-126): nil finds sandbox-exec, listens with
+	// net.Listen and dials with a net.Dialer.
+	sandboxFind   func() (sandbox.Wrapper, error)
+	sandboxListen func(network, addr string) (net.Listener, error)
+	sandboxDial   func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Session is what one claude -p call reported.
@@ -103,6 +110,9 @@ type Session struct {
 	// the factory directory (sessions/<name>.jsonl); empty when it could
 	// not write it (T-124).
 	Transcript string `json:"-"`
+	// ModelID: the exact model the session started on (startedOn); empty
+	// when its stream did not say (T-146).
+	ModelID string `json:"-"`
 }
 
 // resultJSON reads a session's result from what claude printed: with
@@ -129,6 +139,24 @@ func resultJSON(b []byte, s *Session) error {
 		}
 	}
 	return fmt.Errorf("the session printed no result event")
+}
+
+// startedOn is the exact model a session says it started on: the model of
+// its stream's first init event, which a hook's events may precede. Empty
+// when there is none or it names no model, never a guess from modelUsage,
+// which lists subagents' models too (T-146, D-250).
+func startedOn(stream []byte) string {
+	for l := range bytes.Lines(stream) {
+		var ev struct {
+			Type    string `json:"type"`
+			Subtype string `json:"subtype"`
+			Model   string `json:"model"`
+		}
+		if json.Unmarshal(l, &ev) == nil && ev.Type == "system" && ev.Subtype == "init" {
+			return ev.Model
+		}
+	}
+	return ""
 }
 
 // sessionJSON decodes a session's result. Its api_error_status is nil
@@ -214,7 +242,11 @@ type Entry struct {
 	Model   string    `json:"model"`
 	// Effort is the --effort the session ran with; absent on a line
 	// written before T-010 (D-040 §8).
-	Effort  string   `json:"effort,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	// ModelID: the exact model the session said it started on, beside the
+	// name the step asked for in Model (T-146, D-250); absent on a line
+	// written before T-146, on a start line, and when the session said none.
+	ModelID string   `json:"model_id,omitempty"`
 	Session string   `json:"session,omitempty"`
 	Turns   int      `json:"turns"`
 	CostUSD float64  `json:"cost_usd"`
@@ -327,8 +359,10 @@ type Result struct {
 	// to the item's next step.
 	SentBack bool
 	// Held: under merge: self, a ship that left its pull request open
-	// (red, a draft, or a merge refused): logged advanced, not resumed, and
-	// factory run skips the item for the rest of the run (T-035, D-071 §4).
+	// (a draft, a red check, or a merge refused): logged advanced, not
+	// resumed, and factory run skips the item for the rest of the run
+	// (T-035, D-071 §4). A ship whose gate tool failed is resumed instead
+	// (T-147, D-251).
 	Held     bool
 	Attempts int
 	CostUSD  float64
@@ -352,6 +386,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		return nil, err
 	}
 	if err := r.checkModels(e.Adapter); err != nil {
+		return nil, err
+	}
+	if err := r.checkSandbox(e.Adapter); err != nil {
 		return nil, err
 	}
 	b, err := brief.Build(e, id, stepName)
@@ -466,14 +503,16 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		startNow := r.now()
 		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
-		sess, runErr := r.claude(e.Adapter, wt, st, prompt, sessionID, id)
+		// Every session Step starts is fenced when the adapter says so
+		// (T-126, D-217 §1); the other callers' are not yet.
+		sess, runErr := r.claudeWith(e.Adapter, wt, st, prompt, sessionID, id, sessionOpts{sandbox: e.Adapter.Session.Sandbox})
 		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if attempt == 1 {
 			entry.Tools = before
 		}
 		lastReport := prev // what the session reported before this attempt
-		entry.Transcript = transcriptOf(sess, runErr)
+		entry.fromStream(sess, runErr)
 		if sess != nil {
 			sessionID = sess.ID
 			entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, attemptCost(sess.Cost, prev)
@@ -560,7 +599,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
 		}
-		if !never && st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() {
+		// A red gate is the session's to fix, as from any other state: the
+		// ship step leaves a clean merge of the base to the runner's gate
+		// (T-147, D-251), so this is the first the session hears of it.
+		// With no gate command the tool ran nothing there is to fix.
+		redGate := failed == "gate" && e.Adapter.Commands["gate"] != ""
+		if !never && st.Step == "ship" && now.State == state.Shipped && now.Next == st.Skill && e.MergesSelf() && !redGate {
 			entry.Outcome = "advanced"
 			res.Advanced, res.Held = true, true
 			r.record(entry)
@@ -798,6 +842,11 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	unreadNoted := map[string]bool{} // items whose forge-unread line printed (BUG-041)
 	heldNoted := map[string]bool{}   // items a live run holds whose line printed (BUG-039)
 	stuckNoted := map[string]bool{}  // items an earlier run left stuck whose line printed (BUG-040)
+	// Items whose step's own read owed no session (BUG-048): left for the
+	// next pick only, read again after it, and left for the run the
+	// second time.
+	passLeft := map[string]bool{}
+	timesLeft := map[string]int{}
 	spent := 0.0
 	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
 	again := "" // the item a 429 or a 5xx refused, run again after the wait
@@ -811,6 +860,14 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
 	pruned := false                               // kept sessions are pruned once per run (T-124)
+	// One Go build cache, staticcheck's inside it, for every session and
+	// tool of the run, never the operator's, capped between steps and
+	// removed at the end (BUG-049, BUG-054).
+	cache, cacheDone, err := r.startCache()
+	if err != nil {
+		return out, fmt.Errorf("the run's Go build cache: %w", err)
+	}
+	defer cacheDone()
 	for {
 		if steps >= max {
 			// The limit ends the run as before (D-059); one more pick, with
@@ -863,7 +920,8 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if id != "" {
 			// The wait was long: another run, a person or the refused
 			// session itself may have moved the item to where it owes no
-			// step; then it is picked, or not, as any other (BUG-043).
+			// step; then it is picked, or not, as any other, after a 429
+			// as after a 5xx (BUG-043, BUG-045).
 			if s, err := e.Of(id); err != nil || !strings.HasPrefix(s.Next, "sf-") {
 				id = ""
 			}
@@ -871,9 +929,16 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if id == "" {
 			// The items a live run of this clone holds are left to it,
 			// each said once per run (BUG-039).
-			left, err := r.leaveHeld(skip, heldNoted)
+			left, err := r.leaveHeld(e, skip, heldNoted)
 			if err != nil {
 				return out, err
+			}
+			if len(passLeft) > 0 {
+				left = maps.Clone(left)
+				if left == nil {
+					left = map[string]bool{}
+				}
+				maps.Copy(left, passLeft)
 			}
 			// Items an earlier run left stuck, with nothing moved since,
 			// each said once per run (BUG-040).
@@ -897,6 +962,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				}
 			}
 			id = p.id
+			if id == "" && len(passLeft) > 0 {
+				// The items left this pass are read again, on the next
+				// pass's fetch, before the run ends (BUG-048).
+				clear(passLeft)
+				continue
+			}
+			clear(passLeft) // a pass that picked: read them again after it
 		}
 		if id == "" {
 			r.logf("no item needs a session")
@@ -941,6 +1013,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 		}
 		again = ""
+		cache.trim(r)
 		res, err := r.Step(id, "")
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
@@ -1025,6 +1098,21 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 			continue
 		}
+		var ns *brief.NoSessionError
+		if errors.As(err, &ns) && res == nil {
+			// The step's own read owes no session, though the pick's
+			// did (a forge lookup that failed between them, BUG-041): no
+			// session started, so no step counts. The item is left for
+			// this pass and read again on a later one; twice, for the run.
+			r.logf("%s left this pass: %v", id, err)
+			if timesLeft[id]++; timesLeft[id] >= 2 {
+				r.logf("%s left for the rest of the run: its step's read owed no session twice", id)
+				skip[id] = true
+			} else {
+				passLeft[id] = true
+			}
+			continue
+		}
 		backoff = 0 // a session that was not refused
 		steps++
 		var te *ToolError
@@ -1079,7 +1167,7 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 	if err != nil {
 		return "", "", err
 	}
-	left, err := r.leaveHeld(skip, heldNoted)
+	left, err := r.leaveHeld(e, skip, heldNoted)
 	if err != nil {
 		return "", "", err
 	}
@@ -1101,8 +1189,9 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 // leaveHeld is skip with every item a live run of this clone holds added,
 // skip itself unchanged, so an item is picked again once its holder ends
 // (BUG-039). Each held item not yet in noted prints its line once, and is
-// added to it; a nil noted prints nothing.
-func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error) {
+// added to it; a done item's prints none, since nothing is left to do on it
+// (BUG-055). A nil noted prints nothing.
+func (r *Runner) leaveHeld(e *state.Engine, skip, noted map[string]bool) (map[string]bool, error) {
 	held, err := r.held()
 	if err != nil || len(held) == 0 {
 		return skip, err
@@ -1115,6 +1204,9 @@ func (r *Runner) leaveHeld(skip, noted map[string]bool) (map[string]bool, error)
 	for _, id := range ids {
 		left[id] = true
 		if noted != nil && !noted[id] {
+			if s, err := e.Of(id); err == nil && s.State == state.Done {
+				continue
+			}
 			r.logf("%s is held by pid %d, a live factory run in this clone; left to it", id, held[id])
 			noted[id] = true
 		}
@@ -1351,7 +1443,7 @@ func (r *Runner) Inception(input string) error {
 	sess, runErr := r.claude(a, r.Root, st, b.String(), "", "inception")
 	promptBytes := b.Len()
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
-	entry.Transcript = transcriptOf(sess, runErr)
+	entry.fromStream(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
@@ -1459,7 +1551,7 @@ func (r *Runner) file(text string) (filing, error) {
 	sess, runErr := r.claude(e.Adapter, r.Root, st, prompt, "", "file")
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
-	entry.Transcript = transcriptOf(sess, runErr)
+	entry.fromStream(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
@@ -1672,9 +1764,14 @@ func (r *Runner) claude(a *adapter.Adapter, dir string, st steps.Step, prompt, r
 // checkSession and whatever --allow-cmd gave; deny adds --disallowedTools
 // rules, which hold under permission_mode auto, where a command absent from
 // --allowedTools may still run (T-080). Every caller but factory study's
-// passes none, and its arguments are as they were.
+// passes neither, and its arguments are as they were.
 type sessionOpts struct {
 	drop, deny []string
+	// pushURL is where a locked session's origin pushes, in place of the
+	// path that does not exist: a walk's stage's own origin (T-095).
+	pushURL string
+	// sandbox runs the session under the OS sandbox (T-126, D-217).
+	sandbox bool
 }
 
 func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, prompt, resume, tag string, o sessionOpts) (*Session, error) {
@@ -1741,20 +1838,52 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	if r.PluginDir != "" {
 		args = append(args, "--plugin-dir", r.PluginDir)
 	}
+	args = append(args, sessionSources(dir)...)
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
 	cmd := environ.Command(r.Environ, bin, args...)
 	cmd.Dir = dir
 	if locked {
-		env, err := r.lockedEnv()
+		env, err := r.lockedEnv(o.pushURL)
 		if err != nil {
 			return nil, err
 		}
 		cmd.Env = env
 	}
+	cmd.Env = append(slices.Clip(environ.Of(cmd.Env)), claudeMDEnv)
 	if len(r.Env) > 0 {
 		cmd.Env = append(environ.Of(cmd.Env), r.Env...)
+	}
+	// The kept files' name is taken before the session, so a sandboxed
+	// session's profile sits beside its transcript (D-217 §7).
+	name := fmt.Sprintf("%s-%s-%s.jsonl", time.Now().Format("20060102-150405.000000000"), tag, st.Step)
+	logDir, logErr := r.logDir()
+	if logErr == nil {
+		// The stream holds every tool's output, what files and commands
+		// printed among it: readable by the operator alone.
+		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o700)
+		_ = os.Chmod(filepath.Join(logDir, "sessions"), 0o700) // made 0755 before T-124
+	}
+	if o.sandbox {
+		profile := filepath.Join(logDir, "sessions", strings.TrimSuffix(name, ".jsonl")+".sb")
+		if logErr != nil {
+			profile = filepath.Join(os.TempDir(), "factory-"+strings.TrimSuffix(name, ".jsonl")+".sb")
+			defer os.Remove(profile)
+		}
+		done, serr := r.sandboxed(a, dir, cmd, profile)
+		if serr != nil {
+			return nil, serr
+		}
+		defer done()
+	} else {
+		held := cmd.Env
+		done, terr := sessionTmp(cmd)
+		if terr != nil {
+			return nil, terr
+		}
+		defer done()
+		withSettingsOf(cmd, held)
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout, stderr bytes.Buffer
@@ -1764,28 +1893,24 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 	// Keep every session's whole stream for the retrospective, and name
 	// it on the run log line (T-124).
 	transcript := ""
-	if logDir, lerr := r.logDir(); lerr == nil {
-		name := fmt.Sprintf("%s-%s-%s.jsonl", time.Now().Format("20060102-150405.000000000"), tag, st.Step)
-		// The stream holds every tool's output, what files and commands
-		// printed among it: readable by the operator alone.
-		_ = os.MkdirAll(filepath.Join(logDir, "sessions"), 0o700)
-		_ = os.Chmod(filepath.Join(logDir, "sessions"), 0o700) // made 0755 before T-124
+	if logErr == nil {
 		if os.WriteFile(filepath.Join(logDir, "sessions", name), stdout.Bytes(), 0o600) == nil {
 			transcript = "sessions/" + name
 		}
 		_ = os.WriteFile(filepath.Join(logDir, "sessions", name+".prompt.md"), []byte(prompt), 0o600)
 	}
+	modelID := startedOn(stdout.Bytes())
 	var s Session
 	if jerr := resultJSON(stdout.Bytes(), &s); jerr != nil {
 		if ended != nil {
-			return nil, kept(withStderr(ended, stderr.String()), transcript)
+			return nil, kept(withStderr(ended, stderr.String()), transcript, modelID)
 		}
 		if err == nil {
 			err = fmt.Errorf("claude printed no JSON result: %v", jerr)
 		}
-		return nil, kept(fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())), transcript)
+		return nil, kept(fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())), transcript, modelID)
 	}
-	s.Transcript = transcript
+	s.Transcript, s.ModelID = transcript, modelID
 	if ended != nil {
 		// What ended it comes first, ahead of the exit it caused; the
 		// session's id, cost and turns are still kept (T-110).
@@ -1795,35 +1920,36 @@ func (r *Runner) claudeWith(a *adapter.Adapter, dir string, st steps.Step, promp
 }
 
 // keptError is a session that printed no result, with the stream the
-// runner kept of it, so its run log line still names it (T-124). Its text
-// is err's alone.
+// runner kept of it (T-124) and the model it said it started on (T-146), so
+// its run log line still names them. Its text is err's alone.
 type keptError struct {
 	err        error
 	transcript string
+	modelID    string
 }
 
 func (e *keptError) Error() string { return e.err.Error() }
 func (e *keptError) Unwrap() error { return e.err }
 
-// kept wraps err with the transcript, when one was written.
-func kept(err error, transcript string) error {
-	if transcript == "" {
+// kept wraps err with the transcript and the model's id, when it has either.
+func kept(err error, transcript, modelID string) error {
+	if transcript == "" && modelID == "" {
 		return err
 	}
-	return &keptError{err: err, transcript: transcript}
+	return &keptError{err: err, transcript: transcript, modelID: modelID}
 }
 
-// transcriptOf is the kept stream of a session: its result's, or, for one
-// that printed no result, its error's (T-124).
-func transcriptOf(sess *Session, err error) string {
-	if sess != nil {
-		return sess.Transcript
-	}
+// fromStream sets what the line takes from the session's stream, its kept
+// file and the model it started on: from its result, or, for a session that
+// printed none, from its error (T-124, T-146).
+func (e *Entry) fromStream(sess *Session, err error) {
 	var k *keptError
-	if errors.As(err, &k) {
-		return k.transcript
+	switch {
+	case sess != nil:
+		e.Transcript, e.ModelID = sess.Transcript, sess.ModelID
+	case errors.As(err, &k):
+		e.Transcript, e.ModelID = k.transcript, k.modelID
 	}
-	return ""
 }
 
 // withStderr adds stderr's last line to what ended a session, so a timed
@@ -1952,13 +2078,14 @@ const mergeDenied = "Bash(gh pr merge:*)"
 var lockedOut = []string{"Bash(git push:*)", "Bash(gh:*)", "Bash(git -c:*)"}
 
 // lockedEnv is the operator's environment, locked (environ.Locked, D-096),
-// its empty gh config and push path under the run log's directory.
-func (r *Runner) lockedEnv() ([]string, error) {
+// its empty gh config under the run log's directory, and origin's push URL
+// push, or a path there that does not exist when push is empty.
+func (r *Runner) lockedEnv(push string) ([]string, error) {
 	base, err := r.logDir()
 	if err != nil {
 		base = os.TempDir()
 	}
-	return environ.Locked(r.Environ, base)
+	return environ.Locked(r.Environ, base, push)
 }
 
 // SafeCommands are the commands an adapter may allow by name: build,
@@ -2194,4 +2321,58 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 		item = "-"
 	}
 	return true, &Result{Item: item, Step: "sf-item", Advanced: line.Status == "filed" || line.Status == "covered", Attempts: 1, CostUSD: line.cost}, nil
+}
+
+// claudeMDEnv has the CLI load CLAUDE.md from an --add-dir directory, as it
+// loads the project's: its @imports expanded and a link followed (T-125).
+const claudeMDEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
+
+// settingsVars are the variables a session's own shell commands get from
+// the runner's environment through --settings, so the Bash tool runs them
+// where, and as widely, as the operator told the runner (BUG-050, D-240).
+var settingsVars = []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE", "STATICCHECK_CACHE", "TEST_P", "TEST_PARALLEL"}
+
+// withSettings appends to cmd, whose Env is final, a --settings whose env
+// block holds each of settingsVars cmd.Env sets, and nothing when it sets
+// none. --settings is a flag, not a setting source: its content is the
+// runner's, never the branch's (D-216).
+func withSettings(cmd *exec.Cmd) { withSettingsOf(cmd, cmd.Env) }
+
+// withSettingsOf is withSettings for each of settingsVars held sets, with
+// cmd.Env's value: an unsandboxed session's own TMPDIR reaches its Bash
+// tool through the block only where the runner's environment named one,
+// and through its process environment always (BUG-049).
+func withSettingsOf(cmd *exec.Cmd, held []string) {
+	env := map[string]string{}
+	for _, k := range settingsVars {
+		if environ.Get(held, k) == "" {
+			continue
+		}
+		if v := environ.Get(cmd.Env, k); v != "" {
+			env[k] = v
+		}
+	}
+	if len(env) == 0 {
+		return
+	}
+	b, err := json.Marshal(map[string]any{"env": env})
+	if err != nil {
+		return
+	}
+	cmd.Args = append(cmd.Args, "--settings", string(b))
+}
+
+// sessionSources are the arguments that keep a session to what the runner
+// names (T-125, D-216): no setting source, so neither the operator's user
+// settings nor the project's .claude/settings.json, a file the branch can
+// change, adds an allow rule, a hook or an MCP server; no MCP server but
+// those the runner passes, which is none. Dropping the project source also
+// drops the CLAUDE.md the CLI would load, so dir, the session's working
+// directory, is named with --add-dir, which with claudeMDEnv loads its
+// CLAUDE.md as memory, never its settings: a prompt, not a permission.
+func sessionSources(dir string) []string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return []string{"--setting-sources", "", "--strict-mcp-config", "--add-dir", dir}
 }

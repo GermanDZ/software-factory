@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // adoptFake is a fake adopt session for the binary: it writes an adapter,
@@ -47,8 +50,8 @@ func adoptSetup(t *testing.T, mode string) (repo, out string, env []string) {
 	root := t.TempDir()
 	up := filepath.Join(root, "o.git")
 	repo = filepath.Join(root, "repo")
-	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	plugGit(t, root, "clone", "-q", up, repo)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, repo)
 	plugWrite(t, filepath.Join(repo, "README.md"), "an app\n")
 	plugGit(t, repo, "add", "-A")
 	plugGit(t, repo, "commit", "-qm", "init")
@@ -56,7 +59,7 @@ func adoptSetup(t *testing.T, mode string) (repo, out string, env []string) {
 	plugGit(t, repo, "remote", "set-head", "origin", "main")
 	fake, out := t.TempDir(), t.TempDir()
 	for name, body := range map[string]string{"claude": adoptFake, "gh": adoptGh} {
-		if err := os.WriteFile(filepath.Join(fake, name), []byte(body), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

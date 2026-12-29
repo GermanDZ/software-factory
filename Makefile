@@ -10,7 +10,7 @@ VERSION = $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DIST = dist
 PLATFORMS := darwin/arm64 linux/amd64
 
-.PHONY: build test test-fast test-race test-times lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
+.PHONY: build test test-fast test-race test-times test-churn fuzz lint fmt check smoke stage product-data skills roadmap status next-id dist bench judge-eval clean
 
 build:
 	$(GO) build -o $(BIN) ./cmd/factory
@@ -26,8 +26,17 @@ TEST_P ?= 2
 TEST_PARALLEL ?= 4
 GOTEST = nice -n 10 $(GO) test -count=1 -p $(TEST_P) -parallel $(TEST_PARALLEL)
 
+# The factory binary is built once per run (T-144, D-243): BINRUN makes a
+# directory, FACTORY_TEST_BIN_DIR, that internal/testbin builds cmd/factory
+# into under a lock the first time a test package asks, and every other
+# package runs that build; BINEND removes it, keeping go test's exit status.
+# A lone go test, without the variable, builds once per test process. The
+# template names TMPDIR, which macOS's mktemp -d alone ignores.
+BINRUN = b="$$(mktemp -d "$${TMPDIR:-/tmp}/factory-testbin.XXXXXX")"; export FACTORY_TEST_BIN_DIR="$$b";
+BINEND = s=$$?; rm -rf "$${b:?}"; exit $$s
+
 test:
-	$(GOTEST) ./...
+	@$(BINRUN) $(GOTEST) ./...; $(BINEND)
 
 # The loop while working (T-069, D-105): every package go list ./... returns
 # but cmd/factory's six command-test packages, which run whole factory
@@ -37,7 +46,7 @@ test:
 FAST_PKGS = $(shell $(GO) list ./... | grep -v -E '/cmd/factory/(claim|gate|merge|pr|session|status)test$$')
 
 test-fast:
-	$(GOTEST) $(or $(FAST_PKGS),$(error go list ./... returned no packages))
+	@$(BINRUN) $(GOTEST) $(or $(FAST_PKGS),$(error go list ./... returned no packages)); $(BINEND)
 
 # The race detector over the packages whose code shares buffers between
 # goroutines (T-113, D-210; BUG-018 was such a race in internal/runner):
@@ -57,15 +66,36 @@ test-race:
 # the tool fails naming each failed package, or that exit. The wall clock
 # starts with the pipeline, before go run builds the tool.
 test-times:
-	@{ $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"
+	@$(BINRUN) { $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/testtimes -start "$$(date +%s)"; $(BINEND)
 
-# staticcheck is pinned in go.mod as a tool (T-113, D-210), so go tool runs that
-# version from the module cache, with no network once a first run has
-# downloaded it.
+# The files make test creates (T-143, D-237): the same packages and flags
+# as make test (GOTEST), with TMPDIR a fresh directory removed after and
+# FACTORY_TEST_CHURN set, so internal/testgit counts the files each test
+# process leaves under its own TMPDIR and prints the count; tools/churn sums
+# them per package and fails above its bound. A person's and a try's
+# command, like test-times: make check does not run it, since the gate
+# would run the suite twice.
+test-churn:
+	@d="$$(mktemp -d "$${TMPDIR:-/tmp}/factory-churn.XXXXXX")"; $(BINRUN) { TMPDIR="$$d" FACTORY_TEST_CHURN=1 $(GOTEST) -json ./...; echo "go-test-exit $$?"; } | $(GO) run -C '$(HERE)' ./tools/churn; s=$$?; rm -rf "$${d:?}" "$${b:?}"; exit $$s
+
+# Every fuzz target under ./... fuzzed for T, one after another (T-136,
+# D-226): make fuzz T=30s. A failing target prints its input's path and the
+# command exits non-zero. A person's and a retrospective's command, like
+# test-times: make check does not run it, since a timed, random run would fail
+# one gate and pass the next; make test runs each target's seeds and the
+# inputs kept under testdata/fuzz/.
+fuzz:
+	@GO='$(GO)' sh $(HERE)/tools/fuzz/fuzz.sh '$(T)'
+
+# staticcheck and deadcode are pinned in go.mod as tools (T-113, D-210; T-135,
+# D-225), so go tool runs those versions from the module cache, with no network
+# once a first run has downloaded them. deadcode -test lists every function no
+# main package and no test reaches, and exits 0 either way: a list fails lint.
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
 	$(GO) vet ./...
 	$(GO) tool staticcheck ./...
+	@out="$$($(GO) tool deadcode -test ./...)" || exit 1; if [ -n "$$out" ]; then echo "deadcode: functions nothing reaches:"; echo "$$out"; exit 1; fi
 
 fmt:
 	gofmt -w .
@@ -129,15 +159,27 @@ dist:
 # fresh repository and origin in O, outside this checkout, from its brief;
 # inception and factory run within BUDGET USD and MAX steps. The binary is
 # stamped like a release, so the run says which factory it measured.
+# B=replay (T-128) re-runs the merged items pinned in
+# benchmarks/replay/cases.yml from their merges' first parents, within BUDGET
+# for the run and MAX steps a case, and scores each with the tests that
+# merged; ARM=a,b runs the cases once more per arm of benchmarks/replay/arms/
+# (D-223). ARM= with another benchmark is refused.
 B =
+ARM =
 O = $(HERE)../software-factory-bench/$(B)-$(shell date -u +%Y%m%dT%H%M%SZ)
 BUDGET = 80
 MAX = 200
 BENCH_DIR = $(HERE)benchmarks
 bench:
-	@[ -n '$(B)' ] || { echo 'usage: make bench B=<name> [O=dir] [BUDGET=usd] [MAX=steps]'; exit 2; }
+	@u='usage: make bench B=<name> [O=dir] [BUDGET=usd] [MAX=steps] [ARM=arm,... with B=replay]'; \
+	 [ -n '$(B)' ] || { echo "$$u"; exit 2; }; \
+	 case '$(B):$(ARM)' in *:|replay:*) ;; *) echo "ARM= runs with B=replay only"; echo "$$u"; exit 2;; esac
 	cd '$(HERE)' && $(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/factory
+ifeq ($(B),replay)
+	cd '$(HERE)' && $(GO) run ./tools/replay -cases '$(BENCH_DIR)/replay/cases.yml' -module '$(HERE).' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -arms '$(ARM)' -factory '$(HERE)$(BIN)'
+else
 	cd '$(HERE)' && $(GO) run ./tools/bench -name '$(B)' -benchmarks '$(BENCH_DIR)' -out '$(O)' -budget '$(BUDGET)' -max '$(MAX)' -factory '$(HERE)$(BIN)'
+endif
 
 # make judge-eval J=<judge|build> SET=<tune|test> [A=arm,...]: one judge, or
 # the build's answer to a finding, measured over one set of

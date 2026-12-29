@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/brief"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // Scenarios live one per file under docs/architecture/scenarios/, so two items
@@ -347,7 +349,7 @@ func TestScenarios(t *testing.T) {
 			"docs/work-items/T-901.md": "---\nid: T-901\n---\n",
 			"docs/work-items/T-902.md": "---\nid: T-902\n---\n",
 		})
-		mustGit(t, dir, "init", "-q", "-b", "main")
+		gitfixture.Init(t, dir, "-b", "main")
 		mustGit(t, dir, "add", "-A")
 		mustGit(t, dir, "commit", "-q", "-m", "base")
 		for _, id := range []string{"T-901", "T-902"} {

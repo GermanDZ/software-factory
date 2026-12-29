@@ -1,13 +1,13 @@
 package dashboard
 
 import (
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -25,31 +25,10 @@ func tryRepo(t *testing.T) (root, dir, ghLog string) {
 	return root, dir, ghLog
 }
 
-var (
-	factoryOnce sync.Once
-	factoryBin  string
-	factoryErr  error
-)
-
-// factoryBinary builds the real binary once for the package's tests.
+// factoryBinary is the run's shared factory binary (internal/testbin, T-144).
 func factoryBinary(t *testing.T) string {
 	t.Helper()
-	factoryOnce.Do(func() {
-		d, err := os.MkdirTemp("", "factory-dash-bin-")
-		if err != nil {
-			factoryErr = err
-			return
-		}
-		factoryBin = filepath.Join(d, "factory")
-		if out, err := exec.Command("go", "build", "-o", factoryBin, "../../cmd/factory").CombinedOutput(); err != nil {
-			factoryErr = err
-			factoryBin = string(out)
-		}
-	})
-	if factoryErr != nil {
-		t.Fatalf("go build: %v\n%s", factoryErr, factoryBin)
-	}
-	return factoryBin
+	return testbin.Factory(t)
 }
 
 // tryState is the try rows of factory status --offline on dir, and the
@@ -159,7 +138,7 @@ func TestDashboardTries(t *testing.T) {
 		root, dir, ghLog := tryRepo(t)
 		s := dashServer(t, dir)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeBugFiler), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeBugFiler), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		s.Runner.Claude = fake

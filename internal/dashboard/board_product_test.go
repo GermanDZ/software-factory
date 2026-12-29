@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // productAdapter names M1 and not M2 (T-133, D-203 §1).
@@ -94,8 +96,8 @@ func productRepo(t *testing.T) *productFix {
 		run(when, "merge", "-q", "--no-ff", "-m", fmt.Sprintf("Merge pull request #%d from o/%s", pr, branch), branch)
 		run(when, "branch", "-qD", branch)
 	}
-	run(day1, "init", "-q", "--bare", "-b", "main", up)
-	run(day1, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(t, dir, ".claude/factory.yml", productAdapter)
 	write(t, dir, "README.md", "x\n")
 	write(t, dir, "docs/decisions/D-1.md", boardDecision("D-1", "proposed"))

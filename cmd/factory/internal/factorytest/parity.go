@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // ParityCommands are the commands Parity runs, in order, on one fixture:
@@ -127,8 +129,8 @@ func parityFixture(t *testing.T, root string) string {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ToolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	ToolsGit(t, root, "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	ToolsGit(t, w, "config", "user.email", "t@example.com")
 	ToolsGit(t, w, "config", "user.name", "t")
 	ToolsWrite(t, w, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\njudges: []\ncommands:\n  gate: \"true\"\n  test: sh {paths}\n", 0o644)

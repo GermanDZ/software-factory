@@ -1,12 +1,19 @@
 name: check
 # The gate of record is local: `factory gate` runs make check in the item's
 # worktree and `factory pr` posts it as the factory/gate commit status
-# (D-022 §1). Actions starts no job on this account, so this runs only by
-# hand, for whoever has minutes (a fork, a public mirror).
-on: workflow_dispatch
+# (D-022 §1). This is a second machine's report on main after a merge: it gates
+# nothing and nothing in the factory reads it (D-256). It never runs on a pull
+# request. paths-ignore and the time limit bound the minutes it uses; removing
+# push ends the use.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**']
+  workflow_dispatch:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // waitItem is an item with AC-2 marked [tried], at the status given.
@@ -60,8 +62,8 @@ func waitRepo(t *testing.T) (dir string, t2, t1, t3 time.Time) {
 		run(when, "add", "-A")
 		run(when, "commit", "-qm", msg)
 	}
-	run(now, "init", "-q", "--bare", "-b", "main", up)
-	run(now, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 
 	write(".claude/factory.yml", "forge: none\njudges: [spec, owner]\ntest_globs: [\"*_test.go\"]\n")
 	write("docs/work-items/T-1.md", waitItem("T-1", "pending"))

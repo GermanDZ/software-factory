@@ -11,6 +11,8 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func run(t *testing.T, dir string, args ...string) {
@@ -39,8 +41,8 @@ func fixture(t *testing.T, decisions string) *state.Engine {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	run(t, root, "git", "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	run(t, dir, "git", "config", "user.email", "t@example.com")
 	run(t, dir, "git", "config", "user.name", "t")
 	write(t, dir, "docs/work-items/T-1.md", "---\nid: T-1\ntitle: first\nstatus: done\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n")
@@ -212,8 +214,8 @@ func TestBrief(t *testing.T) {
 	t.Run("T-012 AC-4: the plan and build briefs call claim through the tool and no longer spell out the branch, status, commit and push", func(t *testing.T) {
 		root := t.TempDir()
 		up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-		run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-		run(t, root, "git", "clone", "-q", up, dir)
+		gitfixture.Init(t, up, "--bare", "-b", "main")
+		gitfixture.Clone(t, up, dir)
 		run(t, dir, "git", "config", "user.email", "t@example.com")
 		run(t, dir, "git", "config", "user.name", "t")
 		write(t, dir, "docs/work-items/T-1.md", "---\nid: T-1\ntitle: first\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n")
@@ -306,8 +308,8 @@ func questionsFixture(t *testing.T) *state.Engine {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	run(t, root, "git", "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	run(t, dir, "git", "config", "user.email", "t@example.com")
 	run(t, dir, "git", "config", "user.name", "t")
 	write(t, dir, "docs/work-items/T-3.md", "---\nid: T-3\ntitle: third\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n\n# T-3\n")
@@ -408,8 +410,8 @@ func testsFixture(t *testing.T) (*state.Engine, string) {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	run(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	run(t, root, "git", "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	run(t, dir, "git", "config", "user.email", "t@example.com")
 	run(t, dir, "git", "config", "user.name", "t")
 	write(t, dir, "docs/work-items/T-7.md", "---\nid: T-7\ntitle: seventh\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 x\"]\n---\n\n# T-7\n")

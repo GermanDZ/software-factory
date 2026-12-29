@@ -79,8 +79,9 @@ var nextStep = map[Name]string{
 
 // routed are the skills only Engine.next returns, not nextStep: the spec
 // judge's route from ready and claimed, and its fail route from unready
-// (T-008), and the merge judge's from shipped (T-087). Skills lists them so every one has a step (TestStepsMatchTheGraph).
-var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner", "sf-judge-merge"}
+// (T-008), the merge judge's from shipped (T-087), and the acceptance
+// tests' from planned (T-127). Skills lists them so every one has a step (TestStepsMatchTheGraph).
+var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner", "sf-judge-merge", "sf-acceptance"}
 
 // Names lists every state the engine derives.
 func Names() []Name {
@@ -728,7 +729,7 @@ func (e *Engine) preferWork(branches []string) (string, []string) {
 	pick := 0
 	if len(branches) > 1 {
 		for i, b := range branches {
-			if e.hasWork(b) {
+			if e.hasWork(b, "") {
 				pick = i
 				break
 			}
@@ -1303,6 +1304,9 @@ func (e *Engine) of(id string) (s State, err error) {
 			s.Notes = append(s.Notes, "no AC-n criteria")
 		case e.exists(e.Adapter.Base, planPath):
 			s.State = e.planned(&s, e.Adapter.Base, e.Adapter.Base, id)
+			if s.State == Planned {
+				routedNext = e.acceptanceRoute(&s, it.Kind, "", id)
+			}
 		default:
 			if it.Status == "in-progress" && pr == nil {
 				s.Notes = append(s.Notes, "status is in-progress but no branch claims it")
@@ -1317,7 +1321,7 @@ func (e *Engine) of(id string) (s State, err error) {
 		planRef = e.Adapter.Base
 	}
 	plan := e.exists(planRef, planPath)
-	work := e.hasWork(ref)
+	work := e.hasWork(ref, id)
 	s.Missing = e.missing(ref, id, it.Untried())
 	s.Tried = it.Tried()
 	// A current spec-mismatch build stop is read first on the branch,
@@ -1361,6 +1365,9 @@ func (e *Engine) of(id string) (s State, err error) {
 		s.State = Building
 	case plan:
 		s.State = e.planned(&s, ref, planRef, id)
+		if s.State == Planned {
+			routedNext = e.acceptanceRoute(&s, it.Kind, ref, id)
+		}
 	default:
 		s.State, routedNext = e.spec(&s, Claimed, ref, id)
 	}
@@ -2319,9 +2326,13 @@ func (e *Engine) exists(ref, path string) bool {
 // does: a merge of the base brings nothing the merge-base lacks, so it is
 // never work, and a commit with its revert is none either. Filing,
 // claiming or planning an item, or filing a decision beside it, is not work;
-// editing a decision the base has is.
-func (e *Engine) hasWork(ref string) bool {
-	out, err := git(e.Root, append([]string{"diff", "--no-renames", "--name-status", "-z", e.Adapter.Base + "..." + ref}, e.Adapter.WorkPathspec()...)...)
+// editing a decision the base has is. With an item's id, the acceptance
+// tests its record names on ref are not work either (T-127): only here,
+// never in WorkPathspec, so a build's edit of one still stales a tests
+// verdict. preferWork passes "" and counts them.
+func (e *Engine) hasWork(ref, id string) bool {
+	spec := append(e.Adapter.WorkPathspec(), e.acceptanceExclude(ref, id)...)
+	out, err := git(e.Root, append([]string{"diff", "--no-renames", "--name-status", "-z", e.Adapter.Base + "..." + ref}, spec...)...)
 	if err != nil {
 		return false
 	}

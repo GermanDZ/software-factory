@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 type plugRecord struct {
@@ -166,7 +168,7 @@ func TestPluginDir(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(copied), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(copied, b, 0o755); err != nil {
+		if err := testbin.WriteFile(copied, b, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		want, err := filepath.EvalSymlinks(checkout) // the binary resolves its own path

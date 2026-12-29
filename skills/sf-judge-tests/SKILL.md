@@ -27,9 +27,21 @@ the head the verdict names, since you commit nothing.
 The diff is `git diff <base>...HEAD`. The adapter's `test` command is
 the adapter's `test` command.
 
+Never raise the tests' parallelism yourself: a session cannot tell whether the machine is idle, and it may be shared. Where the Makefile reads `TEST_P` and `TEST_PARALLEL`, run `make test`, `make check` and `make test-times` with its default `TEST_P` and `TEST_PARALLEL`, unless the operator's environment raises them; never set either on the command line (BUG-050).
+
 Run `factory evidence $0` first and read its `On base` column: each criterion's
 tests run again on the base's code with the branch's tests laid over it. It
 answers what reading cannot; reason only about what it does not show.
+
+Read its `Mutants` column too, when it prints one: for each criterion, killed
+over tried of the mutants the adapter's `mutants` command made in the lines the branch
+changed, each criterion's tests run against every mutant. A criterion at
+`0/n`, or far below its tried count, has tests that pass whatever the change
+does on those lines: weigh it as you weigh a green `On base`, as a reason to
+read the test's assertions, never as a verdict by itself, since a surviving
+mutant can be equivalent to the code. The column runs every criterion's tests
+once per mutant, so the evidence can take minutes: give it a timeout of up to
+ten minutes, not the default.
 
 Run the smoke command, the adapter's `smoke` command, from the worktree (if that says the adapter names none, there is nothing to run). If the branch was cut before the command existed and lacks what it calls (a missing `make` target, say), that is not a failing smoke: say so in the verdict. The smoke command starts the
 application and makes a request a user would make. When
@@ -84,7 +96,14 @@ For each AC-n of the item not marked `[tried]`, try to refute it:
    handed it (a fixture value, an echoed parameter, a constant copied from the
    code)? Would it still pass with the feature's branch or template deleted?
    Where the `On base` column shows it, that is the answer.
-5. Run it with the adapter's `test` command and report its result line.
+5. Take its result from the evidence table's `Result` column, which has just
+   run it at the head, and report that. Run the test yourself, with the
+   adapter's `test` command, only where the table does not settle it: there
+   is no table, since the evidence could not run; the row is not a `pass`;
+   something you read suggests its red or green is a neighbour's (the table
+   runs a file or a package, not one test) or that the test was skipped (which
+   can read `pass` there); or you doubt the test and want to see it fail. Then
+   report its result line.
 
 Then check the diff for:
 
@@ -96,6 +115,12 @@ Then check the diff for:
   the ones this branch changes under `## Checks changed`
   (run `factory brief $0 --step judge-tests` for it): a change to a
   path listed there that no decision on the branch names is an `Important`
+  finding naming the path; a change a decision names is judged on that
+  decision's reasons;
+- a change to the acceptance tests another session wrote before the build
+  (T-127), which the brief lists under `## Acceptance tests changed`
+  (run `factory brief $0 --step judge-tests` for it): a change to an
+  acceptance test that no decision on the branch names is an `Important`
   finding naming the path; a change a decision names is judged on that
   decision's reasons;
 - a review rule that does not hold. Check each rule under `## Review rules for
@@ -116,14 +141,15 @@ nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
 ```json
 {
   "verdict": "fail",
-  "body": "## Criteria\n\n| AC | Test (file:line) | Result line |\n|----|------------------|-------------|\n| AC-1 | <…> | <…> |\n\n## Earlier findings\n\n| Finding (round's sha) | Now |\n|-----------------------|-----|\n| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |",
+  "body": "## Criteria\n\n| AC | Test (file:line) | Result |\n|----|------------------|--------|\n| AC-1 | <…> | <…> |\n\n## Earlier findings\n\n| Finding (round's sha) | Now |\n|-----------------------|-----|\n| <the earlier line> (<sha7>) | fixed in <sha7> / still stands / wrongly raised: <why> |",
   "findings": [
-    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>"}
+    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>; ran: <the command> printed <the output line that shows the failure>"},
+    {"severity": "Important", "text": "<file:line>: <what fails>; <the smallest fix>; read only: <why no command shows it>"}
   ]
 }
 ```
 
-The `body` is markdown: the `## Criteria` table with each test's result line
+The `body` is markdown: the `## Criteria` table with each test's result
 and its other rows (the smoke's, and any the steps above add), the `## Earlier findings` table and the
 review rules' table. Its rows start with `|`; no line of it starts with `- ` or
 `* `, which the engine would read as a finding, and the verdict tool refuses
@@ -131,11 +157,23 @@ one. Each finding is an object, `severity` and `text`, and the tool writes
 one line per finding under `## Findings`, its text joined onto that line:
 
 ```markdown
-- Important: <file:line>: <what fails>; <the smallest fix>
+- Important: <file:line>: <what fails>; <the smallest fix>; ran: <the command> printed <the output line that shows the failure>
+- Important: <file:line>: <what fails>; <the smallest fix>; read only: <why no command shows it>
 ```
 
 Write one finding per defect: its severity, then a text naming file:line, what
-fails, the smallest fix. Every finding line carries one severity, `Important`, `Nit`
+fails, the smallest fix, how it was shown. Each `Important` finding ends, on
+the same line, with how it was shown: `ran: <the command you ran> printed <the
+line of its output that shows the failure>`, or `read only: <why no command
+shows it>` when it comes from reading alone. A `Nit` or `Pre-existing` line
+needs neither. A `ran:` command runs in the worktree and changes nothing: the
+adapter's `test` command on one test, the smoke command, a `git` or `grep`
+line; you still write no code and no test. Whether a test reaches the system,
+or asserts a value it handed the code, is often shown by reading alone: keep
+such a finding, labelled `read only:`, rather than drop it. The build gets the
+line whole, so never put a finding on a second line, and the verdict tool
+joins its whitespace: write the command and its output line with single spaces,
+and pick a command whose meaning does not hang on two spaces in a row. Every finding line carries one severity, `Important`, `Nit`
 or `Pre-existing` (D-079): `Important` is a defect in what the item changes
 that a criterion, a test or a user would trip on; `Nit` is taste, naming or
 wording that changes no behaviour; `Pre-existing` is a defect the base already
@@ -179,9 +217,9 @@ Change nothing else.
 
 ## What good looks like
 
-- Every AC-n not marked `[tried]` was tried against the five questions, and its test's result line is in the verdict; a marked one is a person's, unless a test could reach it.
+- Every AC-n not marked `[tried]` was tried against the five questions, and its test's result, the evidence table's or that of the judge's own run, is in the verdict; a marked one is a person's, unless a test could reach it.
 - Every test green on the base is a finding, or the verdict names the base behaviour its criterion describes.
-- Each finding names its severity, file:line, what fails and the smallest fix; a matter of taste is a `Nit`, never `Important`.
+- Each finding names its severity, file:line, what fails, the smallest fix and how it was shown (`ran:` with the command and its output line, or `read only:` and why); a matter of taste is a `Nit`, never `Important`.
 - The verdict is fail exactly when an `Important` finding stands (a line with no severity is read as `Important`); a pass says "no findings" or lists only `Nit` and `Pre-existing` lines.
 - The sha is the head the judge reviewed; the judge commits nothing, so the verdict tool's `HEAD` is that head.
 - Only the answer file is written; the judge reviews, it does not build or commit.

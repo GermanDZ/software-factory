@@ -8,8 +8,11 @@ decisions: docs/decisions
 # The paths that judge a change, the gate's own machinery (T-044, D-117): a
 # branch that changes one is reported in evidence, the pull request and the
 # tests judge's brief, and needs a decision naming it. Read from origin/main,
-# so a branch's own edit here is reported, not obeyed.
-checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml, docs/product/]
+# so a branch's own edit here is reported, not obeyed. A pull request that
+# changes one is the owner's to merge (T-111, D-254): commands.gate exits
+# gate_owner_exit for it. tools/gate/gate.sh reads this list too: keep it on
+# one line.
+checks: [Makefile, tools/process/, tools/gate/, tools/smoke/, tools/stage/, go.mod, .github/, "steps/judge-*.md", steps/acceptance.md, .claude/factory.yml, docs/product/]
 # The review rules a diff triggers (T-045, D-118), read from origin/main: the
 # tests judge and the build's and the ship's /code-review get the entries whose
 # paths: the diff touches.
@@ -56,7 +59,14 @@ read_first:
   study:
     - docs/process.md#seeds
 forge: github
+gate_owner_exit: 3  # tools/gate/gate.sh's exit for a green branch that changes a checks: path: the owner merges it (T-111, D-254, D-151)
 merge: self  # the ship step merges green work (T-035, D-054 §6, D-071)
+acceptance_author: true  # a planned feature's acceptance tests are written by sf-acceptance before the build, tried on ten features (T-127, D-220)
+# The spec judge writes its verdict and a fail routes as a pass (T-119, D-257,
+# D-126), to learn whether the build finds the same things for less. The trial
+# ends at thirty items: a retrospective then compares them with the thirty
+# before, and a decision says whether the judge routes again.
+observe: [spec]
 # The milestones items name, by name and what each delivers (T-133, D-203):
 # only factory board reads them, from docs/vision.md's Milestones.
 milestones:
@@ -72,15 +82,26 @@ milestones:
   - id: M4
     name: Product feedback
     delivers: The factory reads a product as its users would, and what it finds comes back as work.
+  - id: M5
+    name: It pays off elsewhere
+    delivers: Other repositories ship their work through the factory, and most of what it costs is spent on them.
 # The product's personas, journeys and studies (T-077, D-140, D-147). filings
 # is unset, so a study files nothing (observe, D-140 §6): the owner raises it.
 product: {dir: docs/product}
 commands:
-  gate: make check
+  # make check, then gate_owner_exit when the branch changes a checks: path
+  # (T-111, D-254). The script is the base's, not the branch's, and runs
+  # directly, since make exits 2 whatever its recipe exits.
+  gate: 's="$(git show origin/main:tools/gate/gate.sh)" && sh -c "$s"'
   smoke: make smoke
-  fast: make lint test
+  # The build's last check; the six command-test packages it leaves out run in
+  # the gate (T-147, D-251).
+  fast: make lint test-fast
   test: go test -count=1 {packages}
   test_build: go test -count=1 -vet=off -run '^$' {packages}
+  # factory evidence's Mutants column (T-120, D-213, D-214): mutants of the Go
+  # lines the branch adds, at most mutants_max (unset: 10).
+  mutants: go run ./tools/mutants -base {base} -max {max} -out {out}
   lint: make lint
   skills: make skills
   next_id: make next-id P={prefix}
@@ -96,10 +117,10 @@ commands:
 # without a budget limit (it was {hourly_usd: 15, daily_usd: 120}; T-032,
 # D-054 §5). The account-usage limits (block_usd, weekly_usd) are not set
 # here: they are each machine's to turn on (FACTORY_BLOCK_USD).
-# With three rows waiting on a person (try and needs-person), factory run
+# With twelve rows waiting on a person (try and needs-person), factory run
 # starts no ready item with an AC-n [tried] criterion and goes on with the
-# items that have none (T-090, D-164).
-person_queue: 3
+# items that have none (T-090, D-164; it was 3 until D-253).
+person_queue: 12
 # factory inbox, and factory run before each pick, file open issues by the
 # owner, members and collaborators as items (T-034, D-054 §3, D-066, D-069).
 inbox: {}

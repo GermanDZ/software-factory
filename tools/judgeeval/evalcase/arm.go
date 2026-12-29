@@ -19,12 +19,16 @@ var ArmSteps = []string{"judge-tests", "build"}
 const ArmsDir = "arms"
 
 // Arm is one arm, evals/judges/arms/<name>.md: a small overlay of one
-// step, by its model and effort or by its text, never both (D-130).
+// step, by its model and effort or by its text, never both (D-130); or, for
+// the replay alone, the plan and the build joined into one session and
+// nothing else (T-145).
 type Arm struct {
 	Step    string `yaml:"step"`    // judge-tests or build
 	Model   string `yaml:"model"`   // a model arm's model
 	Effort  string `yaml:"effort"`  // optional, with a model only
 	Replace string `yaml:"replace"` // a text arm's passage to replace; empty appends
+
+	Join []string `yaml:"join"` // a joined arm's steps: JoinSteps, exactly
 
 	Text string `yaml:"-"` // the body: a text arm's overlay
 	Name string `yaml:"-"`
@@ -34,17 +38,25 @@ type Arm struct {
 // IsModel says whether the arm overlays the model, not the text.
 func (a Arm) IsModel() bool { return a.Model != "" }
 
-// Overlay is "model" or "text".
+// IsJoin says whether the arm joins steps. An empty join: is one too, a
+// malformed one, so check names it.
+func (a Arm) IsJoin() bool { return a.Join != nil }
+
+// Overlay is "model", "text" or "join".
 func (a Arm) Overlay() string {
-	if a.IsModel() {
+	switch {
+	case a.IsJoin():
+		return "join"
+	case a.IsModel():
 		return "model"
 	}
 	return "text"
 }
 
-// ReadArm reads the arm at path; an arm that reads but is not well formed is
-// returned with its error.
-func ReadArm(path string) (Arm, error) {
+// ReadArmFor reads the arm at path, its step one of allowed; an arm that
+// reads but is not well formed is returned with its error
+// (make bench B=replay's arms may overlay any step, T-128).
+func ReadArmFor(path string, allowed []string) (Arm, error) {
 	a := Arm{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".md")}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -55,13 +67,16 @@ func ReadArm(path string) (Arm, error) {
 		return a, err
 	}
 	a.Text = strings.TrimSpace(string(body))
-	return a, a.check()
+	return a, a.check(allowed)
 }
 
-func (a Arm) check() error {
+func (a Arm) check(allowed []string) error {
+	if a.IsJoin() {
+		return a.checkJoin(allowed)
+	}
 	var bad []string
-	if !known(ArmSteps, a.Step) {
-		bad = append(bad, fmt.Sprintf("step %q is not one of %s", a.Step, strings.Join(ArmSteps, ", ")))
+	if !known(allowed, a.Step) {
+		bad = append(bad, fmt.Sprintf("step %q is not one of %s", a.Step, strings.Join(allowed, ", ")))
 	}
 	switch {
 	case a.Model != "" && (a.Text != "" || a.Replace != ""):
@@ -114,6 +129,12 @@ func (a Arm) Apply(stepFile []byte) ([]byte, error) {
 // LoadArms reads every arm under <evals>/arms/, sorted by name, and the
 // problems of those that do not read, each naming its file.
 func LoadArms(evals string) ([]Arm, []string) {
+	return LoadArmsFor(evals, ArmSteps)
+}
+
+// LoadArmsFor reads the arms under <dir>/arms/ as LoadArms does, each
+// overlaying one of allowed (T-128).
+func LoadArmsFor(evals string, allowed []string) ([]Arm, []string) {
 	dir := filepath.Join(evals, ArmsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -132,7 +153,7 @@ func LoadArms(evals string) ([]Arm, []string) {
 	var arms []Arm
 	var problems []string
 	for _, n := range names {
-		a, err := ReadArm(filepath.Join(dir, n))
+		a, err := ReadArmFor(filepath.Join(dir, n), allowed)
 		if err != nil {
 			problems = append(problems, a.Path+": "+err.Error())
 			continue

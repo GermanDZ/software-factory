@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // These tests run the real binary. Their helpers are named log* so they never
@@ -41,8 +43,8 @@ func logClone(t *testing.T) (dir, path string) {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "origin.git"), filepath.Join(root, "work")
-	logGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	logGit(t, root, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	common := logGit(t, dir, "rev-parse", "--git-common-dir")
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(dir, common)

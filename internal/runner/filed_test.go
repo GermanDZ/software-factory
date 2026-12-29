@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // syncBuf is the progress output a test reads after the step: the runner
@@ -71,7 +73,7 @@ func filedStep(t *testing.T, fake string) (dir, origin string, entries []Entry, 
 	t.Helper()
 	root, dir, last := splitRepo(t)
 	path := filepath.Join(root, "claude")
-	if err := os.WriteFile(path, []byte(fake), 0o755); err != nil {
+	if err := testbin.WriteFile(path, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var buf syncBuf

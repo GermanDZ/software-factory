@@ -32,7 +32,7 @@ var Summaries = map[string]string{
 	"study-design": "runs one session that writes the product's personas and journeys onto a dated branch for the owner to merge",
 	"walk":         "runs one session that walks one journey as one persona on a staged product and records what it saw",
 	"study":        "walks the product's journeys as their personas, then one session writes the study's report; --analyze reports on a day's walks",
-	"decisions":    "lists the decisions the owner judge judged in the owner's place, newest first; with none judged, those still proposed",
+	"decisions":    "lists the decisions the owner judge judged in the owner's place, newest first; with none judged, those still proposed; --audit samples them blind for the owner to label, --audit-read reports how often the labels agree",
 	"overrule":     "records the owner's own call in place of a decision: a new accepted decision that supersedes it, pushed on a branch of its own",
 }
 

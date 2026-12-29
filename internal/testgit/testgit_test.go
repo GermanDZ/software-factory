@@ -6,8 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestMain(m *testing.M) { os.Exit(Main(m)) }
@@ -22,7 +27,7 @@ func hostile(t *testing.T) string {
 	if err := os.Mkdir(hooks, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(dir, "gitconfig")
@@ -209,4 +214,108 @@ func TestNoHostIdentity(t *testing.T) {
 			t.Errorf("git commit with an identity of its own failed: %v\n%s", err, out)
 		}
 	})
+}
+
+// TestChurnChild writes three files under t.TempDir and keeps them past
+// the counter's interval; TestChurn runs it in a child with the counter on.
+func TestChurnChild(t *testing.T) {
+	if os.Getenv("TESTGIT_CHURN_CHILD") == "" {
+		t.Skip("run by TestChurn")
+	}
+	d := t.TempDir()
+	for _, n := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.Join(d, n), []byte(n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(4 * ChurnEvery)
+}
+
+func TestChurn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		on       bool
+		gotmpdir bool
+	}{
+		{"the counter on, GOTMPDIR unset", true, false},
+		// The gate sets GOTMPDIR (BUG-049), and t.TempDir follows it.
+		{"the counter on, GOTMPDIR outside TMPDIR", true, true},
+		{"the counter off", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			cmd := exec.Command(os.Args[0], "-test.run", "^TestChurnChild$", "-test.count=1")
+			env := []string{"TESTGIT_CHURN_CHILD=1", "TMPDIR=" + tmp}
+			for _, kv := range os.Environ() {
+				k, _, _ := strings.Cut(kv, "=")
+				if k != ChurnVar && k != "TMPDIR" && k != "GOTMPDIR" {
+					env = append(env, kv)
+				}
+			}
+			if c.on {
+				env = append(env, ChurnVar+"=1")
+			}
+			if c.gotmpdir {
+				env = append(env, "GOTMPDIR="+t.TempDir())
+			}
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("child: %v\n%s", err, out)
+			}
+			m := regexp.MustCompile(`(?m)^churn: (\d+) files$`).FindStringSubmatch(string(out))
+			if !c.on {
+				if m != nil {
+					t.Errorf("with %s unset the child printed %q", ChurnVar, m[0])
+				}
+				return
+			}
+			if m == nil {
+				t.Fatalf("with %s set the child printed no churn line:\n%s", ChurnVar, out)
+			}
+			// Three files the test wrote and testgit's own config file.
+			if n, _ := strconv.Atoi(m[1]); n < 3 {
+				t.Errorf("churn counted %d files, want at least the 3 the test wrote:\n%s", n, out)
+			}
+			if ents, _ := os.ReadDir(tmp); len(ents) != 0 {
+				t.Errorf("the counted TMPDIR was left under %s: %v", tmp, ents)
+			}
+		})
+	}
+}
+
+// TestChurnPutsTheEnvironmentBack is serial: it stops the process's own
+// counter, if one runs, and starts it again once its variables are back.
+func TestChurnPutsTheEnvironmentBack(t *testing.T) {
+	Cleanup()
+	t.Cleanup(Setup) // after t.Setenv's own cleanups, which run first
+	tmp, gotmp := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("GOTMPDIR", gotmp)
+	t.Setenv(ChurnVar, "1")
+	Setup()
+	counted := os.Getenv("TMPDIR")
+	left, set := os.LookupEnv("GOTMPDIR")
+	Cleanup()
+	if filepath.Dir(counted) != filepath.Clean(tmp) {
+		t.Errorf("TMPDIR while counting = %q, want a directory under %s", counted, tmp)
+	}
+	if set {
+		t.Errorf("GOTMPDIR while counting = %q, want it unset", left)
+	}
+	if got := os.Getenv("TMPDIR"); got != tmp {
+		t.Errorf("TMPDIR after Cleanup = %q, want %q", got, tmp)
+	}
+	if got := os.Getenv("GOTMPDIR"); got != gotmp {
+		t.Errorf("GOTMPDIR after Cleanup = %q, want %q", got, gotmp)
+	}
+
+	os.Unsetenv("GOTMPDIR")
+	Setup()
+	Cleanup()
+	if got, ok := os.LookupEnv("GOTMPDIR"); ok {
+		t.Errorf("GOTMPDIR after Cleanup = %q, want it unset as before Setup", got)
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -60,7 +61,7 @@ func TestStepResumesUntilTheStateIsReached(t *testing.T) {
 	t.Parallel()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -144,7 +145,7 @@ func TestStepLogsAnAttemptTheEngineCannotJudge(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				root, dir := bugRepo(t)
 				fake := filepath.Join(root, "claude")
-				if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+				if err := testbin.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -198,7 +199,7 @@ func TestRunReportsAStepTheEngineCannotJudge(t *testing.T) {
 	t.Parallel()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -281,7 +282,7 @@ func newRepo(t *testing.T, branch string) (dir, fake, prompt string) {
 	root := t.TempDir()
 	_, dir = gitfixture.Copy(t, root, branch, "o.git", "repo") // records origin/HEAD -> origin/<branch>
 	fake = filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeInception), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeInception), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	brief := filepath.Join(root, "brief.md")
@@ -407,7 +408,7 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 	t.Run("BUG-008 AC-3: factory run runs the tests judge after a ship session that commits a fix and ends at built, rather than retrying the ship", func(t *testing.T) {
 		root, dir := verifiedRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeShipFix), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeShipFix), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Judges: []string{"tests"}}
@@ -457,7 +458,7 @@ func TestASessionThatSendsTheItemBack(t *testing.T) {
 	t.Run("BUG-008 AC-3: a ship that starts at built and ends there is retried, not sent back", func(t *testing.T) {
 		root, dir := verifiedRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeShipFix), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeShipFix), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Judges: []string{}}
@@ -521,7 +522,7 @@ func TestTheJudgeOnAnOpenPullRequest(t *testing.T) {
 				body = "## Tests judge\n\n" + state.CoversHead(strings.TrimSpace(string(code)), strings.TrimSpace(string(code))) + ".\n"
 			}
 			fake := filepath.Join(root, "claude")
-			if err := os.WriteFile(fake, []byte(fakeJudge(c.verdict)), 0o755); err != nil {
+			if err := testbin.WriteFile(fake, []byte(fakeJudge(c.verdict)), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner", Judges: []string{"tests"}}
@@ -653,7 +654,7 @@ func TestAReviewRound(t *testing.T) {
 	run := func(t *testing.T, root, dir string, fake string, retries int, from state.Name) *Result {
 		t.Helper()
 		p := filepath.Join(root, "claude")
-		if err := os.WriteFile(p, []byte(fake), 0o755); err != nil {
+		if err := testbin.WriteFile(p, []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		eng := reviewEngine(root, dir, retries)
@@ -772,7 +773,7 @@ func TestAShipFromAConflict(t *testing.T) {
 			sh(t, dir, "git", "switch", "-q", "--detach", "main")
 
 			fake := filepath.Join(root, "claude")
-			if err := os.WriteFile(fake, []byte(conflictFake(c.path, c.push)), 0o755); err != nil {
+			if err := testbin.WriteFile(fake, []byte(conflictFake(c.path, c.push)), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			eng := reviewEngine(root, dir, 1)

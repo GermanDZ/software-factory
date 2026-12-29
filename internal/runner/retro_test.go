@@ -9,6 +9,9 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake retrospective session. It keeps its prompt and the directory it ran
@@ -55,7 +58,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "none", Merge: "self"}
@@ -70,7 +73,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 	earlier := func(t *testing.T, root string) {
 		t.Helper()
 		other := filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		sh(t, other, "git", "config", "user.email", "t@example.com")
 		sh(t, other, "git", "config", "user.name", "t")
 		sh(t, other, "git", "switch", "-q", "-c", "docs/retro-"+d)
@@ -227,7 +230,7 @@ func TestRetroReviewRules(t *testing.T) {
 	t.Run("T-045 AC-5: the prompt factory retro sends tells the session to file a repeated miss as a review rule and to prune a rule that matched no diff or no finding cited", func(t *testing.T) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "none", Merge: "self", Review: "docs/review.md"}
@@ -262,7 +265,7 @@ func TestRetroPushesItsFilings(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		genv, ghLog := ghEnv(t, fakeGHLog)

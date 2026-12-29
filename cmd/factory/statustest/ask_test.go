@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // askSections is the four sections a person verdict carries (T-091).
@@ -45,8 +47,8 @@ func askRepo(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	run("init", "-q", "--bare", "-b", "main", up)
-	run("clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	write(".claude/factory.yml", "forge: none\njudges: [spec, owner]\ndecisions: docs/decisions\ntest_globs: [\"*_test.go\"]\n")
 	write("docs/decisions/D-001.md", "# D-001 — deploy\n\n**status**: proposed\n\n**Decision**: deploy.\n")
 	item := func(id string) string {

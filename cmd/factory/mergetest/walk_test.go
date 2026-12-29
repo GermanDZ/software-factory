@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // walkFake is a fake walk session: it says it ran, then writes a record in
@@ -26,7 +27,7 @@ func TestWalkCommand(t *testing.T) {
 		t.Helper()
 		fake := t.TempDir()
 		out = t.TempDir()
-		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(walkFake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(walkFake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return out, plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "WALK_OUT="+out)

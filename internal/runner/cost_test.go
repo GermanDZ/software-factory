@@ -2,13 +2,13 @@ package runner
 
 import (
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestARetriedStepCountsItsCostOnce(t *testing.T) {
@@ -19,7 +19,7 @@ func TestARetriedStepCountsItsCostOnce(t *testing.T) {
 			t.Helper()
 			root, dir := bugRepo(t)
 			fake := filepath.Join(root, "claude")
-			if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+			if err := testbin.WriteFile(fake, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

@@ -1,3 +1,6 @@
+// Package smoke runs the real smoke.sh with the git config environment of a
+// session's push lock (T-050, T-073), its push URL a repository that refuses
+// every push: the smoke must still pass and that repository hold no ref.
 package smoke
 
 import (
@@ -8,6 +11,9 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestMain(m *testing.M) { os.Exit(testgit.Main(m)) }
@@ -17,11 +23,12 @@ func TestMain(m *testing.M) { os.Exit(testgit.Main(m)) }
 func refusing(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "refuse.git")
-	if out, err := exec.Command("git", "init", "-q", "--bare", dir).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v\n%s", err, out)
+	gitfixture.Init(t, dir, "--bare")
+	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	hook := filepath.Join(dir, "hooks", "pre-receive")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
+	if err := testbin.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -53,13 +60,9 @@ func refusedHere(t *testing.T, env []string) {
 		}
 		return err
 	}
-	if err := run(os.Environ(), "init", "-q", "--bare", "-b", "main", origin); err != nil {
-		t.Fatal(err)
-	}
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
 	w := filepath.Join(dir, "w")
-	if err := run(os.Environ(), "clone", "-q", origin, w); err != nil {
-		t.Fatal(err)
-	}
+	gitfixture.Clone(t, origin, w)
 	if err := run(os.Environ(), "-C", w, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"); err != nil {
 		t.Fatal(err)
 	}

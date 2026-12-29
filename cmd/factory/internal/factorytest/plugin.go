@@ -2,24 +2,23 @@ package factorytest
 
 import (
 	"errors"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
-// PlugBuild builds the real binary into <tmp>/bin/factory. <tmp> holds no
-// .claude-plugin, so the binary is outside any factory checkout.
+// PlugBuild returns the run's shared binary, <dir>/bin/factory
+// (internal/testbin, T-144). <dir> holds no .claude-plugin, so the binary is
+// outside any factory checkout.
 func PlugBuild(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "bin", "factory")
-	cmd := exec.Command("go", "build", "-o", bin, "github.com/GermanDZ/software-factory/cmd/factory")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
+	return testbin.Factory(t)
 }
 
 // PlugGit runs git in dir with an identity for that one command, since
@@ -46,22 +45,33 @@ func PlugWrite(t *testing.T, path, body string) {
 }
 
 // PlugRepo is a clone of a bare origin whose main holds an adapter and one
-// ready feature, T-1.
+// ready feature, T-1. It is built once per test process and copied into
+// each caller's directory (gitfixture.Built, T-123, D-158).
 func PlugRepo(t *testing.T) string {
+	t.Helper()
+	root := gitfixture.Built(t, fixtureKey("PlugRepo", nil), func(tb testing.TB) string {
+		return plugRepo(tb.(*testing.T))
+	})
+	return filepath.Join(root, "repo")
+}
+
+// plugRepo builds PlugRepo's fixture in a directory of t's and returns the
+// directory.
+func plugRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-	PlugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
 	// The factory binary commits in this clone (claim, a walk's record):
 	// it needs an identity in its config, since testgit's refuses the
 	// host's (BUG-027).
-	PlugGit(t, root, "clone", "-q", "--config", "user.name=t", "--config", "user.email=t@example.com", up, dir)
+	gitfixture.Clone(t, up, dir, "--config", "user.name=t", "--config", "user.email=t@example.com")
 	PlugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\n")
 	PlugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), "---\nid: T-1\ntitle: a feature\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	PlugGit(t, dir, "add", "-A")
 	PlugGit(t, dir, "commit", "-qm", "init")
 	PlugGit(t, dir, "push", "-q", "origin", "main")
-	return dir
+	return root
 }
 
 // PlugFake puts a fake claude in a new directory and returns the directory
@@ -73,7 +83,7 @@ func PlugFake(t *testing.T) (dir, argsFile string) {
 	argsFile = filepath.Join(dir, "args")
 	script := "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\n" +
 		`echo '{"session_id":"","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'` + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir, argsFile

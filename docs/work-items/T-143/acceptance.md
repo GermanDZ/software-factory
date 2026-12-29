@@ -1,0 +1,27 @@
+---
+tests: [tools/process/churn_acceptance_test.go, internal/gitfixture/source_acceptance_test.go, internal/gitfixture/shared_acceptance_test.go]
+---
+
+- AC-1, `TestAcceptanceT143Churn` "T-143 AC-1: …" (`tools/process/churn_acceptance_test.go`):
+  - `make -s -n test-churn`, at the defaults and with `TEST_P=6 TEST_PARALLEL=5`, runs make test's own `go test` line with `-json ./...`, runs go test once, sets `TMPDIR` to a fresh directory (`mktemp`), and pipes into `./tools/churn`. `make check` does not run it.
+  - The test builds `./tools/churn` and runs it with the arguments the target gives it, on `go test -json` streams that carry the plan's per-package line `churn: <n> files` and the Makefile's `go-test-exit 0`.
+  - The bound is read off the tool by bisection: the largest total it passes. A suite that created no file passes; a tool that passes 2^40 files has no bound.
+  - At the bound, split across two packages with a third that printed no count, the tool exits 0 and prints a line for each package with its count, plus the total.
+  - One file above the bound, it exits non-zero and names both the total and the bound.
+  - The bound must be a tenth (floor or rounded up) of a number written in `tools/churn`'s non-test source, with a date there too. Failing that, a `docs/decisions/D-*.md` naming T-143 must record the bound's figure.
+  - On the base, `make` has no `test-churn` rule.
+- AC-2, `TestAcceptanceT143Source` "T-143 AC-2: …" (`internal/gitfixture/source_acceptance_test.go`):
+  - The test walks the module from its `go.mod`, skipping testdata, vendor, dot directories and nested modules.
+  - It parses every `_test.go` file and the non-test files of `cmd/factory/internal/factorytest` and `internal/testgit`. `internal/gitfixture/*` and `internal/testgit/testgit_test.go` are exempt.
+  - It reports `file:line` for each `"init"`/`"clone"` given as a call argument or list element. It also reports each string literal holding a shell `git [-C dir] init|clone`.
+  - These are not counted: a commit message after `-m`/`-qm`/`-am`, an argument of a helper whose name holds `commit`, a `filepath.Join` path element, a subtest's name, and a message for a person (Fatal/Error/Log/Skip).
+  - A planted module checks that the scan finds what it must (a call, a list, a shell line, the test-only packages' non-test files) and nothing else (commit messages, JSON, commit helpers, `Join`, `t.Run`, `t.Fatalf`, other non-test files, the exempt files, testdata).
+  - It also fails when internal/gitfixture's non-test code runs no `git init`, or when a function there runs `git init` with no `--template` literal.
+  - On the base it fails with 119 places (among them `factorytest/claim.go:34`, `plugin.go:54`, `ownerjudge.go:21`, `parity.go:130`, and `internal/runner/around_test.go:192`'s shell clone), and on `gitfixture.go:121-122` for having no `--template=`.
+- AC-3, `TestAcceptanceT143Shared` "T-143 AC-3: …" (`internal/gitfixture/shared_acceptance_test.go`):
+  - The reader's ask does not exist on the base, so the test runs the package's own tests with a child test added through `go test -overlay` (the source is a constant in the file). The child runs in a fresh `TMPDIR`, with `GOTMPDIR` elsewhere so Go's build files are not counted.
+  - It calls the plan's `gitfixture.Shared(t, key, build)` and the writer's ask, `Own` if the package declares it, else `Built`, through reflect, so a builder taking `testing.TB` or `*testing.T` fits.
+  - Two reader subtests of one key get the same path, and the builder runs once. The second ask creates no file under `TMPDIR`, and the shared repository holds the builder's commit.
+  - Two writer subtests of one key get different repositories. The first commits and pushes in its own. The second sees neither that commit nor its file, in its clone or its origin, and neither does the readers' shared repository.
+  - On the base the child does not build (`undefined: Shared`). With a throwaway memoising `Shared`, tried while writing this and not committed, it passed; with a `Shared` that built per ask, it failed.
+- AC-4 and AC-5 are `[tried]`: a person times `make test-times` and watches `fseventsd` after the merge. No test is written for them.

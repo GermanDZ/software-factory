@@ -10,6 +10,8 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // sweepRepo is a bare origin and a clone where T-1 is done on the base,
@@ -43,8 +45,8 @@ func newSweepRepo(t *testing.T) *sweepRepo {
 	r := &sweepRepo{t: t, root: root, origin: filepath.Join(root, "o.git"), clone: filepath.Join(root, "w")}
 	r.wt1 = filepath.Join(root, "w-worktrees", "T-1")
 	r.wt2 = filepath.Join(root, "w-worktrees", "T-2")
-	sweepGit(t, root, "init", "-q", "--bare", "-b", "main", r.origin)
-	sweepGit(t, root, "clone", "-q", r.origin, r.clone)
+	gitfixture.Init(t, r.origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, r.origin, r.clone)
 	w := r.clone
 	r.write("docs/work-items/T-1.md", sweepItem("T-1", "in-progress"))
 	r.write("docs/work-items/T-2.md", sweepItem("T-2", "in-progress"))
@@ -238,7 +240,7 @@ func TestSweep(t *testing.T) {
 		t.Parallel()
 		r := newSweepRepo(t)
 		other := filepath.Join(r.root, "other")
-		sweepGit(t, r.root, "clone", "-q", "-b", "feat/T-1-x", r.origin, other)
+		gitfixture.Clone(t, r.origin, other, "-b", "feat/T-1-x")
 		if err := os.WriteFile(filepath.Join(other, "e.txt"), []byte("e\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}

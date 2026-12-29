@@ -67,9 +67,13 @@ write application code; the first work item does that.
    session:
      allowed_tools: [<Bash patterns for the stack's tools, e.g. "Bash(make:*)">]
      max_budget_usd: 10
+     # sandbox: true   # macOS: run each factory step session under sandbox-exec, writing only in its worktree and reaching only network's hosts (D-217)
+     # network: [proxy.golang.org, sum.golang.org]   # the hosts the repository's commands fetch from, read only under sandbox; the CLI's own are added
    # models: {build: {model: sonnet, effort: low}}   # a step's model and effort; unset keeps the step's
    # budget: {hourly_usd: 5, daily_usd: 40}   # factory run waits for room in these instead of stopping; unset: no limit
+   # mutants_max: 10   # how many of commands.mutants' patches factory evidence tries an item, for its Mutants column; unset: 10
    # person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait; unset or 0: no limit
+   # acceptance_author: true   # a planned feature's acceptance tests are written by their own session (sf-acceptance) before the build, which does not see them as its to change (T-127); unset: off
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
    # observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)

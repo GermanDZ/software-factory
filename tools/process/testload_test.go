@@ -29,7 +29,7 @@ func makeDryEnv(t *testing.T, extra []string, args ...string) string {
 	if err != nil {
 		t.Fatalf("make -s -n %v: %v\n%s", args, err, out)
 	}
-	return strings.TrimSpace(string(out))
+	return binUnwrapped(strings.TrimSpace(string(out)))
 }
 
 // gotestLine is make test's one command: go test under nice -n 10 with -p and

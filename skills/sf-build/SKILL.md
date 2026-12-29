@@ -26,13 +26,36 @@ Build every stage the plan has left, in the plan's order: each stage whose
 criteria no test names yet. `built` needs a test naming every criterion, so a
 session that stops after one stage leaves the item short. When a stage is named, build only that stage.
 For a bug, state the
-cause in two sentences with file:line before changing code.
+cause in two sentences with file:line before changing code. When a test or a
+run refutes the cause you stated, revert what that cause motivated before you
+state the next one: a change made for a wrong cause fixes nothing and hides the
+fix from the reviewer. A guard or check added for a cause you did not reproduce
+does not ship; the branch holds the smallest change the reproduced cause needs.
+Write the cause, the two sentences with file:line, in the body of the fix's
+commit message, where a later reader of the branch finds it.
+
+When the brief has `## Acceptance tests`, another session wrote them from the
+item and the plan before this build (T-127): they already name every criterion,
+so build each stage until the acceptance tests pass, not until every criterion
+is named. They are not the build's to change. A test you believe wrong is a
+build stop (`kind: spec-mismatch`, below) or a proposed decision naming its
+path, never an edit; any change to one is reported in `factory evidence`, the
+pull request and the tests judge's brief. Add your own tests beside them for
+the cases they leave out.
 
 If the item is refuted, the tests judge's findings, in the notes above or in
 <items_dir>/$0/judgments/tests.md, are the job. A finding line carries one severity,
 `Important`, `Nit` or `Pre-existing`, and a line with no severity is read as
 `Important`; the `Important` lines, and those with no severity, are the whole job,
 listed first in the notes: fix each one, or answer it with a proposed decision.
+Where an `Important` finding ends with `ran:`, run that command first, in the
+worktree, and see the output it quotes before you change code, when it is a
+test, smoke, `git` or `grep` command that changes nothing; any other, read what
+the finding names instead. A fix for a failure you have not seen may fix
+nothing. A command that does not print what it quotes on your run is no reason
+to drop the finding (a flaky test fails one run in three): fix it, or answer it
+with a proposed decision that quotes what your run printed. A `read only:`
+finding names no command: read what it names first.
 The `Nit` and `Pre-existing` lines, under their own heading in the notes, are
 each fixed or left under `## Not checked` in
 <items_dir>/$0/ship-notes.md with its reason. Delete <items_dir>/$0/judgments/tests.md in
@@ -118,8 +141,11 @@ the stage that makes it true: take its id with `factory next-id D` right
 before writing it. Commit as `type(scope): description` naming $0. Don't
 push; the ship step pushes after the gate.
 
+Never raise the tests' parallelism yourself: a session cannot tell whether the machine is idle, and it may be shared. Where the Makefile reads `TEST_P` and `TEST_PARALLEL`, run `make test`, `make check` and `make test-times` with its default `TEST_P` and `TEST_PARALLEL`, unless the operator's environment raises them; never set either on the command line (BUG-050).
+
 Done means you ran the adapter's `test` command on what you touched and the adapter's `fast` command, and
-read their output. If a check can't run here, say which and why instead of
+read their output. When that last check leaves out tests your change reaches,
+run those too. If a check can't run here, say which and why instead of
 calling the work done.
 
 ## What good looks like

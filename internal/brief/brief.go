@@ -32,7 +32,8 @@ type Brief struct {
 	State state.State
 	Text  string
 	// Parts tile Text in order: their Bytes sum to len(Text). A part the
-	// step does not read is absent (D-026 §5).
+	// step does not read is absent (D-026 §5); read_first and decisions,
+	// when the step reads them and they are empty, say so (D-268).
 	Parts []Part
 	// ReadFirst sizes each entry the read_first part lists, at the item's
 	// ref: a whole file, or the section a path#heading entry names.
@@ -44,8 +45,12 @@ type Brief struct {
 	Notes []string
 }
 
-// Part is one block of a brief and its size: head, threads, step, read_first,
-// rounds, earlier, "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
+// Part is one block of a brief and its size. In the brief's order: head,
+// threads, rounds, earlier, checks, review, acceptance, step, read_first,
+// "section <path#heading>" for each section read_first inlines, commands,
+// then for a decision's brief decision, else branch decisions, item, plan,
+// rubric, diff, notes, items, decisions, and "decision D-NNN" for each one
+// copied in full.
 type Part struct {
 	Name  string `json:"name"`
 	Bytes int    `json:"bytes"`
@@ -58,6 +63,19 @@ type File struct {
 	Path  string `json:"path"`
 	Bytes *int64 `json:"bytes"`
 	Note  string `json:"note,omitempty"`
+}
+
+// NoSessionError is Build's refusal of an item whose read owes no session:
+// its next step is none, a person's or a merge. factory run leaves such an
+// item for the pass and goes on (BUG-048).
+type NoSessionError struct {
+	ID    string
+	State state.Name
+	Why   string // "it waits on none, not on a session", or why no step is owed
+}
+
+func (e *NoSessionError) Error() string {
+	return fmt.Sprintf("%s is %s: %s. Name a step with --step to brief one anyway", e.ID, e.State, e.Why)
 }
 
 // Build renders the brief for id. stepName is a step (build) or skill
@@ -86,7 +104,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			case len(s.Waiting) > 0:
 				why = "it waits on " + strings.Join(s.Waiting, ", ")
 			}
-			return nil, fmt.Errorf("%s is %s: %s. Name a step with --step to brief one anyway", id, s.State, why)
+			return nil, &NoSessionError{ID: id, State: s.State, Why: why}
 		}
 	}
 	st, err := steps.Get(stepName)
@@ -104,8 +122,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	// said only when there are some.
 	var checks []state.CheckChange
 	var checksErr error
+	// The acceptance tests the build changed since their record (T-127).
+	var accChanged []state.CheckChange
+	var accErr error
 	if wants(st, "checks") && ref != a.Base {
 		checks, checksErr = e.ChecksChanged(ref)
+		accChanged, accErr = e.AcceptanceChanged(ref, id)
 	}
 	// The review rules the diff triggers, read from the base (T-045).
 	var review string
@@ -117,6 +139,16 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 			notes = append(notes, "review rules: "+n)
 		}
 	}
+	// The acceptance tests another session wrote before the build (T-127).
+	var acc state.AcceptanceRecord
+	var hasAcc bool
+	if wants(st, "acceptance") && ref != a.Base {
+		var anote string
+		acc, hasAcc, anote = e.Acceptance(ref, id)
+		if anote != "" {
+			notes = append(notes, "acceptance: "+anote)
+		}
+	}
 	verify, vnote := verifySkill(e, st)
 	if vnote != "" {
 		notes = append(notes, vnote)
@@ -126,6 +158,8 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	// An unreadable diff is not "no change": the rule is said with it.
 	ctx.Checks = len(checks) > 0 || checksErr != nil
 	ctx.ReviewRules = review != ""
+	ctx.Acceptance = hasAcc
+	ctx.AcceptanceChanged = len(accChanged) > 0 || accErr != nil
 	body, err := st.Render(ctx)
 	if err != nil {
 		return nil, err
@@ -235,9 +269,22 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	case len(checks) > 0:
 		fmt.Fprintf(&b, "\n%s\n\nThe branch changes these paths, which the adapter's `checks:` names as what judges a change, against its merge-base with the base:\n\n%s", tools.ChecksHeading, tools.ChecksLines(checks, nil))
 	}
+	switch {
+	case accErr != nil:
+		fmt.Fprintf(&b, "\n%s\n\nThe changed acceptance tests could not be read (%v), so treat every acceptance test as changed.\n", tools.AcceptanceHeading, accErr)
+	case len(accChanged) > 0:
+		fmt.Fprintf(&b, "\n%s\n\n%s\n\n%s", tools.AcceptanceHeading, tools.AcceptanceIntro, tools.ChecksLines(accChanged, nil))
+	}
 	mark("checks")
 	b.WriteString(review)
 	mark("review")
+	if hasAcc {
+		fmt.Fprintf(&b, "\n%s\n\nAnother session wrote these tests from the item and the plan, before the build and without seeing it, at %s (`%s`). They are the checks that judge the build: they are not the build's to change. A change to one is reported in `factory evidence`, the pull request and the tests judge's brief.\n\n", AcceptanceHeading, short(acc.Commit), e.AcceptancePath(id))
+		for _, p := range acc.Tests {
+			fmt.Fprintf(&b, "- `%s`\n", p)
+		}
+	}
+	mark("acceptance")
 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
 	for _, j := range st.Judgment {
 		fmt.Fprintf(&b, "- %s\n", j)
@@ -251,8 +298,31 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		// A decision's judge is given only what the question needs (D-055 §5).
 		entries, readRef = decisionReads(e, id), a.Base
 	}
-	if wants(st, "read_first") && len(entries) > 0 {
-		b.WriteString("\n## Read first\n\nThe repository's rules and what this item needs; read them before changing anything. A `path#heading` entry is that section only, copied below.\n\n")
+	if wants(st, "read_first") {
+		// An empty list falls back on the files the item and its plan cite,
+		// and says so when there are none (T-098, D-268).
+		lead := "The repository's rules and what this item needs; read them before changing anything."
+		none := "The adapter, the item and its plan name no file to read first."
+		if len(entries) == 0 {
+			lead = "No list names what to read first, so these are the files the item and its plan cite; read them before changing anything."
+			entries = citedReads(e, ref, path.Dir(itemFile), itemText)
+			if st.Step == "plan" { // as in readList, the plan is for later steps
+				lead = "No list names what to read first, so these are the files the item cites; read them before changing anything."
+				none = "The adapter and the item name no file to read first."
+			} else {
+				for _, p := range citedReads(e, ref, a.ItemsDir+"/"+id, planText) {
+					if !slices.Contains(entries, p) {
+						entries = append(entries, p)
+					}
+				}
+			}
+		}
+		b.WriteString("\n## Read first\n\n")
+		if len(entries) == 0 {
+			b.WriteString(none + "\n")
+		} else {
+			b.WriteString(lead + " A `path#heading` entry is that section only, copied below.\n\n")
+		}
 		for _, p := range entries {
 			f, sec := entryAt(e, readRef, p)
 			readFirst = append(readFirst, f)
@@ -395,6 +465,9 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 				closing = "decision " + shownIDs[len(shownIDs)-1]
 			}
 			mark(closing)
+		} else {
+			b.WriteString("\n## Decisions it cites\n\nThe item and its plan cite no decision.\n")
+			mark("decisions")
 		}
 	}
 	return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst, Notes: notes}, nil
@@ -678,6 +751,7 @@ func Ctx(e *state.Engine, id string) steps.Ctx {
 		MergeBy:       a.Merge,
 		MergeRubric:   mergeRubricIf(a),
 		Runner:        true,
+		Mutants:       strings.TrimSpace(a.Commands["mutants"]) != "",
 		ObservedTests: a.Observes("tests"),
 		Merge:         mergeRule(a.Merge, a.Forge, strings.TrimPrefix(base, "origin/"), id),
 		Forge:         a.Forge,
@@ -904,22 +978,38 @@ func decisionReads(e *state.Engine, id string) []string {
 		}
 	}
 
-	dir := e.DecisionsDir()
-	cite := func(p string) {
-		file, frag, hasFrag := strings.Cut(p, "#")
-		if file == "" || !isFile(file) {
-			return
-		}
-		if hasFrag && frag != "" {
-			if doc, ok := e.Show(a.Base, file); ok {
-				if _, ok := Heading(doc, frag); ok {
-					add(file + "#" + frag)
-					return
-				}
-			}
-		}
-		add(file)
+	for _, p := range citedPaths(text, e.DecisionsDir()) {
+		add(heldEntry(e, a.Base, p))
 	}
+	return out
+}
+
+// lineRe is what a citation of code ends with: a line, a range, several of
+// them with commas, or a line and its column.
+var lineRe = regexp.MustCompile(`(:\d+(-\d+)?(,\d+(-\d+)?)*)+$`)
+
+// citedReads are the read_first entries a file in dir cites when nobody
+// wrote a list: the paths its text names that ref holds as files, first
+// mention first, each once, a path:line cut to its path (T-098, D-268).
+func citedReads(e *state.Engine, ref, dir string, text []byte) []string {
+	var out []string
+	for _, p := range citedPaths(string(text), dir) {
+		file, frag, hasFrag := strings.Cut(p, "#")
+		p = path.Clean(lineRe.ReplaceAllString(file, ""))
+		if hasFrag {
+			p += "#" + frag
+		}
+		if x := heldEntry(e, ref, p); x != "" && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// citedPaths are the spans text cites in backticks and as link targets, in
+// order, repeats included: a link's target is resolved against dir, the
+// citing file's directory, and a URL or a link within the file is left out.
+func citedPaths(text, dir string) []string {
 	type at struct {
 		pos  int
 		path string
@@ -936,10 +1026,32 @@ func decisionReads(e *state.Engine, id string) []string {
 		cites = append(cites, at{m[0], path.Clean(path.Join(dir, t))})
 	}
 	slices.SortStableFunc(cites, func(x, y at) int { return x.pos - y.pos })
+	var out []string
 	for _, c := range cites {
-		cite(c.path)
+		out = append(out, c.path)
 	}
 	return out
+}
+
+// heldEntry is the read_first entry for a cited path: the path when ref
+// holds it as a file, with its #heading when that resolves there, else "".
+func heldEntry(e *state.Engine, ref, p string) string {
+	file, frag, hasFrag := strings.Cut(p, "#")
+	// git cat-file --batch dies on a path outside the repository.
+	if file == "" || path.IsAbs(file) || file == ".." || strings.HasPrefix(file, "../") {
+		return ""
+	}
+	if _, ok := e.FileSize(ref, file); !ok {
+		return ""
+	}
+	if hasFrag && frag != "" {
+		if doc, ok := e.Show(ref, file); ok {
+			if _, ok := Heading(doc, frag); ok {
+				return file + "#" + frag
+			}
+		}
+	}
+	return file
 }
 
 // short is a sha's first seven digits.
@@ -949,3 +1061,7 @@ func short(sha string) string {
 	}
 	return sha
 }
+
+// AcceptanceHeading heads the build's part naming the acceptance tests
+// (T-127).
+const AcceptanceHeading = "## Acceptance tests"

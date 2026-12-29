@@ -12,7 +12,7 @@ after: [gate, pr, merge]
 reads: [item, plan, read_first, missing, earlier, review]
 source: kaze-webapp .claude/skills/sf-ship (2026-11-07); OpenUP Integrate and Create Build (practice-technical/continuous_integration)
 judgment:
-  - The gate ran after the base's merge, at the sha being shipped, and its record says so; a red gate is fixed, not shipped.
+  - The gate runs after the base's merge, at the sha being shipped, and its record says so (under the runner, its own `gate` after the session does both); a red gate is fixed, not shipped.
   - Every row of the evidence table is pass, or is fixed, or is listed under Not checked with the reason.
   - The reviewer ran only when no tests judge runs here; a current verdict's findings are in the pull request, and a head the judge has not seen went back to the judge before factory pr.
   - "`/code-review` ran on the branch only when no tests judge runs here; on a verified head it ran only on the commits since the verdict's sha, and a finding left goes under Not checked."
@@ -42,10 +42,12 @@ and a base that moved runs it.{{end}} When it says the merge judge holds it,
 the pull request is the owner's: never merge it.
 {{end}}
 {{if .Runner}}1. Merge the base into the branch, `git merge {{.Base}}` (regenerate generated
-   files rather than hand-merging them), commit, and run {{cmd "gate"}} to check
-   it. If the item read `conflicted`, its branch no longer merges into
-   {{.Base}}: you resolve that conflict here, and step 2 decides whether the
-   resolution goes to the tests judge. A conflict or a red gate the runner's
+   files rather than hand-merging them) and commit. After a clean merge, don't
+   run the gate command: the runner's `gate` runs it after the session. After
+   you resolve a conflict, run {{cmd "gate"}} to check the resolution. If the
+   item read `conflicted`, its branch no longer merges into {{.Base}}: you
+   resolve that conflict here, and step 2 decides whether the resolution goes
+   to the tests judge. A conflict or a red gate the runner's
    `gate` meets after the session comes back as the resumed prompt's tool
    error: fix it and commit.
 {{else}}1. Run {{tool "gate"}}. It merges the base into the branch, runs {{cmd "gate"}}

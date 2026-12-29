@@ -11,6 +11,8 @@
 //	factory ... log [--raw] [--json]     the run log, one row per item; --raw prints it as is
 //	factory ... log --outcomes [--json]  each done item's pull request and the fixes after its merge (D-025), then every first-parent commit of the base and how it was verified (T-049)
 //	factory ... decisions [--since YYYY-MM-DD] [--json]   the decisions the owner judge judged, newest first (T-092)
+//	factory ... decisions [--since D] --audit <n> [--seed <k>] [--out <path>]   a blind sample of them as proposed, and its sheet (T-118)
+//	factory ... decisions --audit-read <sheet>   how often the owner's labels agree with the judge's verdicts (T-118)
 //	factory ... tools [--json]           list the tools, where each comes from, what it hides
 //	factory ... <tool> <ID>              run a tool: the adapter's override, a factory-tool-<name> on the path, or the built-in
 //	factory ... next-id <PREFIX>         a tool with its own arguments: the next free id for T, BUG, D…
@@ -277,6 +279,10 @@ func (p *proc) run(args []string) error {
 		df := flag.NewFlagSet("decisions", flag.ContinueOnError)
 		since := df.String("since", "", "only the decisions judged after this date (YYYY-MM-DD)")
 		j := df.Bool("json", false, "print JSON")
+		audit := df.Int("audit", 0, "sample this many judged decisions, shown as proposed, and write their sheet (T-118)")
+		seed := df.Uint64("seed", 0, "with --audit: the seed of the sample (default: one picked and printed)")
+		out := df.String("out", "audit-sheet.tsv", "with --audit: the sheet to write; refused when it exists")
+		auditRead := df.String("audit-read", "", "a labelled sheet: print how often the owner judge agrees with it")
 		if err := p.parseFlags(df, rest[1:]); err != nil {
 			return err
 		}
@@ -285,6 +291,25 @@ func (p *proc) run(args []string) error {
 		}
 		if *since != "" && state.ParseSince(*since) != nil {
 			return fmt.Errorf("--since takes a date YYYY-MM-DD\n%s", Usages["decisions"])
+		}
+		given := map[string]bool{}
+		df.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		switch {
+		case given["audit"] && given["audit-read"],
+			(given["seed"] || given["out"]) && !given["audit"],
+			given["audit"] && *audit < 1,
+			given["audit-read"] && *auditRead == "",
+			(given["audit"] || given["audit-read"]) && (*asJSON || *j),
+			given["audit-read"] && given["since"]:
+			return errors.New(Usages["decisions"])
+		case given["audit"]:
+			var k *uint64
+			if given["seed"] {
+				k = seed
+			}
+			return p.auditCmd(e, state.OwnerCallsSince(e.OwnerCalls(), *since), *audit, k, p.abs(*out))
+		case given["audit-read"]:
+			return p.auditReadCmd(e.OwnerCalls(), p.abs(*auditRead))
 		}
 		return p.decisionsCmd(e, state.OwnerCallsSince(e.OwnerCalls(), *since), *since, *asJSON || *j)
 	case "log":
@@ -676,7 +701,7 @@ var Usages = map[string]string{
 	"dashboard":    "usage: factory dashboard [--port N]",
 	"board":        "usage: factory board [--out <file>]",
 	"inbox":        "usage: factory inbox [--max N]",
-	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
+	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json | --audit <n> [--seed <k>] [--out <path>] | --audit-read <sheet>]",
 	"overrule":     `usage: factory overrule <D-n> "<the owner's call>"`,
 }
 
@@ -931,6 +956,7 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 	if err != nil {
 		fmt.Fprintf(p.stderr, "factory: study reports not read: %v\n", err)
 	}
+	origins := outcome.CountOrigins(rows, e.BaseItems)
 	if asJSON {
 		enc := json.NewEncoder(p.stdout)
 		enc.SetIndent("", "  ")
@@ -943,9 +969,10 @@ func (p *proc) outcomesCmd(e *state.Engine, forge outcome.Forge, asJSON bool) er
 			Observed       []outcome.Observed      `json:"observed"`
 			Studies        []outcome.Study         `json:"studies,omitempty"`
 			StrayFindings  []outcome.Stray         `json:"stray_findings,omitempty"`
-		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges), outcome.ObservedRows(e, rows), studies, strays})
+			Origins        outcome.Origins         `json:"origins"`
+		}{rows, outcome.Sum(rows), outcome.Note, merges, outcome.SumVerified(merges), outcome.ObservedRows(e, rows), studies, strays, origins})
 	}
-	return p.outcomesReport(p.stdout, rows, merges, outcome.ObservedRows(e, rows), studies, strays)
+	return p.outcomesReport(p.stdout, rows, merges, outcome.ObservedRows(e, rows), studies, strays, origins)
 }
 
 // outcomeRows reads every done item's outcome, with the forge's merged pull
@@ -963,13 +990,14 @@ func (p *proc) outcomeRows(e *state.Engine, forge outcome.Forge, note io.Writer)
 }
 
 // outcomesReport prints the outcomes table and its totals to out, as
-// factory log --outcomes does.
-func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge, observed []outcome.Observed, studies []outcome.Study, strays []outcome.Stray) error {
+// factory log --outcomes does. Its last line is where the rows' items came
+// from, after the study section (T-131).
+func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcome.Merge, observed []outcome.Observed, studies []outcome.Study, strays []outcome.Stray, origins outcome.Origins) error {
 	totals := outcome.Sum(rows)
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tTESTS\tREWORKED")
+	fmt.Fprintln(w, "ITEM\tPR\tHOURS\tAFTER\tWORK\tTESTS\tREWORKED")
 	for _, r := range rows {
-		pr, hours, after, tests, rw := "-", "-", "-", "-", "-"
+		pr, hours, after, work, tests, rw := "-", "-", "-", "-", "-", "-"
 		if r.TestsPassed {
 			tests = "pass"
 		}
@@ -982,6 +1010,9 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 		if r.After != nil {
 			after = fmt.Sprintf("%d", *r.After)
 		}
+		if r.Work != nil {
+			work = fmt.Sprintf("%d", *r.Work)
+		}
 		if len(r.Reworked) > 0 {
 			f := r.Reworked[0]
 			rw = f.SHA[:7] + " " + f.Subject
@@ -989,7 +1020,7 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 				rw += fmt.Sprintf(" (+%d more)", n)
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, tests, rw)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, pr, hours, after, work, tests, rw)
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -1032,7 +1063,12 @@ func (p *proc) outcomesReport(out io.Writer, rows []outcome.Row, merges []outcom
 	for _, o := range observed {
 		fmt.Fprintf(out, "observed %s: failed %d (%d reworked), passed %d (%d reworked)\n", o.Judge, o.Failed, o.FailedReworked, o.Passed, o.PassedReworked)
 	}
-	return studiesReport(out, studies, strays)
+	if err := studiesReport(out, studies, strays); err != nil {
+		return err
+	}
+	fmt.Fprintln(out)
+	_, err := fmt.Fprintf(out, "origins: %d issue, %d finding, %d neither\n", origins.Issue, origins.Finding, origins.Neither)
+	return err
 }
 
 // studiesReport prints, for each study report on the base, what became of
@@ -1321,7 +1357,7 @@ func (p *proc) retroReports(r *runner.Runner, e *state.Engine, forge outcome.For
 	if err != nil {
 		fmt.Fprintf(&ob, "factory: study reports not read: %v\n", err)
 	}
-	if err := p.outcomesReport(&ob, outs, merges, outcome.ObservedRows(e, outs), studies, strays); err != nil {
+	if err := p.outcomesReport(&ob, outs, merges, outcome.ObservedRows(e, outs), studies, strays, outcome.CountOrigins(outs, e.BaseItems)); err != nil {
 		return rep, err
 	}
 	return runner.Reports{Log: lb.String(), LogRows: len(logs), Outcomes: ob.String(), OutcomeRows: len(outs)}, nil

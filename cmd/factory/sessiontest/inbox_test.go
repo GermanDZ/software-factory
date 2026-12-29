@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -92,10 +93,10 @@ func inboxSetup(t *testing.T, adapter, t1, issues, mode string) inboxFix {
 	plugGit(t, repo, "commit", "-qm", "inbox adapter")
 	plugGit(t, repo, "push", "-q", "origin", "main")
 	fake, gh, out := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(inboxClaude), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(inboxClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(fake, "gh"), []byte(inboxGH), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(fake, "gh"), []byte(inboxGH), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	plugWrite(t, filepath.Join(gh, "issues.json"), issues)

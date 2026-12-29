@@ -3,6 +3,7 @@ package process
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"os"
 	"os/exec"
 	"path"
@@ -12,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/items"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // T-038: bugbunny-sim is the first `factory adopt` target (D-084), and the
@@ -59,18 +62,13 @@ func TestBugbunnySimIsTheFirstAdoptTarget(t *testing.T) {
 
 		// The real binary lists it, at a remote-tracking ref of this commit.
 		tmp := t.TempDir()
-		bin := filepath.Join(tmp, "factory")
-		build := exec.Command("go", "build", "-o", bin, "./cmd/factory")
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("go build: %v\n%s", err, out)
-		}
+		bin := testbin.Factory(t)
 		clone := filepath.Join(tmp, "clone")
 		abs, err := filepath.Abs(root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		git(t, "clone", "--quiet", "--no-checkout", abs, clone)
+		gitfixture.Clone(t, abs, clone, "--shared", "--no-checkout")
 		head := strings.TrimSpace(git(t, "rev-parse", "HEAD"))
 		git(t, "-C", clone, "update-ref", "refs/remotes/origin/t038-status", head)
 		st := exec.Command(bin, "--offline", "--json", "--repo", clone, "status", "--base", "origin/t038-status")
@@ -154,7 +152,7 @@ func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
 
 		empty := t.TempDir()
 		writeFiles(t, empty, map[string]string{"docs/work-items/T-038.md": "---\nid: T-038\n---\n"})
-		mustGit(t, empty, "init", "-q", "-b", "main")
+		gitfixture.Init(t, empty, "-b", "main")
 		mustGit(t, empty, "add", "-A")
 		mustGit(t, empty, "commit", "-q", "-m", "docs(T-038): file work item")
 		if id, problems := pilotFiled(t, empty); id != "" {
@@ -174,7 +172,11 @@ func TestPilotFiledReadsTheFilingCommit(t *testing.T) {
 		}
 		for _, status := range []string{"in-progress", "done"} {
 			clone := filepath.Join(t.TempDir(), "clone")
-			mustGit(t, filepath.Dir(clone), "clone", "-q", abs, clone)
+			// Borrowed objects and no checkout (T-144): the commit below is
+			// HEAD's tree with T-057's file edited, from an index read off
+			// HEAD, so no file of this repository is copied.
+			gitfixture.Clone(t, abs, clone, "--shared", "--no-checkout")
+			mustGit(t, clone, "read-tree", "HEAD")
 			// The extra commit is built from the file as T-038 filed it, which
 			// never changes, so T-057's own later edits cannot break this test.
 			sha, rel, problem := pilotFiling(t, clone)
@@ -231,7 +233,7 @@ func pilotRepo(t *testing.T, item string, extra map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"docs/work-items/T-038.md": "---\nid: T-038\n---\n"})
-	mustGit(t, dir, "init", "-q", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	mustGit(t, dir, "add", "-A")
 	mustGit(t, dir, "commit", "-q", "-m", "docs(T-038): file work item")
 	files := map[string]string{"docs/work-items/T-057.md": item}
@@ -248,7 +250,7 @@ func pilotRepo(t *testing.T, item string, extra map[string]string) string {
 func pilotCommit(t *testing.T, dir, msg, item string) {
 	t.Helper()
 	writeFiles(t, dir, map[string]string{"docs/work-items/T-057.md": item})
-	mustGit(t, dir, "add", "-A")
+	mustGit(t, dir, "add", "docs/work-items/T-057.md")
 	mustGit(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
 }
 

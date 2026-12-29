@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // paceRepo is a clone of a bare origin whose adapter sets budget, with one
@@ -20,8 +22,8 @@ func paceRepo(t *testing.T, budget string) string {
 	t.Helper()
 	root := t.TempDir()
 	up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-	plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-	plugGit(t, root, "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	plugWrite(t, filepath.Join(dir, ".claude/factory.yml"), "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 1}\nbudget: "+budget+"\n")
 	plugWrite(t, filepath.Join(dir, "docs/work-items/T-1.md"), "---\nid: T-1\ntitle: a feature\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
 	plugGit(t, dir, "add", "-A")

@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // timeoutFake writes a fake claude into a new directory from body, after a
@@ -19,7 +21,7 @@ func timeoutFake(t *testing.T, body string) string {
 	t.Helper()
 	fake := t.TempDir()
 	script := "#!/bin/sh\ncat > /dev/null\nbasename \"$PWD\" >> '" + fake + "/calls'\n" + strings.ReplaceAll(body, "$FAKE", fake)
-	if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(script), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return fake

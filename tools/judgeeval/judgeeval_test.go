@@ -11,6 +11,9 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/testgit"
 	"github.com/GermanDZ/software-factory/steps"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // factoryBin is the factory binary under test, stamped as make judge-eval
@@ -61,7 +64,8 @@ func TestMain(m *testing.M) {
 // leaves. A grader runs in …/cases/<case>/grade: it copies <kind> grade (an
 // incident's) or gradebuild (a fix case's) as grade.md. Each session's first
 // prompt line, its case and arm, its --model and whether the prompt holds
-// ARM-OVERLAY-MARK are appended to $FAKE_LOG.
+// ARM-OVERLAY-MARK are appended to $FAKE_LOG; a judge session's whole prompt
+// is kept as $FAKE_DIR/<case>.<arm>.prompt.
 const fakeClaude = `#!/bin/sh
 p=$(cat)
 first=$(printf '%s\n' "$p" | head -n 1)
@@ -80,6 +84,7 @@ arm=baseline
 [ "$(basename "$(dirname "$top")")" = arms ] && arm=$(basename "$top")
 pick() { if [ -f "$FAKE_DIR/$name.$arm.$1" ]; then echo "$FAKE_DIR/$name.$arm.$1"; else echo "$FAKE_DIR/$name.$1"; fi; }
 echo "$first $name arm=$arm model=$model overlay=$overlay" >> "$FAKE_LOG"
+case "$first" in "# sf-judge-tests "*) printf '%s\n' "$p" > "$FAKE_DIR/$name.$arm.prompt" ;; esac
 case "$first" in
 "# sf-judge-tests "*)
   id=$(printf '%s\n' "$first" | sed 's/^# sf-judge-tests \([^:]*\).*/\1/')
@@ -117,7 +122,7 @@ echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":1,\"is_err
 func evalEnv(t *testing.T) (fakeDir, log string, env []string) {
 	t.Helper()
 	fakeDir = t.TempDir()
-	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fakeClaude), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fakeClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	log = filepath.Join(t.TempDir(), "fake.log")
@@ -168,7 +173,7 @@ func write(t *testing.T, path, s string) {
 func sourceRepo(t *testing.T) (dir, base, built string) {
 	t.Helper()
 	dir = t.TempDir()
-	git(t, dir, "init", "-q", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	write(t, filepath.Join(dir, ".claude/factory.yml"), "base: origin/main\nitems_dir: docs/work-items\nforge: none\nmerge: self\ntest_globs: [\"*_test.go\"]\njudges: [tests]\n")
 	item := "---\nid: T-1\ntitle: the page\nstatus: %s\nkind: feature\npriority: high\nmilestone: M1\nacceptance: [\"AC-1 the page answers\"]\n---\n"
 	write(t, filepath.Join(dir, "docs/work-items/T-1.md"), strings.Replace(item, "%s", "pending", 1))

@@ -11,6 +11,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 const splitItem = "---\nid: T-7\ntitle: seventh\nstatus: %s\nkind: feature\npriority: high\nacceptance: [%s]\n---\n\n# T-7\n"
@@ -151,7 +152,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 			t.Fatalf("before the owner judge: %+v, %v", s, err)
 		}
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeSplit), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeSplit), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		r := &Runner{Env: []string{"FAKE_SHA=" + last}, Root: dir, Claude: fake, Engine: splitEngine(dir)}
@@ -218,7 +219,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 		// The other clone's filing reaches origin by its path, not through
 		// the session's locked origin; the after tools' fetch brings it in.
 		other := strings.ReplaceAll(fakeOtherClone, "$ORIGIN", filepath.Join(root, "o.git"))
-		if err := os.WriteFile(fake, []byte(other), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(other), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		r := &Runner{Root: dir, Claude: fake, Engine: splitEngine(dir)}
@@ -254,7 +255,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 		fake := filepath.Join(root, "claude")
 		broken := strings.Replace(fakeSplit, "---\nid: T-8\n", "---\nid: T-8\n\n# never closed\n", 1)
 		broken = strings.Replace(broken, "acceptance: [\"AC-1 another outcome\"]\n---\nITEM", "acceptance: [\"AC-1 another outcome\"]\nITEM", 1)
-		if err := os.WriteFile(fake, []byte(broken), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(broken), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		r := &Runner{Env: []string{"FAKE_SHA=" + last}, Root: dir, Claude: fake, Engine: splitEngine(dir)}
@@ -285,7 +286,7 @@ func TestOwnerJudgeSplit(t *testing.T) {
 		wt := filepath.Join(root, "wt")
 		sh(t, dir, "git", "worktree", "add", "-q", wt, "feat/T-7-x")
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeSplit), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeSplit), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(fake)

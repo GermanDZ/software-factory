@@ -11,6 +11,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // readEnded reads the run log without its start lines: the tests written
@@ -51,7 +52,7 @@ func TestTheRunLogHasAStartLine(t *testing.T) {
 		root, dir := bugRepo(t)
 		seen := filepath.Join(root, "seen")
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeSeesLog(seen)), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeSeesLog(seen)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -96,7 +97,7 @@ func TestTheRunLogHasAStartLine(t *testing.T) {
 		check(t, r, seen)
 	})
 	t.Run("T-033 AC-1: a start line with no ending line is running; one whose pid is gone is not", func(t *testing.T) {
-		at := time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
+		at := time.Now().Round(0) // after this process, the lines' pid, started (BUG-055)
 		es := []Entry{
 			{Time: at, Item: "T-1", Step: "build", Attempt: 1, Outcome: OutcomeStarted, PID: os.Getpid()},
 			{Time: at.Add(time.Minute), Item: "T-2", Step: "plan", Attempt: 1, Outcome: OutcomeStarted, PID: os.Getpid()},

@@ -61,25 +61,11 @@ func fillBase(env Env, wt, sha string, ev *Evidence, files [][]string) {
 	if !runnable {
 		return
 	}
-	base := env.Vars.Base
-	if base == "" || strings.HasPrefix(base, "-") {
+	mb, err := mergeBase(env, wt, sha)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "factory: evidence: on base: %v\n", err)
 		set("not run (no merge base)")
 		return
-	}
-	// The engine's merge-base when sha is a branch tip it listed against
-	// this base, read before anything wrote; else git's.
-	mb, ok := "", false
-	if env.Engine != nil && base == env.Engine.Adapter.Base {
-		mb, ok = env.Engine.MergeBaseOf(sha)
-	}
-	if !ok {
-		out, err := git(wt, "merge-base", "HEAD", base)
-		if err != nil {
-			fmt.Fprintf(env.Stderr, "factory: evidence: on base: %v\n", err)
-			set("not run (no merge base)")
-			return
-		}
-		mb = strings.TrimSpace(string(out))
 	}
 	dir, cleanup, err := scratchTree(env, wt, sha, mb)
 	defer cleanup()
@@ -143,6 +129,26 @@ func fillBase(env Env, wt, sha string, ev *Evidence, files [][]string) {
 			}
 		}
 	}
+}
+
+// mergeBase is the merge base of the item's HEAD sha (in wt) and the
+// base: the engine's when sha is a branch tip it listed against this
+// base, read before anything wrote; else git's.
+func mergeBase(env Env, wt, sha string) (string, error) {
+	base := env.Vars.Base
+	if base == "" || strings.HasPrefix(base, "-") {
+		return "", fmt.Errorf("no base to read a merge base against")
+	}
+	if env.Engine != nil && base == env.Engine.Adapter.Base {
+		if mb, ok := env.Engine.MergeBaseOf(sha); ok {
+			return mb, nil
+		}
+	}
+	out, err := git(wt, "merge-base", "HEAD", base)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // scratchTree makes a detached worktree of commit mb in a fresh temporary

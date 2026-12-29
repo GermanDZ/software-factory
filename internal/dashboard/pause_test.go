@@ -9,6 +9,9 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeFiler is a filing session that keeps its prompt and files T-3 on a
@@ -39,7 +42,7 @@ func TestDashboardPausesAndFiles(t *testing.T) {
 			t.Fatalf("pause: %d %s", code, body)
 		}
 		other := filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		if got := sh(t, other, "git", "show", "origin/main:"+runner.PausedPath); !strings.HasPrefix(got, "paused ") || !strings.Contains(got, "from factory dashboard") {
 			t.Errorf("the base's pause file: %q", got)
 		}
@@ -71,7 +74,7 @@ func TestDashboardPausesAndFiles(t *testing.T) {
 		root, dir := dashRepo(t)
 		s := dashServer(t, dir)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeFiler), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeFiler), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		s.Runner.Claude = fake

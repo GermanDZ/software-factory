@@ -9,6 +9,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeEndedSession is a ship session that changes nothing and ends in
@@ -56,7 +57,7 @@ func shipEnded(t *testing.T, c ship) shipped {
 	genv, logFile := ghEnv(t, fakeShipForge, "GH_GATE=success")
 	root, dir := mergeQueueRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeEndedSession), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeEndedSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self",

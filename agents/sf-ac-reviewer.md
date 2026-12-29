@@ -32,7 +32,14 @@ For each AC-n of the item, try to refute it:
    handed it (a fixture value, an echoed parameter, a constant copied from the
    code)? Would it still pass with the feature's branch or template deleted?
    Where the `On base` column shows it, that is the answer.
-5. Run it with the adapter's `test` command and report its result line.
+5. Take its result from the evidence table's `Result` column, which has just
+   run it at the head, and report that. Run the test yourself, with the
+   adapter's `test` command, only where the table does not settle it: there
+   is no table, since the evidence could not run; the row is not a `pass`;
+   something you read suggests its red or green is a neighbour's (the table
+   runs a file or a package, not one test) or that the test was skipped (which
+   can read `pass` there); or you doubt the test and want to see it fail. Then
+   report its result line.
 
 Then check the diff for:
 
@@ -46,7 +53,11 @@ Where they apply, hold each document the branch adds to the rubric for its kind
 calls that change scope, safety or privacy).
 
 Report one line per finding, its severity first: file:line, what fails, the
-smallest fix. Each line carries one severity, `Important`, `Nit` or
+smallest fix, how it was shown. Each `Important` finding ends, on the same
+line, with how it was shown: `ran: <the command you ran> printed <the line of
+its output that shows the failure>`, or `read only: <why no command shows it>`
+when it comes from reading alone. A `Nit` or `Pre-existing` line needs
+neither. Each line carries one severity, `Important`, `Nit` or
 `Pre-existing`: `Important` is a defect in what the item changes that a
 criterion, a test or a user would trip on, and always a finding against a
 criterion's outcome; `Nit` is taste, naming or wording that changes no

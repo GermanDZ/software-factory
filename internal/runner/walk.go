@@ -144,7 +144,7 @@ func (r *Runner) walk(journey, persona string, at walkAt) (res WalkResult, err e
 	defer func() {
 		stopGroups(groups)
 		for _, d := range dirs {
-			removeAll(d)
+			environ.RemoveAll(d)
 		}
 	}()
 	work, err := os.MkdirTemp("", "factory-walk-*")
@@ -191,10 +191,10 @@ func (r *Runner) walk(journey, persona string, at walkAt) (res WalkResult, err e
 	}
 	start := time.Now()
 	r.logf("walk %s %s in %s", journey, persona, stage)
-	sess, runErr := r.claude(e.Adapter, stage, st, prompt, "", "walk")
+	sess, runErr := r.claudeWith(e.Adapter, stage, st, prompt, "", "walk", sessionOpts{pushURL: stageOrigin(stage)})
 	promptBytes := len(prompt)
 	entry := Entry{Time: start, Item: "-", Step: st.Step, Attempt: 1, Model: st.Model, Effort: st.Effort, Seconds: time.Since(start).Seconds(), BriefBytes: &promptBytes}
-	entry.Transcript = transcriptOf(sess, runErr)
+	entry.fromStream(sess, runErr)
 	if sess != nil {
 		entry.Session, entry.Turns, entry.CostUSD = sess.ID, sess.Turns, sess.Cost
 		entry.Tokens = sess.tokens()
@@ -239,6 +239,18 @@ func (r *Runner) walk(journey, persona string, at walkAt) (res WalkResult, err e
 	r.record(entry)
 	r.logf("%s and %s on %s ($%.2f, %d turns)", res.Record, res.Data, res.Branch, entry.CostUSD, entry.Turns)
 	return res, nil
+}
+
+// stageOrigin is the bare origin a stage command left at <stage>/origin.git
+// (docs/process.md's Seeds), where the walk's session pushes, or empty when
+// it left none: the session's lock then keeps its push URL at nothing
+// (T-095).
+func stageOrigin(stage string) string {
+	origin := filepath.Join(stage, "origin.git")
+	if fi, err := os.Lstat(origin); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return origin
 }
 
 // commitWalk writes the record and the data under
@@ -398,21 +410,6 @@ func stopGroups(groups []int) {
 		}
 		_ = syscall.Kill(-g, syscall.SIGKILL)
 	}
-}
-
-// removeAll removes dir, making what is read-only in it writable when a
-// first try fails (a Go build's module cache is 0555).
-func removeAll(dir string) {
-	if os.RemoveAll(dir) == nil {
-		return
-	}
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			_ = os.Chmod(p, 0o755)
-		}
-		return nil
-	})
-	_ = os.RemoveAll(dir)
 }
 
 // outsideCheckout refuses a directory inside root, as TMPDIR could put it.

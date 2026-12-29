@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // This file is one of the two places that point GIT_CONFIG_GLOBAL at a
@@ -21,7 +24,7 @@ func TestOperatorConfigStaysOut(t *testing.T) {
 		if err := os.Mkdir(hooks, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho hostile pre-commit >&2\nexit 1\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho hostile pre-commit >&2\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		cfg := filepath.Join(dir, "gitconfig")
@@ -39,7 +42,8 @@ func TestOperatorConfigStaysOut(t *testing.T) {
 		env = append(env, "GIT_CONFIG_GLOBAL="+cfg)
 		// The config is hostile: a commit under it alone fails.
 		probe := filepath.Join(dir, "probe")
-		for _, args := range [][]string{{"init", "-q", probe}, {"-C", probe, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		gitfixture.Init(t, probe)
+		for _, args := range [][]string{{"-C", probe, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"}} {
 			cmd := exec.Command("git", args...)
 			cmd.Env = env
 			out, err := cmd.CombinedOutput()

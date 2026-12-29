@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // obsRepo is a clone whose main's adapter has the given extra lines; it
@@ -16,8 +18,8 @@ func obsRepo(t *testing.T, extra string) (w string, commit func(msg string, file
 	root := t.TempDir()
 	origin := filepath.Join(root, "o.git")
 	w = filepath.Join(root, "w")
-	toolsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	toolsGit(t, root, "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	toolsGit(t, w, "config", "user.email", "t@example.com")
 	toolsGit(t, w, "config", "user.name", "t")
 	commit = func(msg string, files map[string]string) {

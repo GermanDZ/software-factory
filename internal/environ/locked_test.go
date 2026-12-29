@@ -21,7 +21,11 @@ func (lockedInput) Generate(r *rand.Rand, size int) reflect.Value {
 	var env []string
 	n := r.Intn(4)
 	for i := 0; i < n; i++ {
-		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=k%d.v", i, i), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%d", i, r.Int()))
+		key := fmt.Sprintf("k%d.v", i)
+		if r.Intn(3) == 0 {
+			key = []string{"remote.origin.pushurl", "Remote.origin.pushURL"}[r.Intn(2)] // a lock around this one
+		}
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, key), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%d", i, r.Int()))
 	}
 	if n > 0 || r.Intn(2) == 0 {
 		env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(n))
@@ -37,8 +41,9 @@ func (lockedInput) Generate(r *rand.Rand, size int) reflect.Value {
 func TestLocked(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	push := ""
 	prop := func(in lockedInput) bool {
-		out, err := Locked(in.env, dir)
+		out, err := Locked(in.env, dir, push)
 		if err != nil {
 			t.Log(err)
 			return false
@@ -66,9 +71,20 @@ func TestLocked(t *testing.T) {
 			}
 		}
 		n := len(keys)
+		wantPush := push
+		if push == "" {
+			wantPush = filepath.Join(dir, "no-push", "nowhere.git")
+		}
+		for _, k := range keys[:max(n-2, 0)] {
+			if strings.EqualFold(k, "remote.origin.pushurl") {
+				t.Logf("an inherited push URL is kept beside the lock's: %s", k)
+				return false
+			}
+		}
 		return slices.Equal(plain, wantPlain) &&
 			Get(out, "GIT_CONFIG_COUNT") == strconv.Itoa(n) && n >= 2 &&
 			keys[n-2] == "remote.origin.pushurl" && keys[n-1] == "credential.helper" &&
+			Get(out, "GIT_CONFIG_VALUE_"+strconv.Itoa(n-2)) == wantPush &&
 			Get(out, "GIT_CONFIG_VALUE_"+strconv.Itoa(n-1)) == "" &&
 			Get(out, "GIT_TERMINAL_PROMPT") == "0" &&
 			Get(out, "GH_CONFIG_DIR") == filepath.Join(dir, "no-gh-config")
@@ -78,8 +94,20 @@ func TestLocked(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	t.Run("the property holds with a push URL given, a walk's stage's origin (T-095)", func(t *testing.T) {
+		push = filepath.Join(dir, "stage", "origin.git")
+		defer func() { push = "" }()
+		if err := quick.Check(prop, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("T-142 AC-1: the property holds on a nil environment, read as the process's own", func(t *testing.T) {
+		if !prop(lockedInput{env: nil}) {
+			t.Error("the property failed on lockedInput{env: nil}")
+		}
+	})
 	t.Run("the operator's own git config entries are kept, renumbered, before the lock's", func(t *testing.T) {
-		out, err := Locked([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.x", "GIT_CONFIG_VALUE_0=y", "GIT_CONFIG_PARAMETERS='credential.helper'='osxkeychain'", "GH_TOKEN=s"}, dir)
+		out, err := Locked([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.x", "GIT_CONFIG_VALUE_0=y", "GIT_CONFIG_PARAMETERS='credential.helper'='osxkeychain'", "GH_TOKEN=s"}, dir, "")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 const good = "---\nid: T-3\ntitle: t\nstatus: pending\nkind: chore\npriority: low\nmilestone: M1\n---\n\n# T-3\n"
@@ -38,8 +40,8 @@ func itemsRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	work, origin := filepath.Join(root, "work"), filepath.Join(root, "origin.git")
-	itemsGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	itemsGit(t, root, "clone", "-q", origin, work)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, work)
 	itemsGit(t, work, "config", "user.email", "t@example.com")
 	itemsGit(t, work, "config", "user.name", "t")
 	return work

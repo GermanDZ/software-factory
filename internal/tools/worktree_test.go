@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func worktreeGit(t *testing.T, dir string, args ...string) {
@@ -24,8 +26,8 @@ func TestWorktreePlacesFromTheMainWorktree(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	origin, w := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	worktreeGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	worktreeGit(t, root, "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	worktreeGit(t, w, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
 	worktreeGit(t, w, "push", "-q", "origin", "main")
 	linked := filepath.Join(root, "w-worktrees", "T-1")
@@ -54,8 +56,8 @@ func TestWorktreeCommandFailureRemovesALockedWorktree(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	origin, w := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	worktreeGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
-	worktreeGit(t, root, "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	worktreeGit(t, w, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
 	worktreeGit(t, w, "push", "-q", "origin", "main")
 	worktreeGit(t, w, "fetch", "-q", "origin")

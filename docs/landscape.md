@@ -51,6 +51,7 @@ Read for D-019: Factory's *How Missions Work* (2026-04-10) and *Introducing Miss
 | Holdout | scenarios outside the codebase | none | behind |
 | Judge calibration | evaluator prompt tuned against a person's judgment | no record of whether a `verified` item was later fixed; each verdict now records the step, release, model and effort it was judged by (T-039), so two verdicts can be told apart by their rules; `v0.2.0` test set (`benchmarks/judge-eval/reports/v0.2.0.json`, step `3a0a46bb10a8`): recall 2/3, false flags 1/3, flagged, wrong reason 0, named, not failed 0 (T-051, D-129); `v0.3.0` test set (`benchmarks/judge-eval/reports/v0.3.0.json`, step `3a0a46bb10a8`): recall 2/3, false flags 1/3, flagged, wrong reason 1, named, not failed 0 (T-116, D-211) | behind |
 | Running sessions, in parallel | native to the platform | `factory step` and `run`, with T-006 planned | duplicating the platform |
+| Following a pull request after it opens | Claude Ship (2026-11-23, beta): an agent fixes red checks, conflicts and review threads, and a policy file says who must approve | the ship step's gate and conflict loops, the `commented` loop (T-040) and the merge judge (D-155), each tied to the item's criteria and verdicts | duplicating the platform; kept for now, nothing handed over (ninth read, D-232) |
 | Outcome numbers | merge rate, rework, time in review, cost per merged change | first-attempt rate of reaching a state, cost per item, on one benchmark kept out of git | behind |
 | Ceremony by size | plan for features only | bugs and chores skip the plan | level |
 | Engine gates | hooks, constitutions | none (D-001) | a different bet, kept |
@@ -94,7 +95,7 @@ Ona's factory is weaker than this one on evidence (no criteria named by tests, n
 |---|---|---|---|
 | Review comments | each open thread starts the builder again | the engine asks the forge for `number,state,url` (`GitHubPR`, `internal/state/state.go`); `shipped` has one next step, the merge, and D-024 left standing that an open pull request keeps an item `shipped` whatever is pushed | `commented`: an unanswered thread routes the item to the build, and the fix goes to the tests judge (T-023, D-043) |
 | A pull request that goes stale | the shepherd rebases and fixes | nothing reads whether the branch still merges into the base, or how far the base has moved since the gate ran | no route (T-024) |
-| The base after a merge | post-merge verification files a bug | the gate of record runs locally on the branch (D-022), each against the base of its day; GitHub Actions starts no job; two green branches can make a red base and nothing runs there | checked after the fact: `factory gate --base` gates the tip and posts `factory/gate` on it (T-025, D-045) |
+| The base after a merge | post-merge verification files a bug | the gate of record runs locally on the branch (D-022), each against the base of its day; two green branches can make a red base | checked after the fact: `factory gate --base` gates the tip and posts `factory/gate` on it (T-025, D-045), and `check.yml` runs `make check` on GitHub's runner after a merge that changes a file outside `docs/`, as a report (T-115, D-256) |
 | Where found work goes | every loop ends in "file an issue" | T-003, the step that files an item, was last but three in D-019's order; "work the agents file" has been under "not yet" since the first read | intake is last (T-003 moved up) |
 | Improving the harness from its own logs | an auditor, planned | the run log (six retries in 36 steps on 2026-11-10), `log --outcomes` and the verdict files exist; no step reads them; the first read's table claimed a retrospective that was never built | no step (T-026) |
 | What the owner reads at the merge | summaries and key decisions | the pull request body has the evidence, the gate, the tests judge and Not checked; not the decisions the branch proposes (14 of 17 were unreviewed at the second read) | missing (T-027) |
@@ -247,7 +248,7 @@ Tejas Kumar, *AI Software Factories Were a Mistake: We're Not There Yet* (tej.as
 
 ### Not yet, worth doing
 
-- **Where each item came from.** "A factory makes new features feel free", and Peter Piekarczyk's *Personal software factories are a waste of time* says the factory is more comfortable to work on than the product. The vision names the same risk ("the factory mostly works on itself"). An item already records an `issue` or a `finding` when it was filed from one, so `factory log --outcomes` could report, per release, the share of items filed from use (an issue, a study finding) beside those filed from a sentence.
+- **Where each item came from.** "A factory makes new features feel free", and Peter Piekarczyk's *Personal software factories are a waste of time* says the factory is more comfortable to work on than the product. The vision names the same risk ("the factory mostly works on itself"). An item already records an `issue` or a `finding` when it was filed from one, so `factory log --outcomes` could report, per release, the share of items filed from use (an issue, a study finding) beside those filed from a sentence. Done in total, not per release: the outcomes end with `origins: <i> issue, <f> finding, <n> neither` (T-131, D-233); the per-release split is not done.
 
 ### Not taken
 
@@ -305,6 +306,89 @@ Most of pstack's verification is already here: a verdict only from someone who d
 - **A panel of reviewers on several models, candidates built in parallel and grafted** (pstack's `interrogate` and `arena`): D-019 §5 and the fifth read's "second, costlier reviewer" hold.
 - **Stacked pull requests landed as a run, and loops inside the agent with wake timers**: an item is one pull request (sixth read), and schedules are the platform's (D-019 §1).
 - **A push to the main line at the end, and a log of every action**: branches and pull requests (process.md §3), and the run log with each session's transcript.
+
+## Ninth read, 2026-12-19: the platform follows the pull request
+
+**This read is from Claude Ship's published sources alone. Nothing in it comes from running Claude Ship**: no Claude GitHub App was installed and no plan was bought for it (D-231). Every claim below is the vendor's. Read: *Introducing Claude Ship* (claude.com/blog/introducing-claude-ship, 2026-11-23) and the Claude Code docs page *Claude Approvals* (code.claude.com/docs/en/approvals.md), the two sources T-130 names, read on 2026-12-09 and again on 2026-12-19; on 2026-12-19 also the docs pages those link to for the policy file's reference (`approvals-policy.md`) and for the set as a whole (`claude-ship.md`). The pages on PR Steward, Code Review, classifiers, setup and the GitHub App's permissions were not read.
+
+### What it describes
+
+Claude Ship is "a set of agents that help get your team's GitHub pull requests ready to merge", in three parts:
+
+- **Code Review** (generally available) reads a pull request and posts inline comments ranked by severity.
+- **PR Steward** (beta) works on a pull request's failing checks, merge conflicts and review feedback (from Code Review, other bots or people), pushes the fixes, and after every push "comments with what it changed and how to undo it". `@claude` steers it and `@claude stop` stops it. It is "designed not to approve or merge". It can run on every pull request or only when asked (`Manual (@claude steward)`, the setting the setup guide starts with).
+- **Approvals** (beta) reads `.claude/approvals.yml` on the default branch and reports, as a GitHub check and as approving reviews from Claude's bot, who still has to approve. A rule names paths, a verdict for Claude (`approves`, `comments` or `blocks`), a number of human seats, and conditions on facts (files changed, diff lines, authors, base) or on classifiers (`claude/code_review = pass`, `repo/change_risk <= medium`, custom classifiers under `.claude/classifiers/`). Where several rules apply, the strictest verdict wins; the nearest policy file in the tree decides. `mode: observe` shows what the policy would decide without deciding it, and the blog advises starting there. Policy files, classifiers, `REVIEW.md`, `CODEOWNERS` and a few others are protected: a change to them is never Claude's to approve alone. Approvals cannot read CI results and does not merge: "your settings and GitHub branch rules determine what merges".
+
+`/ship` in Claude Code runs the same flow on one's own pull request. It is on GitHub only (github.com and Enterprise Cloud), on Team and Enterprise plans, billed as usage credits apart from the plan, observe mode included, and not available under Zero Data Retention. The one number given is the Claude Code team's own: merged pull requests "more than doubled from June to September" while the share reverted fell "by more than 40%". Its records are the comments, the check's title and the reviews on the pull request, and analytics for admins; no audit log is described.
+
+### What it shows about this factory
+
+Most of what the runner does once a pull request is open is now a vendor's product: the ship step's red-gate and conflict loops, the `commented` loop that answers threads (T-040), and a merge decided by rules the repository writes (D-155's merge judge, `merge: self`). The second read's "harness parts expire" and D-019 §1 ("running sessions is the platform's job") predicted this for the runner, and the vision's risk that the factory mostly works on itself (`docs/vision.md:78`) is the same risk Gas Town met.
+
+What Claude Ship does not have is the engine: an item's state derived from git, a brief cut to its step, criteria named by tests, a judge that tries to refute them, and evidence per criterion. A fix PR Steward pushes answers a red check or a thread; no criterion asked for it and nothing names it. Approvals' policy is close to the merge judge's rubric (paths, a risk class, a verdict per rule) with one difference: where two rules disagree, Approvals takes the strictest and the merge judge holds unless the rubric says which wins.
+
+D-232 is the call: the factory keeps its loops and hands nothing over now; a repository may run Code Review and Approvals beside it (review threads are already read as forge text, and the merge obeys the branch's required checks), and PR Steward only by hand, since a second writer on a branch the runner ships moves the head under the gate and the tests verdict. The conflict loop is the first part to hand over, if a trial shows PR Steward's resolution keeps the gate green and the verdict holding, at less than a re-ship.
+
+### Not yet, worth doing
+
+- **A trial, held for a person** (D-231): a scratch repository, three pull requests replayed from this one (one clean, one with a red check, one with a conflict), Approvals in observe mode. It installs the Claude GitHub App and needs a paid plan, so D-054 §2 cases 3 and 4 hold it; its findings amend this read and may move D-232 §2.
+- **A merge rubric never lets the factory merge a change to the rubric or the adapter.** Approvals keeps its own policy files and `CODEOWNERS` out of Claude's reach; T-044 makes a branch that changes its own checks say so in its evidence, but no step tells a rubric's author to hold one. (This repository names no `merge_rubric`, so its own merges under `merge: self` read no rubric.)
+- **An observe mode for a new merge rubric**: the merge judge's verdicts written and read beside the owner's merges for a while before `merge: self` follows them.
+
+### Not taken
+
+- **Handing the pull request loops over now**: GitHub only, two paid plans, not under Zero Data Retention, and a beta; the factory runs on any git origin (`forge: none`). A fix no session made from a brief breaks the chain from criterion to evidence (D-232 §1).
+- **PR Steward on every pull request of a factory branch**: two writers on one branch (D-232 §3).
+- **The strictest verdict wins**: the merge judge holds where two rules disagree and the rubric does not say which wins, and the owner decides; a rule that silently wins is a rule nobody wrote.
+- **Classifiers in natural language as a gate**: a required check is the repository's to set (D-001 holds); the engine adds none.
+
+## Tenth read, 2026-12-21: how much harness a strong agent needs
+
+Read whole, all 45 pages with the appendices: Brilliantov, Hernández-Cano and Abbé, *How Much of a Harness Does a Strong Agent Need for Autonomous ML Engineering?* (EPFL and Apple, arXiv 2609.40303v1, 2026-09-30). Its tasks are ML engineering (30 MLE-bench competitions, 40 NatureBench papers), not changes to a repository; every number below is the paper's.
+
+### What it describes
+
+The authors hold the model, the hardware (one A100), the time budget (24 hours) and the tasks fixed, and add one family of harness parts at a time, each built in one codebase over OpenCode. Three kinds of attempt: **Chat**, one completion that writes a script, re-prompted with the error; **Oneshot**, one bounded coding-agent session that must leave fixed deliverables (`main.py`, the submission, `design.md`, `score.txt`), which the harness checks and re-prompts for until they exist; and **Malena**, one session for the whole budget, re-prompted with the time left whenever it ends a turn, with three tools (register a submission, read the resources and time left, run background jobs).
+
+- **Shell and filesystem are the largest effect** measured: Oneshot over Chat at every frontier model, and the gap follows how much agentic post-training a model had, not its size (the DeepSeek V4 previews against the releases).
+- **The search over attempts barely matters.** Chain (refine the latest), Greedy (refine the best), UCB1 and Best-of-N over Oneshot attempts are indistinguishable paired by task (its Table 5).
+- **One long session beats a chain of bounded ones**: Malena over Chain by +4.58 percentile (95% CI +0.97 to +8.35) and +7.7 medal points (+1.1 to +14.8), and over Best-of-N by +11.9 medal points (Table 5).
+- **More agents add nothing.** Subagents (+D), three parallel sessions (+P3) and parallel sessions that message each other (+B+P3): only the last is significantly worse, by 22.4 medal points (Table 10). Parallel sessions raise the best result found, but the agent's own pick loses it again.
+- **Against four published harnesses** (MLEvolve, AiScientist, Arbor, ScienceFlow) under the same model and budget, Malena is not beaten at any frontier model: 62.5% medals against 47.1% for the best of them at GLM 5.2 (Table 15). The weaker model, Gemma 4 31B, still does better with MLEvolve's tree on percentile.
+- **The selection gap** (the agent's own pick against the best it produced) is 1.9 points for Malena and 6.8 for Best-of-N (Table 6). The authors' reading: candidates from one session share one validation split, so their scores compare; independent attempts each invent their own. A shared baseline attempt that fixes the validation setup for the others gave the smallest gap of the fixes tried (Table 7).
+- **Inside the long session, pushed messages hurt and asked-for information helps** (Tables 9 and 10): time nudges at 25/50/75/90% cost 5.5 percentile and 10.6 medal points; a nudge when the hardware idles cost 7.8 percentile; taking away the tool that tells time and resources cost 8.9 medal points. Eight ML-strategy skills, a model-search tool and strict validation rules in the prompt gave nothing.
+- **Inside a bounded session, scaffolding helps**: all the additions together +2.8 percentile and +5 medal points over a bare Oneshot at GLM 5.2, and a stripped prompt cost DeepSeek V4 Pro 4.1 percentile (Tables 13 and 14).
+- **Costs of the long session**: about six times the cache-read tokens of the others ($12.12 against $1.95 a run at GLM 5.2, Section 5.1), and with its context capped at 64k and compacted, 50% medals against 57.5% (CIs overlap, Table 12).
+- **Effort against budget**: MLEvolve at reasoning effort `max` on DeepSeek V4 Flash won 0% of medals, at `medium` 25%, because it finished three times as many search steps in the budget at the same quality per step (Table 17).
+
+Its limits, by the authors: 3 to 4 seeds per task at 24 hours, so only "no worse than" claims are firm; coordination of several workers left for later; a run with no submission scored as the worst; tuning effort possibly uneven, mitigated by fixing the other harnesses' bugs on each model (Appendix D.3).
+
+### What it shows about this factory
+
+It is the second read's "harness parts expire" measured: every hand-built structure the authors removed (search trees, planner and executor, several workers) cost nothing at a frontier model, and their reading is that agentic post-training has absorbed what the harness did. D-001's engine that adds no checks and D-019's parallel runs left to the platform are on the side the paper finds.
+
+Two findings sit close to how a step runs:
+
+- **A step session is a Oneshot.** It is bounded, it must leave named deliverables, and the runner counts it done only when the engine reads the state the step names, which is the paper's re-prompt until the guarantees hold. The paper finds scaffolding still pays in exactly that shape, so the step texts are not what it argues against.
+- **A feature is a short Chain.** Plan, then build, each a fresh session reading the other's files, is the arrangement the long session beat by 7.7 medal points. The split has reasons of its own (a session needs no chat history, the plan is read by the questions judge and the owner), but its effect on the work has never been measured here. T-145 measures it.
+
+The selection gap is the case for the shared checks: the gate, the `AC-n` tests and the `evidence` table are one validation setup that the build and the tests judge both read (D-007): this factory's counterpart of the shared baseline the paper found to close the gap. And the cost goes the other way: short fresh sessions are what keep this factory off the long session's cache bill.
+
+### Filed
+
+- **Plan and build as one session, measured** (T-145): a replay arm that joins them for features, reported beside the baseline on held-out tests, sessions, cost and seconds; the owner's run decides whether the split stays.
+
+### Not yet, worth doing
+
+- **Build at `effort: medium` against `high`**, a replay arm the format already allows (D-130), once a replay run's budget is spent anyway: the paper's effort result was a budget effect, and a step session has a timeout (D-189).
+- **Time and budget a session can ask for, never pushed.** If the runner or a hook ever tells a running session about its time or spend, it should be something the session reads when it chooses (a file, a command), not a message in its turn.
+- **Re-run the replay on each new model.** If the paper's reading holds, each model with more agentic post-training makes another part of the harness unneeded; the replay report per model says which.
+
+### Not taken
+
+- **One session for a whole item, judges included**: the tests judge is the separate party SpecBench and the second read call for, and the paper does not test a verifier at all; its own selection gap shows the builder's pick is the weak point.
+- **Dropping the step texts' guidance**: the paper's bounded sessions gained from it, and its stripped prompt lost.
+- **Parallel sessions on one item**: the ceiling rose and the pick lost it, and the paper leaves coordination open.
 
 ## Rejected, and why
 

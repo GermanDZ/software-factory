@@ -42,6 +42,15 @@ func (e *Engine) ChecksChanged(ref string) ([]CheckChange, error) {
 	if err != nil {
 		return nil, err
 	}
+	list := parseNumstat(out)
+	for i := range list {
+		list[i].Entry = e.Adapter.ChecksEntry(list[i].Path)
+	}
+	return list, nil
+}
+
+// parseNumstat reads git diff --numstat -z's records, sorted by path.
+func parseNumstat(out []byte) []CheckChange {
 	var list []CheckChange
 	for _, rec := range strings.Split(string(out), "\x00") {
 		f := strings.SplitN(rec, "\t", 3)
@@ -55,9 +64,8 @@ func (e *Engine) ChecksChanged(ref string) ([]CheckChange, error) {
 			c.Added, _ = strconv.Atoi(f[0])
 			c.Removed, _ = strconv.Atoi(f[1])
 		}
-		c.Entry = e.Adapter.ChecksEntry(c.Path)
 		list = append(list, c)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Path < list[j].Path })
-	return list, nil
+	return list
 }

@@ -1,0 +1,66 @@
+# make bench B=replay's cases (T-128, D-223): merged items of this
+# repository, each replayed from its merge's first parent and scored with the
+# cmd/factory tests its merge added (own) and those of each later bug whose
+# fix changed a line the merge wrote (bugs, by git blame; decision §3).
+# TestReplayCasesPinned checks every pin against the history up to until.
+source: self
+until: 27eedf163a2ede26bb4eb61f4bf9d0003545442c
+cases:
+  - item: T-092
+    merge: 5b4a939700fe424b0d321fff518972bbf64b273b
+    own: [cmd/factory/statustest/decisions_test.go]
+    bugs:
+      - item: BUG-029
+        merge: e47c68e860036a2bf1dc7ccc8b4eecfafd6cc634
+        tests: [cmd/factory/statustest/decisions_none_test.go]
+  - item: T-097
+    merge: 5b22b41459b85a35f588b1047494e8ec8066155d
+    own: [cmd/factory/claimtest/overrule_test.go]
+    bugs:
+      - item: BUG-034
+        merge: 6596072d994ca6cf3c8380ed5debfc580540d37c
+        tests: [cmd/factory/claimtest/hooks_test.go, cmd/factory/prtest/hooks_test.go, cmd/factory/sessiontest/hooks_test.go]
+  - item: T-048
+    merge: af0f4a8959457c4117b1a4ce426b1780c80ab13b
+    own: [cmd/factory/prtest/verify_test.go, cmd/factory/statustest/verify_test.go]
+    bugs:
+      - item: BUG-023
+        merge: 7844ba78b3ca1ed10e05d5db8cef8c733406f893
+        tests: [cmd/factory/prtest/template_test.go]
+  - item: T-107
+    merge: 033ab38718704cae4cfb1646c1adfa1357ee9f34
+    own: [cmd/factory/claimtest/claimsingle_test.go]
+    bugs: []
+  - item: T-108
+    merge: 803194039852d9733d090d3e5f5bf0bbfef6e2ba
+    own: [cmd/factory/claimtest/claimundo_test.go]
+    bugs: []
+  - item: T-096
+    merge: 85fbe4c7f51147ca6e5d59489737990d18635ccd
+    own: [cmd/factory/statustest/explain_test.go]
+    bugs: []
+  - item: T-112
+    merge: fdc19f65b76557fce277d7d7ddaf87c07f424900
+    own: [cmd/factory/claimtest/verdict_test.go, cmd/factory/sessiontest/verdict_test.go]
+    bugs: []
+  - item: T-110
+    merge: 3f88f064850d2146a3cd804581f26f19ff66dfb1
+    own: [cmd/factory/sessiontest/timeout_test.go]
+    bugs:
+      - item: BUG-040
+        merge: 7f58ae9748824124ee34c40a4e4e9d31ac19d9c7
+        tests: []
+  - item: T-076
+    merge: a2e65f57a8906f008e689519c28b94a4a52da676
+    own: [cmd/factory/statustest/stopcount_test.go]
+    bugs:
+      - item: BUG-036
+        merge: 0fa239a69517c13a806d89d4cf6f08e724dbef4b
+        tests: [cmd/factory/statustest/released_test.go]
+      - item: BUG-046
+        merge: ab4466471124466e45ca143d42d1d65e4fc5ffcf
+        tests: []
+  - item: T-044
+    merge: 19c6032658bc34ae5eca6adcd217053dfd7a433f
+    own: [cmd/factory/mergetest/checks_test.go, cmd/factory/prtest/checks_test.go, cmd/factory/statustest/checks_test.go]
+    bugs: []

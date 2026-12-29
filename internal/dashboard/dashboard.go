@@ -2,6 +2,10 @@
 // stateless page over what the engine reads (git, the run log, the
 // verdicts, the account's usage), and the steering routes that write to
 // git or the forge, never to a store of its own.
+//
+// It is also factory board (T-132, D-191): ReadBoard and Board.Write render
+// the same reading (readView) as one self-contained page, offline, with no
+// server and no script.
 package dashboard
 
 import (

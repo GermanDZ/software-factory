@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // T-067: the overlay starts no git diff for a branch whose copy of the
@@ -52,8 +54,8 @@ func bbRepo(t *testing.T, extra, broken bool) string {
 		}
 	}
 	origin, dir := filepath.Join(root, "o.git"), filepath.Join(root, "w")
-	run(root, "init", "-q", "--bare", "-b", "main", origin)
-	run(root, "init", "-q", "-b", "main", dir)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Init(t, dir, "-b", "main")
 	run(dir, "remote", "add", "origin", origin)
 	itemPath := func(id string) string { return "docs/work-items/" + id + ".md" }
 	write(t, dir, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\ntest_globs: [\"*_test.go\"]\norder: [priority, id]\nforge: none\njudges: [questions, tests]\n")

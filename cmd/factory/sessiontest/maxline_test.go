@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func TestARunThatReachesMax(t *testing.T) {
@@ -12,8 +14,8 @@ func TestARunThatReachesMax(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		up, dir := filepath.Join(root, "o.git"), filepath.Join(root, "repo")
-		plugGit(t, root, "init", "-q", "--bare", "-b", "main", up)
-		plugGit(t, root, "clone", "-q", up, dir)
+		gitfixture.Init(t, up, "--bare", "-b", "main")
+		gitfixture.Clone(t, up, dir)
 		// factory claim commits; the global git config holds no identity.
 		plugGit(t, dir, "config", "user.name", "t")
 		plugGit(t, dir, "config", "user.email", "t@example.com")

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // concRun is one in-process command: what it printed and exited with.
@@ -24,8 +26,8 @@ func concFixture(t *testing.T, title, tool string) (dir string, env []string) {
 	t.Helper()
 	dir = t.TempDir()
 	origin, w := filepath.Join(dir, "o.git"), filepath.Join(dir, "w")
-	sh(t, dir, "git", "init", "-q", "--bare", "-b", "main", origin)
-	sh(t, dir, "git", "clone", "-q", origin, w)
+	gitfixture.Init(t, origin, "--bare", "-b", "main")
+	gitfixture.Clone(t, origin, w)
 	sh(t, w, "git", "config", "user.email", "t@example.com")
 	sh(t, w, "git", "config", "user.name", "t")
 	toolsWrite(t, w, ".claude/factory.yml", "items_dir: docs/work-items\nbase: origin/main\njudges: []\ncommands:\n  gate: \"true\"\n", 0o644)

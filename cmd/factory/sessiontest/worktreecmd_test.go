@@ -16,10 +16,7 @@ func wtFake(t *testing.T) string {
 	dir := t.TempDir()
 	script := "#!/bin/sh\ncat > '" + dir + "/prompt'\npwd -P > '" + dir + "/pwd'\nif test -e .ready; then echo yes; else echo no; fi > '" + dir + "/ready'\n" +
 		`echo '{"session_id":"","total_cost_usd":0.1,"num_turns":2,"is_error":false,"result":"ok"}'` + "\n"
-	plugWrite(t, filepath.Join(dir, "claude"), script)
-	if err := os.Chmod(filepath.Join(dir, "claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	toolsWrite(t, dir, "claude", script, 0o755)
 	return dir
 }
 

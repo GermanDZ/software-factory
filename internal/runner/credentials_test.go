@@ -13,6 +13,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/tools"
 	"github.com/GermanDZ/software-factory/steps"
 )
@@ -34,7 +35,7 @@ esac
 func ghEnv(t *testing.T, script string, extra ...string) (genv []string, log string) {
 	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	log = filepath.Join(bin, "gh.log")
@@ -109,7 +110,7 @@ func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -181,7 +182,7 @@ func TestTheRunnerPushesWhatASessionCommitted(t *testing.T) {
 		root, dir := bugRepo(t)
 		hook := filepath.Join(root, "o.git", "hooks", "pre-receive")
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -238,7 +239,7 @@ func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
 		genv, log := ghEnv(t, fakeGHLog)
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeFile), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "github", Merge: "owner"}
@@ -255,7 +256,7 @@ func TestTheRunnerOpensThePullRequestAStepUsedTo(t *testing.T) {
 			t.Errorf("the filing's tools %v, want push ok,open-pr ok (T-041 AC-9)", toolNames(e))
 		}
 
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		d := "2026-11-13"
@@ -281,7 +282,7 @@ func TestTheRunnerPostsTheReplies(t *testing.T) {
 		genv, log := ghEnv(t, fakeGHLog, extra...)
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeCommitOnly), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "owner"}

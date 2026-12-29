@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,15 +18,15 @@ import (
 	"github.com/GermanDZ/software-factory/internal/runner"
 	"github.com/GermanDZ/software-factory/internal/state"
 	"github.com/GermanDZ/software-factory/internal/testgit"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 func TestMain(m *testing.M) {
 	// No global git config reaches the fixtures (author, signing, hooks),
 	// and no automatic maintenance runs (T-068).
 	code := testgit.Main(m)
-	if factoryErr == nil && factoryBin != "" {
-		os.RemoveAll(filepath.Dir(factoryBin)) // tried_test.go's binary
-	}
+	testbin.Cleanup() // tried_test.go's binary, when this process built it
 	os.Exit(code)
 }
 
@@ -47,6 +48,18 @@ func write(t *testing.T, dir, name, text string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeProgram is write for a program a test runs (testbin.WriteFile).
+func writeProgram(t *testing.T, dir, name, script string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testbin.WriteFile(p, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -77,8 +90,8 @@ func dashRepo(t *testing.T) (root, dir string) {
 	root = t.TempDir()
 	up := filepath.Join(root, "o.git")
 	dir = filepath.Join(root, "repo")
-	sh(t, root, "git", "init", "-q", "--bare", "-b", "main", up)
-	sh(t, root, "git", "clone", "-q", up, dir)
+	gitfixture.Init(t, up, "--bare", "-b", "main")
+	gitfixture.Clone(t, up, dir)
 	sh(t, dir, "git", "config", "user.email", "t@example.com")
 	sh(t, dir, "git", "config", "user.name", "Pat Owner")
 	write(t, dir, ".claude/factory.yml", dashAdapter)
@@ -198,7 +211,7 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 		if len(v.Running) != 0 {
 			t.Errorf("running %+v with no run log, want none", v.Running)
 		}
-		started := now.Add(-2 * time.Minute)
+		started := now // after this process, the line's pid, started (BUG-055)
 		writeLog(t, s,
 			runner.Entry{Time: now.Add(-3 * time.Hour), Item: "T-1", Step: "build", Attempt: 1, Model: "opus", Outcome: runner.OutcomeStarted},
 			runner.Entry{Time: now.Add(-3 * time.Hour), Item: "T-1", Step: "build", Attempt: 1, Model: "opus", CostUSD: 1.25, Seconds: 60, Outcome: "advanced"},
@@ -237,6 +250,31 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 		}
 	})
 
+	t.Run("BUG-055 AC-5: a start line whose pid is a process that started an hour after it is not running, and the timeline shows it as ended with no line", func(t *testing.T) {
+		_, dir := dashRepo(t)
+		s := dashServer(t, dir)
+		other := exec.Command("sleep", "300")
+		if err := other.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+		at := time.Now().Round(0).Add(-time.Hour)
+		writeLog(t, s, runner.Entry{Time: at, Item: "T-2", Step: "judge-spec", Attempt: 1, Model: "opus", Outcome: runner.OutcomeStarted, PID: other.Process.Pid})
+		v := apiState(t, s.Handler())
+		if len(v.Running) != 0 {
+			t.Errorf("running %+v, want none: the pid is another process's", v.Running)
+		}
+		var ended []Event
+		for _, e := range v.Timeline {
+			if e.Kind == "orphan" {
+				ended = append(ended, e)
+			}
+		}
+		if len(ended) != 1 || ended[0].Item != "T-2" || !ended[0].Time.Equal(at) || ended[0].Outcome != "ended with no line" {
+			t.Errorf("timeline %+v, want T-2's session of %v ended with no line", v.Timeline, at)
+		}
+	})
+
 	t.Run("T-033 AC-1: a change pushed to origin/main shows on the next request with no restart", func(t *testing.T) {
 		root, dir := dashRepo(t)
 		h := dashServer(t, dir).Handler()
@@ -244,7 +282,7 @@ func TestDashboardShowsWhatRuns(t *testing.T) {
 			t.Fatalf("T-3 before the push: %+v", it)
 		}
 		other := filepath.Join(root, "other")
-		sh(t, root, "git", "clone", "-q", filepath.Join(root, "o.git"), other)
+		gitfixture.Clone(t, filepath.Join(root, "o.git"), other)
 		write(t, other, "docs/work-items/T-3.md", dashItem("T-3", "pending", "medium"))
 		sh(t, other, "git", "add", "-A")
 		sh(t, other, "git", "-c", "user.name=o", "-c", "user.email=o@example.com", "commit", "-qm", "docs(T-3): file")
@@ -338,7 +376,7 @@ func TestDashboardTimelineAndVerdicts(t *testing.T) {
 func usageScript(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "usage")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	if err := testbin.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p
