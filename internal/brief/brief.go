@@ -44,8 +44,12 @@ type Brief struct {
 	Notes []string
 }
 
-// Part is one block of a brief and its size: head, threads, step, read_first,
-// rounds, earlier, "section <path#heading>" for each section read_first inlines, commands, item, plan, items, decisions, or "decision D-NNN".
+// Part is one block of a brief and its size. In the brief's order: head,
+// threads, rounds, earlier, checks, review, acceptance, step, read_first,
+// "section <path#heading>" for each section read_first inlines, commands,
+// then for a decision's brief decision, else branch decisions, item, plan,
+// rubric, diff, notes, items, decisions, and "decision D-NNN" for each one
+// copied in full.
 type Part struct {
 	Name  string `json:"name"`
 	Bytes int    `json:"bytes"`

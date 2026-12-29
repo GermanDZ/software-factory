@@ -30,7 +30,8 @@ type Adapter struct {
 	ItemsDir string `yaml:"items_dir"`
 	// ItemFile is the form factory new item names an item's file in:
 	// {id} (<ID>.md, the default) or {id}-{slug} (<ID>-<slug>.md). The
-	// engine reads both whatever it says (T-141, D-208 §5).
+	// engine reads both whatever it says (T-141, D-208 §5). Parse refuses
+	// any other value.
 	ItemFile string `yaml:"item_file"`
 	// Base is the ref branches are compared with, e.g. origin/main.
 	Base string `yaml:"base"`
@@ -40,15 +41,31 @@ type Adapter struct {
 	Order []string `yaml:"order"`
 	// Small kinds skip the plan step (default bug and chore).
 	SkipPlanKinds []string `yaml:"skip_plan_kinds"`
-	// Commands are the repository's own tools, run by the skills, never
-	// by the engine's state function.
+	// Commands are the repository's own tools, by name, run by the skills
+	// and never by the engine's state function. A step shows a command's
+	// placeholders ({packages}, {prefix}) as written. What runs one:
+	//   - gate, then smoke: factory gate, in the item's worktree or, with
+	//     --base, at the base's tip (tools.gate, tools.gateBase);
+	//   - test, test_build and mutants: factory evidence and factory pr,
+	//     which fill {paths} and {packages}, and mutants' {base}, {max} and
+	//     {out} (tools.collectEvidence, fillBase, fillMutants). test_build
+	//     compiles a test without running it. mutants writes one unified
+	//     patch per mutant into {out}, each one git apply takes on the
+	//     head's tree, and exits 0;
+	//   - worktree: tools.Worktree, once in each item worktree it makes,
+	//     and factory adopt's check. It copies or links what the worktree
+	//     lacks from $FACTORY_SOURCE, commits and fetches nothing;
+	//   - sweep: factory run, at the start of each pass (Runner.sweep);
+	//   - stage and product_data: factory walk, in an export of the base
+	//     with FACTORY_STAGE and FACTORY_SEED set (runner.Walk).
 	Commands map[string]string `yaml:"commands"`
 	// GateOwnerExit is the exit code of commands.gate that hands the pull
 	// request to the owner rather than failing (BUG-024, D-151): the gate
 	// tool records it and the ship opens a draft the factory never merges,
 	// which reads next none until the branch's head moves. Unset (0) means
 	// every non-zero exit is a failure. The code's meaning is the
-	// repository's (D-001).
+	// repository's (D-001). Parse refuses a value outside 1 to 255, and the
+	// field under forge: none.
 	GateOwnerExit int `yaml:"gate_owner_exit"`
 	// Tools overrides the engine's deterministic tools by name (D-007): a
 	// shell line in which {id}, {branch}, {base} and {items_dir} are
@@ -62,7 +79,8 @@ type Adapter struct {
 	// An entry is a path, which the brief lists, or path#heading, a section
 	// the brief inlines.
 	ReadFirst ReadList `yaml:"read_first"`
-	// Merge is who merges a green pull request: self (Claude) or owner.
+	// Merge is who merges a green pull request: self (Claude) or owner
+	// (the default). Parse refuses any other value.
 	Merge string `yaml:"merge"`
 	// MergeRubric is a repository-relative markdown file of the rules a
 	// merge judge reads each shipped pull request against (T-087, D-155).
@@ -79,18 +97,19 @@ type Adapter struct {
 	// Forge is where pull requests live: github (default), or none for a
 	// repository whose only remote is a plain git one. With none, the ship
 	// step fast-forwards the base itself and an item is done only once the
-	// base says so.
+	// base says so. Parse refuses any other value.
 	Forge string `yaml:"forge"`
 	// Session is how `factory step` starts each claude -p session.
 	Session Session `yaml:"session"`
 	// Judges are the judges this repository runs, by name (KnownJudges).
 	// Unset means all of them; an explicit [] means none, and the route
 	// skips every judge (D-005 §5, D-011 §5). It names which judges run,
-	// not which step a judge reviews, nor any model.
+	// not which step a judge reviews, nor any model. Parse refuses a name
+	// not in KnownJudges.
 	Judges []string `yaml:"judges"`
 	// JudgeRounds is how many failed rounds of the spec or the tests judge
-	// send an item to needs-owner instead of another fix (T-055): 3 when
-	// unset, 0 for no limit; a negative value is refused. A pointer, so 0
+	// in a row, or build stops on an unchanged acceptance list (T-076), send
+	// an item to needs-owner instead of another fix (T-055): 3 when unset, 0 for no limit; a negative value is refused. A pointer, so 0
 	// and unset differ.
 	JudgeRounds *int `yaml:"judge_rounds"`
 	// Observe lists the judges whose verdicts are written but route as a
@@ -132,7 +151,8 @@ type Adapter struct {
 	// machinery (T-044, D-117). A branch that changes one is reported by
 	// factory evidence, factory pr and the tests judge's brief; nothing is
 	// gated on it. Parse refuses an entry that is empty or ".", has spaces
-	// around it, is absolute, holds "..", or starts with ":".
+	// around it, is absolute, holds ".." or "**", starts with ":", has a
+	// first segment of wildcards alone, or is a glob path.Match cannot read.
 	Checks []string `yaml:"checks"`
 	// Review is a repository-relative markdown file of review rules, each
 	// a `### R-<n> <check>` entry with a paths: line of globs and a from:
@@ -602,7 +622,11 @@ func (a *Adapter) InboxOff() string {
 // the run log's cost over the last 60 minutes and the last 24 hours;
 // BlockUSD and WeeklyUSD bound the account's usage as UsageCommand reports
 // it (the active 5-hour block, the blocks that started in the last 7 days),
-// and UsageCommand runs only when one of them is set (T-032).
+// and UsageCommand (default ccusage blocks --json) runs only when one of them
+// is set (T-032). FACTORY_BLOCK_USD, FACTORY_WEEKLY_USD and
+// FACTORY_USAGE_COMMAND override those three, which are the account's, not
+// the repository's. factory status places its due dates against HourlyUSD and
+// DailyUSD.
 type Budget struct {
 	HourlyUSD    float64 `yaml:"hourly_usd"`
 	DailyUSD     float64 `yaml:"daily_usd"`
@@ -696,9 +720,15 @@ func (a *Adapter) checkObserve(name string) error {
 
 // Session configures the headless sessions the engine starts.
 type Session struct {
-	PermissionMode string   `yaml:"permission_mode"` // default auto
-	AllowedTools   []string `yaml:"allowed_tools"`
-	MaxBudgetUSD   float64  `yaml:"max_budget_usd"` // per session; 0 means no cap
+	// PermissionMode is claude's --permission-mode, auto when unset. The
+	// runner starts no session on one other than auto, acceptEdits,
+	// default, dontAsk and plan.
+	PermissionMode string `yaml:"permission_mode"`
+	// AllowedTools are Bash(<cmd>:*) rules for a command on
+	// runner.SafeCommands or one the operator names with --allow-cmd; the
+	// runner drops any other, so the adapter cannot widen a session.
+	AllowedTools []string `yaml:"allowed_tools"`
+	MaxBudgetUSD float64  `yaml:"max_budget_usd"` // per session; 0 means no cap
 	// Worktrees is the directory item worktrees go in, relative to the
 	// repository (default ../<repo>-worktrees); with {id} in it, the
 	// worktree itself, such as ../<repo>-{id} (T-053).
@@ -706,7 +736,7 @@ type Session struct {
 	Retries   int    `yaml:"retries"` // re-prompts before stuck (default 3)
 	// Timeout bounds each session's time: at it, the runner ends the
 	// session's process group (T-110). Unset is DefaultSessionTimeout; 0
-	// is no limit.
+	// is no limit. Parse refuses a negative value and a bare number.
 	Timeout *Duration `yaml:"timeout"`
 	// KeepDays: factory run removes kept session files older than this
 	// many days when it starts (T-124). Unset or 0 is DefaultKeepDays.
@@ -714,7 +744,8 @@ type Session struct {
 	// Sandbox runs every session factory step starts under the OS sandbox
 	// (T-126, D-217): it writes only in its worktree, the clone's git
 	// directory and the runner's short list, and reads no credential
-	// directory. Off by default.
+	// directory. Off by default. Only macOS has one: elsewhere a session
+	// under it is refused.
 	Sandbox bool `yaml:"sandbox"`
 	// Network names the hosts a sandboxed session reaches through the
 	// runner's proxy, besides the CLI's own (D-218): exact host names.

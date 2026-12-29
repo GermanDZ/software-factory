@@ -48,7 +48,7 @@ Makefile                build, test, test-fast, test-times, fuzz, lint, check, s
 
 ## Package map
 
-What each package is for and where to enter it. How its functions behave is in their doc comments (`go doc ./internal/tools`, `go doc -u` for an unexported name); what it imports is in the next section.
+What each package is for and where to enter it. How its functions behave is in their doc comments (`go doc ./internal/tools`, `go doc -u` for an unexported name); what it imports is in the next section. A row is at most 600 bytes and a section of this view at most 12,000 (D-264).
 
 | Package | Holds | Main types and functions |
 |---|---|---|
@@ -257,6 +257,7 @@ Not covered yet: the rest of `cmd/factory`'s flags and output, among them `--fet
 | Every state a step names is derived; every skill the graph names has a step | `TestStepsMatchTheGraph` |
 | The read-only commands have no side effect on the repository they read; `factory decisions --audit` writes only its sheet, a new file the owner names, outside git's view unless they commit it (D-229) | Review; `cmd/factory` dispatch; `TestDecisionsAudit` |
 | Every package is in this view | `tools/process/architecture_test.go` |
+| A section of the development, logical or process view is at most 12,000 bytes, a package map row at most 600 | `TestAcceptanceT137ViewsBudget` (D-264) |
 | A scenario is a file named by an item's id or a frozen number; every reference to one names one that exists | `TestScenarios` (D-052) |
 | Every criterion of a done item is named by a test declaration | `TestDoneItemsCriteriaAreNamedByTests` |
 | Format, vet, tests and build pass | `make check`, CI |
