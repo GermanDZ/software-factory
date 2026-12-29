@@ -16,10 +16,7 @@ func aroundFake(t *testing.T) string {
 	dir := t.TempDir()
 	script := "#!/bin/sh\ncat > '" + dir + "/prompt'\ngit branch --show-current > '" + dir + "/branch'\ngit ls-remote origin > '" + dir + "/remote'\n" +
 		`echo '{"session_id":"","total_cost_usd":0.1,"num_turns":2,"is_error":false,"result":"ok"}'` + "\n"
-	plugWrite(t, filepath.Join(dir, "claude"), script)
-	if err := os.Chmod(filepath.Join(dir, "claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	toolsWrite(t, dir, "claude", script, 0o755)
 	return dir
 }
 

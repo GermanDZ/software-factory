@@ -3,13 +3,13 @@ package runner
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeSpecLoop is a claude that plays BUG-026's spec loop on BUG-1: as the
@@ -38,7 +38,7 @@ func TestRunNamesTheMaxThatEndedIt(t *testing.T) {
 		t.Parallel()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeSpecLoop), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeSpecLoop), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

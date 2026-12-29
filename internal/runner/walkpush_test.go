@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake walk session that records its environment and origin's push URL as
@@ -39,7 +39,7 @@ func walkPushRepo(t *testing.T, after string) walkFixture {
 	gitfixture.Init(t, filepath.Join(made, "origin.git"), "--bare", "-b", "main")
 	gitfixture.Clone(t, filepath.Join(made, "origin.git"), filepath.Join(made, "repo"))
 	sh(t, filepath.Join(made, "repo"), "git", "commit", "-q", "--allow-empty", "-m", "staged")
-	if err := os.WriteFile(f.r.Claude, []byte(fakeWalkPush), 0o755); err != nil {
+	if err := testbin.WriteFile(f.r.Claude, []byte(fakeWalkPush), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range environ.CredentialVars {

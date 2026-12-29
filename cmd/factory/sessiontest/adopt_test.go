@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // adoptFake is a fake adopt session for the binary: it writes an adapter,
@@ -58,7 +59,7 @@ func adoptSetup(t *testing.T, mode string) (repo, out string, env []string) {
 	plugGit(t, repo, "remote", "set-head", "origin", "main")
 	fake, out := t.TempDir(), t.TempDir()
 	for name, body := range map[string]string{"claude": adoptFake, "gh": adoptGh} {
-		if err := os.WriteFile(filepath.Join(fake, name), []byte(body), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

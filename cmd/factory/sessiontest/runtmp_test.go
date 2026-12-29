@@ -14,6 +14,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // runRepo is a clone of a bare origin whose main holds an adapter (sandbox
@@ -44,7 +45,7 @@ func runFake(t *testing.T, body string) string {
 	dir := t.TempDir()
 	script := "#!/bin/sh\ncat > /dev/null\n" + body + "\n" +
 		`echo '{"session_id":"","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'` + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir

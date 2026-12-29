@@ -11,6 +11,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeRefused is a claude that changes nothing, counts its calls in
@@ -32,7 +33,7 @@ func refusedRunner(t *testing.T, retries int, status, result, stderr string) (r 
 	t.Helper()
 	root, dir = bugRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeRefused), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeRefused), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}
@@ -169,7 +170,7 @@ func TestASessionTheAPIRefused(t *testing.T) {
 					// A CLI that no longer prints the field: today's behaviour.
 					script := strings.Replace(fakeRefused, `"api_error_status":%s,`, "", 1)
 					script = strings.Replace(script, `"${FAKE_STATUS:-null}" `, "", 1)
-					if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+					if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -213,7 +214,7 @@ func TestARefusedSessionThatDidItsWork(t *testing.T) {
 	t.Parallel()
 	t.Run("a session the API refused (403) after it reached the step's state still stops factory run", func(t *testing.T) {
 		r, root, dir, out := refusedRunner(t, 3, "403", "", "")
-		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, "docs/work-items/BUG-2.md"), []byte("---\nid: BUG-2\ntitle: another bug\nstatus: pending\nkind: bug\npriority: low\nacceptance: [\"AC-1 fixed\"]\n---\n"), 0o644); err != nil {
@@ -245,7 +246,7 @@ func TestTheResultIsReadWhateverTheStatusFieldHolds(t *testing.T) {
 	t.Run("an api_error_status that is not a number does not lose the session", func(t *testing.T) {
 		r, root, _, _ := refusedRunner(t, 0, "", "", "")
 		script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"total_cost_usd\":0.2,\"num_turns\":2,\"is_error\":false,\"api_error_status\":\"overloaded\",\"result\":\"done\"}'\n"
-		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := r.Step("BUG-1", ""); err != nil {
@@ -259,7 +260,7 @@ func TestTheResultIsReadWhateverTheStatusFieldHolds(t *testing.T) {
 	t.Run("a non-zero exit with a result not in error carries the result's text", func(t *testing.T) {
 		r, root, _, _ := refusedRunner(t, 0, "", "", "")
 		script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"is_error\":false,\"result\":\"killed mid-turn\"}'\nexit 2\n"
-		if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		r.Step("BUG-1", "")
@@ -295,7 +296,7 @@ func TestTheRunLogNamesTheAPIError(t *testing.T) {
 
 		t.Run("advanced on 429", func(t *testing.T) {
 			r, root, _, _ := refusedRunner(t, 3, "", "", "")
-			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
+			if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(fakeWorkThenRefused), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			r.Step("BUG-1", "")
@@ -308,7 +309,7 @@ func TestTheRunLogNamesTheAPIError(t *testing.T) {
 			// Attempt 1 ends with a null status and is resumed; attempt 2 is refused.
 			r, root, _, _ := refusedRunner(t, 3, "", "", "")
 			script := strings.Replace(fakeRefused, `"${FAKE_STATUS:-null}"`, `"$([ -s "$FAKE_CALLS" ] && [ "$(wc -l < "$FAKE_CALLS")" -gt 1 ] && echo 429 || echo null)"`, 1)
-			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+			if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			r.Step("BUG-1", "")
@@ -326,7 +327,7 @@ func TestTheRunLogNamesTheAPIError(t *testing.T) {
 			// refused, so neither does the run log.
 			r, root, _, _ := refusedRunner(t, 0, "", "", "")
 			script := "#!/bin/sh\ncat > /dev/null\necho '{\"session_id\":\"s8\",\"total_cost_usd\":0.2,\"num_turns\":2,\"is_error\":false,\"api_error_status\":429,\"result\":\"done\"}'\n"
-			if err := os.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
+			if err := testbin.WriteFile(filepath.Join(root, "claude"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			r.Step("BUG-1", "")

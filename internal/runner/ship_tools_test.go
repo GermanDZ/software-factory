@@ -8,6 +8,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake forge for the ship's after tools: it logs every call, keeps the
@@ -48,7 +49,7 @@ func TestTheShipFinishesThroughAfterTools(t *testing.T) {
 		genv, logFile := ghEnv(t, fakeShipForge, "GH_GATE="+gate)
 		root, dir = mergeQueueRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeShipSession), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeShipSession), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self",

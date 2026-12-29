@@ -143,7 +143,7 @@ func CheckRemoved(t *testing.T) {
 		}
 	}
 	// go build -o <out> <package>
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\necho stub > \"$3\"\n"), 0o755); err != nil {
+	if err := WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\necho stub > \"$3\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")

@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 	"github.com/GermanDZ/software-factory/tools/judgeeval/evalcase"
 )
@@ -632,7 +633,7 @@ func joinFakes(t *testing.T, mode string) string {
 	accWrite(t, dir, "plan-line", line+"\n")
 	fake := strings.NewReplacer("'DIR'", "'"+dir+"'", "[ MODE =", "[ "+mode+" =").Replace(joinFake)
 	for name, body := range map[string]string{"claude": fake, "gh": "#!/bin/sh\nexit 1\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/testgit"
 )
 
@@ -68,7 +69,7 @@ func export(t *testing.T) string {
 				exportErr = err
 				return
 			}
-			if err := os.WriteFile(dst, b, info.Mode().Perm()); err != nil {
+			if err := testbin.WriteFile(dst, b, info.Mode().Perm()); err != nil {
 				exportErr = err
 				return
 			}

@@ -10,6 +10,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // queueFake is a claude that writes its prompt's first line to $FAKE_LOG,
@@ -115,7 +116,7 @@ func queueRunIn(t *testing.T, limit int, t2Tried, inFlight bool) (*Runner, *stri
 	}
 
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(queueFake), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(queueFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	log := filepath.Join(root, "prompts")

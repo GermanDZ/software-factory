@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // walker is what a walk's shell has: an empty HOME and CLAUDE_CONFIG_DIR, so
@@ -25,7 +26,7 @@ func newWalker(t *testing.T, extra ...string) walker {
 	stub := "#!/bin/sh\ncat > /dev/null\n" +
 		"printf '%s\\n' \"$@\" > \"$(mktemp '" + calls + "/call.XXXXXX')\"\n" +
 		`echo '{"session_id":"","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'` + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(stub), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(bin, "claude"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var env []string

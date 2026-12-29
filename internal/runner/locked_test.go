@@ -11,6 +11,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -32,7 +33,7 @@ func lockedRunner(t *testing.T) (r *Runner, root, out string) {
 	root, dir := bugRepo(t)
 	out = t.TempDir()
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeLocked), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeLocked), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// the operator's credentials, in the environment the runner was given

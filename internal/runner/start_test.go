@@ -11,6 +11,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // readEnded reads the run log without its start lines: the tests written
@@ -51,7 +52,7 @@ func TestTheRunLogHasAStartLine(t *testing.T) {
 		root, dir := bugRepo(t)
 		seen := filepath.Join(root, "seen")
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeSeesLog(seen)), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeSeesLog(seen)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

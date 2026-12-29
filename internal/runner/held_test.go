@@ -13,6 +13,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // liveProcess starts a process that stays alive until the test ends or
@@ -54,7 +55,7 @@ func soleBug(t *testing.T) (r *Runner, root string, out *strings.Builder) {
 	t.Helper()
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(paceFake), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(paceFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

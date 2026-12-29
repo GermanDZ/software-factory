@@ -8,6 +8,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A ship session that commits its notes and reports a session id, so the
@@ -45,7 +46,7 @@ func ownerShip(t *testing.T, gate string, ownerExit int) (gh, body string, res *
 	sh(t, dir, "git", "push", "-q", "origin", "fix/BUG-1-thing")
 	sh(t, dir, "git", "switch", "-q", "--detach", "main")
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeOwnerShipSession), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeOwnerShipSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self", GateOwnerExit: ownerExit,

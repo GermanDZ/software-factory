@@ -52,6 +52,18 @@ func write(t *testing.T, dir, name, text string) {
 	}
 }
 
+// writeProgram is write for a program a test runs (testbin.WriteFile).
+func writeProgram(t *testing.T, dir, name, script string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testbin.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 const dashAdapter = `items_dir: docs/work-items
 base: origin/main
 test_globs: ["*_test.go"]
@@ -339,7 +351,7 @@ func TestDashboardTimelineAndVerdicts(t *testing.T) {
 func usageScript(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "usage")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	if err := testbin.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p

@@ -125,10 +125,7 @@ func gcExec(t *testing.T, dir string, args ...string) gcResult {
 	}
 	wrap := t.TempDir()
 	log := filepath.Join(wrap, "git.log")
-	write(t, wrap, "git", "#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+real+"' \"$@\"\n")
-	if err := os.Chmod(filepath.Join(wrap, "git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	toolsWrite(t, wrap, "git", "#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+real+"' \"$@\"\n", 0o755)
 	cmd := exec.Command(bin, append([]string{"--repo", dir, "--offline"}, args...)...)
 	cmd.Dir = t.TempDir()
 	cmd.Env = append(os.Environ(), "PATH="+wrap+string(os.PathListSeparator)+os.Getenv("PATH"))

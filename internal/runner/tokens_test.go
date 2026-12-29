@@ -11,6 +11,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
@@ -66,7 +67,7 @@ func TestTheRunLogRecordsTokensAndBriefBytes(t *testing.T) {
 			t.Helper()
 			root, dir := bugRepo(t)
 			fake := filepath.Join(root, "claude")
-			if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+			if err := testbin.WriteFile(fake, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

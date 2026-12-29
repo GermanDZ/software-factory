@@ -13,6 +13,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/testgit"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestMain(m *testing.M) { os.Exit(testgit.Main(m)) }
@@ -27,7 +28,7 @@ func refusing(t *testing.T) string {
 		t.Fatal(err)
 	}
 	hook := filepath.Join(dir, "hooks", "pre-receive")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
+	if err := testbin.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir

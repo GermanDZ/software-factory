@@ -428,11 +428,8 @@ func TestBoard(t *testing.T) {
 		bin := filepath.Join(filepath.Dir(f.dir), "bin")
 		marker := filepath.Join(filepath.Dir(f.dir), "marker")
 		script := "#!/bin/sh\necho \"$0 $*\" >> " + marker + "\nexit 1\n"
-		write(t, bin, "gh", script)
-		write(t, bin, "usage", script)
-		for _, p := range []string{"gh", "usage"} {
-			os.Chmod(filepath.Join(bin, p), 0o755)
-		}
+		writeProgram(t, bin, "gh", script)
+		writeProgram(t, bin, "usage", script)
 		before, err := os.ReadFile(f.log)
 		if err != nil {
 			t.Fatal(err)

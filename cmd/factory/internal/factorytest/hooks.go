@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // MarkedHooks are the hooks MarkHooks plants: every hook a client-side git
@@ -27,7 +29,7 @@ func MarkHooks(t *testing.T, dir string) (marks string) {
 	hooks, marks := t.TempDir(), t.TempDir()
 	for _, h := range MarkedHooks {
 		body := "#!/bin/sh\necho \"$*\" >> '" + filepath.Join(marks, h) + "'\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(hooks, h), []byte(body), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(hooks, h), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

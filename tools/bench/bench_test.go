@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/testgit"
 	"github.com/GermanDZ/software-factory/steps"
 )
@@ -90,7 +91,7 @@ echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":$cost,\"num_turns\":2,\"is_err
 func benchEnv(t *testing.T, inceptionCost string) []string {
 	t.Helper()
 	fakeDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(benchFake), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(fakeDir, "claude"), []byte(benchFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// The process's environment is left alone, so the tests run side by
@@ -514,7 +515,7 @@ func TestBenchReport(t *testing.T) {
 	t.Run("an inception that fails still writes the report with its error and exits non-zero", func(t *testing.T) {
 		env := benchEnv(t, "0.5")
 		fakeDir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte("#!/bin/sh\ncat >/dev/null\necho '{\"session_id\":\"s\",\"total_cost_usd\":0.1,\"is_error\":false,\"result\":\"nothing\"}'\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fakeDir, "claude"), []byte("#!/bin/sh\ncat >/dev/null\necho '{\"session_id\":\"s\",\"total_cost_usd\":0.1,\"is_error\":false,\"result\":\"nothing\"}'\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		env = append(env, "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))

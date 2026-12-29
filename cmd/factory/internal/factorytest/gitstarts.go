@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // GitStarts runs the built binary bin in dir with args, a git first on
@@ -25,7 +27,7 @@ func GitStarts(t *testing.T, bin, dir string, env []string, args ...string) (std
 	}
 	wrap := t.TempDir()
 	log := filepath.Join(wrap, "git.log")
-	if werr := os.WriteFile(filepath.Join(wrap, "git"), []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+real+"' \"$@\"\n"), 0o755); werr != nil {
+	if werr := testbin.WriteFile(filepath.Join(wrap, "git"), []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+real+"' \"$@\"\n"), 0o755); werr != nil {
 		t.Fatal(werr)
 	}
 	path := os.Getenv("PATH")
