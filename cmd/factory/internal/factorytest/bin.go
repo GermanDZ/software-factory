@@ -1,6 +1,13 @@
 // Package factorytest holds what cmd/factory's test packages share: the
 // TestMain that finds the run's shared factory binary, and the
 // fixture helpers that run it (T-061). It is imported by tests only.
+//
+// The six packages split the commands so go test runs them side by side:
+// statustest holds the read-only commands, the briefs and log; gatetest gate
+// and gate --base; prtest pr and the review threads; mergetest evidence,
+// merge, done, tries, log --outcomes, retro and the studies; claimtest claim,
+// new, next-id, overrule, version and make dist; sessiontest what starts a
+// session. A helper one package alone calls stays in that package.
 package factorytest
 
 import (

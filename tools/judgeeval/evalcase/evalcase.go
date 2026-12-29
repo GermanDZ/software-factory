@@ -2,6 +2,12 @@
 // (T-056, D-114): one directory per case,
 // <evals>/<judge>/<tune|test>/<case>/case.md. It is part of this
 // repository's tools, not of the engine; nothing in the engine reads it.
+//
+// Beside the judges' cases it reads the build's (BuildCase, build.go) and the
+// arms (Arm, arm.go): overlays of one step's model or text, or, for the replay
+// alone, plan and build joined into one session (join.go). It also makes what
+// an arm's cases run with, the factory and the adapter (prepare.go), which
+// judge-eval and make bench B=replay share.
 package evalcase
 
 import (

@@ -4,6 +4,12 @@
 // set, is built once per branch per process and copied, file by file, into
 // each test's own directory; a copy costs no process but the copy's own
 // writes. Only tests import it.
+//
+// Built does the same for any fixture a test can build, keyed by what
+// shapes it; Shared hands one read-only copy to every test that only reads.
+// Init and Clone are the only code that starts git init or git clone in the
+// module's tests (T-143, D-238): source_acceptance_test.go fails, naming
+// file:line, on a test file that starts either itself.
 package gitfixture
 
 import (
