@@ -32,7 +32,8 @@ type Brief struct {
 	State state.State
 	Text  string
 	// Parts tile Text in order: their Bytes sum to len(Text). A part the
-	// step does not read is absent (D-026 §5).
+	// step does not read is absent (D-026 §5); read_first and decisions,
+	// when the step reads them and they are empty, say so (D-268).
 	Parts []Part
 	// ReadFirst sizes each entry the read_first part lists, at the item's
 	// ref: a whole file, or the section a path#heading entry names.
@@ -293,8 +294,31 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		// A decision's judge is given only what the question needs (D-055 §5).
 		entries, readRef = decisionReads(e, id), a.Base
 	}
-	if wants(st, "read_first") && len(entries) > 0 {
-		b.WriteString("\n## Read first\n\nThe repository's rules and what this item needs; read them before changing anything. A `path#heading` entry is that section only, copied below.\n\n")
+	if wants(st, "read_first") {
+		// An empty list falls back on the files the item and its plan cite,
+		// and says so when there are none (T-098, D-268).
+		lead := "The repository's rules and what this item needs; read them before changing anything."
+		none := "The adapter, the item and its plan name no file to read first."
+		if len(entries) == 0 {
+			lead = "No list names what to read first, so these are the files the item and its plan cite; read them before changing anything."
+			entries = citedReads(e, ref, path.Dir(itemFile), itemText)
+			if st.Step == "plan" { // as in readList, the plan is for later steps
+				lead = "No list names what to read first, so these are the files the item cites; read them before changing anything."
+				none = "The adapter and the item name no file to read first."
+			} else {
+				for _, p := range citedReads(e, ref, a.ItemsDir+"/"+id, planText) {
+					if !slices.Contains(entries, p) {
+						entries = append(entries, p)
+					}
+				}
+			}
+		}
+		b.WriteString("\n## Read first\n\n")
+		if len(entries) == 0 {
+			b.WriteString(none + "\n")
+		} else {
+			b.WriteString(lead + " A `path#heading` entry is that section only, copied below.\n\n")
+		}
 		for _, p := range entries {
 			f, sec := entryAt(e, readRef, p)
 			readFirst = append(readFirst, f)
@@ -437,6 +461,9 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 				closing = "decision " + shownIDs[len(shownIDs)-1]
 			}
 			mark(closing)
+		} else {
+			b.WriteString("\n## Decisions it cites\n\nThe item and its plan cite no decision.\n")
+			mark("decisions")
 		}
 	}
 	return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst, Notes: notes}, nil
@@ -947,22 +974,37 @@ func decisionReads(e *state.Engine, id string) []string {
 		}
 	}
 
-	dir := e.DecisionsDir()
-	cite := func(p string) {
-		file, frag, hasFrag := strings.Cut(p, "#")
-		if file == "" || !isFile(file) {
-			return
-		}
-		if hasFrag && frag != "" {
-			if doc, ok := e.Show(a.Base, file); ok {
-				if _, ok := Heading(doc, frag); ok {
-					add(file + "#" + frag)
-					return
-				}
-			}
-		}
-		add(file)
+	for _, p := range citedPaths(text, e.DecisionsDir()) {
+		add(heldEntry(e, a.Base, p))
 	}
+	return out
+}
+
+// lineRe is the line or line range a citation of code ends with.
+var lineRe = regexp.MustCompile(`:\d+(-\d+)?$`)
+
+// citedReads are the read_first entries a file in dir cites when nobody
+// wrote a list: the paths its text names that ref holds as files, first
+// mention first, each once, a path:line cut to its path (T-098, D-268).
+func citedReads(e *state.Engine, ref, dir string, text []byte) []string {
+	var out []string
+	for _, p := range citedPaths(string(text), dir) {
+		file, frag, hasFrag := strings.Cut(p, "#")
+		p = path.Clean(lineRe.ReplaceAllString(file, ""))
+		if hasFrag {
+			p += "#" + frag
+		}
+		if x := heldEntry(e, ref, p); x != "" && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// citedPaths are the spans text cites in backticks and as link targets, in
+// order, repeats included: a link's target is resolved against dir, the
+// citing file's directory, and a URL or a link within the file is left out.
+func citedPaths(text, dir string) []string {
 	type at struct {
 		pos  int
 		path string
@@ -979,10 +1021,32 @@ func decisionReads(e *state.Engine, id string) []string {
 		cites = append(cites, at{m[0], path.Clean(path.Join(dir, t))})
 	}
 	slices.SortStableFunc(cites, func(x, y at) int { return x.pos - y.pos })
+	var out []string
 	for _, c := range cites {
-		cite(c.path)
+		out = append(out, c.path)
 	}
 	return out
+}
+
+// heldEntry is the read_first entry for a cited path: the path when ref
+// holds it as a file, with its #heading when that resolves there, else "".
+func heldEntry(e *state.Engine, ref, p string) string {
+	file, frag, hasFrag := strings.Cut(p, "#")
+	// git cat-file --batch dies on a path outside the repository.
+	if file == "" || path.IsAbs(file) || file == ".." || strings.HasPrefix(file, "../") {
+		return ""
+	}
+	if _, ok := e.FileSize(ref, file); !ok {
+		return ""
+	}
+	if hasFrag && frag != "" {
+		if doc, ok := e.Show(ref, file); ok {
+			if _, ok := Heading(doc, frag); ok {
+				return file + "#" + frag
+			}
+		}
+	}
+	return file
 }
 
 // short is a sha's first seven digits.

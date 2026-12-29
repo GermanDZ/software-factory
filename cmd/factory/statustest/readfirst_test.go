@@ -85,8 +85,8 @@ func TestReadFirstByStep(t *testing.T) {
 
 		// A map without all names only the step's own entries.
 		got := readFirstBrief(t, files(), "read_first:\n  ship: [docs/s.md]\n", "build")
-		if len(got.ReadFirst) != 0 || strings.Contains(got.Brief, "## Read first") {
-			t.Errorf("build with only a ship set: read_first %v", readFirstPaths(got))
+		if len(got.ReadFirst) != 0 || !strings.Contains(got.Brief, "\n## Read first\n\nThe adapter, the item and its plan name no file to read first.\n") {
+			t.Errorf("build with only a ship set: read_first %v, want none and the brief to say so (T-098)", readFirstPaths(got))
 		}
 	})
 }
