@@ -1,0 +1,4 @@
+## Not checked
+
+- Important: on Linux, a wall clock set forward by more than a minute while a run is alive (a paused virtual machine, a late first time sync) makes the live run read as gone, so a second `factory run` in that clone could start a second session on its item and remove its cache (`internal/runner/procstart_linux.go`, found by code review). Left, not fixed: the fix records the process's boot id and ticks in the start line and beside the cache, a new run log field, and the item's Notes rejected recording the start. D-266's Consequences state the limit for the owner judge; it was read from how `btime` is computed, not reproduced.
+- Nit: the Linux reader of a process's start time was compiled and vetted (`GOOS=linux go vet ./internal/runner`) but not run: this machine is macOS with no container runtime. `TestProcessStart` runs it in the `check` workflow on Ubuntu, which starts on a push to `main` or by hand, so after the merge unless someone starts it.

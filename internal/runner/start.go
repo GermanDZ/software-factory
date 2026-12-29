@@ -64,7 +64,8 @@ func alive(pid int) bool {
 
 // startSlack is how much later than what it wrote a process may seem to
 // have started and still be the run that wrote it: start times are coarse
-// and the wall clock can be set back while a run is alive.
+// and the wall clock can be adjusted while a run is alive. A larger step
+// makes a live run read as gone: known limit, D-266.
 const startSlack = time.Minute
 
 // aliveSince says whether pid is still the run that wrote something at the
