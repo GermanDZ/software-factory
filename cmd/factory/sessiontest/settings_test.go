@@ -141,10 +141,7 @@ func TestSessionSettings(t *testing.T) {
 		script := "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\n" +
 			"printf '%s' \"${CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD-unset}\" > '" + envFile + "'\n" +
 			`echo '{"session_id":"","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'` + "\n"
-		plugWrite(t, filepath.Join(fake, "claude"), script)
-		if err := os.Chmod(filepath.Join(fake, "claude"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		toolsWrite(t, fake, "claude", script, 0o755)
 		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=")
 		if _, stderr, err := plugRun(t, bin, env, "--repo", repo, "--offline", "step", "T-1"); err != nil {
 			t.Fatalf("step: %v\n%s", err, stderr)

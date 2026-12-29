@@ -8,6 +8,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -22,7 +23,7 @@ func TestRunnerEnvReachesClaudeAlone(t *testing.T) {
 		fake := filepath.Join(root, "claude")
 		script := "#!/bin/sh\ncat > /dev/null\nenv > '" + claudeEnv + "'\n" +
 			`echo '{"session_id":"","total_cost_usd":0.1,"num_turns":1,"is_error":false,"result":"done"}'` + "\n"
-		if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Tools: map[string]string{"noop": "env > '" + toolEnv + "'"}}

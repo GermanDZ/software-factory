@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func ToolsGit(t *testing.T, dir string, args ...string) {
@@ -24,7 +26,7 @@ func ToolsWrite(t *testing.T, dir, path, body string, mode os.FileMode) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(body), mode); err != nil {
+	if err := testbin.WriteFile(p, []byte(body), mode); err != nil {
 		t.Fatal(err)
 	}
 }

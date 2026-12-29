@@ -14,6 +14,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestFactoryRunReadsThePause(t *testing.T) {
@@ -21,7 +22,7 @@ func TestFactoryRunReadsThePause(t *testing.T) {
 	setup := func(t *testing.T) (r *Runner, out *bytes.Buffer, other string) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeClaude), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		other = filepath.Join(root, "other")

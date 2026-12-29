@@ -13,6 +13,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // leftPassRepo is a clone whose origin holds two bugs: BUG-1, high,
@@ -76,7 +77,7 @@ func (f *flakyLookup) lookup(branch string) (*state.PR, error) {
 func leftPassRunner(t *testing.T, root, dir string, f *flakyLookup) (*Runner, *bytes.Buffer) {
 	t.Helper()
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "github", Merge: "self"}

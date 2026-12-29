@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/cmd/factory/internal/cli"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 	"github.com/GermanDZ/software-factory/internal/tools"
 )
 
@@ -202,7 +203,7 @@ func TestHelpFlags(t *testing.T) {
 		for _, idea := range []string{"tea shops want a loyalty card", "--help me find the cheapest tea"} {
 			repo := plugRepo(t)
 			fake, out := t.TempDir(), t.TempDir()
-			if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
+			if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "FILE_OUT="+out, "FILE_MODE=branch")

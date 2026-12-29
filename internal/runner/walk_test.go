@@ -18,6 +18,7 @@ import (
 	"github.com/GermanDZ/software-factory/steps"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake walk session: it keeps its prompt and where it ran beside the
@@ -84,7 +85,7 @@ func walkRepo(t *testing.T, commands string, mode string) walkFixture {
 		t.Fatal(err)
 	}
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(fakeWalk), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(fakeWalk), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	yml := "forge: none\njudges: []\nread_first:\n  all: [CLAUDE.md]\nmodels:\n  walk: {model: opus, effort: low}\nproduct: {dir: docs/product}\n" + commands
@@ -332,7 +333,7 @@ func TestWalk(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(hook, []byte("#!/bin/sh\necho refused >&2\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		kept := map[string]bool{}

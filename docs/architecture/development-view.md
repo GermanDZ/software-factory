@@ -69,7 +69,7 @@ What each package is for and where to enter it. How its functions behave is in t
 | `internal/runner` | Sessions: the `claude -p` command line, permissions, retries judged by state, the run log and its report, pacing, and the project commands. | `Runner`, `Runner.Step`, `Runner.Run`, `Entry`, `Result`, `ReadLog`, `Report`, `Totals`, `SafeCommands` |
 | `internal/sandbox` | The OS sandbox a session may run in (`sandbox-exec` on macOS) and its CONNECT proxy. | `Find`, `Probe`, `Spec`, `Profile`, `Proxy`, `Allowed` |
 | `internal/state` | The graph and the derivation of every state, from git and the forge. Writes nothing. | `Engine`, `Engine.Of`, `Engine.All`, `State`, `Names`, `Skills`, `NextReady`, `Queue`, `Verdict`, `PRLookup`, `GitHubPR`, `CleanMerge`, `CriterionPattern` |
-| `internal/testbin` | Tests only: the unstamped factory binary, built once per `make test` run. | `Path`, `InDir`, `Factory`, `Cleanup`, `CheckRemoved` |
+| `internal/testbin` | Tests only: the programs tests run: the unstamped factory binary, built once per `make test` run, and `WriteFile`, which writes every executable a test makes with no fork under way (BUG-056). | `Path`, `InDir`, `Factory`, `Cleanup`, `CheckRemoved`, `WriteFile` |
 | `internal/testgit` | Tests only: the git environment every test runs in, with nothing of the operator's, and the churn counter. | `Main`, `Setup`, `Env`, `Config`, `ChurnVar` |
 | `internal/tools` | The deterministic tools a step calls by name: how a call renders, which of override, path tool and built-in it resolves to, and the built-ins, one file each. | `Registry`, `New`, `Run`, `Tool`, `Args`, `Env`, `Render`, `Expand`, `Worktree`, `Forge`, `Overrule`, `GatePass` |
 | `steps` | The step library, embedded: parsing, validation, and rendering for a brief or a skill. | `Step`, `Step.Hash`, `All`, `Get`, `Ctx`, `SkillCtx`, `Step.Render`, `Step.SkillFile`, `CheckTools`, `CheckOrder` |
@@ -108,7 +108,7 @@ Each package of this module, and the packages of this module its non-test files 
 | `internal/dashboard` | `internal/adapter`, `internal/items`, `internal/runner`, `internal/state`, `internal/tools` |
 | `internal/environ` | none |
 | `internal/gitcat` | none |
-| `internal/gitfixture` | `internal/testgit` |
+| `internal/gitfixture` | `internal/testbin`, `internal/testgit` |
 | `internal/items` | `internal/gitcat` |
 | `internal/outcome` | `internal/adapter`, `internal/environ`, `internal/items`, `internal/product`, `internal/state`, `internal/tools` |
 | `internal/product` | `internal/gitcat`, `internal/items` |

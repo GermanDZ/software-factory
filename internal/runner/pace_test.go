@@ -12,6 +12,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // paceFake is a claude that changes nothing and reports a session costing
@@ -67,7 +68,7 @@ func newPaced(t *testing.T, b adapter.Budget) *paced {
 	sh(t, dir, "git", "commit", "-qm", "BUG-2")
 	sh(t, dir, "git", "push", "-q", "origin", "main")
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(paceFake), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(paceFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self", Budget: b}

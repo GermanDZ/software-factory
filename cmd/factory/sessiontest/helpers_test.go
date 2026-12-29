@@ -23,4 +23,5 @@ var (
 	plugWrite  = factorytest.PlugWrite
 	sh         = factorytest.Sh
 	states     = factorytest.States
+	toolsWrite = factorytest.ToolsWrite
 )

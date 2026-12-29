@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/GermanDZ/software-factory/internal/runner"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // retroFake is a fake retrospective session: it keeps its prompt and where
@@ -41,7 +42,7 @@ func TestRetroCommand(t *testing.T) {
 		t.Helper()
 		fake := t.TempDir()
 		out = t.TempDir()
-		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(retroFake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(retroFake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return out, plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "RETRO_OUT="+out, "RETRO_MODE="+mode)

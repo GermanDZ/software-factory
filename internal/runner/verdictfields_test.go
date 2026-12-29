@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake spec judge that writes a pass at the item's blob, copying the
@@ -40,7 +40,7 @@ func TestAJudgesVerdictRecordsWhatItRanWith(t *testing.T) {
 	check := func(t *testing.T, viaRun bool) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeCopyingJudge), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeCopyingJudge), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{TestGlobs: []string{"*_test.go"}, Forge: "none", Merge: "self"}

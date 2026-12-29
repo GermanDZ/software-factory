@@ -13,6 +13,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake study design session. It keeps its prompt and the directory it ran
@@ -56,7 +57,7 @@ func TestStudyDesign(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeDesign), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeDesign), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "none", Merge: "self"}

@@ -28,6 +28,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/testgit"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // accRoot is the module's root, two levels up from tools/replay.
@@ -461,10 +462,10 @@ func accFakes(t *testing.T, mode string) (dir, claudeLog, ghLog string) {
 	claudeLog = filepath.Join(dir, "claude.log")
 	ghLog = filepath.Join(dir, "gh.log")
 	fake := strings.ReplaceAll(strings.Replace(accFake, "'LOG'", "'"+claudeLog+"'", 1), "'MODE'", "'"+mode+"'")
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(fake), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(dir, "claude"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(strings.Replace(accGH, "'LOG'", "'"+ghLog+"'", 1)), 0o755); err != nil {
+	if err := testbin.WriteFile(filepath.Join(dir, "gh"), []byte(strings.Replace(accGH, "'LOG'", "'"+ghLog+"'", 1)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir, claudeLog, ghLog
@@ -894,7 +895,7 @@ func TestAcceptanceT128Run(t *testing.T) {
 		rec := t.TempDir()
 		goRec := filepath.Join(rec, "go")
 		recLog := filepath.Join(rec, "go.log")
-		if err := os.WriteFile(goRec, []byte("#!/bin/sh\necho \"$*\" >> '"+recLog+"'\nexit 1\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(goRec, []byte("#!/bin/sh\necho \"$*\" >> '"+recLog+"'\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("make", "-s", "-f", filepath.Join(accRoot(t), "Makefile"), "bench", "B=shareshed", "ARM=x", "GO="+goRec, "O="+filepath.Join(rec, "out"))

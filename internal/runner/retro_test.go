@@ -11,6 +11,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // A fake retrospective session. It keeps its prompt and the directory it ran
@@ -57,7 +58,7 @@ func TestRetroReadsANewFile(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "none", Merge: "self"}
@@ -229,7 +230,7 @@ func TestRetroReviewRules(t *testing.T) {
 	t.Run("T-045 AC-5: the prompt factory retro sends tells the session to file a repeated miss as a review rule and to prune a rule that matched no diff or no finding cited", func(t *testing.T) {
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		a := &adapter.Adapter{Forge: "none", Merge: "self", Review: "docs/review.md"}
@@ -264,7 +265,7 @@ func TestRetroPushesItsFilings(t *testing.T) {
 		t.Helper()
 		root, dir := bugRepo(t)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeRetro), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		genv, ghLog := ghEnv(t, fakeGHLog)

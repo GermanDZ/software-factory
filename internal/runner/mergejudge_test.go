@@ -10,6 +10,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // mjForge is a forge that logs every call to $GH_LOG, holds no pull
@@ -104,7 +105,7 @@ func mjRepo(t *testing.T) (r *Runner, root, dir, ghLog string) {
 	}
 	sh(t, dir, "git", "switch", "-q", "--detach", "main")
 	fake := filepath.Join(root, "claude")
-	if err := os.WriteFile(fake, []byte(mjClaude), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(mjClaude), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	genv, ghLog := ghEnv(t, mjForge)

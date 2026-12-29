@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // offlineGo is the environment a lint run gets here: the module proxy off
@@ -91,7 +93,7 @@ func copyInputs(t *testing.T, dst string) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, b, info.Mode().Perm()); err != nil {
+		if err := testbin.WriteFile(p, b, info.Mode().Perm()); err != nil {
 			t.Fatal(err)
 		}
 	}

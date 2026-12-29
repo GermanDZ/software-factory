@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // TestRunDirsUnderTMPDIR runs each target that runs the suite with a stub go
@@ -34,7 +36,7 @@ test)
 	exit 3 ;;
 esac
 `
-			if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+			if err := testbin.WriteFile(stub, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command("make", "-s", target, "GO="+stub)

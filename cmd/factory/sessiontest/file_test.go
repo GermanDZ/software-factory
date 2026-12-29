@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 func TestFileCommand(t *testing.T) {
@@ -14,7 +16,7 @@ func TestFileCommand(t *testing.T) {
 		t.Helper()
 		repo = plugRepo(t)
 		fake, out := t.TempDir(), t.TempDir()
-		if err := os.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "claude"), []byte(fileFake), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		env = plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()), "FILE_OUT="+out, "FILE_MODE="+mode)

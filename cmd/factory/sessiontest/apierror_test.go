@@ -2,7 +2,6 @@ package sessiontest
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,11 +16,8 @@ func TestAStepTheAPIRefused(t *testing.T) {
 		fake := t.TempDir()
 		// A session id, so the runner could resume it: only the API error
 		// keeps it from doing so.
-		plugWrite(t, filepath.Join(fake, "claude"), "#!/bin/sh\ncat > /dev/null\necho x >> '"+fake+"/calls'\n"+
-			`echo '{"type":"result","subtype":"success","is_error":true,"session_id":"s7","total_cost_usd":0,"num_turns":1,"api_error_status":429,"result":"You'"'"'ve hit your 5-hour limit"}'`+"\nexit 1\n")
-		if err := os.Chmod(filepath.Join(fake, "claude"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		toolsWrite(t, fake, "claude", "#!/bin/sh\ncat > /dev/null\necho x >> '"+fake+"/calls'\n"+
+			`echo '{"type":"result","subtype":"success","is_error":true,"session_id":"s7","total_cost_usd":0,"num_turns":1,"api_error_status":429,"result":"You'"'"'ve hit your 5-hour limit"}'`+"\nexit 1\n", 0o755)
 		env := plugEnv(t.TempDir(), fake, "FACTORY_PLUGIN_DIR="+plugPlugin(t, t.TempDir()))
 		cfg := filepath.Join(t.TempDir(), "factory.yml")
 		plugWrite(t, cfg, "forge: none\ntest_globs: [\"*_test.go\"]\nsession: {retries: 3}\njudges: [questions, tests]\n")

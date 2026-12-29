@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeAdopt is a fake adopt session: it keeps its prompt and where it ran,
@@ -54,7 +56,7 @@ func adoptRepo(t *testing.T, mode string) (dir, out string, r *Runner) {
 	dir, _, _ = newRepo(t, "main")
 	out, bin := t.TempDir(), t.TempDir()
 	for name, body := range map[string]string{"claude": fakeAdopt, "gh": fakeGh} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -258,7 +260,7 @@ func TestAdopt(t *testing.T) {
 	t.Run("T-036 AC-5: a gh that cannot say starts no session, and names --offline", func(t *testing.T) {
 		_, out, r := adoptRepo(t, "ok")
 		bad := t.TempDir()
-		if err := os.WriteFile(filepath.Join(bad, "gh"), []byte("#!/bin/sh\necho 'not a GitHub repository' >&2\nexit 1\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(bad, "gh"), []byte("#!/bin/sh\necho 'not a GitHub repository' >&2\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", bad+string(os.PathListSeparator)+os.Getenv("PATH"))

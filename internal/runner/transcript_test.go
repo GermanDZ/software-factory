@@ -13,6 +13,7 @@ import (
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // transcriptStream is what claude -p --output-format stream-json --verbose
@@ -44,7 +45,7 @@ func transcriptRunner(t *testing.T) (*Runner, string) {
 	root, dir := bugRepo(t)
 	fake := filepath.Join(root, "claude")
 	stream := filepath.Join(root, "stream.jsonl")
-	if err := os.WriteFile(fake, []byte(transcriptFake), 0o755); err != nil {
+	if err := testbin.WriteFile(fake, []byte(transcriptFake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(stream, []byte(transcriptStream), 0o644); err != nil {
@@ -133,7 +134,7 @@ func TestTranscriptIsKept(t *testing.T) {
 			t.Fatal(err)
 		}
 		fake := filepath.Join(filepath.Dir(stream), "claude-cut")
-		if err := os.WriteFile(fake, []byte("#!/bin/sh\ncat > /dev/null\ncat \"$FAKE_STREAM\"\nexit 1\n"), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte("#!/bin/sh\ncat > /dev/null\ncat \"$FAKE_STREAM\"\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		r.Claude = fake
@@ -214,7 +215,7 @@ func TestModelIDOutsideAResultOrAStep(t *testing.T) {
 		if err := os.WriteFile(stream, []byte(out), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(r.Claude, []byte("#!/bin/sh\ncat > /dev/null\ncat \"$FAKE_STREAM\"\n"+script), 0o755); err != nil {
+		if err := testbin.WriteFile(r.Claude, []byte("#!/bin/sh\ncat > /dev/null\ncat \"$FAKE_STREAM\"\n"+script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return r

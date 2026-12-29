@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // built is one fixture Built made for a key: the snapshot's directory and
@@ -205,7 +207,7 @@ func borrowTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(out, b, 0o666|info.Mode().Perm()&0o111)
+		return testbin.WriteFile(out, b, 0o666|info.Mode().Perm()&0o111)
 	})
 	if err != nil {
 		return err

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // T-144's acceptance test for AC-4, written before the build from the item
@@ -171,7 +173,7 @@ func TestAcceptanceT144SharedBinary(t *testing.T) {
 			}
 		}
 		script := "#!/bin/sh\nif [ \"$1\" = build ]; then case \"$*\" in *cmd/factory*) printf '%s\\n' \"$*\" >> '" + log + "';; esac; fi\nexec '" + realGo + "' \"$@\"\n"
-		if err := os.WriteFile(filepath.Join(fake, "go"), []byte(script), 0o755); err != nil {
+		if err := testbin.WriteFile(filepath.Join(fake, "go"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		env := []string{}

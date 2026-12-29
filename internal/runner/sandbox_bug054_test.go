@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeStaticcheck writes a file where its STATICCHECK_CACHE says, as
@@ -30,7 +32,7 @@ func TestSandboxStaticcheckCache(t *testing.T) {
 		{"the runner's environment naming none", func(*testing.T, *sandboxFix) {}},
 		{"a go that does not answer", func(t *testing.T, f *sandboxFix) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			if err := testbin.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			f.r.Environ = append(f.r.Environ, "STATICCHECK_CACHE="+f.outside, "PATH="+dir+string(filepath.ListSeparator)+os.Getenv("PATH"))

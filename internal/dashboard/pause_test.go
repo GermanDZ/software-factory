@@ -11,6 +11,7 @@ import (
 	"github.com/GermanDZ/software-factory/internal/state"
 
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
+	"github.com/GermanDZ/software-factory/internal/testbin"
 )
 
 // fakeFiler is a filing session that keeps its prompt and files T-3 on a
@@ -73,7 +74,7 @@ func TestDashboardPausesAndFiles(t *testing.T) {
 		root, dir := dashRepo(t)
 		s := dashServer(t, dir)
 		fake := filepath.Join(root, "claude")
-		if err := os.WriteFile(fake, []byte(fakeFiler), 0o755); err != nil {
+		if err := testbin.WriteFile(fake, []byte(fakeFiler), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		s.Runner.Claude = fake
