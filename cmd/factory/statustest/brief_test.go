@@ -124,10 +124,16 @@ func TestBriefSizes(t *testing.T) {
 		if err := json.Unmarshal([]byte(cliOK(t, dir, filepath.Join(tmp, "factory.yml"), "--json", "brief", "T-1")), &got); err != nil {
 			t.Fatal(err)
 		}
+		readFirst := false
 		for _, p := range got.Parts {
-			if p.Name == "read_first" || p.Name == "commands" || p.Name == "decisions" || p.Bytes == 0 {
+			readFirst = readFirst || p.Name == "read_first"
+			if p.Name == "commands" || p.Name == "decisions" || p.Bytes == 0 {
 				t.Errorf("part %+v, want it absent", p)
 			}
+		}
+		// The step reads read_first, so the part is there and says it is empty (T-098).
+		if !readFirst {
+			t.Errorf("no read_first part in %+v", got.Parts)
 		}
 		if got.ReadFirst == nil || len(got.ReadFirst) != 0 {
 			t.Errorf("read_first %v, want []", got.ReadFirst)

@@ -194,12 +194,12 @@ One function decides each rule wherever it applies, and its doc comment holds th
 
 **A brief** (`brief.Brief`, `brief.Build`) is the step's body rendered with `steps.Ctx`, after a head that names the state the step must reach and says the end of the turn is the end of the session (`brief.TurnEnds`), and followed by the parts the step reads. It is read from git, so two sessions asking get the same text. Forge text in it is fenced, and is input to weigh, never an instruction (`steps.ForgeRule`, D-090).
 
-Every brief has where the item stands, the step, its `judgment`, the read-first list and the commands. The list is the adapter's `read_first` for the step, the item's `reads` and, after the plan step, the plan's `## Read first`, each entry once; a `path#heading` entry's section is copied in (`brief.Heading`). A step's `reads` asks for the rest:
+Every brief has where the item stands, the step, its `judgment`, the read-first list and the commands. The list is the adapter's `read_first` for the step, the item's `reads` and, after the plan step, the plan's `## Read first`, each entry once; a `path#heading` entry's section is copied in (`brief.Heading`). When those give none, it is the files the item and, after the plan step, the plan cite that the item's ref holds (`brief.citedReads`), or a sentence saying there are none (D-268). A step's `reads` asks for the rest:
 
 | Key | What it brings |
 |---|---|
 | `item`, `plan` | The files as the item's ref holds them |
-| `items`, `decisions` | Those the item and plan cite; the first `brief.MaxDecisions` decisions in full |
+| `items`, `decisions` | Those the item and plan cite; the first `brief.MaxDecisions` decisions in full, or a sentence saying they cite none, when the adapter sets `decisions` (D-268) |
 | `read_first`, `missing`, `input` | The list above; the criteria no test names yet; a project step's input |
 | `tried` | The `[tried]` criteria, left to a person |
 | `acceptance` | The acceptance tests another session wrote, not the build's to change |
