@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/environ"
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
@@ -255,6 +256,39 @@ func TestRunLeavesNoTemporaries(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(d, "aa", "entry")); err != nil {
 				t.Errorf("%s was touched: %v", d, err)
 			}
+		}
+	})
+
+	t.Run("BUG-055 AC-4: factory run removes a factory-gocache-<pid> last modified an hour before the live process with that pid started, and leaves one modified after", func(t *testing.T) {
+		t.Parallel()
+		repo := runRepo(t, "")
+		tmp, cache := operatorDir(t), operatorDir(t)
+		// Each directory's pid is a process started now, standing for one
+		// that took a killed run's pid (reused) or a live run (kept).
+		dirOf := func(modified time.Duration) string {
+			live := exec.Command("sleep", "300")
+			if err := live.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = live.Process.Kill(); _ = live.Wait() })
+			d := filepath.Join(tmp, "factory-gocache-"+strconv.Itoa(live.Process.Pid))
+			plugWrite(t, filepath.Join(d, "aa", "entry"), "x")
+			at := time.Now().Add(modified)
+			if err := os.Chtimes(d, at, at); err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		reused, kept := dirOf(-time.Hour), dirOf(0)
+		fake := runFake(t, "")
+		if _, stderr, err := plugRun(t, bin, runEnv(t, fake, tmp, cache), "--repo", repo, "--offline", "run", "--max", "1"); err != nil {
+			t.Fatalf("factory run: %v\n%s", err, stderr)
+		}
+		if _, err := os.Stat(reused); !os.IsNotExist(err) {
+			t.Errorf("%s, a killed run's cache whose pid another process took, is still there (%v)", reused, err)
+		}
+		if _, err := os.Stat(filepath.Join(kept, "aa", "entry")); err != nil {
+			t.Errorf("%s, a live run's cache, was touched: %v", kept, err)
 		}
 	})
 }

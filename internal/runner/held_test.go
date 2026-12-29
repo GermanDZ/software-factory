@@ -41,7 +41,12 @@ func liveProcess(t *testing.T) (pid int, stop func()) {
 // run log's last line for id, with pid.
 func holdIn(t *testing.T, r *Runner, id string, pid int) time.Time {
 	t.Helper()
-	at := time.Now().Round(0)
+	return holdAt(t, r, id, pid, time.Now().Round(0))
+}
+
+// holdAt is holdIn with the start line written at a time of the test's.
+func holdAt(t *testing.T, r *Runner, id string, pid int, at time.Time) time.Time {
+	t.Helper()
 	r.record(Entry{Time: at, Item: id, Step: "build", Attempt: 1, Outcome: OutcomeStarted, PID: pid})
 	entries, err := r.readLog()
 	if err != nil || len(entries) == 0 || entries[len(entries)-1].PID != pid {
@@ -269,6 +274,85 @@ func TestARunLeavesAnItemALiveRunHolds(t *testing.T) {
 		}
 		if n := strings.Count(p.out.String(), fmt.Sprintf("BUG-1 is held by pid %d", pid)); n != 1 {
 			t.Errorf("the hold printed %d times, want once:\n%s", n, p.out)
+		}
+	})
+}
+
+// TestAReusedPidHoldsNothing stands an unrelated process in for the one
+// that took a dead run's pid: it is started now, and the run's start line
+// is written with a time an hour before.
+func TestAReusedPidHoldsNothing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("BUG-055 AC-1: factory run starts X's session when the start line's pid is a process that started an hour after it, and leaves X when it started before", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			name string
+			ago  time.Duration
+			held bool
+		}{
+			{"started an hour after the line", time.Hour, false},
+			{"started before the line", 0, true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				r, root, out := soleBug(t)
+				pid, _ := liveProcess(t)
+				holdAt(t, r, "BUG-1", pid, time.Now().Round(0).Add(-c.ago))
+				if _, err := r.Run(context.Background(), 1, 0); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				want := 1
+				if c.held {
+					want = 0
+				}
+				if n := sessions(root); n != want {
+					t.Errorf("%d sessions, want %d\n%s", n, want, out)
+				}
+				if got := strings.Contains(out.String(), fmt.Sprintf("BUG-1 is held by pid %d", pid)); got != c.held {
+					t.Errorf("the held line printed: %t, want %t\n%s", got, c.held, out)
+				}
+			})
+		}
+	})
+
+	t.Run("BUG-055 AC-2: factory step X starts X's session when the start line's pid is a process that started an hour after it", func(t *testing.T) {
+		t.Parallel()
+		r, root, out := soleBug(t)
+		pid, _ := liveProcess(t)
+		holdAt(t, r, "BUG-1", pid, time.Now().Round(0).Add(-time.Hour))
+		if _, err := r.Step("BUG-1", ""); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if n := sessions(root); n != 1 {
+			t.Errorf("%d sessions, want BUG-1's one\n%s", n, out)
+		}
+	})
+
+	t.Run("BUG-055 AC-3: factory run prints no held line for a done item whose start line's pid is a process that started before it", func(t *testing.T) {
+		t.Parallel()
+		p := newPaced(t, adapter.Budget{})
+		item := filepath.Join(p.dir, "docs/work-items/BUG-1.md")
+		b, err := os.ReadFile(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(item, []byte(strings.Replace(string(b), "status: pending", "status: done", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sh(t, p.dir, "git", "commit", "-qam", "BUG-1 done")
+		sh(t, p.dir, "git", "push", "-q", "origin", "main")
+		pid, _ := liveProcess(t)
+		holdIn(t, p.r, "BUG-1", pid)
+		res, err := p.r.Run(context.Background(), 1, 0)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, p.out)
+		}
+		if len(res) != 1 || res[0].Item != "BUG-2" {
+			t.Errorf("results %+v, want one step of BUG-2\n%s", res, p.out)
+		}
+		if strings.Contains(p.out.String(), "is held by pid") {
+			t.Errorf("the done BUG-1 is said to be held:\n%s", p.out)
 		}
 	})
 }
