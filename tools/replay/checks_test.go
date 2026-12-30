@@ -1,18 +1,10 @@
 package main_test
 
 import (
-	"context"
-	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
-	"syscall"
 	"testing"
-	"time"
-
-	"github.com/GermanDZ/software-factory/tools/replay/replaycase"
 )
 
 // The pins' faults the acceptance tests leave out: a check or a reason that
@@ -66,72 +58,4 @@ func TestTrySaysACheckGaveNoResult(t *testing.T) {
 	if want := "note: T-1 AC-4: gives no result on parent"; !strings.Contains(string(out), want) || strings.Count(string(out), "note:") != 1 {
 		t.Errorf("-try printed no single %q:\n%s", want, out)
 	}
-}
-
-// The ten real cases, where the acceptance tests of -try use fixtures. It is
-// what notices, in make check, a pinned check that is no longer fair (D-274).
-func TestTryRealCases(t *testing.T) {
-	t.Parallel()
-	root := accRoot(t)
-	if accGit(t, root, "rev-parse", "--is-shallow-repository") == "true" {
-		t.Skip("a shallow clone does not hold the cases' merges")
-	}
-	t.Run("T-148 AC-5: AC-2's command over the ten real cases, with no session and no spend, exits 0, and its counts of checked and dropped criteria are the ones the README of benchmarks states", func(t *testing.T) {
-		fakes, claudeLog, _ := accFakes(t, "")
-		// make test's limits do not reach the go test -try starts, which
-		// would build and test as wide as the machine, four cases at once.
-		env := append(accEnv(t, fakes), "GOMAXPROCS=2")
-		_, tool := accBuilds(t)
-		yml := filepath.Join(root, "benchmarks", "replay", "cases.yml")
-		f, err := replaycase.Load(yml)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(f.Cases) != 10 {
-			t.Errorf("%d cases pinned, want ten", len(f.Cases))
-		}
-		var checked, dropped atomic.Int64
-		// A group, so that the counts are read once every case has run.
-		t.Run("cases", func(t *testing.T) {
-			for _, c := range f.Cases {
-				t.Run(c.Item, func(t *testing.T) {
-					t.Parallel()
-					// A check that hangs is this case's failure, before it is
-					// the package's timeout; what it started dies with it.
-					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-					defer cancel()
-					cmd := exec.CommandContext(ctx, tool, "-cases", yml, "-out", filepath.Join(t.TempDir(), "out"), "-try", "-case", c.Item)
-					cmd.Dir, cmd.Env = root, env
-					cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-					cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-					cmd.WaitDelay = 5 * time.Second
-					var stderr strings.Builder
-					cmd.Stderr = &stderr
-					out, err := cmd.Output()
-					if err != nil {
-						t.Errorf("-try -case %s: %v\n%s%s", c.Item, err, out, stderr.String())
-					}
-					var n, d, faults int64
-					_, total, _ := strings.Cut(string(out), "\ntotal: ")
-					if _, err := fmt.Sscanf(total, "%d checked, %d dropped, %d faults", &n, &d, &faults); err != nil {
-						t.Fatalf("-try -case %s prints no totals: %v\n%s", c.Item, err, out)
-					}
-					checked.Add(n)
-					dropped.Add(d)
-				})
-			}
-		})
-		b, err := os.ReadFile(filepath.Join(root, "benchmarks", "README.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		n, d := checked.Load(), dropped.Load()
-		want := fmt.Sprintf("%d criteria: %d checked and %d dropped", n+d, n, d)
-		if !strings.Contains(string(b), want) {
-			t.Errorf("-try counted %q, which benchmarks/README.md does not say", want)
-		}
-		if ran := accLines(claudeLog); len(ran) > 0 {
-			t.Errorf("-try started a session: %q", ran)
-		}
-	})
 }

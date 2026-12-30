@@ -83,6 +83,7 @@ What each package is for and where to enter it. How its functions behave is in t
 | `tools/process` | Tests only: items, decisions, docs and views conform to [process.md](../process.md). | One file per rule, `*_test.go` |
 | `tools/replay` | `make bench B=replay`: merged items run again from their merges' parents and scored by checks of their items' criteria and later bugs' tests; `-try` tries the checks (T-148). | `replay`, `run`, `prepare`, `score`, `try`, `Report`, `Result` |
 | `tools/replay/replaycase` | The replay's pinned cases, their checks and other builds, and the check that history still gives them and every criterion has a check or a reason. | `Load`, `Case.Checked`, `Resolve`, `Checker`, `Checker.Check`, `Checker.Bugs` |
+| `tools/replay/realcases` | One test alone, `-try` over the ten real cases, in a package of its own for go test's time limit (D-274). | none |
 | `tools/smoke` | Tests only, beside `smoke.sh`: the smoke passes under a session's push lock and pushes nothing past its own fixture. | `TestSmokeIgnoresGitConfigEnvironment` |
 | `tools/stage` | Tests only, beside `stage.sh` and `data.sh`: `make stage`, whose `factory` is a wrapper that loads the staged copy of the plugin, and `make product-data`, run as a walk runs them. | `TestStageRoadmap`, `TestStageSeeds`, `TestStagePlugin`, `TestProductData` |
 | `tools/testtimes` | `make test-times`: each package's elapsed seconds, slowest first, then the wall clock. | `run` |
@@ -129,6 +130,7 @@ Each package of this module, and the packages of this module its non-test files 
 | `tools/process` | none |
 | `tools/replay` | `internal/environ`, `internal/runner`, `steps`, `tools/internal/scratch`, `tools/judgeeval/evalcase`, `tools/replay/replaycase` |
 | `tools/replay/replaycase` | none |
+| `tools/replay/realcases` | none |
 | `tools/smoke` | none |
 | `tools/stage` | none |
 | `tools/testtimes` | none |

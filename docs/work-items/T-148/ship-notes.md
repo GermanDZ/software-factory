@@ -26,7 +26,7 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 
 ## What was run
 
-- `TestTryRealCases` (AC-5), which is `-try` over the ten cases in `make check`: 34 checked, 2 dropped, 0 faults, as the README states. With T-107's check made to pass on anything and the README's counts changed, it failed on both. It takes about 105 to 140 s alone here, and `tools/replay` went from 101 s to 191 s.
+- `TestTryRealCases` (AC-5), which is `-try` over the ten cases in `make check`: 34 checked, 2 dropped, 0 faults, as the README states. With T-107's check made to pass on anything and the README's counts changed, it failed on both. It takes about 105 s alone here, and is a package of its own, `tools/replay/realcases`, since `tools/replay` with it took 359 s beside another suite.
 - `-try` over the ten cases, by hand: `total: 34 checked, 2 dropped, 0 faults`, exit 0, in one command. Each `parent.log` was read: every check fails there for its criterion's reason.
 - `-reference`, case by case: 34 of 34 criteria and 0 of 4 bug tests (BUG-029's one and BUG-023's three, all `fail`), with 4 bug tests left out. That is what the plan expected.
 - `/code-review` on `origin/main...HEAD`: eight findings, all fixed. In the tool: a check that ends its process no longer costs the others their results (each is run again alone), `-try` notes a check with no result on the parent, and every case's report is built before any session starts. In the checks: T-044 AC-1, AC-2, AC-4 and AC-5, T-110 AC-1 and T-112 asked for a layout, a word order, a word list or a way to pass a file that their criteria leave free.
@@ -40,4 +40,4 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 - Nit: T-112's check finds how `factory verdict` takes the answer by trying the ways its usage names. Where none works, all the criteria that need it fail together.
 - Pre-existing: a bug's test still reads `build` when the build added a clashing helper to a test file its base had. AC-4 is about the held-out checks only.
 - Nit: `TestTryRealCases` creates about 40,000 files under `TMPDIR` (one count, that test alone), so `make test-churn`, which no gate runs, is further above its bound of 140,000, which T-123's notes already found passed (143,068). The bound is left as it is: raising it is a decision with three full runs behind it (D-247), and 150,000 is its ceiling (D-274).
-- Nit: `make test-fast` runs `TestTryRealCases` too, about 90 s more on each loop, though few changes can affect it. Leaving it out needs a package of its own and an exception in the `Makefile` (D-274).
+- Nit: `make test-fast` runs `TestTryRealCases` too, about 90 s more on each loop, though few changes can affect it. Leaving it out needs an exception in the `Makefile` (D-274).
