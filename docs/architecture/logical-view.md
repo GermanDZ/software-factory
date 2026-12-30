@@ -119,7 +119,7 @@ A verdict's findings are its body's `- ` and `* ` lines (`Verdict.Findings`); a 
 
 ## States and the graph
 
-The twenty-two states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on. Seventeen are an item's; four are a decision's, in the table under [Decisions](#decisions); the last, `try`, is a person's queue row beside a done item (D-088).
+The twenty-five states are `state.Names()`; `nextStep` in `internal/state/state.go` maps each to what moves it on. Seventeen are an item's; four are a decision's, in the table under [Decisions](#decisions); the other four are rows beside the item or decision, never its own state: `try`, a person's (D-088), and a discussion's three (D-275).
 
 | State | Derived when | Next |
 |---|---|---|
@@ -131,6 +131,9 @@ The twenty-two states are `state.Names()`; `nextStep` in `internal/state/state.g
 | `needs-owner` | those questions with a current `owner` verdict, or with no questions judge; a current spec `owner`; or a judge's `fail`, or a build stop on unchanged criteria, for the `judge_rounds`-th time in a row, with every round in `State.Rounds` (D-078, D-138) | `sf-judge-owner`; owner when `judges` leaves out `owner` |
 | `needs-person` | it would read `needs-owner`, and a current owner verdict says `person`; `State.Ask` carries what it asks (D-055, D-166) | `person`: `factory run` skips it |
 | `try` | never `Of`'s: a row `Engine.All` adds per `[tried]` criterion of an item `done` on the base that no record closes | `person`: `factory run` never picks it |
+| `reply-owed` | never `Of`'s: a row per linked open issue holding a trusted person's comment no reply has read (`Engine.Discussions`, D-275) | `sf-discuss` |
+| `asked` | such a row whose last reply is a `question` or a `proposal`, nothing unread | `person`; `factory run` starts nothing on that item (D-277) |
+| `settled` | such an issue with nothing owed; never listed | none |
 | `planned` | a plan, no work; recorded acceptance tests are not work | `sf-build`; `sf-acceptance` first for a feature with no acceptance record, under `acceptance_author` |
 | `ready` | no branch claims it, none of the above | `sf-judge-spec` until a current spec verdict lets it on; then `sf-plan`, or `sf-build` for kinds that skip the plan |
 | `claimed` | a branch, no plan, no work | as `ready` |
@@ -174,11 +177,11 @@ One function decides each rule wherever it applies, and its doc comment holds th
 
 ## Steps, skills and briefs
 
-`steps.Step`, one file `steps/<name>.md`. Item scope: `plan`, `acceptance`, `build`, `ship`, `merge`, `revise-item`, and the judges `judge-spec`, `judge-questions`, `judge-tests`, `judge-merge` and `judge-owner` (which also takes a decision's id). Project scope: `inception`, `adopt`, `item`, `retro`, `study-design`, `walk` and `study`.
+`steps.Step`, one file `steps/<name>.md`. Item scope: `plan`, `acceptance`, `build`, `ship`, `merge`, `revise-item`, `discuss` (a decision's id too, always asked for by name), and the judges `judge-spec`, `judge-questions`, `judge-tests`, `judge-merge` and `judge-owner` (which also takes a decision's id). Project scope: `inception`, `adopt`, `item`, `retro`, `study-design`, `walk` and `study`.
 
 | Field | Meaning |
 |---|---|
-| `step`, `skill` | The step's name and the skill generated from it: `sf-plan`, `sf-acceptance`, `sf-build`, `sf-ship`, `sf-merge`, `sf-revise-item`, `sf-judge-spec`, `sf-judge-questions`, `sf-judge-tests`, `sf-judge-merge`, `sf-judge-owner`, `sf-inception`, `sf-adopt`, `sf-item`, `sf-retro`, `sf-study-design`, `sf-walk`, `sf-study`. A skill only a route names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it; `sf-merge` is `brief.Build`'s for a `judged` decision. |
+| `step`, `skill` | The step's name and the skill generated from it: `sf-plan`, `sf-acceptance`, `sf-build`, `sf-ship`, `sf-merge`, `sf-revise-item`, `sf-discuss`, `sf-judge-spec`, `sf-judge-questions`, `sf-judge-tests`, `sf-judge-merge`, `sf-judge-owner`, `sf-inception`, `sf-adopt`, `sf-item`, `sf-retro`, `sf-study-design`, `sf-walk`, `sf-study`. A skill only a route names, not `nextStep`, is listed in `state.routed`, so `state.Skills()` and `TestStepsMatchTheGraph` see it; `sf-merge` is `brief.Build`'s for a `judged` decision. |
 | `description`, `argument_hint` | Copied into the skill's frontmatter. |
 | `model`, `effort` | Passed to `claude -p` and copied into the skill (D-006). The adapter's `models` overrides them (`Adapter.ModelFor`, D-040), never for a skill run by hand. |
 | `scope` | `item` (default) or `project`. A project step is not a node of the graph. |
@@ -208,6 +211,7 @@ Every brief has where the item stands, the step, its `judgment`, the read-first 
 | `checks` | The paths under the adapter's `checks` the branch changes, and the acceptance tests it changes |
 | `review` | The entries of the adapter's `review` file the diff triggers |
 | `verify` | No part of its own: the step's paragraph on running the `verify` skill |
+| `discussion` | The issue and its trusted comments, fenced, the unread marked, and the reply file with its numbers (T-149) |
 | `rubric`, `diff`, `notes` | The merge rubric at the base, the branch's diff cut at `brief.MaxPatch`, the ship notes |
 
 `Brief.Parts` measures each part and `Brief.ReadFirst` each entry, printed by `factory brief --json` (D-026). `Brief.Notes` says what was left out, for the operator on stderr, never the session. A missing file or heading is shown as missing, never an error.
@@ -254,6 +258,7 @@ A field's comment in `internal/adapter/adapter.go` says how it is read and what 
 | `product` | none (off) | The product's personas and journeys: `dir`, `repeats` (default 2) walks of each pair, and `filings` (default 0, at most 5) a study may file (D-141). |
 | `milestones` | none | A name and a sentence per milestone `id`; only `factory board` reads it (D-203). |
 | `inbox` | none (off) | `factory inbox` files open GitHub issues whose author's association is in `authors` and that carry `label` when set (D-066). A bare `inbox:` is off, `inbox: {}` on. |
+| `discussions` | `false` | A session answers the trusted comments on an item's or a decision's open GitHub issue, one reply a round (`Adapter.DiscussionsOff`, D-272, D-275). |
 | `item_base` | none (off) | An item's own base, from a frontmatter `field` of its own: `ref` with `{value}` filled, `pattern` the value must match, `create_from` for a missing group branch. Every tool and brief of the item uses it; a value that names no base makes it `unready`, never a fallback (`Engine.ItemBase`, D-207). |
 
 A key no field reads is a note on stderr, not an error, since a newer release may read it (`Adapter.Unknown`).

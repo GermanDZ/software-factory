@@ -76,17 +76,22 @@ func WaitsOnPerson(s State) bool {
 	return s.State == NeedsPerson || s.State == Try
 }
 
-// personLast moves the needs-person and try rows to the end of list,
+// personRow is a row listed among the person's: WaitsOnPerson's, and a
+// discussion whose question or proposal waits, which counts toward no
+// person_queue (T-149).
+func personRow(s State) bool { return WaitsOnPerson(s) || s.State == Asked }
+
+// personLast moves the person's rows (personRow) to the end of list,
 // oldest first, rows with no moment after the dated ones; every other row
 // and every tie keeps its order.
 func personLast(list []State) []State {
-	if !slices.ContainsFunc(list, WaitsOnPerson) {
+	if !slices.ContainsFunc(list, personRow) {
 		return list // nil stays nil: status --json prints null, as before
 	}
 	out := make([]State, 0, len(list))
 	var person []State
 	for _, s := range list {
-		if WaitsOnPerson(s) {
+		if personRow(s) {
 			person = append(person, s)
 		} else {
 			out = append(out, s)

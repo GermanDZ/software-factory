@@ -98,7 +98,7 @@ var sections = []struct{ Key, Heading string }{
 // decision's are no item: "".
 func phaseOf(st state.State, waitsOn []string) (section, words string) {
 	switch st.State {
-	case state.Try, state.Proposed, state.Judged, state.Decided:
+	case state.Try, state.Proposed, state.Judged, state.Decided, state.ReplyOwed, state.Asked, state.Settled:
 		return "", ""
 	case state.Done:
 		return "ready", ""
@@ -195,7 +195,7 @@ func markOf(st state.State) string {
 		return "ready"
 	case state.Unready:
 		return "unready"
-	case state.Try, state.Proposed, state.Judged, state.Decided:
+	case state.Try, state.Proposed, state.Judged, state.Decided, state.ReplyOwed, state.Asked, state.Settled:
 		return ""
 	case state.NeedsPerson:
 		return "person"

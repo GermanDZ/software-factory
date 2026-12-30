@@ -452,7 +452,7 @@ func TestBoardPhases(t *testing.T) {
 	t.Parallel()
 	t.Run("T-133 AC-2: every item state has a section and words, and no words name a state or a step", func(t *testing.T) {
 		t.Parallel()
-		none := map[state.Name]bool{state.Try: true, state.Proposed: true, state.Judged: true, state.Decided: true}
+		none := map[state.Name]bool{state.Try: true, state.Proposed: true, state.Judged: true, state.Decided: true, state.ReplyOwed: true, state.Asked: true, state.Settled: true}
 		for _, n := range state.Names() {
 			sec, words := phaseOf(state.State{State: n, Next: "sf-build"}, []string{"Lists can be sorted by shop"})
 			if none[n] {

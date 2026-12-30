@@ -422,6 +422,9 @@ func (p *proc) run(args []string) error {
 			if rerr := p.report([]runner.Result{*res}); err == nil {
 				err = rerr
 			}
+			if err == nil {
+				err = res.NotPosted
+			}
 		}
 		return err
 	case "file":
@@ -549,6 +552,7 @@ func (p *proc) run(args []string) error {
 		// The full list, so the done items All(false) drops can be
 		// counted in the left-out line (T-102); dropping them here leaves
 		// what All(false) returns.
+		p.discussionsNote(e)
 		list, err := e.All(true)
 		if err != nil {
 			return err
@@ -580,7 +584,7 @@ func (p *proc) run(args []string) error {
 			kept := list[:0]
 			for _, s := range list {
 				// Decisions are rows too (T-031): owed, judged or a person's.
-				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner, state.Try}, s.State) {
+				if s.Branch != "" || s.Next == "owner" || slices.Contains([]state.Name{state.Questioned, state.Proposed, state.Judged, state.NeedsPerson, state.NeedsOwner, state.Try, state.ReplyOwed, state.Asked}, s.State) {
 					kept = append(kept, s)
 				} else {
 					left = append(left, s)
@@ -641,6 +645,7 @@ func (p *proc) run(args []string) error {
 		if len(rest) != 1 {
 			return errors.New(Usages["next"])
 		}
+		p.discussionsNote(e)
 		s, err := e.NextReady()
 		if err != nil {
 			return err
@@ -651,7 +656,12 @@ func (p *proc) run(args []string) error {
 		if *asJSON {
 			return p.print(true, e.Adapter.Base, []state.State{*s}, nil)
 		}
-		fmt.Fprintln(p.stdout, s.ID) // bare, for $(factory next)
+		if s.State == state.ReplyOwed {
+			// The reply's step, not the item's own (T-149).
+			fmt.Fprintln(p.stdout, s.ID+" --step discuss")
+		} else {
+			fmt.Fprintln(p.stdout, s.ID) // bare, for $(factory next)
+		}
 		// What the id is, on stderr, in status's column order: a reader
 		// sees a decision for the owner judge as one (T-103).
 		fmt.Fprintf(p.stderr, "%s  %s  %s  %s\n", s.ID, s.State, s.Next, s.Title)
@@ -1190,6 +1200,23 @@ func (p *proc) explain(s state.State) {
 	}
 }
 
+// rowEstimate is a row's estimate: its id's, but for a discussion's row,
+// which shares its item's id and has none (T-149).
+func rowEstimate(est map[string]*runner.ItemEstimate, s state.State) *runner.ItemEstimate {
+	if state.IsDiscussion(s) {
+		return nil
+	}
+	return est[s.ID]
+}
+
+// discussionsNote says on stderr that the adapter's discussions were not
+// read, and why, so a list without their rows is not taken for none.
+func (p *proc) discussionsNote(e *state.Engine) {
+	if _, err := e.Discussions(); err != nil {
+		fmt.Fprintf(p.stderr, "factory: discussions not read (%v)\n", err)
+	}
+}
+
 // print prints the states, as a table or JSON. est, when not nil, adds
 // each row's estimate: COST and DUE columns, and an estimate in --json
 // (status, T-032).
@@ -1200,7 +1227,7 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 		if est != nil && len(list) > 0 {
 			rows := make([]runner.StatusRow, len(list))
 			for i, s := range list {
-				rows[i] = runner.StatusRow{State: s, Estimate: est[s.ID]}
+				rows[i] = runner.StatusRow{State: s, Estimate: rowEstimate(est, s)}
 			}
 			if len(rows) == 1 {
 				return enc.Encode(rows[0])
@@ -1223,7 +1250,7 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 		var detail []string
 		if est != nil {
 			cols = "-\t-\t"
-			if x := est[s.ID]; x != nil {
+			if x := rowEstimate(est, s); x != nil {
 				cols = fmt.Sprintf("$%.2f\t%s\t", x.CostUSD, x.Due.Local().Format("2006-01-02T15:04"))
 				if len(x.AllKinds) > 0 {
 					detail = append(detail, "estimate from all kinds: "+strings.Join(x.AllKinds, ","))
@@ -1232,6 +1259,9 @@ func (p *proc) print(asJSON bool, base string, list []state.State, est map[strin
 		}
 		if s.WaitingSince != nil {
 			detail = append(detail, "waiting: "+state.Age(*s.WaitingSince, time.Now()))
+		}
+		if s.Issue > 0 {
+			detail = append(detail, fmt.Sprintf("issue #%d", s.Issue))
 		}
 		if s.Criterion != "" {
 			detail = append(detail, "try: "+s.Criterion)
@@ -1289,6 +1319,9 @@ func (p *proc) newEngine(repo string, a *adapter.Adapter, offline bool, sn *snap
 	}
 	if !offline && a.Forge == "github" {
 		e.LookupThreads = state.GitHubThreads(repo, p.env)
+		if a.DiscussionsOff() == "" {
+			e.LookupDiscussions = state.GitHubDiscussions(repo, p.env)
+		}
 	}
 	return e, nil
 }

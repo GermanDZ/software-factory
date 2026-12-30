@@ -48,7 +48,7 @@ type Brief struct {
 // Part is one block of a brief and its size. In the brief's order: head,
 // threads, rounds, earlier, checks, review, acceptance, step, read_first,
 // "section <path#heading>" for each section read_first inlines, commands,
-// then for a decision's brief decision, else branch decisions, item, plan,
+// discussion, then for a decision's brief decision, else branch decisions, item, plan,
 // rubric, diff, notes, items, decisions, and "decision D-NNN" for each one
 // copied in full.
 type Part struct {
@@ -72,9 +72,15 @@ type NoSessionError struct {
 	ID    string
 	State state.Name
 	Why   string // "it waits on none, not on a session", or why no step is owed
+	// Step is the step that was asked for by name and is not owed
+	// (discuss, T-149); empty when the item's next was asked.
+	Step string
 }
 
 func (e *NoSessionError) Error() string {
+	if e.Step != "" {
+		return fmt.Sprintf("%s owes no %s step: %s", e.ID, e.Step, e.Why)
+	}
 	return fmt.Sprintf("%s is %s: %s. Name a step with --step to brief one anyway", e.ID, e.State, e.Why)
 }
 
@@ -110,6 +116,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	st, err := steps.Get(stepName)
 	if err != nil {
 		return nil, err
+	}
+	own := s // the item's or decision's own state, beside a discussion's
+	if st.Step == Discuss {
+		if s, err = replyOwed(e, own); err != nil {
+			return nil, err
+		}
 	}
 	if st.Scope == "project" {
 		return nil, fmt.Errorf("%s is a project step, not an item's: run %s", st.Step, ProjectCommand(st.Step))
@@ -191,8 +203,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	if len(st.Back) > 0 {
 		back = ", or " + orList(st.Back) + " when the step below sends it back"
 	}
-	fmt.Fprintf(&b, "You are one session doing one step. When you finish, `factory state %s` must read %s%s; the engine checks that from the repository, not from your report.\n\n",
-		id, orList(st.To), back)
+	if st.Step == Discuss {
+		fmt.Fprintf(&b, "You are one session doing one step: one reply on issue #%d. The step is done when your reply is on the issue; the factory posts it from the file you write and reads the issue again, not your report.\n\n", s.Issue)
+	} else {
+		fmt.Fprintf(&b, "You are one session doing one step. When you finish, `factory state %s` must read %s%s; the engine checks that from the repository, not from your report.\n\n",
+			id, orList(st.To), back)
+	}
 	b.WriteString(TurnEnds)
 
 	b.WriteString("## Where the item stands\n\n")
@@ -201,9 +217,12 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		fmt.Fprintf(&b, " (this step starts from %s: check that it is the right one before you change anything)", orList(st.From))
 	}
 	b.WriteString("\n")
+	if st.Step == Discuss {
+		fmt.Fprintf(&b, "- %s itself reads: %s\n", id, own.State)
+	}
 	if branch != "" {
 		fmt.Fprintf(&b, "- Branch: `%s`\n", branch)
-	} else {
+	} else if st.Step != Discuss {
 		fmt.Fprintf(&b, "- Branch: none yet; branch from `%s`\n", adapter.Short(a.Base))
 	}
 	if s.PR != "" {
@@ -356,12 +375,19 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 		fmt.Fprintf(&b, "- merge: %s\n", a.Merge)
 	}
 	mark("commands")
+	if s.Discussion != nil && wants(st, "discussion") {
+		discussion(&b, a.ItemsDir, *s.Discussion)
+	}
+	mark("discussion")
 
 	if isDecision {
 		d := e.Decisions[id]
 		text, _ := e.Show(a.Base, d.Path)
 		fmt.Fprintf(&b, "\n## The decision (`%s` at `%s`)\n\n%s\n", d.Path, adapter.Short(a.Base), Fence(text))
 		mark("decision")
+		if st.Step == Discuss {
+			citedDecisions(&b, e, a.Base, id, string(text), "The decision cites no other.", mark)
+		}
 		return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst, Notes: notes}, nil
 	}
 
@@ -429,48 +455,58 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	mark("items")
 	if wants(st, "decisions") && a.Decisions != "" {
-		ids := citedIDs(cited, `D-\d+`)
-		var shown, listed, shownIDs []string
-		for _, d := range ids {
-			if len(shown) == MaxDecisions {
-				listed = append(listed, d)
-				continue
-			}
-			if text, ok := decision(e, ref, d); ok {
-				shown = append(shown, fmt.Sprintf("### %s\n\n%s", d, Fence([]byte(text))))
-				shownIDs = append(shownIDs, d)
-			} else {
-				listed = append(listed, d+" (not found in "+a.Decisions+")")
-			}
-		}
-		if len(shown)+len(listed) > 0 {
-			b.WriteString("\n## Decisions it cites\n\n")
-			mark("decisions")
-			for i, block := range shown {
-				if i > 0 {
-					b.WriteString("\n\n")
-				}
-				b.WriteString(block)
-				mark("decision " + shownIDs[i])
-			}
-			if len(listed) > 0 {
-				if len(shown) > 0 {
-					b.WriteString("\n\n")
-				}
-				b.WriteString("Also cited, not copied here: " + strings.Join(listed, ", ") + ".")
-			}
-			b.WriteString("\n")
-			closing := "decisions" // the "Also cited" line
-			if len(listed) == 0 {
-				closing = "decision " + shownIDs[len(shownIDs)-1]
-			}
-			mark(closing)
-		} else {
-			b.WriteString("\n## Decisions it cites\n\nThe item and its plan cite no decision.\n")
-			mark("decisions")
-		}
+		citedDecisions(&b, e, ref, id, cited, "The item and its plan cite no decision.", mark)
 	}
 	return &Brief{Step: st, State: s, Text: b.String(), Parts: merge(parts), ReadFirst: readFirst, Notes: notes}, nil
+}
+
+// citedDecisions writes the decisions cited names, but for id itself, as
+// ref holds them: the first MaxDecisions in full, the rest by id.
+func citedDecisions(b *strings.Builder, e *state.Engine, ref, id, cited, none string, mark func(string)) {
+	a := e.Adapter
+	ids := citedIDs(cited, `D-\d+`)
+	var shown, listed, shownIDs []string
+	for _, d := range ids {
+		if d == id {
+			continue
+		}
+		if len(shown) == MaxDecisions {
+			listed = append(listed, d)
+			continue
+		}
+		if text, ok := decision(e, ref, d); ok {
+			shown = append(shown, fmt.Sprintf("### %s\n\n%s", d, Fence([]byte(text))))
+			shownIDs = append(shownIDs, d)
+		} else {
+			listed = append(listed, d+" (not found in "+a.Decisions+")")
+		}
+	}
+	if len(shown)+len(listed) > 0 {
+		b.WriteString("\n## Decisions it cites\n\n")
+		mark("decisions")
+		for i, block := range shown {
+			if i > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(block)
+			mark("decision " + shownIDs[i])
+		}
+		if len(listed) > 0 {
+			if len(shown) > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString("Also cited, not copied here: " + strings.Join(listed, ", ") + ".")
+		}
+		b.WriteString("\n")
+		closing := "decisions" // the "Also cited" line
+		if len(listed) == 0 {
+			closing = "decision " + shownIDs[len(shownIDs)-1]
+		}
+		mark(closing)
+	} else {
+		b.WriteString("\n## Decisions it cites\n\n" + none + "\n")
+		mark("decisions")
+	}
 }
 
 // merge joins neighbouring parts of the same name: the decisions heading

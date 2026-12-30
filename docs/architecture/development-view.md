@@ -177,6 +177,7 @@ What each command does and the code to open. Its arguments, refusals and output 
 | `factory verdict <ID> [tests] [--answer <file>]` | The tests judge's answer, checked for form and committed as `judgments/tests.md`. | `internal/tools/verdict.go` |
 | `factory pr <ID>` | Builds the body, pushes, opens or updates the pull request (a draft while anything is not green) and posts `factory/gate`. | `internal/tools/pr.go`, `internal/tools/forge.go` |
 | `factory merge <ID>` | Merges a green pull request under `merge: self`; one it does not merge is said why, exit 0. | `internal/tools/merge.go` |
+| `factory discuss <ID>` | Posts the reply a discussion's session wrote on the id's own open issue, once per comment read. | `internal/tools/discuss.go` |
 | `factory sweep` | Removes done items' merged branches and worktrees, each item whole or not at all, never forced. | `internal/tools/sweep.go` |
 
 `push`, `open-pr`, `replies` and `noop` are built-ins too, for a step's `before:` and `after:` lists. Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).

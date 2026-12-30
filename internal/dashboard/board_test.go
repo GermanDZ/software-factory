@@ -476,7 +476,7 @@ func TestBoardMarks(t *testing.T) {
 		t.Parallel()
 		for _, n := range state.Names() {
 			m := markOf(state.State{State: n, Next: "sf-build"})
-			none := n == state.Try || n == state.Proposed || n == state.Judged || n == state.Decided
+			none := n == state.Try || n == state.Proposed || n == state.Judged || n == state.Decided || state.IsDiscussion(state.State{State: n})
 			if none != (m == "") {
 				t.Errorf("%s: mark %q", n, m)
 			}

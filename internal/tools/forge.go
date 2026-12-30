@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // Shipment is what pr hands a forge: the branch, the base's short branch,
@@ -84,8 +86,7 @@ func (g github) Publish(s Shipment) (string, error) {
 		return where, fmt.Errorf("the pull request is in place (%s), but posting the factory/gate status on %s failed: %w", where, short7(s.SHA), err)
 	}
 	if s.Issue > 0 {
-		marker := shippedMarker(s.ID)
-		if err := (Issues{g}).CommentOnce(s.Issue, marker, marker+"\nShipped in "+where+"."); err != nil {
+		if err := (Issues{g}).CommentOnce(s.Issue, state.ShippedMarker(s.ID), state.ShippedComment(s.ID, where)); err != nil {
 			return where, fmt.Errorf("the pull request is in place (%s), but commenting issue #%d failed: %w", where, s.Issue, err)
 		}
 	}

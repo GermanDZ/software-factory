@@ -121,6 +121,10 @@ type Queued struct {
 	Kind      string `json:"kind"`
 	AC        string `json:"ac,omitempty"`
 	Criterion string `json:"criterion,omitempty"`
+	// Issue and URL are a discussion's issue, whose last reply asks the
+	// person something: they answer there (T-149).
+	Issue int    `json:"issue,omitempty"`
+	URL   string `json:"url,omitempty"`
 	// WaitingSince is when the row began to wait, as the engine read it
 	// from git (T-089); Age is it in whole days at the view's clock, for
 	// the page.
@@ -161,6 +165,9 @@ func (s *Server) view(ctx context.Context, since string) (*View, error) {
 	v, err := readView(e, entries, now)
 	if err != nil {
 		return nil, err
+	}
+	if _, err := e.Discussions(); err != nil {
+		notes = append(notes, "discussions not read: "+err.Error())
 	}
 	v.Since, v.Notes = since, notes
 	v.Burn = s.burn(ctx, e, entries, now)
@@ -205,6 +212,9 @@ func readView(e *state.Engine, entries []runner.Entry, now time.Time) (*View, er
 		if st.State == state.Try {
 			continue // the queue's, beside the done item (T-037)
 		}
+		if state.IsDiscussion(st) {
+			continue // beside its item, or the queue's (T-149)
+		}
 		v.Items = append(v.Items, Item{runner.StatusRow{State: st, Estimate: est[st.ID]}, cost[st.ID]})
 	}
 	running, orphans := runner.Running(entries)
@@ -216,6 +226,10 @@ func readView(e *state.Engine, entries []runner.Entry, now time.Time) (*View, er
 	for _, st := range list {
 		if st.State == state.Try {
 			v.Queue = append(v.Queue, Queued{ID: st.ID, Title: st.Title, Reasons: strings.Join(st.Notes, "\n"), Kind: "try", AC: st.Tried[0], Criterion: st.Criterion, WaitingSince: st.WaitingSince})
+			continue
+		}
+		if st.State == state.Asked {
+			v.Queue = append(v.Queue, Queued{ID: st.ID, Title: st.Title, Kind: "discussion", Issue: st.Issue, URL: st.Discussion.Issue.URL, WaitingSince: st.WaitingSince})
 			continue
 		}
 		if st.State != state.NeedsPerson {

@@ -73,8 +73,12 @@ var nextStep = map[Name]string{
 	NeedsPerson: "person",
 	Decided:     "",
 	// A person's try of a [tried] criterion of a done item (T-037).
-	Try:     "person",
-	Unready: "owner",
+	Try: "person",
+	// A discussion's rows, beside the item's or decision's own (T-149).
+	ReplyOwed: "sf-discuss",
+	Asked:     "person",
+	Settled:   "",
+	Unready:   "owner",
 }
 
 // routed are the skills only Engine.next returns, not nextStep: the spec
@@ -85,7 +89,7 @@ var routed = []string{"sf-judge-spec", "sf-revise-item", "sf-judge-owner", "sf-j
 
 // Names lists every state the engine derives.
 func Names() []Name {
-	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted, Proposed, Judged, NeedsPerson, Decided, Try}
+	return []Name{Done, Parked, Blocked, Unready, Ready, Claimed, Questioned, NeedsOwner, Planned, Building, Built, Verified, Refuted, Filing, Shipped, Commented, Conflicted, Proposed, Judged, NeedsPerson, Decided, Try, ReplyOwed, Asked, Settled}
 }
 
 // Skills lists the skills the engine names as a next step.
@@ -115,9 +119,15 @@ type State struct {
 	Tried []string `json:"tried,omitempty"`
 	// Criterion is a try row's acceptance line: the criterion and how to
 	// try it (T-037); empty on every other row.
-	Criterion string   `json:"criterion,omitempty"`
-	Notes     []string `json:"notes,omitempty"`
-	Priority  string   `json:"priority,omitempty"`
+	Criterion string `json:"criterion,omitempty"`
+	// Issue is a discussion row's issue, Comment the newest trusted
+	// person's comment on it, and Discussion the thread itself, which only
+	// a brief prints (T-149); empty on every other row.
+	Issue      int         `json:"issue,omitempty"`
+	Comment    int64       `json:"comment,omitempty"`
+	Discussion *Discussion `json:"-"`
+	Notes      []string    `json:"notes,omitempty"`
+	Priority   string      `json:"priority,omitempty"`
 	// Base is the item's own base, short (origin/integration/x), when the
 	// adapter's item_base gives it one other than the default (T-140).
 	Base string `json:"base,omitempty"`
@@ -149,7 +159,8 @@ type State struct {
 	// current, in the order it read them, each with what it records it was
 	// judged by (T-039, D-112). Informational: nothing routes on them.
 	Verdicts []Verdict `json:"verdicts,omitempty"`
-	// WaitingSince is when a person's queue row (needs-person or try)
+	// WaitingSince is when a person's queue row (needs-person, try, or a
+	// discussion's asked, from its last reply's time on the forge)
 	// began to wait, read from git: a try row's from the first-parent
 	// commit on the base that made its item done, a needs-person row's
 	// from the commit that wrote the verdict it read (T-089).
@@ -246,6 +257,11 @@ type Engine struct {
 	// LookupThreads, set after New, reads an open pull request's review
 	// threads where it would read shipped (T-023); nil reads none.
 	LookupThreads ThreadLookup
+	// LookupDiscussions, set after New, lists the open issues with their
+	// trusted comments (T-149); nil reads none. Discussions keeps its
+	// answer in disc.
+	LookupDiscussions func() ([]Issue, error)
+	disc              *discussions
 	// Decisions are the base's decision files, by id (T-031); empty when
 	// the adapter's decisions is unset or names one file.
 	Decisions map[string]Decision
@@ -2231,8 +2247,9 @@ func (e *Engine) All(all bool) ([]State, error) {
 	}
 	items.Sort(list, e.Adapter.Order)
 	// Decisions come first, lowest id first (D-055 §4), but for a
-	// needs-person one, which personLast moves to the person's rows.
-	out := e.decisionRows()
+	// needs-person one, which personLast moves to the person's rows, and
+	// after the replies owed on discussions (T-149).
+	out := append(e.discussionRows(ReplyOwed), e.decisionRows()...)
 	for _, it := range list {
 		s, err := e.Of(it.ID)
 		if err != nil {
@@ -2247,7 +2264,7 @@ func (e *Engine) All(all bool) ([]State, error) {
 	}
 	// A person's tries come after the items (T-037, D-088); the person's
 	// rows, needs-person and try, come last, oldest first (T-089).
-	return personLast(append(out, e.tryRows()...)), nil
+	return personLast(append(append(out, e.tryRows()...), e.discussionRows(Asked)...)), nil
 }
 
 // NextReady is the first item, in the adapter's order, that is ready to
@@ -2263,6 +2280,7 @@ func (e *Engine) NextReady() (*State, error) {
 }
 
 // Queue is what NextReady would take in turn (T-132, D-191 §6): the
+// replies owed on discussions, with the forge read (T-149), then the
 // proposed decisions (and, under merge: self, the judged ones, T-035),
 // then under merge: self the shipped items whose next is a session, then
 // the ready items, each group in the adapter's order. Items in flight
@@ -2272,7 +2290,11 @@ func (e *Engine) Queue() ([]State, error) { return e.queue(false) }
 // queue lists Queue; first stops at the first row found, so NextReady
 // derives no more items than it did before.
 func (e *Engine) queue(first bool) ([]State, error) {
-	var out []State
+	// A reply owed on a discussion comes before everything (T-149).
+	out := e.discussionRows(ReplyOwed)
+	if first && len(out) > 0 {
+		return out, nil
+	}
 	// A proposed decision comes before any ready item (D-055 §4).
 	for _, s := range e.decisionRows() {
 		// Under merge: self a judged decision's pull request is the
