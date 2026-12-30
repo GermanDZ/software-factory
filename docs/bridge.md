@@ -140,7 +140,7 @@ The services' user needs `git` and `gh` on its `PATH`, logged in with the read-o
 | Blocked | `blocked` |
 | In progress | an item a session works on, or is to work on next |
 | In review | `built`, `verified`, `shipped`, `commented`, `conflicted`, and a decision for the owner judge |
-| Needs you | whatever waits on a person: a `needs-person` row, a criterion to try, a pull request the owner merges |
+| Needs you | whatever waits on a person: a `needs-person` row, a criterion to try, a question or proposal on its issue (T-149), a pull request the owner merges |
 | Parked | `parked` |
 | Done | `done`, a decision no longer waiting, and an item no longer listed |
 

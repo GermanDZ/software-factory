@@ -22,6 +22,9 @@ func TestColumnOfEveryState(t *testing.T) {
 		state.NeedsPerson: needsYou, state.Try: needsYou, state.Parked: parked, state.Done: done, state.Decided: done,
 	}
 	for _, n := range state.Names() {
+		if state.IsDiscussion(state.State{State: n}) {
+			continue // never a card's row: it waits in the queue, beside its item (T-149)
+		}
 		// The factory merges, and the next step is a session's.
 		got, known := columnOf(row{State: string(n), Next: "sf-x"}, false, "self")
 		if !known || got != want[n] {
@@ -64,6 +67,10 @@ func TestDescription(t *testing.T) {
 		if got := (task{Description: d + "\n"}).markedID(); got != "T-10" {
 			t.Errorf("%s: the id read back is %q", name, got)
 		}
+	}
+	asked := []queued{{Kind: "discussion", URL: "https://example.test/issues/12"}}
+	if d, want := describe(row{ID: "T-1"}, asked), "To answer: https://example.test/issues/12\n\nFactory card: T-1"; d != want {
+		t.Errorf("a discussion's card reads %q, want %q", d, want)
 	}
 	if d := describe(row{ID: "T-1"}, nil); d != "Factory card: T-1" {
 		t.Errorf("a row with nothing to say reads %q", d)
