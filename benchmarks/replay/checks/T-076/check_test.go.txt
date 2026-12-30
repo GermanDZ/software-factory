@@ -180,24 +180,27 @@ func TestAC4(t *testing.T) {
 }
 
 // aboutStops is the brief's sections that speak of a stop, each under its
-// heading: down to the next one, or, from ### on, with the headings below it.
+// heading: down to the next one, or, from ### on and wherever the heading
+// itself speaks of a stop, with the headings below it.
 // The step's text on the tests judge's loop names most of the options too, at
 // the base already, and says nothing about stops.
 func aboutStops(brief string) string {
+	speaks := regexp.MustCompile(`(?i)\bstop`)
 	heading := regexp.MustCompile(`(?m)^#+ `)
 	at := heading.FindAllStringIndex(brief, -1)
 	level := func(i int) int { return at[i][1] - at[i][0] - 1 }
 	var out []string
 	for i := range at {
+		title, _, _ := strings.Cut(brief[at[i][0]:], "\n")
 		end := i + 1
-		for end < len(at) && level(i) >= 3 && level(end) > level(i) {
+		for end < len(at) && (level(i) >= 3 || speaks.MatchString(title)) && level(end) > level(i) {
 			end++
 		}
 		to := len(brief)
 		if end < len(at) {
 			to = at[end][0]
 		}
-		if s := brief[at[i][0]:to]; regexp.MustCompile(`(?i)\bstop`).MatchString(s) {
+		if s := brief[at[i][0]:to]; speaks.MatchString(s) {
 			out = append(out, s)
 		}
 	}

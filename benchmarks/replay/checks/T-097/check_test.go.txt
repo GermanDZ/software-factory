@@ -136,6 +136,8 @@ func TestAC3(t *testing.T) {
 	}
 }
 
+func indent(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
+
 func TestAC4(t *testing.T) {
 	t.Parallel()
 	w := repo(t, "proposed")
@@ -146,13 +148,21 @@ func TestAC4(t *testing.T) {
 	lines := strings.Split(strings.ToLower(out+errs), "\n")
 	found := false
 	for i, l := range lines {
-		// The line, or the one under it when the help puts the words there.
-		near := strings.Join(lines[i:min(i+2, len(lines))], " ")
-		near = near[max(strings.Index(near, "overrule"), 0):]
-		// The usage alone says none of it: not its placeholders, nor the
-		// commands after it on a line that lists them all.
-		near, _, _ = strings.Cut(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(near, ""), " | ")
-		found = found || strings.Contains(l, "overrule") && strings.Contains(near, "owner") && strings.Contains(near, "decision")
+		_, near, ok := strings.Cut(l, "overrule")
+		if !ok {
+			continue
+		}
+		if strings.Contains(l, "usage:") {
+			near, _, _ = strings.Cut(near, " | ") // the next command
+		}
+		// The line under it too, when it is set in further: the entry's own.
+		if i+1 < len(lines) && indent(lines[i+1]) > indent(l) {
+			near += " " + lines[i+1]
+		}
+		// The usage's placeholders say nothing, and the owner judge is not
+		// the owner.
+		near = regexp.MustCompile(`<[^>]*>|owner judge`).ReplaceAllString(near, "")
+		found = found || strings.Contains(near, "owner") && strings.Contains(near, "decision")
 	}
 	if !found {
 		t.Errorf("--help has no line saying overrule records the owner's call in place of a decision:\n%s", out+errs)

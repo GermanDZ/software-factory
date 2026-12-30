@@ -12,7 +12,8 @@ T-128's and T-145's acceptance tests and `score_test.go` read `criteria` where t
 
 - AC-5 lost its `[tried]` mark and has a test, over the real cases (D-274). `-try` now uses one checkout per case, not three, which saves about 35,000 files a run of that test.
 - T-076's check of AC-5 looks for the options only in the brief's sections that speak of a stop; on the first parent it now fails for each option.
-- T-048's check of AC-2 takes `verify` and `row` in either order, and T-097's of AC-4 no longer wants the word `record`; it reads past the usage's own placeholders instead.
+- T-048's check of AC-2 takes `verify` and `row` in either order, and T-097's of AC-4 no longer wants the word `record`; it reads what the entry says beyond the usage's placeholders.
+- `/code-review` on `ad4b705..HEAD`: six findings. Five are fixed (a deadline a case, a limit on the nested `go test`'s width, and three layouts the two rewritten checks misread). The sixth, that `make test-fast` now takes about 90 s more, is recorded in D-274 and left below.
 
 ## Dropped criteria
 
@@ -39,3 +40,4 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 - Nit: T-112's check finds how `factory verdict` takes the answer by trying the ways its usage names. Where none works, all the criteria that need it fail together.
 - Pre-existing: a bug's test still reads `build` when the build added a clashing helper to a test file its base had. AC-4 is about the held-out checks only.
 - Nit: `TestTryRealCases` creates about 40,000 files under `TMPDIR` (one count, that test alone), so `make test-churn`, which no gate runs, is further above its bound of 140,000, which T-123's notes already found passed (143,068). The bound is left as it is: raising it is a decision with three full runs behind it (D-247), and 150,000 is its ceiling (D-274).
+- Nit: `make test-fast` runs `TestTryRealCases` too, about 90 s more on each loop, though few changes can affect it. Leaving it out needs a package of its own and an exception in the `Makefile` (D-274).

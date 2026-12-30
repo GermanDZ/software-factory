@@ -1,13 +1,16 @@
 package main_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/GermanDZ/software-factory/tools/replay/replaycase"
 )
@@ -75,7 +78,9 @@ func TestTryRealCases(t *testing.T) {
 	}
 	t.Run("T-148 AC-5: AC-2's command over the ten real cases, with no session and no spend, exits 0, and its counts of checked and dropped criteria are the ones the README of benchmarks states", func(t *testing.T) {
 		fakes, claudeLog, _ := accFakes(t, "")
-		env := accEnv(t, fakes)
+		// make test's limits do not reach the go test -try starts, which
+		// would build and test as wide as the machine, four cases at once.
+		env := append(accEnv(t, fakes), "GOMAXPROCS=2")
 		_, tool := accBuilds(t)
 		yml := filepath.Join(root, "benchmarks", "replay", "cases.yml")
 		f, err := replaycase.Load(yml)
@@ -91,8 +96,15 @@ func TestTryRealCases(t *testing.T) {
 			for _, c := range f.Cases {
 				t.Run(c.Item, func(t *testing.T) {
 					t.Parallel()
-					cmd := exec.Command(tool, "-cases", yml, "-out", filepath.Join(t.TempDir(), "out"), "-try", "-case", c.Item)
+					// A check that hangs is this case's failure, before it is
+					// the package's timeout; what it started dies with it.
+					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+					defer cancel()
+					cmd := exec.CommandContext(ctx, tool, "-cases", yml, "-out", filepath.Join(t.TempDir(), "out"), "-try", "-case", c.Item)
 					cmd.Dir, cmd.Env = root, env
+					cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+					cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+					cmd.WaitDelay = 5 * time.Second
 					var stderr strings.Builder
 					cmd.Stderr = &stderr
 					out, err := cmd.Output()
