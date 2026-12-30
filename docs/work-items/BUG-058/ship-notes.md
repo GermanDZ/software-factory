@@ -2,7 +2,7 @@
 
 A joined replay's report said "no plan on its branch" of sessions whose plan was committed but not yet pushed. `hasPlan` (`tools/replay/run.go`) now reads the item's branch in the case's clone. What the held-out tests score (`prepared.reached`) is unchanged.
 
-The tests judge passed the branch at 0c01c44 with no findings. The runner's gate then failed at 73126f6 on `TestDoneItemsCriteriaAreNamedByTests`: the criterion was named only on table rows, not in a test declaration. The two BUG-058 cases now have their own `t.Run` lines, with the loop body moved to `joinedSplit.check` (`tools/replay/joined_test.go`, tests only). That commit is outside `docs/work-items`, so the tests judge reads the branch again.
+The tests judge passed the branch at 0c01c44 with no findings. The runner's gate then failed at 73126f6 on `TestDoneItemsCriteriaAreNamedByTests`: the criterion was named only on table rows, not in a test declaration. The two BUG-058 cases now have their own `t.Run` lines, with the loop body moved to `joinedSplit.check` (`tools/replay/joined_test.go`, tests only). The tests judge then passed the branch at bf109e3 with no findings. No commit outside `docs/work-items` follows that verdict, so the ship ran no `/code-review` and no acceptance reviewer.
 
 ## Test plan
 
