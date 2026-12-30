@@ -1,5 +1,21 @@
 # BUG-057 ship notes
 
+## Summary
+
+A replay case's repository now gets the tags its base already had, so a gate that reads a release tag can pass, and a ship step that ends stuck on a red gate without changing the work is not run again (D-270, amending D-223). AC-1 and AC-2 are met. AC-3 is `[tried]` and ships open.
+
+At ship, origin/main merged cleanly (only docs and work items). The tests judge passed 333a1c5 with no findings, and no commit of the branch changes anything outside `docs/work-items` since, so neither `/code-review` nor the acceptance reviewer was run again.
+
+## Test plan
+
+The tests judge ran the AC-1 and AC-2 tests, `make smoke` and `go test ./tools/process/` at 333a1c5. The build's hand check is below. The runner's `gate` runs the gate on the merged head after this session.
+
+## Owed checks
+
+- AC-3: the next real `make bench B=replay` run (paid) has at least one case whose base holds `tools/process/judgeevalreport_test.go` (not T-044 or T-048) read `done`, and no case's `gate.log` says `not in this clone`.
+
+Gotchas: run `make check` in the replay's old case clones one at a time; with two at once, `internal/runner`'s tests came near Go's 600-second timeout.
+
 ## Checked by hand
 
 `go run ./tools/replay -cases benchmarks/replay/cases.yml -out <dir> -factory bin/factory -max 0` prepared all ten cases on 2026-12-30 with no session. T-044 and T-048 hold `v0.1.0`; T-076 and T-092 hold `v0.1.0` and `v0.2.0`; the other six hold `v0.1.0`, `v0.2.0` and `v0.3.0`. `make check` in the clone of each case whose base holds the test that stopped the first run:
