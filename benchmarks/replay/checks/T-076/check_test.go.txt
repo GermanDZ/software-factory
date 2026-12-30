@@ -1,0 +1,239 @@
+// The checks of T-076's criteria (T-148): each asserts what its criterion
+// says, and nothing about how a note or a heading is worded.
+package replaychecks
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+const itemFile = "docs/work-items/T-7.md"
+
+var criteria = []string{"AC-1 the export lists every row", "AC-2 the export names its columns"}
+
+// loop is a clone on T-7's branch, with work on it, and the stops a build
+// has written there.
+type loop struct {
+	t     *testing.T
+	dir   string
+	stops []stop
+}
+
+type stop struct{ commit, item string } // each cut to the seven a note may cut to
+
+func newLoop(t *testing.T, extra string) *loop {
+	t.Helper()
+	w, _ := factorytest.ClaimRepo(t, "forge: none\n"+extra, map[string]string{"T-7": factorytest.ClaimItem("T-7", "Seven", "pending", "feature")})
+	l := &loop{t: t, dir: w}
+	factorytest.ToolsGit(t, w, "switch", "-qc", "feat/T-7-seven")
+	factorytest.ToolsWrite(t, w, "main.go", "package main\n", 0o644)
+	l.item("claimed", criteria)
+	l.commit("claim T-7")
+	return l
+}
+
+func (l *loop) item(note string, acs []string) {
+	s := "---\nid: T-7\ntitle: Seven\nstatus: in-progress\nkind: feature\npriority: high\nacceptance:\n"
+	for _, a := range acs {
+		s += "  - \"" + a + "\"\n"
+	}
+	factorytest.ToolsWrite(l.t, l.dir, itemFile, s+"---\n\n# T-7\n\n## Notes\n\n- "+note+"\n", 0o644)
+}
+
+func (l *loop) commit(msg string) {
+	factorytest.ToolsGit(l.t, l.dir, "add", "-A")
+	factorytest.ToolsGit(l.t, l.dir, "commit", "-qm", msg)
+	factorytest.ToolsGit(l.t, l.dir, "push", "-q", "origin", "HEAD")
+}
+
+func (l *loop) blob() string { return factorytest.ClaimGit(l.dir, "hash-object", itemFile) }
+
+// finding is what the n-th stop found.
+func finding(n int) string { return fmt.Sprintf("api.go:%d has no Export call", 100+n) }
+
+// stop commits a build's stop on the item as it is.
+func (l *loop) stop() {
+	n := len(l.stops) + 1
+	factorytest.ToolsWrite(l.t, l.dir, "docs/work-items/T-7/stop.md", "---\nkind: spec-mismatch\nsha: "+l.blob()+"\n---\n\nThe build stopped.\n\n- "+finding(n)+"\n", 0o644)
+	l.commit("docs(T-7): build stopped")
+	l.stops = append(l.stops, stop{factorytest.ClaimGit(l.dir, "rev-parse", "HEAD")[:7], l.blob()[:7]})
+}
+
+// revise answers the last stop with a new Notes line and the criteria given.
+func (l *loop) revise(acs []string) {
+	l.item(fmt.Sprintf("the criteria stand, revise %d", len(l.stops)), acs)
+	l.commit("docs(T-7): criteria revised")
+}
+
+// again is a revise that leaves acs, and the next stop; n times.
+func (l *loop) again(n int, acs []string) {
+	for range n {
+		l.revise(acs)
+		l.stop()
+	}
+}
+
+func (l *loop) owner(verdict string) {
+	factorytest.ToolsWrite(l.t, l.dir, "docs/work-items/T-7/judgments/owner.md", "---\njudge: owner\nverdict: "+verdict+"\nsha: "+l.blob()+"\n---\n\n## Reasons\n\n- a call\n", 0o644)
+	l.commit("docs(T-7): owner judged")
+}
+
+func (l *loop) reads(when, state, next string) string {
+	l.t.Helper()
+	s := factorytest.States(l.t, factorytest.Factory(l.t, l.dir, "--json", "status", "--all"))["T-7"]
+	if s.State != state || s.Next != next && next != "" {
+		l.t.Fatalf("%s T-7 reads %s, next %s; want %s, next %s\n%s", when, s.State, s.Next, state, next, strings.Join(s.Notes, "\n"))
+	}
+	return strings.Join(s.Notes, "\n")
+}
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	l := newLoop(t, "")
+	l.stop()
+	l.again(1, criteria)
+	l.reads("after two stops", "unready", "sf-revise-item")
+	l.again(1, criteria)
+	notes := l.reads("after three stops", "needs-owner", "sf-judge-owner")
+	for i, s := range l.stops {
+		if !strings.Contains(notes, s.commit) || !strings.Contains(notes, s.item) {
+			t.Errorf("the notes do not name stop %d's commit %s and item %s:\n%s", i+1, s.commit, s.item, notes)
+		}
+	}
+	if !strings.Contains(notes, finding(3)) {
+		t.Errorf("the notes lack the last stop's finding:\n%s", notes)
+	}
+	out := factorytest.Factory(t, l.dir, "status")
+	if !regexp.MustCompile(`(?m)^.*T-7.*needs-owner.*sf-judge-owner`).MatchString(out) {
+		t.Errorf("factory status does not read T-7 needs-owner, next sf-judge-owner:\n%s", out)
+	}
+}
+
+// The base reads unready after any number of stops, so each case goes on to
+// the third stop since the changed list, where the count is seen to have
+// started again and not to have ended.
+func TestAC2(t *testing.T) {
+	t.Parallel()
+	for name, list := range map[string][]string{
+		"one edited":  {criteria[0] + " and its total", criteria[1]},
+		"one added":   {criteria[0], criteria[1], "AC-3 the export is sorted"},
+		"one removed": {criteria[0]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLoop(t, "")
+			l.stop()
+			l.again(2, list)
+			l.reads("after three stops, the list changed after the first,", "unready", "sf-revise-item")
+			l.again(1, list)
+			l.reads("after the third stop on the changed list", "needs-owner", "sf-judge-owner")
+		})
+	}
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	l := newLoop(t, "judge_rounds: 5\n")
+	l.stop()
+	l.again(2, criteria)
+	l.reads("under judge_rounds: 5, after three stops", "unready", "")
+	l.again(2, criteria)
+	l.reads("under judge_rounds: 5, after five stops", "needs-owner", "")
+	l = newLoop(t, "judge_rounds: 0\n")
+	l.stop()
+	l.again(5, criteria)
+	l.reads("under judge_rounds: 0, after six stops", "unready", "")
+}
+
+func TestAC4(t *testing.T) {
+	t.Parallel()
+	l := newLoop(t, "")
+	l.stop()
+	l.again(2, criteria)
+	l.reads("after three stops", "needs-owner", "")
+	l.owner("answered")
+	l.reads("answered, the stop current,", "unready", "sf-revise-item")
+	l.revise(criteria)
+	if s := factorytest.States(t, factorytest.Factory(t, l.dir, "--json", "status", "--all"))["T-7"]; s.Next != "sf-build" {
+		t.Fatalf("answered, the stop stale, T-7 reads %s, next %s; want next sf-build", s.State, s.Next)
+	}
+	l.stop()
+	l.again(1, criteria)
+	l.reads("two stops after the answer", "unready", "sf-revise-item")
+	l.again(1, criteria)
+	l.reads("three stops after the answer", "needs-owner", "")
+
+	l = newLoop(t, "")
+	l.stop()
+	l.again(2, criteria)
+	l.owner("person")
+	l.reads("passed to a person after the last stop", "needs-person", "")
+}
+
+// aboutStops is the brief's sections that speak of a stop, each under its
+// heading: down to the next one, or, from ### on and wherever the heading
+// itself speaks of a stop, with the headings below it.
+// The step's text on the tests judge's loop names most of the options too, at
+// the base already, and says nothing about stops.
+func aboutStops(brief string) string {
+	speaks := regexp.MustCompile(`(?i)\bstop`)
+	heading := regexp.MustCompile(`(?m)^#+ `)
+	at := heading.FindAllStringIndex(brief, -1)
+	level := func(i int) int { return at[i][1] - at[i][0] - 1 }
+	var out []string
+	for i := range at {
+		title, _, _ := strings.Cut(brief[at[i][0]:], "\n")
+		end := i + 1
+		for end < len(at) && (level(i) >= 3 || speaks.MatchString(title)) && level(end) > level(i) {
+			end++
+		}
+		to := len(brief)
+		if end < len(at) {
+			to = at[end][0]
+		}
+		if s := brief[at[i][0]:to]; speaks.MatchString(s) {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestAC5(t *testing.T) {
+	t.Parallel()
+	l := newLoop(t, "")
+	l.stop()
+	l.again(2, criteria)
+	out := factorytest.Factory(t, l.dir, "brief", "T-7", "--step", "judge-owner")
+	// A finding is under its stop when the text since the finding before it
+	// names the stop's commit and the item it pinned.
+	found := regexp.MustCompile(`api\.go:10\d has no Export call`).FindAllStringIndex(out, -1)
+	for i, s := range l.stops {
+		under, from := false, 0
+		for _, at := range found {
+			head := out[from:at[0]]
+			from = at[1]
+			under = under || out[at[0]:at[1]] == finding(i+1) && strings.Contains(head, s.commit) && strings.Contains(head, s.item)
+		}
+		if !under {
+			t.Errorf("the brief does not show stop %d's finding under its commit %s and item %s", i+1, s.commit, s.item)
+		}
+	}
+	stops := aboutStops(out)
+	for option, re := range map[string]string{
+		"build again with a call": `(?i)build (it )?again|back to (the |a )?build|another build`, "rewrite the criteria": `(?i)rewrit`,
+		"re-plan": `(?i)re-?plan`, "split": `(?i)\bsplit`, "park": `(?i)\bpark`, "a person": `(?i)\bperson\b`,
+	} {
+		if !regexp.MustCompile(re).MatchString(stops) {
+			t.Errorf("what the brief says about stops does not name the option: %s", option)
+		}
+	}
+}

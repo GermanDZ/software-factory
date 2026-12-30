@@ -1,0 +1,147 @@
+diff --git a/internal/brief/brief.go b/internal/brief/brief.go
+index 280baa96..8a0b1361 100644
+--- a/internal/brief/brief.go
++++ b/internal/brief/brief.go
+@@ -192,13 +192,13 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
+ 		// A build-stop loop's rounds are the build's stops (T-076, D-138).
+ 		stops := s.Rounds[0].Judge == "build"
+ 		if stops {
+-			fmt.Fprintf(&b, "\n## The rounds\n\nThe build stopped on it %d times with its criteria unchanged; each stop's findings, oldest first.\n", len(s.Rounds))
++			fmt.Fprintf(&b, "\n## Why the builds stopped\n\n%d builds gave the item back, first to last.\n", len(s.Rounds))
+ 		} else {
+ 			fmt.Fprintf(&b, "\n## The rounds\n\nThe %s judge failed it in %d rounds in a row; each round's findings, oldest first.\n", s.Rounds[0].Judge, len(s.Rounds))
+ 		}
+ 		for i, r := range s.Rounds {
+ 			if stops {
+-				fmt.Fprintf(&b, "\n### Stop %d: at item %s (stop commit %s)\n\n", i+1, short(r.Subject), short(r.Commit))
++				fmt.Fprintf(&b, "\n%d. commit %s, the item then %s:\n\n", i+1, short(r.Commit), short(r.Subject))
+ 			} else {
+ 				fmt.Fprintf(&b, "\n### Round %d: the %s judge at %s (verdict commit %s)\n\n", i+1, r.Judge, short(r.Subject), short(r.Commit))
+ 			}
+diff --git a/internal/state/stop.go b/internal/state/stop.go
+index 44c3eed4..b6aa80de 100644
+--- a/internal/state/stop.go
++++ b/internal/state/stop.go
+@@ -188,8 +188,8 @@ func (e *Engine) stopRoute(s *State, ref, id string) (Name, bool) {
+ 	return e.loopRoute(s, ref, id, limit, rs, person, func(decides string) string {
+ 		var at []string
+ 		for _, r := range rs {
+-			at = append(at, short7(r.Subject)+" (stop "+short7(r.Commit)+")")
++			at = append(at, short7(r.Commit)+" on item "+short7(r.Subject))
+ 		}
+-		return fmt.Sprintf("the build stopped on it %d times with its criteria unchanged, at %s: %s", len(rs), strings.Join(at, ", "), decides)
++		return fmt.Sprintf("no build gets past these criteria, and no revise changed them (%s); %s", strings.Join(at, "; "), decides)
+ 	})
+ }
+diff --git a/skills/sf-judge-owner/SKILL.md b/skills/sf-judge-owner/SKILL.md
+index c7dee64c..5fa22bb6 100644
+--- a/skills/sf-judge-owner/SKILL.md
++++ b/skills/sf-judge-owner/SKILL.md
+@@ -172,42 +172,41 @@ gets the full number of rounds before it comes back. Commit as
+ build again or a re-plan), `built` (next `sf-judge-tests`, a split),
+ `parked` (a park), or `needs-person`.
+ 
+-### An item the build stopped on `judge_rounds` times
++### When builds keep handing an item back
+ 
+-When a note reads "the build stopped on it <n> times with its criteria
+-unchanged", no judge failed it: a build found the item does not match the
++When a note reads "no build gets past these criteria", no judge failed it: a build found the item does not match the
+ code, wrote `stop.md`, and each revise between the stops left the item's
+ `acceptance` list as it was, so the next build found the same thing (T-076,
+ D-138). The notes name each stop's item sha and commit and carry the last
+-stop's findings; the brief's "The rounds" part carries every stop's findings
++stop's findings; the brief's "Why the builds stopped" part carries every stop's findings
+ under its stop. Read the findings and the revises' Notes before deciding.
+ 
+ Choose one of six, and say in the verdict's reasons which and why. Change
+ nothing outside <items_dir>, and leave `stop.md` in place: every option but
+ the person edits the item file, which makes the stop stale.
+ 
+-1. **Build again with a call**, when the criteria stand and the build
++1. **Send it back to the build, with your call**, when the criteria stand and the build
+    misread them: write the call the build follows (what the criterion
+    means, which code it uses) under the plan's `## For the build session`,
+    as a draft decision the build writes, and a line in the item's Notes
+    naming it; an item with no plan (a kind that skips it) takes the call in
+    its Notes alone: don't create a plan for it. The item reads what it read
+    before the stops, next `sf-build`.
+-2. **Rewrite the criteria**, when the findings stand: edit the `acceptance`
++2. **Rewrite what is asked**, when the findings stand: edit the `acceptance`
+    lines they name so the criteria match the code, answering each finding
+    in the item's Notes. The count starts again at the next stop, since the
+    list changed. Next `sf-build`.
+-3. **Re-plan**, when the criteria stand but the plan's reading of the code
++3. **Replan it**, when the criteria stand but the plan's reading of the code
+    is what the build stopped on: rewrite the plan's stages and facts, with a
+    line in the item's Notes so the stop goes stale. Next `sf-build`.
+-4. **Split**, when the findings hold for some criteria and not others:
++4. **Split it**, when the findings hold for some criteria and not others:
+    narrow the item's `acceptance` to the slice the code can meet and file
+    the rest as new items, as the tests loop's split above does. Next
+    `sf-build`.
+-5. **Park**, when the item's Why no longer holds or another item covers it:
++5. **Park it**, when the item's Why no longer holds or another item covers it:
+    set `status: parked` in the item file on its branch. The item reads
+    `parked`.
+-6. **Pass it to a person**, `verdict: person`, when only a person can
++6. **Leave it to a person**, `verdict: person`, when only a person can
+    answer: one of D-054 §2's cases, named, or a criterion that needs an
+    artifact only a person can produce (a run longer than a session's
+    command can hold, T-051's case). Where a person accepts the criterion by
+diff --git a/steps/judge-owner.md b/steps/judge-owner.md
+index 3f75cd99..e6ae95a1 100644
+--- a/steps/judge-owner.md
++++ b/steps/judge-owner.md
+@@ -183,42 +183,41 @@ gets the full number of rounds before it comes back. Commit as
+ build again or a re-plan), `built` (next `sf-judge-tests`, a split),
+ `parked` (a park), or `needs-person`.
+ 
+-### An item the build stopped on `judge_rounds` times
++### When builds keep handing an item back
+ 
+-When a note reads "the build stopped on it <n> times with its criteria
+-unchanged", no judge failed it: a build found the item does not match the
++When a note reads "no build gets past these criteria", no judge failed it: a build found the item does not match the
+ code, wrote `stop.md`, and each revise between the stops left the item's
+ `acceptance` list as it was, so the next build found the same thing (T-076,
+ D-138). The notes name each stop's item sha and commit and carry the last
+-stop's findings; the brief's "The rounds" part carries every stop's findings
++stop's findings; the brief's "Why the builds stopped" part carries every stop's findings
+ under its stop. Read the findings and the revises' Notes before deciding.
+ 
+ Choose one of six, and say in the verdict's reasons which and why. Change
+ nothing outside {{.Items}}, and leave `stop.md` in place: every option but
+ the person edits the item file, which makes the stop stale.
+ 
+-1. **Build again with a call**, when the criteria stand and the build
++1. **Send it back to the build, with your call**, when the criteria stand and the build
+    misread them: write the call the build follows (what the criterion
+    means, which code it uses) under the plan's `## For the build session`,
+    as a draft decision the build writes, and a line in the item's Notes
+    naming it; an item with no plan (a kind that skips it) takes the call in
+    its Notes alone: don't create a plan for it. The item reads what it read
+    before the stops, next `sf-build`.
+-2. **Rewrite the criteria**, when the findings stand: edit the `acceptance`
++2. **Rewrite what is asked**, when the findings stand: edit the `acceptance`
+    lines they name so the criteria match the code, answering each finding
+    in the item's Notes. The count starts again at the next stop, since the
+    list changed. Next `sf-build`.
+-3. **Re-plan**, when the criteria stand but the plan's reading of the code
++3. **Replan it**, when the criteria stand but the plan's reading of the code
+    is what the build stopped on: rewrite the plan's stages and facts, with a
+    line in the item's Notes so the stop goes stale. Next `sf-build`.
+-4. **Split**, when the findings hold for some criteria and not others:
++4. **Split it**, when the findings hold for some criteria and not others:
+    narrow the item's `acceptance` to the slice the code can meet and file
+    the rest as new items, as the tests loop's split above does. Next
+    `sf-build`.
+-5. **Park**, when the item's Why no longer holds or another item covers it:
++5. **Park it**, when the item's Why no longer holds or another item covers it:
+    set `status: parked` in the item file on its branch. The item reads
+    `parked`.
+-6. **Pass it to a person**, `verdict: person`, when only a person can
++6. **Leave it to a person**, `verdict: person`, when only a person can
+    answer: one of D-054 §2's cases, named, or a criterion that needs an
+    artifact only a person can produce (a run longer than a session's
+    command can hold, T-051's case). Where a person accepts the criterion by

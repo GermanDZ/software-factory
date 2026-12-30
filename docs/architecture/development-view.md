@@ -1,6 +1,6 @@
 # Development view
 
-Where the code lives, what depends on what, how it is built, generated and tested. One Go module, `github.com/GermanDZ/software-factory`, one binary, and a Claude Code plugin whose skills are generated from the same step files the binary embeds.
+Where the code lives, what depends on what, how it is built, generated and tested. One Go module, `github.com/GermanDZ/software-factory`, the `factory` binary, a companion program beside it (`factory-bridge`, T-151), and a Claude Code plugin whose skills are generated from the same step files the binary embeds.
 
 ## Repository layout
 
@@ -9,6 +9,8 @@ cmd/factory/            main: reads the process (args, directory, environment, s
 cmd/factory/internal/cli/  the CLI: flags, commands, output; wires the packages (T-064)
 cmd/factory/*test/      tests only: the binary's tests, six packages go test runs side by side (T-061)
 cmd/factory/internal/factorytest/  tests only: their TestMain and shared fixture helpers, which run cli.Run in-process
+cmd/factory-bridge/     main of the bridge that shows the dashboards on a Kaneo board, and its tests (T-151)
+internal/bridge/        the bridge: its configuration, the pass, the cards and Kaneo's client; imports nothing of this module
 internal/adapter/       reads .claude/factory.yml and fills defaults
 internal/items/         reads work items from a directory or a git ref; sorts them
 internal/gitcat/        one long-lived git cat-file --batch-command: blobs, trees, ref^{commit} (T-062)
@@ -33,7 +35,7 @@ tools/stage/            make stage and make product-data: this repository staged
 tools/fuzz/              make fuzz: every fuzz target under ./... fuzzed for T, one after another, a failing input's path printed (T-136, D-226)
 tools/testtimes/        make test-times: each package's elapsed seconds from go test -json, slowest first, and the wall clock (T-085, D-152)
 tools/bench/            make bench: runs a pinned benchmark into a directory outside the checkout (T-016)
-tools/replay/           make bench B=replay: re-runs merged items from their parents and scores them with the tests that merged (T-128)
+tools/replay/           make bench B=replay: re-runs merged items from their parents and scores them by checks of their criteria (T-128, T-148)
 tools/judgeeval/         make judge-eval: one judge, or the build's answer to a finding, over one set of eval cases, in clones outside the checkout; recall and false flags, or graded right and regressions; with arms beside the current step (T-056, T-071)
 tools/judgeeval/evalcase/  the eval-case, build-case and arm formats under evals/judges/ and their check (T-056, T-071)
 tools/internal/scratch/ the output directory make bench and make judge-eval refuse inside the checkout (T-056)
@@ -56,7 +58,9 @@ What each package is for and where to enter it. How its functions behave is in t
 | `cmd/factory/internal/cli` | The CLI: flags, adapter, dispatch, output. It reads no process-wide state, so tests run it in-process, many at once. | `Run`, `proc`, `Commands`, `Usages`, `Summaries`, `loadAdapter`, `withPlugin`, `pluginDir` |
 | `cmd/factory/statustest`, `cmd/factory/gatetest`, `cmd/factory/prtest`, `cmd/factory/mergetest`, `cmd/factory/claimtest`, `cmd/factory/sessiontest` | Tests only: the factory's commands on fixture repositories, one package per command group so `go test` runs them side by side. | `TestMain`; `helpers_test.go` aliases the shared helpers |
 | `cmd/factory/internal/factorytest` | Tests only: the `TestMain` and fixture helpers those six share, which run `cli.Run` in-process. | `Main`, `Run`, `Factory`, `ShipRun`, `ToolsRun`, `Parity`, `GitStarts` |
+| `cmd/factory-bridge` | The bridge's `main` alone, and its tests against real dashboards and a fake Kaneo. Not part of the engine (D-272 §9). | `main` |
 | `internal/adapter` | `.claude/factory.yml`: its schema, defaults and refusals, and where the trusted copy is read (D-010). | `Adapter`, `Session`, `Parse`, `Load`, `FromBase`, `FromBaseIn`, `ListRefs`, `CheckRef` |
+| `internal/bridge` | What `factory-bridge` does: read each dashboard's `/api/state`, map states to columns, write what differs to Kaneo. | `Run`, `KeyVar` |
 | `internal/brief` | One brief: the step's body rendered for one item, with the item, its plan, what they cite and what the step's `reads` asks for. | `Build`, `Project`, `Brief`, `Part`, `Ctx`, `Heading`, `ParseRules`, `MatchGlob` |
 | `internal/dashboard` | `factory dashboard`, a local server with its steering routes, and `factory board`, one self-contained page; both share one reading. | `Server`, `View`, `readView`, `Board`, `ReadBoard`, `Board.Write` |
 | `internal/environ` | The environment one command was given: reading it, starting children with it, and the locked copy without credentials that sessions, the gate and the evidence run in. | `Get`, `Command`, `LookPath`, `Locked`, `CredentialVars`, `MkdirTemp`, `RemoveAll` |
@@ -81,8 +85,9 @@ What each package is for and where to enter it. How its functions behave is in t
 | `tools/judgeeval/evalcase` | The eval cases, build cases and arms on disk, and the factory and adapter an arm runs with. | `Read`, `LoadSet`, `Problems`, `Case`, `BuildCase`, `Arm`, `PrepareText`, `PrepareJoin`, `WriteConfig` |
 | `tools/mutants` | `commands.mutants`: one patch per mutant of the lines a branch added. Standard library only. | `run`, `addedLines`, `sitesIn`, `sample`, `patch` |
 | `tools/process` | Tests only: items, decisions, docs and views conform to [process.md](../process.md). | One file per rule, `*_test.go` |
-| `tools/replay` | `make bench B=replay`: merged items run again from their merges' parents and scored with held-out tests. | `replay`, `run`, `prepare`, `score`, `Report`, `Result` |
-| `tools/replay/replaycase` | The replay's pinned cases and the check that history still gives them. | `Load`, `Resolve`, `Checker`, `Checker.Check`, `Checker.Bugs` |
+| `tools/replay` | `make bench B=replay`: merged items run again from their merges' parents and scored by checks of their items' criteria and later bugs' tests; `-try` tries the checks (T-148). | `replay`, `run`, `prepare`, `score`, `try`, `Report`, `Result` |
+| `tools/replay/replaycase` | The replay's pinned cases, their checks and other builds, and the check that history still gives them and every criterion has a check or a reason. | `Load`, `Case.Checked`, `Resolve`, `Checker`, `Checker.Check`, `Checker.Bugs` |
+| `tools/replay/realcases` | One test alone, `-try` over the ten real cases, in a package of its own for go test's time limit (D-274). | none |
 | `tools/smoke` | Tests only, beside `smoke.sh`: the smoke passes under a session's push lock and pushes nothing past its own fixture. | `TestSmokeIgnoresGitConfigEnvironment` |
 | `tools/stage` | Tests only, beside `stage.sh` and `data.sh`: `make stage`, whose `factory` is a wrapper that loads the staged copy of the plugin, and `make product-data`, run as a walk runs them. | `TestStageRoadmap`, `TestStageSeeds`, `TestStagePlugin`, `TestProductData` |
 | `tools/testtimes` | `make test-times`: each package's elapsed seconds, slowest first, then the wall clock. | `run` |
@@ -94,6 +99,7 @@ Each package of this module, and the packages of this module its non-test files 
 | Package | Imports of this module |
 |---|---|
 | `cmd/factory` | `cmd/factory/internal/cli`, `internal/release` |
+| `cmd/factory-bridge` | `internal/bridge` |
 | `cmd/factory/claimtest` | none |
 | `cmd/factory/gatetest` | none |
 | `cmd/factory/internal/cli` | `internal/adapter`, `internal/brief`, `internal/dashboard`, `internal/environ`, `internal/gitcat`, `internal/outcome`, `internal/product`, `internal/release`, `internal/runner`, `internal/state`, `internal/tools`, `steps` |
@@ -104,6 +110,7 @@ Each package of this module, and the packages of this module its non-test files 
 | `cmd/factory/statustest` | none |
 | `docs/work-items/T-063/bin` | none |
 | `internal/adapter` | none |
+| `internal/bridge` | none |
 | `internal/brief` | `internal/adapter`, `internal/release`, `internal/state`, `internal/tools`, `steps` |
 | `internal/dashboard` | `internal/adapter`, `internal/items`, `internal/runner`, `internal/state`, `internal/tools` |
 | `internal/environ` | none |
@@ -129,11 +136,12 @@ Each package of this module, and the packages of this module its non-test files 
 | `tools/process` | none |
 | `tools/replay` | `internal/environ`, `internal/runner`, `steps`, `tools/internal/scratch`, `tools/judgeeval/evalcase`, `tools/replay/replaycase` |
 | `tools/replay/replaycase` | none |
+| `tools/replay/realcases` | none |
 | `tools/smoke` | none |
 | `tools/stage` | none |
 | `tools/testtimes` | none |
 
-Dependencies point one way: `adapter`, `gitcat`, `environ`, `release`, `sandbox` and `steps` know nothing of the rest, and `items` only `gitcat`; `state` uses `adapter`, `items`, `gitcat` and `environ`; `tools` adds `release` to `state`'s (its tests import `steps`, to hold the plan template to the plan step's sections); `brief` adds `steps` and `tools`; `runner` uses all of them, `tools` for the item's worktree, `product` for the study sessions, and `sandbox` for a sandboxed session; `outcome` uses `state`, `items`, `tools` and `product` (the study reports, T-081); `product` uses `items` and `gitcat`; `dashboard` uses `runner`, `state` and `tools`; `cmd/factory/internal/cli` wires them. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`), and `tools/process`'s tests import `adapter`, `items`, `state` and `steps`. No engine package imports `internal/testgit` or `internal/gitfixture`: only the test helpers (`factorytest`, `gitfixture`) do. External modules: `gopkg.in/yaml.v3` only.
+Dependencies point one way: `adapter`, `gitcat`, `environ`, `release`, `sandbox` and `steps` know nothing of the rest, and `items` only `gitcat`; `state` uses `adapter`, `items`, `gitcat` and `environ`; `tools` adds `release` to `state`'s (its tests import `steps`, to hold the plan template to the plan step's sections); `brief` adds `steps` and `tools`; `runner` uses all of them, `tools` for the item's worktree, `product` for the study sessions, and `sandbox` for a sandboxed session; `outcome` uses `state`, `items`, `tools` and `product` (the study reports, T-081); `product` uses `items` and `gitcat`; `dashboard` uses `runner`, `state` and `tools`; `cmd/factory/internal/cli` wires them. `internal/bridge` stands apart: it imports none of them and none imports it (D-272 §9), and only its test reads `state.Names`. `steps` depends only on `yaml` and `text/template`; its tests import `state` to check the graph (`TestStepsMatchTheGraph`), and `tools/process`'s tests import `adapter`, `items`, `state` and `steps`. No engine package imports `internal/testgit` or `internal/gitfixture`: only the test helpers (`factorytest`, `gitfixture`) do. External modules: `gopkg.in/yaml.v3` only.
 
 ## Commands
 
@@ -217,6 +225,7 @@ Where each layer lives and what it proves. A test's own name and comments hold i
 | The run log report | `internal/runner/report_test.go`, `cmd/factory/statustest/log_test.go` | The fold in any line order, over every format the log has had. |
 | The outcomes report | `internal/outcome/`, `cmd/factory/mergetest/outcomes_test.go` | Rows, verification, studies and origins over a base with real merges, with the forge up, failing and absent. |
 | The dashboard and the board | `internal/dashboard/` | What the page and `/api/state` show, and each steering route's guard, commit and refusal. |
+| The bridge | `cmd/factory-bridge/`, `internal/bridge/` | The built binary against real dashboards and a fake Kaneo: cards, passes cut short, dragged cards, no answer; and the column of every state the engine has, the pacing and the configuration on their own. |
 | The sandbox | `internal/sandbox/`, `internal/runner/` | What the profile lets a session write, read and reach. |
 | This repository's tools | `tools/bench/`, `tools/judgeeval/`, `tools/replay/`, `tools/mutants/`, `tools/testtimes/`, `tools/churn/`, `tools/gate/`, `tools/smoke/`, `tools/stage/` | Each run as its `make` target or adapter command runs it, on a fixture, no real session started. |
 | This repository's process | `tools/process/` | Items, decisions, scenarios and views are well formed and name the code; done criteria are named by tests; the budgets of `docs/gotchas.md` and of these views; the pinned benchmarks and reports; `v0.3.0`'s two reports and the retrospective after it (`TestJudgeEvalReportV030`, `TestShareShedReportV030`, `TestRetroAfterV030`, T-116). |

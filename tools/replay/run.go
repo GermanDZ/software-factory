@@ -77,8 +77,17 @@ func (r *run) all() error {
 		}
 		rep.Arms = append(rep.Arms, info)
 	}
+	// Every case's report first: a fault in one must not cost the sessions
+	// of those before it.
 	for _, c := range r.cases {
-		cr := CaseReport{Item: c.Item, Merge: c.Merge}
+		cr, err := r.caseReport(c)
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.Item, err)
+		}
+		rep.Cases = append(rep.Cases, cr)
+	}
+	for i, c := range r.cases {
+		cr := &rep.Cases[i]
 		if r.reference {
 			r.logf("%s: scoring its merge", c.Item)
 			res := &Result{State: "merged"}
@@ -93,7 +102,6 @@ func (r *run) all() error {
 				cr.Runs[a.Name] = r.replayCase(c, &a, filepath.Join(r.out, "arms", a.Name, "cases", c.Item))
 			}
 		}
-		rep.Cases = append(rep.Cases, cr)
 	}
 	rep.CostUSD = r.spent
 	rep.total()

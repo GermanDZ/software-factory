@@ -29,7 +29,14 @@ type View struct {
 	Burn     Burn           `json:"burn"`
 	Queue    []Queued       `json:"queue"`
 	Paused   *Paused        `json:"paused"`
-	Notes    []string       `json:"notes,omitempty"`
+	// RunLog says this clone's run log was read and holds a line. Without
+	// one every cost_usd is 0 and none of them is known (T-151).
+	RunLog bool `json:"run_log"`
+	// Merge is who merges a green pull request: self, the factory, or
+	// owner. A row's next step does not say: filing and judged read merge
+	// under both (T-151).
+	Merge string   `json:"merge"`
+	Notes []string `json:"notes,omitempty"`
 	// Since is the request's ?since=: the decisions' verdicts listed are
 	// those judged after it (T-092, D-169).
 	Since string `json:"since,omitempty"`
@@ -158,6 +165,7 @@ func (s *Server) view(ctx context.Context, since string) (*View, error) {
 		return nil, err
 	}
 	entries, err := s.Runner.ReadLogFile()
+	runLog := err == nil && len(entries) > 0
 	if err != nil {
 		notes = append(notes, "run log not read: "+err.Error())
 	}
@@ -169,7 +177,10 @@ func (s *Server) view(ctx context.Context, since string) (*View, error) {
 	if _, err := e.Discussions(); err != nil {
 		notes = append(notes, "discussions not read: "+err.Error())
 	}
-	v.Since, v.Notes = since, notes
+	v.Since, v.Notes, v.RunLog, v.Merge = since, notes, runLog, "owner"
+	if e.MergesSelf() {
+		v.Merge = "self"
+	}
 	v.Burn = s.burn(ctx, e, entries, now)
 	// The queue read every verdict; only now is the list cut, so a
 	// person decision judged before since keeps its reasons there (D-171).

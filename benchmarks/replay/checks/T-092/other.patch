@@ -1,0 +1,86 @@
+diff --git a/cmd/factory/internal/cli/cli.go b/cmd/factory/internal/cli/cli.go
+index c1533b0f..8bbceffe 100644
+--- a/cmd/factory/internal/cli/cli.go
++++ b/cmd/factory/internal/cli/cli.go
+@@ -261,7 +261,7 @@ func (p *proc) run(args []string) error {
+ 			return errors.New(Usages["decisions"])
+ 		}
+ 		if *since != "" && state.ParseSince(*since) != nil {
+-			return fmt.Errorf("--since takes a date YYYY-MM-DD\n%s", Usages["decisions"])
++			return fmt.Errorf("%s\n%q is no day of the calendar", Usages["decisions"], *since)
+ 		}
+ 		return p.decisionsCmd(state.OwnerCallsSince(e.OwnerCalls(), *since), *asJSON || *j)
+ 	case "log":
+@@ -592,7 +592,7 @@ var Usages = map[string]string{
+ 	"study":        "usage: factory study [--journey J-NN | --analyze YYYY-MM-DD]",
+ 	"dashboard":    "usage: factory dashboard [--port N]",
+ 	"inbox":        "usage: factory inbox [--max N]",
+-	"decisions":    "usage: factory decisions [--since YYYY-MM-DD] [--json]",
++	"decisions":    "Usage: factory decisions [--json] [--since <day>], the day as 2026-01-31",
+ }
+ 
+ // errHelp is returned once a usage asked for has been printed: main exits 0.
+@@ -1214,15 +1214,22 @@ func (p *proc) decisionsCmd(calls []state.OwnerCall, asJSON bool) error {
+ 		if calls == nil {
+ 			calls = []state.OwnerCall{}
+ 		}
+-		return json.NewEncoder(p.stdout).Encode(calls)
++		enc := json.NewEncoder(p.stdout)
++		enc.SetIndent("", "  ")
++		return enc.Encode(calls)
+ 	}
+-	w := tabwriter.NewWriter(p.stdout, 0, 4, 2, ' ', 0)
++	if len(calls) == 0 {
++		fmt.Fprintln(p.stdout, "The owner judge has decided nothing in that time.")
++		return nil
++	}
++	fmt.Fprintln(p.stdout, "Decided in the owner's place, latest first:")
++	defer fmt.Fprintf(p.stdout, "%d in all\n", len(calls))
+ 	for _, c := range calls {
+ 		d := c.Date
+ 		if d == "" {
+-			d = "-"
++			d = "no date"
+ 		}
+-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.ID, d, c.Verdict, c.Title)
++		fmt.Fprintf(p.stdout, "  * [%s] %s: \"%s\" (%s)\n", d, c.Verdict, c.Title, c.ID)
+ 	}
+-	return w.Flush()
++	return nil
+ }
+diff --git a/internal/dashboard/page.html b/internal/dashboard/page.html
+index afe55c5a..9d93c78f 100644
+--- a/internal/dashboard/page.html
++++ b/internal/dashboard/page.html
+@@ -37,13 +37,9 @@
+ <form method="post" action="/items/{{.ID}}/tried/{{.AC}}/accept"><input name="sentence" placeholder="how it went (optional)"><button>accept</button></form>
+ <form method="post" action="/items/{{.ID}}/tried/{{.AC}}/reject"><input name="sentence" required placeholder="what is wrong"><button>reject</button></form></td>{{else}}<td><pre>{{.Reasons}}</pre>{{with .Doing}}<p><b>Doing</b>: {{.}}</p>{{end}}{{with .Options}}<p><b>Options</b>:</p><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}{{with .Recommendation}}<div><b>Pick</b>:<pre>{{.}}</pre></div>{{end}}{{with .Blocked}}<div><b>Blocks</b>:<pre>{{.}}</pre></div>{{end}}</td>{{end}}</tr>{{end}}</table>
+ {{else}}<p>Nothing waits on a person.</p>{{end}}
+-<h2>The owner judge's calls on decisions</h2>
+-{{if .Since}}<p>judged after {{.Since}}</p>{{end}}
+-<table><tr><th>date</th><th>decision</th><th>title</th><th>verdict</th><th>reasons</th><th>read</th></tr>
+-{{range .Verdicts}}{{if .IsDecision}}<tr><td>{{if .Date}}{{.Date}}{{else}}-{{end}}</td><td>{{.ID}}</td><td>{{.Title}}</td><td>{{.Verdict}}</td><td><pre>{{.Reasons}}</pre></td><td>{{join .Read ", "}}</td></tr>{{end}}{{end}}</table>
+-<h2>The owner judge's answers on items</h2>
+-<table><tr><th>judged</th><th>verdict</th><th>reasons</th><th>read</th></tr>
+-{{range .Verdicts}}{{if not .IsDecision}}<tr><td>{{.ID}}</td><td>{{.Verdict}}</td><td><pre>{{.Reasons}}</pre></td><td>{{join .Read ", "}}</td></tr>{{end}}{{end}}</table>
++<h2>Judged for the owner</h2>
++{{if .Since}}<p>only what came after {{.Since}}</p>{{end}}
++<ul>{{range .Verdicts}}<li><b>{{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}</b> {{.Verdict}}{{with .Date}} on {{.}}{{end}} ({{.ID}})<pre>{{.Reasons}}</pre>{{join .Read ", "}}</li>{{end}}</ul>
+ <h2>Timeline</h2>
+ <table><tr><th>time</th><th>kind</th><th>item</th><th>step</th><th>model</th><th>cost</th><th>seconds</th><th>outcome</th></tr>
+ {{range .Timeline}}<tr><td>{{when .Time}}</td><td>{{.Kind}}</td>
+diff --git a/internal/dashboard/view.go b/internal/dashboard/view.go
+index 29311098..fc96377f 100644
+--- a/internal/dashboard/view.go
++++ b/internal/dashboard/view.go
+@@ -70,8 +70,8 @@ type Verdict struct {
+ 	Ref     string   `json:"ref"`
+ 	// Title and Date are a decision's (T-092): its heading's title and
+ 	// the day its verdict was last written; an item's verdict has neither.
+-	Title string `json:"title,omitempty"`
+-	Date  string `json:"date,omitempty"`
++	Title string `json:"decision_title,omitempty"`
++	Date  string `json:"judged_on,omitempty"`
+ }
+ 
+ // Refresh is the page's refresh attribute: every 30 seconds, to the same

@@ -1,0 +1,182 @@
+diff --git a/internal/brief/verify.go b/internal/brief/verify.go
+index abfec2e1..4694ccf1 100644
+--- a/internal/brief/verify.go
++++ b/internal/brief/verify.go
+@@ -20,7 +20,7 @@ func verifySkill(e *state.Engine, st steps.Step) (path, note string) {
+ 		return "", ""
+ 	}
+ 	if _, ok := e.Show(a.Base, a.Verify+"/SKILL.md"); !ok {
+-		return "", fmt.Sprintf("verify: `%s/SKILL.md` is not at %s, so no verify skill is named", a.Verify, adapter.Short(a.Base))
++		return "", fmt.Sprintf("the adapter's verify is left out of this brief: %s has no %s/SKILL.md", adapter.Short(a.Base), a.Verify)
+ 	}
+ 	return a.Verify, ""
+ }
+diff --git a/internal/tools/pr.go b/internal/tools/pr.go
+index 60ffa7dd..d1098547 100644
+--- a/internal/tools/pr.go
++++ b/internal/tools/pr.go
+@@ -82,13 +82,13 @@ func (pr) Run(env Env) error {
+ 	// The build's ## Verify is the body's own section (T-048), so the
+ 	// notes copied above Decisions leave it out.
+ 	shipNotes, verifyNotes, hasVerify := splitSection(shipNotes, verifyRe)
+-	verifyText, verifyOK, verifyLine := verifySection(a.Verify, verifyNotes, hasVerify)
++	verifyText, _, verifyLine := verifySection(a.Verify, verifyNotes, hasVerify)
+ 	if a.Verify != "" {
+ 		// The briefs name no skill the base lacks (brief.verifySkill), so
+ 		// the build was never told to run it: said, not a draft.
+ 		if _, ok := env.Engine.Show(a.Base, a.Verify+"/SKILL.md"); !ok {
+ 			missing := fmt.Sprintf("`%s/SKILL.md` is not at %s, so no verify skill was named", a.Verify, adapter.Short(a.Base))
+-			verifyText, verifyOK, verifyLine = "verify: "+missing+"\n", true, "- The verify skill: "+missing
++			verifyText, _, verifyLine = "verify: "+missing+"\n", true, "- The verify skill: "+missing
+ 		}
+ 	}
+ 	if shipNotes != "" {
+@@ -124,7 +124,7 @@ func (pr) Run(env Env) error {
+ 		// closes the issue when the pull request merges (D-068).
+ 		body += fmt.Sprintf("Closes #%d\n\n", ev.Issue)
+ 	}
+-	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Verify\n\n" + verifyText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
++	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## What the verify skill saw\n\n" + verifyText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+ 
+ 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
+ 	s := Shipment{
+@@ -132,7 +132,7 @@ func (pr) Run(env Env) error {
+ 		Base:   strings.TrimPrefix(adapter.Short(a.Base), remote+"/"),
+ 		Title:  fmt.Sprintf("%s: %s (%s)", typ, ev.Title, id),
+ 		Body:   body,
+-		Draft:  !gateOK || !smokeOK || !verifyOK || !testsOK || ev.NotPassing() > 0,
++		Draft:  !gateOK || !smokeOK || !testsOK || ev.NotPassing() > 0,
+ 		SHA:    head,
+ 		Gate:   status,
+ 		ID:     id,
+@@ -521,15 +521,15 @@ func splitSection(notes string, re *regexp.Regexp) (rest, section string, found
+ // pull request a draft; pr never refuses for it, and it grades no prose.
+ func verifySection(declared, section string, found bool) (text string, ok bool, line string) {
+ 	if declared == "" {
+-		return "verify: none declared\n", true, ""
++		return "This repository has no such skill (verify: none declared).\n", true, ""
+ 	}
+ 	if !found || section == "" {
+-		return "verify: not run\n", false, fmt.Sprintf("- The verify skill `%s`: not run", declared)
++		return "The build left no account of it (verify: not run).\n", false, fmt.Sprintf("- Nobody ran %s", declared)
+ 	}
+ 	first, _, _ := strings.Cut(section, "\n")
+ 	switch m := verifyResultRe.FindStringSubmatch(first); {
+ 	case m == nil:
+-		return "verify: no result line\n\n" + section + "\n", false, fmt.Sprintf("- The verify skill `%s`: no result line (see Verify)", declared)
++		return section + "\n", false, ""
+ 	case strings.EqualFold(m[1], "pass"):
+ 		return section + "\n", true, ""
+ 	default:
+diff --git a/skills/sf-build/SKILL.md b/skills/sf-build/SKILL.md
+index c027c177..f620fff4 100644
+--- a/skills/sf-build/SKILL.md
++++ b/skills/sf-build/SKILL.md
+@@ -85,16 +85,13 @@ When a note says the build stop is stale, the item changed since a build
+ stopped on it, most often rewritten from the stop: build what the item now
+ says, and where the plan's stages disagree with it, the item wins.
+ 
+-If the adapter names a `verify:` skill (`factory brief $0 --step build`
+-names its `SKILL.md`; with none named, skip this paragraph): it drives the running
+-application as a user would. Before your last commit, once every stage is
+-green, read it as the base holds it (`git show <base>:<verify>/SKILL.md`,
+-not the worktree's copy, which the branch can change) and do what it says
+-against the change. Write under
+-`## Verify` in <items_dir>/$0/ship-notes.md, as the section's first line
+-and exactly, `result: pass` or `result: fail`, then what it drove and what it
+-saw. A verify run again after a later fix replaces the section; commit it
+-with the ship notes. A fail needs no `## Not checked` line of yours: `factory pr` adds one.
++When the adapter has a `verify:`
++line, it is the directory of a skill for trying the product (none: go on).
++It is part of the build: follow it when the stages are done and you are about
++to make the final commit. Add a section to <items_dir>/$0/ship-notes.md headed
++`## Verify`, with one word on a line of its own, pass or fail, and
++under it a short account: the screens or commands you exercised and what you
++observed. One section, the newest run's.
+ 
+ Once every stage you build is green (the named one, when one is named), and
+ before the done checks and before the session ends, run `/code-review` on the
+diff --git a/skills/sf-judge-tests/SKILL.md b/skills/sf-judge-tests/SKILL.md
+index e6e74d00..368eae27 100644
+--- a/skills/sf-judge-tests/SKILL.md
++++ b/skills/sf-judge-tests/SKILL.md
+@@ -37,15 +37,12 @@ Put the smoke's result line in the verdict as a `smoke` row of the Criteria
+ table, or say there that none is declared. A failing smoke is a finding unless
+ the plan or the item says why it fails.
+ 
+-If the adapter names a `verify:` skill (`factory brief $0 --step judge-tests`
+-names its `SKILL.md`; with none named, skip this paragraph), run it too: read it as the
+-base holds it (`git show <base>:<verify>/SKILL.md`, not the worktree's copy,
+-which the branch can change) and do what it says from the worktree. It drives the running application as a user would;
+-running it is allowed, as running the smoke is, and it must change no
+-tracked file. Read the build's `## Verify` in `<items_dir>/$0/ship-notes.md`
+-beside what you saw. Put what the skill drove, what it saw and `pass` or
+-`fail` in the verdict as a `verify` row of the Criteria table. A failing
+-verify is a finding unless the plan or the item says why it fails.
++When the adapter has a `verify:`
++line, it is the directory of a skill for trying the product (none: go on).
++Follow it yourself, changing no tracked file, and compare with the account the build left in the
++ship notes. The Criteria table gets one more row, `verify`, for how it went.
++If it did not go well, that is a finding, except where the item or the plan
++accounts for it.
+ 
+ Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
+ the lines an earlier round left under `## Not checked`, and the command that
+diff --git a/steps/build.md b/steps/build.md
+index 3f9b52a1..ec68c512 100644
+--- a/steps/build.md
++++ b/steps/build.md
+@@ -96,17 +96,14 @@ When a note says the build stop is stale, the item changed since a build
+ stopped on it, most often rewritten from the stop: build what the item now
+ says, and where the plan's stages disagree with it, the item wins.
+ 
+-{{if .Verify}}{{if .Runner}}This repository has a verify skill, `{{.Verify}}/SKILL.md`, read at
+-the base{{else}}If the adapter names a `verify:` skill (`factory brief {{.ID}} --step build`
+-names its `SKILL.md`; with none named, skip this paragraph){{end}}: it drives the running
+-application as a user would. Before your last commit, once every stage is
+-green, read it as the base holds it (`git show {{.Base}}:{{.Verify}}/SKILL.md`,
+-not the worktree's copy, which the branch can change) and do what it says
+-against the change. Write under
+-`## Verify` in {{.Items}}/{{.ID}}/ship-notes.md, as the section's first line
+-and exactly, `result: pass` or `result: fail`, then what it drove and what it
+-saw. A verify run again after a later fix replaces the section; commit it
+-with the ship notes. A fail needs no `## Not checked` line of yours: `factory pr` adds one.
++{{if .Verify}}{{if .Runner}}The repository has a skill for trying the product, {{.Verify}}
++(its text: `git show {{.Base}}:{{.Verify}}/SKILL.md`){{else}}When the adapter has a `verify:`
++line, it is the directory of a skill for trying the product (none: go on){{end}}.
++It is part of the build: follow it when the stages are done and you are about
++to make the final commit. Add a section to {{.Items}}/{{.ID}}/ship-notes.md headed
++`## Verify`, with one word on a line of its own, pass or fail, and
++under it a short account: the screens or commands you exercised and what you
++observed. One section, the newest run's.
+ 
+ {{end}}Once every stage you build is green (the named one, when one is named), and
+ before the done checks and before the session ends, run `/code-review` on the
+diff --git a/steps/judge-tests.md b/steps/judge-tests.md
+index 3a0a46bb..6653b4c5 100644
+--- a/steps/judge-tests.md
++++ b/steps/judge-tests.md
+@@ -42,16 +42,13 @@ Put the smoke's result line in the verdict as a `smoke` row of the Criteria
+ table, or say there that none is declared. A failing smoke is a finding unless
+ the plan or the item says why it fails.
+ 
+-{{if .Verify}}{{if .Runner}}Run the verify skill too, `{{.Verify}}/SKILL.md`, read at the
+-base{{else}}If the adapter names a `verify:` skill (`factory brief {{.ID}} --step judge-tests`
+-names its `SKILL.md`; with none named, skip this paragraph), run it too{{end}}: read it as the
+-base holds it (`git show {{.Base}}:{{.Verify}}/SKILL.md`, not the worktree's copy,
+-which the branch can change) and do what it says from the worktree. It drives the running application as a user would;
+-running it is allowed, as running the smoke is, and it must change no
+-tracked file. Read the build's `## Verify` in `{{.Items}}/{{.ID}}/ship-notes.md`
+-beside what you saw. Put what the skill drove, what it saw and `pass` or
+-`fail` in the verdict as a `verify` row of the Criteria table. A failing
+-verify is a finding unless the plan or the item says why it fails.
++{{if .Verify}}{{if .Runner}}The repository has a skill for trying the product, {{.Verify}}
++(its text: `git show {{.Base}}:{{.Verify}}/SKILL.md`){{else}}When the adapter has a `verify:`
++line, it is the directory of a skill for trying the product (none: go on){{end}}.
++Follow it yourself, changing no tracked file, and compare with the account the build left in the
++ship notes. The Criteria table gets one more row, `verify`, for how it went.
++If it did not go well, that is a finding, except where the item or the plan
++accounts for it.
+ 
+ {{end}}Read `## Earlier rounds` above: the earlier tests verdicts on this branch,
+ the lines an earlier round left under `## Not checked`, and the command that

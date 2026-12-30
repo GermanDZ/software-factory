@@ -1,0 +1,29 @@
+diff --git a/internal/tools/claim.go b/internal/tools/claim.go
+index d4b1a197..951e18c1 100644
+--- a/internal/tools/claim.go
++++ b/internal/tools/claim.go
+@@ -298,18 +298,18 @@ type undone struct {
+ // each step that failed; ok is false when one did.
+ func (u undone) clause() (string, bool) {
+ 	if u.worktree == nil && u.deleted == nil {
+-		return "this run's branch was deleted and its worktree put back", true
++		return "nothing of this run is left behind", true
+ 	}
+-	b := "this run's branch was deleted"
++	b := "the branch is gone"
+ 	if u.deleted != nil {
+-		b = fmt.Sprintf("this run's branch was kept, since deleting it failed (%v)", u.deleted)
++		b = fmt.Sprintf("cleaning up the branch failed, git said: %v", u.deleted)
+ 	}
+-	w := "its worktree was put back"
++	w := "the worktree is gone"
+ 	switch {
+ 	case u.worktree != nil && u.detach:
+-		w = fmt.Sprintf("its worktree was kept on %s, since detaching it failed (%v)", u.branch, u.worktree)
++		w = fmt.Sprintf("cleaning up failed, so the worktree still has %s checked out, git said: %v", u.branch, u.worktree)
+ 	case u.worktree != nil:
+-		w = fmt.Sprintf("its worktree was kept, since removing it failed (%v)", u.worktree)
++		w = fmt.Sprintf("cleaning up the worktree failed, git said: %v", u.worktree)
+ 	}
+ 	return b + ", and " + w, false
+ }
