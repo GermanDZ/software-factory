@@ -4,11 +4,13 @@
 
 A replay case's repository now gets the tags its base already had, so a gate that reads a release tag can pass, and a ship step that ends stuck on a red gate without changing the work is not run again (D-270, amending D-223). AC-1 and AC-2 are met. AC-3 is `[tried]` and ships open.
 
-At ship, origin/main merged cleanly (only docs and work items). The tests judge passed 333a1c5 with no findings, and no code had changed since, so neither `/code-review` nor the acceptance reviewer was run. The first gate after the done commit then failed one process test: the AC-2 cases are named in a table's fields, which `TestDoneItemsCriteriaAreNamedByTests` does not read. `tools/replay/casegate_test.go` now wraps the table in a `t.Run` that names AC-2. That is a test-only change outside `docs/work-items`, so the branch goes back to the tests judge.
+At ship, origin/main merged cleanly (only docs and work items). The tests judge passed 333a1c5 with no findings, and no code had changed since, so neither `/code-review` nor the acceptance reviewer was run. The first gate after the done commit then failed one process test: the AC-2 cases are named in a table's fields, which `TestDoneItemsCriteriaAreNamedByTests` does not read. `tools/replay/casegate_test.go` now wraps the table in a `t.Run` that names AC-2. That is a test-only change outside `docs/work-items`, so the branch went back to the tests judge, which passed it at 25a7279 with no findings.
+
+At this ship, `origin/main` was already in the branch and `git log --first-parent --no-merges 25a7279..HEAD` outside `docs/work-items` was empty, so `/code-review` was not run again and no acceptance reviewer was started.
 
 ## Test plan
 
-The tests judge ran the AC-1 and AC-2 tests, `make smoke` and `go test ./tools/process/` at 333a1c5. The build's hand check is below. The runner's `gate` runs the gate on the merged head after this session.
+The tests judge ran the AC-1 and AC-2 tests at 25a7279, `make smoke` and the criteria-name tests of `tools/process/` among its checks. The build's hand check is below. The runner's `gate` runs the gate on the merged head after this session.
 
 ## Owed checks
 
