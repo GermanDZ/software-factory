@@ -79,7 +79,7 @@ func TestAC2(t *testing.T) {
 	t.Parallel()
 	text := added(t, repo(t, "", "## Summary\n\nx\n"), "judge-tests")
 	says(t, "what verify: adds to the tests judge's brief", text,
-		regexp.QuoteMeta(skill), `(?i)verify\W+row|row\b.{0,40}\bverify`, `Criteria`, `(?i)\bfinding`, `(?i)\bplan\b`, `(?i)\bitem\b`)
+		regexp.QuoteMeta(skill), `(?i)\bverify\b[^.]{0,80}\brow\b|\brow\b[^.]{0,80}\bverify\b`, `Criteria`, `(?i)\bfinding`, `(?i)\bplan\b`, `(?i)\bitem\b`)
 }
 
 func TestAC3(t *testing.T) {

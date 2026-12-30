@@ -179,6 +179,31 @@ func TestAC4(t *testing.T) {
 	l.reads("passed to a person after the last stop", "needs-person", "")
 }
 
+// aboutStops is the brief's sections that speak of a stop, each under its
+// heading: down to the next one, or, from ### on, with the headings below it.
+// The step's text on the tests judge's loop names most of the options too, at
+// the base already, and says nothing about stops.
+func aboutStops(brief string) string {
+	heading := regexp.MustCompile(`(?m)^#+ `)
+	at := heading.FindAllStringIndex(brief, -1)
+	level := func(i int) int { return at[i][1] - at[i][0] - 1 }
+	var out []string
+	for i := range at {
+		end := i + 1
+		for end < len(at) && level(i) >= 3 && level(end) > level(i) {
+			end++
+		}
+		to := len(brief)
+		if end < len(at) {
+			to = at[end][0]
+		}
+		if s := brief[at[i][0]:to]; regexp.MustCompile(`(?i)\bstop`).MatchString(s) {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func TestAC5(t *testing.T) {
 	t.Parallel()
 	l := newLoop(t, "")
@@ -199,12 +224,13 @@ func TestAC5(t *testing.T) {
 			t.Errorf("the brief does not show stop %d's finding under its commit %s and item %s", i+1, s.commit, s.item)
 		}
 	}
+	stops := aboutStops(out)
 	for option, re := range map[string]string{
 		"build again with a call": `(?i)build (it )?again|back to (the |a )?build|another build`, "rewrite the criteria": `(?i)rewrit`,
 		"re-plan": `(?i)re-?plan`, "split": `(?i)\bsplit`, "park": `(?i)\bpark`, "a person": `(?i)\bperson\b`,
 	} {
-		if !regexp.MustCompile(re).MatchString(out) {
-			t.Errorf("the brief does not name the option: %s", option)
+		if !regexp.MustCompile(re).MatchString(stops) {
+			t.Errorf("what the brief says about stops does not name the option: %s", option)
 		}
 	}
 }

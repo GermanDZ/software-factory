@@ -14,7 +14,9 @@ import (
 // correct build and the merge's first parent. A check is fair when it passes
 // on the first two and does not on the last; each other outcome is a fault,
 // printed with its case, criterion and tree. What go test printed is kept in
-// <out>/<case>/<tree>.log.
+// <out>/<case>/<tree>.log. A case's trees are one checkout put on each in
+// turn: at one path go builds only what differs between them, and make check
+// tries the ten real cases (D-274).
 func (r *run) try() (faults int, err error) {
 	checked, dropped := 0, 0
 	for _, c := range r.cases {
@@ -31,9 +33,14 @@ func (r *run) try() (faults int, err error) {
 			faults++
 			fmt.Fprintf(r.stdout, "%s %s: %s on %s\n", c.Item, ac, what, tree)
 		}
+		dir := filepath.Join(r.out, c.Item)
+		sd, err := r.tree(r.src, c.Merge, dir)
+		if err != nil {
+			return faults, fmt.Errorf("%s: %w", c.Item, err)
+		}
 		for _, tree := range []string{"merge", "other", "parent"} {
 			r.logf("%s: trying its checks on %s", c.Item, tree)
-			causes, err := r.tryOn(c, tree)
+			causes, err := r.tryOn(c, tree, sd, filepath.Join(dir, tree+".log"))
 			if err != nil {
 				return faults, fmt.Errorf("%s: %s: %w", c.Item, tree, err)
 			}
@@ -68,17 +75,19 @@ func (r *run) try() (faults int, err error) {
 // patch does not apply.
 const noPatch = "patch"
 
-// tryOn runs the case's checks on one of its trees and gives, by criterion,
-// why each that did not pass did not.
-func (r *run) tryOn(c replaycase.Case, tree string) (map[string]string, error) {
+// tryOn puts the case's checkout sd on one of its trees, runs the checks
+// there, writes what they printed to log and gives, by criterion, why each
+// that did not pass did not.
+func (r *run) tryOn(c replaycase.Case, tree, sd, log string) (map[string]string, error) {
 	rev := c.Merge
 	if tree == "parent" || tree == "other" && c.Other.Onto == "parent" {
 		rev += "^1"
 	}
-	dir := filepath.Join(r.out, c.Item, tree)
-	sd, err := r.tree(r.src, rev, dir)
-	if err != nil {
-		return nil, err
+	// -x too: what the last tree left ignored must not reach this one.
+	for _, args := range [][]string{{"checkout", "-q", "-f", "--detach", rev}, {"clean", "-ffdqx"}} {
+		if out, err := environ.Command(r.environ(), "git", append([]string{"-C", sd}, args...)...).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
 	}
 	causes := map[string]string{}
 	printed := ""
@@ -99,6 +108,7 @@ func (r *run) tryOn(c replaycase.Case, tree string) (map[string]string, error) {
 	}
 	if len(causes) == 0 {
 		var s Score
+		var err error
 		if printed, err = r.scoreChecks(&s, c, sd); err != nil {
 			return nil, err
 		}
@@ -106,5 +116,5 @@ func (r *run) tryOn(c replaycase.Case, tree string) (map[string]string, error) {
 			causes[f.Criterion] = f.Cause
 		}
 	}
-	return causes, os.WriteFile(dir+".log", []byte(printed), 0o644)
+	return causes, os.WriteFile(log, []byte(printed), 0o644)
 }

@@ -8,6 +8,12 @@
 
 T-128's and T-145's acceptance tests and `score_test.go` read `criteria` where they read `own`, and their fixtures gained a check file per case. T-148's acceptance tests are as their author wrote them.
 
+## After the tests judge's first verdict (ad4b705)
+
+- AC-5 lost its `[tried]` mark and has a test, over the real cases (D-274). `-try` now uses one checkout per case, not three, which saves about 35,000 files a run of that test.
+- T-076's check of AC-5 looks for the options only in the brief's sections that speak of a stop; on the first parent it now fails for each option.
+- T-048's check of AC-2 takes `verify` and `row` in either order, and T-097's of AC-4 no longer wants the word `record`; it reads past the usage's own placeholders instead.
+
 ## Dropped criteria
 
 | Criterion | Why |
@@ -17,13 +23,10 @@ T-128's and T-145's acceptance tests and `score_test.go` read `criteria` where t
 
 Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doubted, are checked: the judge's brief names the answer's `.json` file on both builds.
 
-## Owed checks
-
-- AC-5 [tried]: after the merge, run `go run ./tools/replay -cases benchmarks/replay/cases.yml -out <empty dir outside the checkout> -try`. It starts no session and spends nothing. It should end `total: 34 checked, 2 dropped, 0 faults` and exit 0, as `benchmarks/README.md` says.
-
 ## What was run
 
-- `-try` over the ten cases: `total: 34 checked, 2 dropped, 0 faults`, exit 0, in one command. Each `parent.log` was read: every check fails there for its criterion's reason.
+- `TestTryRealCases` (AC-5), which is `-try` over the ten cases in `make check`: 34 checked, 2 dropped, 0 faults, as the README states. With T-107's check made to pass on anything and the README's counts changed, it failed on both. It takes about 105 to 140 s alone here, and `tools/replay` went from 101 s to 191 s.
+- `-try` over the ten cases, by hand: `total: 34 checked, 2 dropped, 0 faults`, exit 0, in one command. Each `parent.log` was read: every check fails there for its criterion's reason.
 - `-reference`, case by case: 34 of 34 criteria and 0 of 4 bug tests (BUG-029's one and BUG-023's three, all `fail`), with 4 bug tests left out. That is what the plan expected.
 - `/code-review` on `origin/main...HEAD`: eight findings, all fixed. In the tool: a check that ends its process no longer costs the others their results (each is run again alone), `-try` notes a check with no result on the parent, and every case's report is built before any session starts. In the checks: T-044 AC-1, AC-2, AC-4 and AC-5, T-110 AC-1 and T-112 asked for a layout, a word order, a word list or a way to pass a file that their criteria leave free.
 
@@ -35,3 +38,4 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 - Nit: T-108's check makes the cleanup fail with a locked worktree. A build that removes a locked worktree by force has no failure to report there, and fails the check.
 - Nit: T-112's check finds how `factory verdict` takes the answer by trying the ways its usage names. Where none works, all the criteria that need it fail together.
 - Pre-existing: a bug's test still reads `build` when the build added a clashing helper to a test file its base had. AC-4 is about the held-out checks only.
+- Nit: `TestTryRealCases` creates about 40,000 files under `TMPDIR` (one count, that test alone), so `make test-churn`, which no gate runs, is further above its bound of 140,000, which T-123's notes already found passed (143,068). The bound is left as it is: raising it is a decision with three full runs behind it (D-247), and 150,000 is its ceiling (D-274).

@@ -149,7 +149,10 @@ func TestAC4(t *testing.T) {
 		// The line, or the one under it when the help puts the words there.
 		near := strings.Join(lines[i:min(i+2, len(lines))], " ")
 		near = near[max(strings.Index(near, "overrule"), 0):]
-		found = found || strings.Contains(l, "overrule") && strings.Contains(near, "record") && strings.Contains(near, "owner") && strings.Contains(near, "decision")
+		// The usage alone says none of it: not its placeholders, nor the
+		// commands after it on a line that lists them all.
+		near, _, _ = strings.Cut(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(near, ""), " | ")
+		found = found || strings.Contains(l, "overrule") && strings.Contains(near, "owner") && strings.Contains(near, "decision")
 	}
 	if !found {
 		t.Errorf("--help has no line saying overrule records the owner's call in place of a decision:\n%s", out+errs)
