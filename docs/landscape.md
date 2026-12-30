@@ -394,7 +394,7 @@ The selection gap is the case for the shared checks: the gate, the `AC-n` tests 
 - **Joining costs less; how much less is not settled**, since the bug cases moved by 15% with nothing changed.
 - **Quality was not measured.** One failed own test of each baseline case, rerun by hand, showed mostly mismatches with wording, order and helper names the item never states, so both columns sit near the floor. The tests judge passed every case in both.
 - **SECONDS says nothing here**: eight cases have no tag `v0.2.0`, so their gate failed on every ship attempt (BUG-057).
-- **The report's "no plan on its branch" notes are wrong** where checked (T-092, T-048, T-110): the plan was there (BUG-058).
+- **The report's seven "no plan on its branch" notes are wrong** (T-092, T-097, T-048, T-096, T-112, T-076, T-044): the plan was there, and each of those cases is one session's work (BUG-058). T-110's note is another and is right: its joined session ended at `building`, and a second build session went on from there.
 
 The split stays until a second run can compare quality (D-271).
 
