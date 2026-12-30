@@ -69,7 +69,7 @@ func prepare(env []string, src string, c replaycase.Case, a *evalcase.Arm, dir s
 // since its message may speak of what came after. A lightweight tag has no
 // date, so its commit decides alone (BUG-057).
 func baseTags(src, base string) ([]string, error) {
-	made, err := replaycase.Git(src, "show", "-s", "--format=%ct", base)
+	made, err := replaycase.Git(src, "show", "-s", "--no-show-signature", "--format=%ct", base)
 	if err != nil {
 		return nil, err
 	}

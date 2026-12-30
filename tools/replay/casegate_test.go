@@ -70,7 +70,16 @@ func makeGateSource(t *testing.T, gate string) gateSource {
 	accWrite(t, d, "cmd/factory/greet/greet.go", accGreetBase)
 	s.first = commit(gateFirst, "chore: init")
 	accWrite(t, d, "docs/work-items/T-1.md", item("pending"))
+	// The base is signed, by a gpg that signs and verifies anything.
+	gpg := filepath.Join(t.TempDir(), "gpg")
+	if err := testbin.WriteFile(gpg, []byte(gateGPG), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	accGit(t, d, "config", "gpg.program", gpg)
+	accGit(t, d, "config", "log.showSignature", "true")
+	accGit(t, d, "config", "commit.gpgsign", "true")
 	s.base = commit(gateBase, "docs(T-1): file work item")
+	accGit(t, d, "config", "commit.gpgsign", "false")
 
 	accGit(t, d, "checkout", "-q", "-b", "chore/T-1-greet")
 	accWrite(t, d, "cmd/factory/greet/greet.go", accGreetT1)
@@ -91,13 +100,23 @@ func makeGateSource(t *testing.T, gate string) gateSource {
 	return s
 }
 
+const gateGPG = `#!/bin/sh
+cat > /dev/null
+echo "a signature" >&2
+case "$*" in
+*--verify*) echo "[GNUPG:] GOODSIG 0 fixture" ;;
+*) echo "[GNUPG:] SIG_CREATED D" >&2
+   printf -- '-----BEGIN PGP SIGNATURE-----\n\nx\n-----END PGP SIGNATURE-----\n' ;;
+esac
+`
+
 // gateFake is the fake claude: it logs each step's name to DIR/steps.log (a
 // resumed session's prompt names none, and it does nothing);
 // build builds T-1; ship marks it done and then does what SHIP says for the
 // n-th ship of the case, a word a ship, the last word for every later one:
 // code changes a file outside items_dir, back takes the last change to it
 // back in the same session it makes it, open leaves the item not
-// done, notes writes only the item's notes.
+// done, dirty leaves a change it did not commit, notes writes only the item's notes.
 const gateFake = `#!/bin/sh
 step=$(sed -n '1s/^# \(sf-[a-z-]*\) .*/\1/p')
 [ -n "$step" ] && echo "$step" >> 'DIR/steps.log'
@@ -131,7 +150,9 @@ sf-ship)
   open) sed -i.bak 's/status: done/status: in-progress/' docs/work-items/T-1.md && rm -f docs/work-items/T-1.md.bak ;;
   back) echo "a fix" >> fixes.txt; git add -A; git commit -qm "fix: T-1 a try"; git rm -qf fixes.txt ;;
   esac
-  git add -A && git commit -qm "docs(T-1): done" ;;
+  [ "$1" = dirty ] || git add -A
+  git commit -qam "docs(T-1): done"
+  [ "$1" != dirty ] || echo "a fix" >> fixes.txt ;;
 esac >&2
 echo "{\"session_id\":\"s-$$\",\"total_cost_usd\":0.25,\"num_turns\":2,\"is_error\":false,\"result\":\"done\"}"
 `
@@ -179,6 +200,10 @@ func TestCaseHoldsItsBasesTags(t *testing.T) {
 	t.Parallel()
 	t.Run("BUG-057 AC-1: a case's repository holds the tags its base had, and no other, so a gate that reads one passes", func(t *testing.T) {
 		s := makeGateSource(t, "git cat-file -e refs/tags/v0.1.0^{commit} && git cat-file -e refs/tags/v0.2.0^{commit}")
+		// The operator's git shows signatures, and the base has one.
+		if shown := accGit(t, s.dir, "show", "-s", "--format=%ct", s.base); !strings.Contains(shown, "a signature") {
+			t.Fatalf("fixture: git show prints no signature: %q", shown)
+		}
 		annotated := func(when, name, at string) {
 			gateGit(t, s.dir, when, "tag", "-a", "-m", "notes of "+name, name, at)
 		}
@@ -244,6 +269,8 @@ func TestStuckShipNotRunAgainOnUnchangedWork(t *testing.T) {
 			`test "$(grep -c fix fixes.txt)" = 2`, "code", "sf-build sf-ship sf-ship", "", true},
 		{"BUG-057 AC-2: a ship whose gate is green is run again, though it changed no work",
 			"true", "open", "sf-build sf-ship sf-ship", twice, false},
+		{"BUG-057 AC-2: a ship that left its fix uncommitted, so that no gate ran, is run again",
+			"grep -q fix fixes.txt", "dirty code", "sf-build sf-ship sf-ship", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

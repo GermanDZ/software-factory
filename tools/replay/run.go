@@ -307,7 +307,9 @@ func (p prepared) sameWork(from string, st itemState) bool {
 }
 
 // stuckOnGate says whether the item's last session in the run log is a ship
-// that ended stuck because its gate failed.
+// that ended stuck with its gate red. A gate tool that refused to run, over a
+// change left uncommitted say, is not a red gate: only one whose command ran
+// says its exit (internal/tools' Gate).
 func stuckOnGate(repo, item string) bool {
 	var last runner.Entry
 	for _, e := range logEntries(repo) {
@@ -319,7 +321,7 @@ func stuckOnGate(repo, item string) bool {
 		return false
 	}
 	for _, t := range last.Tools {
-		if t.Name == "gate" && t.Result == "failed" {
+		if t.Name == "gate" && strings.Contains(t.Error, " failed with exit ") {
 			return true
 		}
 	}
