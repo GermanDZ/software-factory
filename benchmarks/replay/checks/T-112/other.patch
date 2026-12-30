@@ -1,0 +1,98 @@
+diff --git a/internal/tools/verdict.go b/internal/tools/verdict.go
+index be86eb8e..385ac083 100644
+--- a/internal/tools/verdict.go
++++ b/internal/tools/verdict.go
+@@ -29,7 +29,7 @@ func (verdict) Source() Source { return BuiltIn }
+ 
+ func (verdict) Args() Args {
+ 	return Args{Check: checkVerdict, Known: true, State: true, Usage: "<ID> [tests] [--answer <file>]",
+-		Summary: "writes the tests judge's verdict from its JSON answer (judgments/tests.answer.json, removed once read) and commits it in the item's worktree; pushes nothing"}
++		Summary: "writes the tests judge's verdict from its JSON answer (judgments/tests-verdict.json, removed once read) and commits it in the item's worktree; pushes nothing"}
+ }
+ 
+ // verdictJudge is the one judge the tool writes for; the others write
+@@ -100,7 +100,7 @@ type Finding struct {
+ // AnswerPath is where the judge leaves its answer for the tool, relative
+ // to the worktree.
+ func AnswerPath(itemsDir, id string) string {
+-	return path.Join(itemsDir, id, "judgments", "tests.answer.json")
++	return path.Join(itemsDir, id, "judgments", "tests-verdict.json")
+ }
+ 
+ // ParseAnswer reads an answer and says what is wrong with its form: JSON
+@@ -121,14 +121,14 @@ func ParseAnswer(b []byte) (Answer, error) {
+ 	switch a.Verdict {
+ 	case "pass", "fail":
+ 	case "":
+-		return a, errors.New("the answer has no verdict (want pass or fail)")
++		return a, errors.New("say whether it passes: verdict is missing")
+ 	default:
+ 		return a, fmt.Errorf("the answer's verdict is %q (want pass or fail)", a.Verdict)
+ 	}
+ 	for i, f := range a.Findings {
+ 		sev, ok := canonicalSeverity(f.Severity)
+ 		if !ok {
+-			return a, fmt.Errorf("finding %d has the severity %q (want Important, Nit or Pre-existing)", i+1, f.Severity)
++			return a, fmt.Errorf("%q is not how bad a finding can be (number %d): Important, Nit or Pre-existing", f.Severity, i+1)
+ 		}
+ 		a.Findings[i].Severity = sev
+ 		if len(strings.Fields(f.Text)) == 0 {
+@@ -180,12 +180,12 @@ func RenderVerdict(front verdictFront, a Answer) ([]byte, error) {
+ 		b.WriteString(body)
+ 		b.WriteString("\n\n")
+ 	}
+-	b.WriteString("## Findings\n\n")
++	b.WriteString("## What it found\n\n")
+ 	if len(a.Findings) == 0 {
+ 		b.WriteString("- no findings\n")
+ 	}
+ 	for _, f := range a.Findings {
+-		fmt.Fprintf(&b, "- %s: %s\n", f.Severity, strings.Join(strings.Fields(f.Text), " "))
++		fmt.Fprintf(&b, "- %s: %s\n", f.Severity, strings.Join(strings.FieldsFunc(f.Text, func(r rune) bool { return r == '\n' || r == '\r' }), " / "))
+ 	}
+ 	return b.Bytes(), nil
+ }
+@@ -279,7 +279,7 @@ func (verdict) Run(env Env) error {
+ 		undoVerdict(wt, rel)
+ 		return err
+ 	}
+-	_, err = fmt.Fprintf(env.Stdout, "verdict: %s %s at %s, committed in %s; not pushed\n", id, ans.Verdict, strings.TrimSpace(string(sha))[:12], wt)
++	_, err = fmt.Fprintf(env.Stdout, "%s: wrote a %s for %s and committed it in %s\n", id, ans.Verdict, strings.TrimSpace(string(sha))[:12], wt)
+ 	return err
+ }
+ 
+@@ -290,7 +290,7 @@ func commitVerdict(wt, rel, id string, paths []string) error {
+ 	if _, err := git(wt, "add", "--", rel); err != nil {
+ 		return err
+ 	}
+-	_, err := git(wt, append([]string{"-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--no-verify", "-m", "docs(" + id + "): tests judged", "--"}, paths...)...)
++	_, err := git(wt, append([]string{"-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--no-verify", "-m", "docs(" + id + "): the tests judge's verdict", "--"}, paths...)...)
+ 	return err
+ }
+ 
+diff --git a/skills/sf-judge-tests/SKILL.md b/skills/sf-judge-tests/SKILL.md
+index 9af2236d..901a568c 100644
+--- a/skills/sf-judge-tests/SKILL.md
++++ b/skills/sf-judge-tests/SKILL.md
+@@ -110,7 +110,7 @@ Where they apply, hold each document the branch adds to the rubric for its kind
+ (a plan: every AC-n in a stage, facts with file:line, owner questions only for
+ calls that change scope, safety or privacy).
+ 
+-Then write your answer, `<items_dir>/$0/judgments/tests.answer.json`, and
++Then write your answer, `<items_dir>/$0/judgments/tests-verdict.json`, and
+ nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
+ 
+ ```json
+diff --git a/steps/judge-tests.md b/steps/judge-tests.md
+index 426add56..88cecaa9 100644
+--- a/steps/judge-tests.md
++++ b/steps/judge-tests.md
+@@ -117,7 +117,7 @@ Where they apply, hold each document the branch adds to the rubric for its kind
+ (a plan: every AC-n in a stage, facts with file:line, owner questions only for
+ calls that change scope, safety or privacy).
+ 
+-Then write your answer, `{{.Items}}/{{.ID}}/judgments/tests.answer.json`, and
++Then write your answer, `{{.Items}}/{{.ID}}/judgments/tests-verdict.json`, and
+ nothing else: one JSON object with a `verdict`, a `body` and the `findings`.
+ 
+ ```json

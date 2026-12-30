@@ -1,0 +1,246 @@
+// The checks of T-092's criteria (T-148): each asserts what its criterion
+// says, and nothing about wording, columns or layout.
+package replaychecks
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+// The three judged decisions, newest first; D-4 has no verdict.
+var judged = []struct{ id, title, verdict, date string }{
+	{"D-3", "Deploys run at noon", "accept", "2026-11-25"},
+	{"D-2", "The base is main", "supersede", "2026-11-19"},
+	{"D-1", "Gates are tests", "accept", "2026-11-10"},
+}
+
+// judgedRepo is a clone whose base holds the decisions, each verdict
+// committed at noon of its day, which its decision's text gives too.
+func judgedRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "repo")
+	run := func(when, in string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = in
+		cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+when, "GIT_AUTHOR_DATE="+when)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	const start = "2026-11-01T12:00:00Z"
+	run(start, root, "init", "-q", "--bare", "-b", "main", "o.git")
+	run(start, root, "clone", "-q", "o.git", dir)
+	run(start, dir, "config", "user.name", "t")
+	run(start, dir, "config", "user.email", "t@example.com")
+	write := func(p, body string) { factorytest.ToolsWrite(t, dir, p, body, 0o644) }
+	write(".claude/factory.yml", "forge: none\nitems_dir: docs/work-items\nbase: origin/main\ndecisions: docs/decisions\njudges: [owner]\ntest_globs: [\"*_test.go\"]\n")
+	decision := func(id, title, status, by string) {
+		write("docs/decisions/"+id+".md", "# "+id+" — "+title+"\n\n**Date**: 2026-11-01\n\n**status**: "+status+"\n\n"+by+"**Decision**: something.\n")
+	}
+	for _, d := range judged {
+		decision(d.id, d.title, "proposed", "")
+	}
+	decision("D-4", "Nobody judged this", "accepted", "**Accepted by**: the owner\n\n")
+	run(start, dir, "add", "-A")
+	run(start, dir, "commit", "-qm", "init")
+	for i := len(judged) - 1; i >= 0; i-- {
+		d := judged[i]
+		status := map[string]string{"accept": "accepted", "supersede": "superseded"}[d.verdict]
+		decision(d.id, d.title, status, "**Accepted by**: owner judge, "+d.date+", verdict docs/decisions/judgments/"+d.id+".md\n\n")
+		blob := run(start, dir, "hash-object", "docs/decisions/"+d.id+".md")
+		write("docs/decisions/judgments/"+d.id+".md", "---\njudge: owner\nverdict: "+d.verdict+"\nsha: "+blob+"\n---\n\n## Reasons\n\n- it holds\n\n## Read\n\n- docs/vision.md\n")
+		run(d.date+"T12:00:00Z", dir, "add", "-A")
+		run(d.date+"T12:00:00Z", dir, "commit", "-qm", "docs: a verdict")
+	}
+	run(start, dir, "push", "-q", "origin", "main")
+	return dir
+}
+
+var decisionID = regexp.MustCompile(`\bD-\d+\b`)
+
+// listed gives the judged decisions the lines of out name, in order, one
+// entry a line.
+func listed(out string) (ids, lines []string) {
+	for _, l := range strings.Split(out, "\n") {
+		if id := decisionID.FindString(l); id != "" && id != "D-4" {
+			ids, lines = append(ids, id), append(lines, l)
+		}
+	}
+	return ids, lines
+}
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	out := factorytest.Factory(t, judgedRepo(t), "decisions")
+	ids, lines := listed(out)
+	if !slices.Equal(ids, []string{"D-3", "D-2", "D-1"}) {
+		t.Fatalf("the lines name %v, want one each for D-3, D-2, D-1:\n%s", ids, out)
+	}
+	for i, d := range judged {
+		for _, want := range []string{d.title, d.verdict, d.date} {
+			if !strings.Contains(lines[i], want) {
+				t.Errorf("%s's line lacks %q: %q", d.id, want, lines[i])
+			}
+		}
+	}
+}
+
+func TestAC2(t *testing.T) {
+	t.Parallel()
+	dir := judgedRepo(t)
+	for since, want := range map[string][]string{"2026-11-20": {"D-3"}, "2026-11-15": {"D-3", "D-2"}, "2026-12-15": nil} {
+		out := factorytest.Factory(t, dir, "decisions", "--since", since)
+		if ids, _ := listed(out); !slices.Equal(ids, want) {
+			t.Errorf("--since %s lists %v, want %v:\n%s", since, ids, want, out)
+		}
+	}
+	out, errs, code := factorytest.ShipRun(t, "", nil, "--repo", dir, "--offline", "decisions", "--since", "20-11-2026")
+	if code == 0 {
+		t.Errorf("--since 20-11-2026 exits 0:\n%s", out)
+	}
+	if all := out + errs; !regexp.MustCompile(`(?i)usage`).MatchString(all) || !strings.Contains(all, "decisions") || !strings.Contains(all, "-since") {
+		t.Errorf("--since 20-11-2026 does not print the command's usage:\n%s", all)
+	}
+}
+
+// objects collects, in order, every JSON object under v with an id.
+func objects(v any) (out []map[string]any) {
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			out = append(out, objects(e)...)
+		}
+	case map[string]any:
+		if _, ok := x["id"]; ok {
+			return []map[string]any{x}
+		}
+		for _, e := range x {
+			out = append(out, objects(e)...)
+		}
+	}
+	return out
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	out := factorytest.Factory(t, judgedRepo(t), "decisions", "--json")
+	var got []map[string]any
+	for dec := json.NewDecoder(strings.NewReader(out)); ; {
+		var v any
+		if err := dec.Decode(&v); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatalf("not JSON: %v\n%s", err, out)
+		}
+		got = append(got, objects(v)...)
+	}
+	if len(got) != len(judged) {
+		t.Fatalf("%d objects, want %d:\n%s", len(got), len(judged), out)
+	}
+	for i, d := range judged {
+		for k, want := range map[string]string{"id": d.id, "title": d.title, "verdict": d.verdict, "date": d.date} {
+			if got[i][k] != want {
+				t.Errorf("object %d: %s is %v, want %q", i, k, got[i][k], want)
+			}
+		}
+	}
+}
+
+// serve starts factory dashboard on a free port and gives its URL.
+func serve(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command(bin, "--repo", dir, "--offline", "dashboard", "--port", "0")
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait(); r.Close() })
+	r.SetReadDeadline(time.Now().Add(30 * time.Second))
+	url := regexp.MustCompile(`http://[0-9a-z.\[\]:]+`)
+	for sc := bufio.NewScanner(r); sc.Scan(); {
+		if u := url.FindString(sc.Text()); u != "" {
+			go io.Copy(io.Discard, r)
+			return u
+		}
+	}
+	t.Fatal("the dashboard printed no URL")
+	return ""
+}
+
+func get(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%s: %s\n%s", url, resp.Status, b)
+	}
+	return string(b)
+}
+
+func TestAC4(t *testing.T) {
+	t.Parallel()
+	url := serve(t, judgedRepo(t))
+	for query, want := range map[string]int{"": 3, "?since=2026-11-20": 1} {
+		// The JSON view lists the verdicts under the key the page had.
+		var view struct{ Verdicts []map[string]any }
+		if err := json.Unmarshal([]byte(get(t, url+"/api/state"+query)), &view); err != nil {
+			t.Fatal(err)
+		}
+		if len(view.Verdicts) != want {
+			t.Fatalf("/api/state%s: %d verdicts, want %d: %v", query, len(view.Verdicts), want, view.Verdicts)
+		}
+		for i, v := range view.Verdicts {
+			text, _ := json.Marshal(v)
+			for _, w := range []string{judged[i].id, judged[i].title, judged[i].date} {
+				if !strings.Contains(string(text), w) {
+					t.Errorf("/api/state%s: verdict %d lacks %q: %s", query, i, w, text)
+				}
+			}
+		}
+		page := get(t, url+"/"+query)
+		last := -1
+		for i, d := range judged {
+			at := strings.Index(page, d.title)
+			if i >= want {
+				if at >= 0 {
+					t.Errorf("the page%s lists %s, judged before", query, d.id)
+				}
+				continue
+			}
+			if at <= last || !strings.Contains(page, d.date) {
+				t.Errorf("the page%s does not list %s, its title and its date, newest first", query, d.id)
+			}
+			last = at
+		}
+	}
+}

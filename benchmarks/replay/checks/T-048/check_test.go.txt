@@ -1,0 +1,127 @@
+// The checks of T-048's criteria (T-148): each asserts what its criterion
+// says, and nothing about the sentences or the order of the sections.
+package replaychecks
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+const (
+	skill = ".claude/skills/verify"
+	other = ".claude/skills/other" // its SKILL.md is on T-1's branch alone
+)
+
+// repo is a built T-1 under an adapter with the extra line, whose base holds
+// the verify skill, and whose ship-notes hold notes.
+func repo(t *testing.T, extra, notes string) string {
+	t.Helper()
+	w, _, _ := factorytest.ShipPRRepoFiles(t, "true", extra, map[string]string{skill + "/SKILL.md": "---\nname: verify\n---\n\nDrive the app.\n"},
+		map[string]string{other + "/SKILL.md": "---\nname: other\n---\n\nDrive it.\n", "docs/work-items/T-1/ship-notes.md": notes})
+	return w
+}
+
+// brief is factory brief T-1 --step step under an adapter with the extra
+// line, whatever the base's says.
+func brief(t *testing.T, w, step, extra string) (text, errs string) {
+	t.Helper()
+	cfg := filepath.Join(t.TempDir(), "factory.yml")
+	factorytest.PlugWrite(t, cfg, "items_dir: docs/work-items\nbase: origin/main\ntest_globs: [\"*_test.go\"]\n"+extra)
+	text, errs, code := factorytest.ShipRun(t, w, nil, "--offline", "--config", cfg, "brief", "T-1", "--step", step)
+	if code != 0 {
+		t.Fatalf("factory brief --step %s exits %d:\n%s", step, code, errs)
+	}
+	return text, errs
+}
+
+// added is what the brief gains from verify:, its paragraphs that the brief
+// with none lacks, each run of blanks as one.
+func added(t *testing.T, w, step string) string {
+	t.Helper()
+	with, _ := brief(t, w, step, "verify: "+skill+"\n")
+	without, _ := brief(t, w, step, "")
+	var out []string
+	for _, p := range strings.Split(with, "\n\n") {
+		if !strings.Contains(without, p) {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(strings.Fields(strings.Join(out, " ")), " ")
+}
+
+func says(t *testing.T, what, text string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !regexp.MustCompile(w).MatchString(text) {
+			t.Errorf("%s lacks %s:\n%s", what, w, text)
+		}
+	}
+}
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	text := added(t, repo(t, "", "## Summary\n\nx\n"), "build")
+	says(t, "what verify: adds to the build's brief", text,
+		regexp.QuoteMeta(skill), `(?i)\b(last|final) commit|before (you|it) commit`, `## Verify`, `docs/work-items/T-1/ship-notes\.md`,
+		`(?i)\bdr(i|o)ve|\bexercis|\btried`, `(?i)\bs[ae]w|\bseen?\b|\bobserv`, `(?i)\bpass\b`, `(?i)\bfail\b`)
+}
+
+func TestAC2(t *testing.T) {
+	t.Parallel()
+	text := added(t, repo(t, "", "## Summary\n\nx\n"), "judge-tests")
+	says(t, "what verify: adds to the tests judge's brief", text,
+		regexp.QuoteMeta(skill), `(?i)\bverify\b[^.]{0,80}\brow\b|\brow\b[^.]{0,80}\bverify\b`, `Criteria`, `(?i)\bfinding`, `(?i)\bplan\b`, `(?i)\bitem\b`)
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, extra, notes, want string }{
+		{"a Verify section", "verify: " + skill + "\n", "## Summary\n\nx\n\n## Verify\n\nresult: pass\n\nDrove the map and saw forty-two pins.\n", "saw forty-two pins"},
+		{"no Verify section", "verify: " + skill + "\n", "## Summary\n\nx\n", "verify: not run"},
+		{"no verify:", "", "## Summary\n\nx\n", "verify: none declared"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := repo(t, c.extra, c.notes)
+			env, _, bodyFile := factorytest.ShipGH(t)
+			out, errs, code := factorytest.ShipRun(t, w, env, "--offline", "pr", "T-1")
+			if code != 0 {
+				t.Fatalf("factory pr exits %d:\n%s%s", code, out, errs)
+			}
+			body := factorytest.ShipRead(t, bodyFile)
+			if c.extra != "" && c.want != "verify: not run" {
+				out, errs = "", "" // the section has to be in the body
+			}
+			if !strings.Contains(body+out+errs, c.want) {
+				t.Errorf("factory pr does not give %q:\n%s", c.want, body)
+			}
+		})
+	}
+}
+
+func TestAC4(t *testing.T) {
+	t.Parallel()
+	w := repo(t, "", "## Summary\n\nx\n")
+	text, errs := brief(t, w, "build", "verify: "+other+"\n")
+	n := 0
+	for _, l := range strings.Split(errs, "\n") {
+		if strings.Contains(l, other) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d notes name %s, want one:\n%s", n, other, errs)
+	}
+	if strings.Contains(text, other) || strings.Contains(text, skill) {
+		t.Errorf("the brief names a verify skill:\n%s", text)
+	}
+}

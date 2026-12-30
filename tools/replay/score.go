@@ -32,41 +32,31 @@ func (c *Count) String() string {
 	return fmt.Sprintf("%d/%d", c.Passed, c.Total)
 }
 
-// Failing is a held-out test that did not pass: own or bug (with the bug's
-// id), and why: fail, build (its package did not compile) or missing (no
-// result for it).
+// Failing is what did not pass: a criterion, or a bug's test (with its file
+// and the bug's id), and why: fail (a skip too), build (its package did not
+// compile) or missing (no result for it).
 type Failing struct {
-	Test  string `json:"test"`
-	File  string `json:"file"`
-	Kind  string `json:"kind"`
-	Bug   string `json:"bug,omitempty"`
-	Cause string `json:"cause"`
+	Kind      string `json:"kind"`
+	Criterion string `json:"criterion,omitempty"`
+	Test      string `json:"test,omitempty"`
+	File      string `json:"file,omitempty"`
+	Bug       string `json:"bug,omitempty"`
+	Cause     string `json:"cause"`
 }
 
-// Score is what the held-out tests said of one tree.
+// Score is what the checks and the bugs' tests said of one tree.
 type Score struct {
-	Own, Bug Count
-	Failing  []Failing
-	Err      error
+	Criteria, Bug Count
+	Failing       []Failing
+	Err           error
 }
 
-// heldTest is one held-out top-level test.
-type heldTest struct{ name, file, kind, bug string }
+// heldTest is one top-level test of a bug's fix, and its file.
+type heldTest struct{ name, file string }
 
-// heldFile is one held-out file: where it is, the commit it is read at,
-// own or bug, and the bug's id.
-type heldFile struct{ file, at, kind, bug string }
-
-// score scores rev, pushed from the repository from into <dir>/score, in
-// rounds: the case's own files, then each bug's files, so a bug's test that
-// cannot compile before its fix does not take the own tests of its package
-// with it. In each round the round's held-out files are written at their
-// paths as their merges left them, a result test file that redeclares a
-// held-out name is removed, go test -json runs per package on the round's
-// tests alone (decision §4), and the tree is put back.
-func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
-	var s Score
-	sd := filepath.Join(dir, "score")
+// tree checks rev, pushed from the repository from, out in <dir>/score.
+func (r *run) tree(from, rev, dir string) (sd string, err error) {
+	sd = filepath.Join(dir, "score")
 	env := r.environ()
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "replay-unborn", sd},
@@ -74,10 +64,24 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 		{"-C", sd, "checkout", "-q", "score"},
 	} {
 		if out, err := environ.Command(env, "git", args...).CombinedOutput(); err != nil {
-			s.Err = fmt.Errorf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-			return s
+			return "", fmt.Errorf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
+	return sd, nil
+}
+
+// score scores rev of the repository from, in rounds: the checks of the
+// case's criteria, then each bug's files, so a bug's test that cannot compile
+// before its fix does not take another's with it. The tree is put back after
+// each round.
+func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
+	var s Score
+	sd, err := r.tree(from, rev, dir)
+	if err != nil {
+		s.Err = err
+		return s
+	}
+	env := r.environ()
 	parent := c.Merge + "^1"
 	if p, err := replaycase.Git(r.src, "rev-parse", parent); err == nil {
 		parent = p
@@ -86,23 +90,14 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 	if out, err := replaycase.Git(sd, "diff", "--no-renames", "--name-only", "--diff-filter=A", parent, "HEAD"); err == nil {
 		added = strings.Split(out, "\n")
 	}
-	var rounds [][]heldFile
-	var own []heldFile
-	for _, p := range c.Own {
-		own = append(own, heldFile{p, c.Merge, "own", ""})
-	}
-	rounds = append(rounds, own)
+	rounds := []func() error{func() error { _, err := r.scoreChecks(&s, c, sd); return err }}
 	for _, b := range c.Bugs {
-		var round []heldFile
-		for _, p := range b.Tests {
-			round = append(round, heldFile{p, b.Merge, "bug", b.Item})
-		}
-		if len(round) > 0 {
-			rounds = append(rounds, round)
+		if !leftOut(b) {
+			rounds = append(rounds, func() error { return r.scoreBug(&s, c.Item, sd, b, added) })
 		}
 	}
 	for _, round := range rounds {
-		err := r.scoreRound(&s, c.Item, sd, round, added)
+		err := round()
 		if out, rerr := environ.Command(env, "git", "-C", sd, "reset", "-q", "--hard").CombinedOutput(); rerr != nil && err == nil {
 			err = fmt.Errorf("git reset: %v\n%s", rerr, out)
 		}
@@ -117,28 +112,117 @@ func (r *run) score(c replaycase.Case, from, rev, dir string) Score {
 	return s
 }
 
-// scoreRound writes one round's held-out files into the score tree sd and
-// counts their tests into s.
-func (r *run) scoreRound(s *Score, item, sd string, files []heldFile, added []string) error {
+// checksPkg is where a case's check file runs: a package of its own under
+// cmd/factory, so it may use the tree's internal test helpers and no name in
+// the build's test files can clash with one of its own.
+const checksPkg = "cmd/factory/replaychecks"
+
+// scoreChecks runs the case's check file in the tree sd, counts its criteria
+// into s and returns what go test printed.
+func (r *run) scoreChecks(s *Score, c replaycase.Case, sd string) (string, error) {
+	acs, err := c.Checked()
+	if err != nil || len(acs) == 0 {
+		return "", err
+	}
+	pkg := filepath.Join(sd, filepath.FromSlash(checksPkg))
+	if err := os.RemoveAll(pkg); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(pkg, strings.TrimSuffix(replaycase.CheckFile, ".txt")), []byte(c.Check), 0o644); err != nil {
+		return "", err
+	}
+	var names []string
+	for _, ac := range acs {
+		names = append(names, "TestAC"+strings.TrimPrefix(ac, "AC-"))
+	}
+	causes, out := r.goTest(sd, checksPkg, names)
+	for i, ac := range acs {
+		s.Criteria.Total++
+		if causes[i] == "" {
+			s.Criteria.Passed++
+			continue
+		}
+		s.Failing = append(s.Failing, Failing{Kind: "criterion", Criterion: ac, Cause: causes[i]})
+	}
+	return out, nil
+}
+
+// goTest runs the named top-level tests of one package of the tree sd. It
+// returns, for each, "" when it passed or why it did not, and what the
+// commands printed. A test that panics or hangs ends the process, and the
+// others with it: each left with no result is run again alone.
+func (r *run) goTest(sd, pkg string, names []string) (causes []string, printed string) {
+	causes, printed = r.goTestOnce(sd, pkg, names)
+	if len(names) == 1 {
+		return causes, printed
+	}
+	for i, n := range names {
+		if causes[i] == "missing" {
+			alone, out := r.goTestOnce(sd, pkg, []string{n})
+			causes[i], printed = alone[0], printed+out
+		}
+	}
+	return causes, printed
+}
+
+// goTestOnce is goTest's one run of go test.
+func (r *run) goTestOnce(sd, pkg string, names []string) (causes []string, printed string) {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = regexp.QuoteMeta(n)
+	}
+	cmd := environ.Command(r.environ(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(quoted, "|")+")$", "./"+pkg)
+	cmd.Dir = sd
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, _ := cmd.Output()
+	result, printed, ran := readJSON(out)
+	for _, n := range names {
+		cause := ""
+		switch a := result[n]; {
+		case a == "pass":
+		case a != "":
+			cause = "fail"
+		case !ran:
+			cause = "build"
+		default:
+			cause = "missing"
+		}
+		causes = append(causes, cause)
+	}
+	return causes, printed + stderr.String()
+}
+
+// leftOut says whether a bug's tests are counted, not scored: its pin says
+// no result can compile them.
+func leftOut(b replaycase.Bug) bool { return strings.TrimSpace(b.LeftOut) != "" }
+
+// scoreBug writes a bug's test files into the score tree sd as its merge left
+// them, removes a result test file that redeclares one of their names, runs
+// them a package at a time and counts them into s.
+func (r *run) scoreBug(s *Score, item, sd string, b replaycase.Bug, added []string) error {
 	byPkg := map[string][]heldTest{}
 	declared := map[string]map[string]bool{} // package dir: names the held-out files declare
 	heldPath := map[string]bool{}
-	for _, h := range files {
-		body, err := replaycase.Git(r.src, "show", h.at+":"+h.file)
+	for _, file := range b.Tests {
+		body, err := replaycase.Git(r.src, "show", b.Merge+":"+file)
 		if err != nil {
 			return err
 		}
 		body += "\n"
-		heldPath[h.file] = true
-		to := filepath.Join(sd, filepath.FromSlash(h.file))
+		heldPath[file] = true
+		to := filepath.Join(sd, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 			return err
 		}
 		if err := os.WriteFile(to, []byte(body), 0o644); err != nil {
 			return err
 		}
-		names, tests := decls(h.file, body)
-		pkg := path.Dir(h.file)
+		names, tests := decls(file, body)
+		pkg := path.Dir(file)
 		if declared[pkg] == nil {
 			declared[pkg] = map[string]bool{}
 		}
@@ -146,7 +230,7 @@ func (r *run) scoreRound(s *Score, item, sd string, files []heldFile, added []st
 			declared[pkg][n] = true
 		}
 		for _, t := range tests {
-			byPkg[pkg] = append(byPkg[pkg], heldTest{name: t, file: h.file, kind: h.kind, bug: h.bug})
+			byPkg[pkg] = append(byPkg[pkg], heldTest{t, file})
 		}
 	}
 	// A test file the result added that redeclares a held-out name would
@@ -177,31 +261,16 @@ func (r *run) scoreRound(s *Score, item, sd string, files []heldFile, added []st
 		tests := byPkg[pkg]
 		var names []string
 		for _, t := range tests {
-			names = append(names, regexp.QuoteMeta(t.name))
+			names = append(names, t.name)
 		}
-		cmd := environ.Command(r.environ(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./"+pkg)
-		cmd.Dir = sd
-		out, _ := cmd.Output()
-		result, ran := readJSON(out)
-		for _, t := range tests {
-			cnt := &s.Own
-			if t.kind == "bug" {
-				cnt = &s.Bug
-			}
-			cnt.Total++
-			cause := ""
-			switch a := result[t.name]; {
-			case a == "pass":
-				cnt.Passed++
+		causes, _ := r.goTest(sd, pkg, names)
+		for i, t := range tests {
+			s.Bug.Total++
+			if causes[i] == "" {
+				s.Bug.Passed++
 				continue
-			case a != "":
-				cause = "fail"
-			case !ran:
-				cause = "build"
-			default:
-				cause = "missing"
 			}
-			s.Failing = append(s.Failing, Failing{Test: t.name, File: t.file, Kind: t.kind, Bug: t.bug, Cause: cause})
+			s.Failing = append(s.Failing, Failing{Kind: "bug", Test: t.name, File: t.file, Bug: b.Item, Cause: causes[i]})
 		}
 	}
 	return nil
@@ -241,16 +310,20 @@ func decls(name, body string) (names, tests []string) {
 	return names, tests
 }
 
-// readJSON reads go test -json: each top-level test's last action, and
-// whether any test ran at all (none: the package did not build).
-func readJSON(out []byte) (map[string]string, bool) {
-	res := map[string]string{}
-	ran := false
+// readJSON reads go test -json: each top-level test's last action, what was
+// printed, and whether any test ran at all (none: the package did not build).
+func readJSON(out []byte) (res map[string]string, printed string, ran bool) {
+	res = map[string]string{}
+	var text strings.Builder
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 1<<20), 1<<26)
 	for sc.Scan() {
-		var e struct{ Action, Test string }
-		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Test == "" {
+		var e struct{ Action, Test, Output string }
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		text.WriteString(e.Output)
+		if e.Test == "" {
 			continue
 		}
 		ran = true
@@ -262,5 +335,5 @@ func readJSON(out []byte) (map[string]string, bool) {
 			res[e.Test] = e.Action
 		}
 	}
-	return res, ran
+	return res, text.String(), ran
 }

@@ -267,16 +267,16 @@ func TestAcceptanceT145JoinedRun(t *testing.T) {
 		// The same code scores the same under both runs.
 		rep := joinReadReport(t, out)
 		for _, w := range []struct {
-			item     string
-			own, bug joinCount
+			item          string
+			criteria, bug joinCount
 		}{
 			{"T-3", joinCount{1, 1}, joinCount{0, 1}},
 			{"BUG-3", joinCount{1, 1}, joinCount{0, 0}},
 		} {
 			for _, run := range []string{"baseline", "joined"} {
 				r := rep.run(t, w.item, run)
-				if r.State != "done" || r.Own == nil || *r.Own != w.own || r.Bug == nil || *r.Bug != w.bug {
-					t.Errorf("%s under %s: state %s, own %v, bug %v; want done, %v, %v", w.item, run, r.State, r.Own, r.Bug, w.own, w.bug)
+				if r.State != "done" || r.Criteria == nil || *r.Criteria != w.criteria || r.Bug == nil || *r.Bug != w.bug {
+					t.Errorf("%s under %s: state %s, criteria %v, bug %v; want done, %v, %v", w.item, run, r.State, r.Criteria, r.Bug, w.criteria, w.bug)
 				}
 			}
 		}
@@ -318,10 +318,10 @@ func TestAcceptanceT145Report(t *testing.T) {
 		// The fake's prices: plan 1.00, build 2.00, the joined session 2.50
 		// in all, a bug's build 0.75, a ship 0.50.
 		for _, w := range []struct {
-			item, run string
-			own, bug  joinCount
-			sessions  int
-			cost      float64
+			item, run     string
+			criteria, bug joinCount
+			sessions      int
+			cost          float64
 		}{
 			{"T-3", "baseline", joinCount{1, 1}, joinCount{0, 1}, 3, 3.50},
 			{"T-3", "joined", joinCount{1, 1}, joinCount{1, 1}, 2, 3.00},
@@ -330,17 +330,17 @@ func TestAcceptanceT145Report(t *testing.T) {
 		} {
 			r := rep.run(t, w.item, w.run)
 			name := w.item + " under " + w.run
-			r.want(t, name, w.own, w.bug, w.sessions, w.cost)
+			r.want(t, name, w.criteria, w.bug, w.sessions, w.cost)
 			if least := slept[w.run+" "+w.item]; r.Seconds == nil || *r.Seconds < least {
 				t.Errorf("%s: %s seconds in report.json, want at least the %.1f its sessions slept", name, joinShow(r.Seconds), least)
 			}
 			table.want(t, w.item, w.run, r)
 		}
 		for _, w := range []struct {
-			run      string
-			own, bug joinCount
-			sessions int
-			cost     float64
+			run           string
+			criteria, bug joinCount
+			sessions      int
+			cost          float64
 		}{
 			{"baseline", joinCount{2, 2}, joinCount{0, 1}, 5, 4.75},
 			{"joined", joinCount{2, 2}, joinCount{1, 1}, 4, 4.25},
@@ -350,7 +350,7 @@ func TestAcceptanceT145Report(t *testing.T) {
 				t.Errorf("report.json has no totals for %s", w.run)
 				continue
 			}
-			tot.want(t, "the total of "+w.run, w.own, w.bug, w.sessions, w.cost)
+			tot.want(t, "the total of "+w.run, w.criteria, w.bug, w.sessions, w.cost)
 			if tot.Cases == nil || *tot.Cases != 2 {
 				t.Errorf("the total of %s covers %s cases, want 2", w.run, joinShow(tot.Cases))
 			}
@@ -478,9 +478,9 @@ func joinSource(t *testing.T) joinSrc {
 	})
 	return joinSrc{
 		accSource: accSource{dir: d, until: bug4},
-		feature: accCasePin{item: "T-3", merge: t3, own: []string{"cmd/factory/greet/greet_test.go"},
+		feature: accCasePin{item: "T-3", merge: t3, own: []string{"cmd/factory/greet/greet_test.go"}, check: accCheck(`Greet("bob")`, "hello, bob"),
 			bugs: []accBugPin{{item: "BUG-4", merge: bug4, tests: []string{"cmd/factory/greet/trim_test.go"}}}},
-		bug: accCasePin{item: "BUG-3", merge: bug3, own: []string{"cmd/factory/greet/other_test.go"}},
+		bug: accCasePin{item: "BUG-3", merge: bug3, own: []string{"cmd/factory/greet/other_test.go"}, check: accCheck(`Other()`, "others")},
 	}
 }
 
@@ -711,7 +711,7 @@ func (c joinCount) String() string { return fmt.Sprintf("%d/%d", c.Passed, c.Tot
 type joinResult struct {
 	State    string     `json:"state"`
 	Cases    *int       `json:"cases"`
-	Own      *joinCount `json:"own"`
+	Criteria *joinCount `json:"criteria"`
 	Bug      *joinCount `json:"bug"`
 	Sessions *int       `json:"sessions"`
 	Cost     *float64   `json:"cost_usd"`
@@ -725,10 +725,10 @@ func joinShow[T any](p *T) string {
 	return fmt.Sprint(*p)
 }
 
-func (r *joinResult) want(t *testing.T, name string, own, bug joinCount, sessions int, cost float64) {
+func (r *joinResult) want(t *testing.T, name string, criteria, bug joinCount, sessions int, cost float64) {
 	t.Helper()
-	if r.Own == nil || *r.Own != own || r.Bug == nil || *r.Bug != bug {
-		t.Errorf("%s: own %s, bug %s in report.json, want %v and %v", name, joinShow(r.Own), joinShow(r.Bug), own, bug)
+	if r.Criteria == nil || *r.Criteria != criteria || r.Bug == nil || *r.Bug != bug {
+		t.Errorf("%s: criteria %s, bug %s in report.json, want %v and %v", name, joinShow(r.Criteria), joinShow(r.Bug), criteria, bug)
 	}
 	if r.Sessions == nil || *r.Sessions != sessions {
 		t.Errorf("%s: %s sessions in report.json, want %d", name, joinShow(r.Sessions), sessions)
@@ -833,7 +833,7 @@ func (tab joinTable) want(t *testing.T, row, run string, r *joinResult) {
 		t.Errorf("the table has no row %s:\n%s", row, tab.text)
 		return
 	}
-	for col, want := range map[string]string{"OWN": joinShow(r.Own), "BUG": joinShow(r.Bug), "SESSIONS": joinShow(r.Sessions)} {
+	for col, want := range map[string]string{"CRITERIA": joinShow(r.Criteria), "BUG": joinShow(r.Bug), "SESSIONS": joinShow(r.Sessions)} {
 		if got := cells[run+" "+col]; got != want {
 			t.Errorf("the table's row %s gives %s %s as %q, report.json as %s:\n%s", row, run, col, got, want, tab.text)
 		}

@@ -1,0 +1,174 @@
+// The checks of T-097's criteria (T-148): each asserts what its criterion
+// says, and nothing about wording or layout the criterion leaves free.
+package replaychecks
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+const (
+	call   = "Use Postgres, not SQLite."
+	branch = "docs/D-2-overrule-D-1"
+)
+
+// repo is a clone whose origin/main holds D-1 with the status given. Its
+// user is named Owner, so an Accepted by line that names the owner by git's
+// user.name and one that says the owner both hold the word.
+func repo(t *testing.T, status string) string {
+	t.Helper()
+	w, _ := factorytest.ClaimRepo(t, "forge: none\ndecisions: docs/decisions\n", map[string]string{"T-1": factorytest.ClaimItem("T-1", "One", "pending", "feature")})
+	factorytest.ToolsGit(t, w, "config", "user.name", "Olive Owner")
+	factorytest.ToolsWrite(t, w, "docs/decisions/D-1.md", "# D-1 — Use SQLite\n\n**Date**: 2026-12-01\n\n**status**: "+status+"\n\n**Context**: a store is needed.\n\n**Decision**: Use SQLite.\n\n**Supersedes**: nothing.\n", 0o644)
+	factorytest.ToolsGit(t, w, "add", "-A")
+	factorytest.ToolsGit(t, w, "commit", "-qm", "D-1")
+	factorytest.ToolsGit(t, w, "push", "-q", "origin", "main")
+	return w
+}
+
+func overrule(t *testing.T, w string, args ...string) (out, errs string, code int) {
+	t.Helper()
+	return factorytest.ShipRun(t, "", nil, append([]string{"--repo", w, "--offline", "overrule"}, args...)...)
+}
+
+func overruled(t *testing.T) (w, out string) {
+	t.Helper()
+	w = repo(t, "proposed")
+	out, errs, code := overrule(t, w, "D-1", call)
+	if code != 0 {
+		t.Fatalf("overrule exits %d:\n%s%s", code, out, errs)
+	}
+	factorytest.ToolsGit(t, w, "fetch", "-q", "origin")
+	return w, out
+}
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	w, out := overruled(t)
+	if !strings.Contains(out, branch) {
+		t.Errorf("stdout does not name the branch %s:\n%s", branch, out)
+	}
+	git := func(args ...string) string { return factorytest.ClaimGit(w, args...) }
+	tip := "refs/remotes/origin/" + branch
+	if n := git("rev-list", "--count", "origin/main.."+tip); n != "1" || git("rev-parse", tip+"^") != git("rev-parse", "origin/main") {
+		t.Fatalf("%s is not one commit on origin/main (%q ahead)", branch, n)
+	}
+	if s := git("diff", "--no-renames", "--name-status", "origin/main", tip, "--", "docs/decisions/D-2.md"); !strings.HasPrefix(s, "A") {
+		t.Fatalf("the commit adds no docs/decisions/D-2.md: %q", s)
+	}
+	d2 := git("show", tip+":docs/decisions/D-2.md")
+	for _, want := range []string{"**status**: accepted", "**Decision**: " + call, "**Supersedes**: D-1."} {
+		if !strings.Contains(d2, want) {
+			t.Errorf("D-2 lacks %q:\n%s", want, d2)
+		}
+	}
+	by := strings.ToLower(regexp.MustCompile(`(?m)^\*\*Accepted by\*\*:.*$`).FindString(d2))
+	if !strings.Contains(by, "owner") || !strings.Contains(by, "factory overrule") {
+		t.Errorf("D-2's Accepted by line %q does not name the owner and factory overrule", by)
+	}
+	var changed []string
+	for _, l := range strings.Split(git("diff", "-U0", "origin/main", tip, "--", "docs/decisions/D-1.md"), "\n") {
+		if regexp.MustCompile(`^(\+[^+]|-[^-])`).MatchString(l) {
+			changed = append(changed, l)
+		}
+	}
+	if strings.Join(changed, "\n") != "-**status**: proposed\n+**status**: superseded" {
+		t.Errorf("D-1's changed lines are %q, want its status line alone", changed)
+	}
+}
+
+func TestAC2(t *testing.T) {
+	t.Parallel()
+	w, _ := overruled(t)
+	rows := func() map[string]factorytest.St {
+		return factorytest.States(t, factorytest.Factory(t, w, "--json", "status", "--all"))
+	}
+	if s := rows()["D-1"].State; s != "proposed" {
+		t.Fatalf("before the merge D-1 reads %q, want proposed", s)
+	}
+	factorytest.ToolsGit(t, w, "merge", "-q", "--no-ff", "-m", "Merge the overrule", "origin/"+branch)
+	factorytest.ToolsGit(t, w, "push", "-q", "origin", "main")
+	after := rows()
+	for _, id := range []string{"D-1", "D-2"} {
+		if s, ok := after[id]; ok {
+			t.Errorf("after the merge %s is still a row, %s", id, s.State)
+		}
+	}
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	said := map[string]string{} // what each case printed, its ids aside
+	for _, c := range []struct {
+		name, status string
+		args         []string
+	}{
+		{"no sentence", "proposed", []string{"D-1"}},
+		{"no such decision", "proposed", []string{"D-9", call}},
+		{"already superseded", "superseded", []string{"D-1", call}},
+	} {
+		w := repo(t, c.status)
+		out, errs, code := overrule(t, w, c.args...)
+		if code == 0 {
+			t.Errorf("%s: exits 0:\n%s", c.name, out)
+		}
+		text := regexp.MustCompile(`D-\d+`).ReplaceAllString(strings.TrimSpace(out+errs), "D")
+		if text == "" {
+			t.Errorf("%s: says nothing", c.name)
+		}
+		for other, o := range said {
+			if o == text {
+				t.Errorf("%s and %s print the same, which says neither:\n%s", c.name, other, text)
+			}
+		}
+		said[c.name] = text
+		if heads := factorytest.ClaimGit(w, "ls-remote", "--heads", "origin"); strings.Count(heads, "refs/heads/") != 1 {
+			t.Errorf("%s: the origin gained a branch:\n%s", c.name, heads)
+		}
+	}
+}
+
+func indent(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
+
+func TestAC4(t *testing.T) {
+	t.Parallel()
+	w := repo(t, "proposed")
+	out, errs, code := factorytest.ShipRun(t, w, nil, "--help")
+	if code != 0 {
+		t.Fatalf("--help exits %d:\n%s", code, errs)
+	}
+	lines := strings.Split(strings.ToLower(out+errs), "\n")
+	found := false
+	for i, l := range lines {
+		_, near, ok := strings.Cut(l, "overrule")
+		if !ok {
+			continue
+		}
+		if strings.Contains(l, "usage:") {
+			near, _, _ = strings.Cut(near, " | ") // the next command
+		}
+		// The line under it too, when it is set in further: the entry's own.
+		if i+1 < len(lines) && indent(lines[i+1]) > indent(l) {
+			near += " " + lines[i+1]
+		}
+		// The usage's placeholders say nothing, and the owner judge is not
+		// the owner.
+		near = regexp.MustCompile(`<[^>]*>|owner judge`).ReplaceAllString(near, "")
+		found = found || strings.Contains(near, "owner") && strings.Contains(near, "decision")
+	}
+	if !found {
+		t.Errorf("--help has no line saying overrule records the owner's call in place of a decision:\n%s", out+errs)
+	}
+	out, errs, code = factorytest.ShipRun(t, w, nil, "overrule", "--help")
+	if code != 0 || !strings.Contains(out+errs, `factory overrule <D-n> "<the owner's call>"`) {
+		t.Errorf("overrule --help exits %d and prints no usage:\n%s", code, out+errs)
+	}
+}

@@ -340,7 +340,14 @@ type accBugPin struct {
 type accCasePin struct {
 	item, merge string
 	own         []string
+	check       string // its check file, for its one criterion
 	bugs        []accBugPin
+}
+
+// accCheck is a check file for AC-1 of a case whose result is a call of the
+// greet package: what the call gives holds want.
+func accCheck(call, want string) string {
+	return fmt.Sprintf("package replaychecks\n\nimport (\n\t\"strings\"\n\t\"testing\"\n\n\t\"example.com/tiny/cmd/factory/greet\"\n)\n\nfunc TestAC1(t *testing.T) {\n\tif got := greet.%s; !strings.Contains(got, %q) {\n\t\tt.Fatal(got)\n\t}\n}\n", call, want)
 }
 
 func accYAMLList(xs []string) string {
@@ -351,7 +358,8 @@ func accYAMLList(xs []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
-// accWriteBench writes <dir>/replay/cases.yml with the given cases, and the
+// accWriteBench writes <dir>/replay/cases.yml with the given cases, their
+// checks (their other build is never applied here: only -try reads it), and the
 // arms the AC-4 test names under <dir>/replay/arms/; it returns cases.yml's
 // path.
 func accWriteBench(t *testing.T, dir string, s accSource, cases ...accCasePin) string {
@@ -360,6 +368,9 @@ func accWriteBench(t *testing.T, dir string, s accSource, cases ...accCasePin) s
 	fmt.Fprintf(&b, "source: %s\nuntil: %s\ncases:\n", s.dir, s.until)
 	for _, c := range cases {
 		fmt.Fprintf(&b, "  - item: %s\n    merge: %s\n    own: %s\n", c.item, c.merge, accYAMLList(c.own))
+		b.WriteString("    other: {onto: merge, from: a fixture}\n")
+		accWrite(t, dir, "replay/checks/"+c.item+"/check_test.go.txt", c.check)
+		accWrite(t, dir, "replay/checks/"+c.item+"/other.patch", "not applied\n")
 		if len(c.bugs) == 0 {
 			b.WriteString("    bugs: []\n")
 			continue
@@ -378,11 +389,11 @@ func accWriteBench(t *testing.T, dir string, s accSource, cases ...accCasePin) s
 const accTextMarker = "ZQX-REPLAY-TEXT-ARM"
 
 func accPinT1(s accSource) accCasePin {
-	return accCasePin{item: "T-1", merge: s.t1, own: accT1Own, bugs: []accBugPin{{item: "BUG-1", merge: s.bug1, tests: accBug1}}}
+	return accCasePin{item: "T-1", merge: s.t1, own: accT1Own, check: accCheck(`Greet("bob")`, "hello, bob"), bugs: []accBugPin{{item: "BUG-1", merge: s.bug1, tests: accBug1}}}
 }
 
 func accPinT2(s accSource) accCasePin {
-	return accCasePin{item: "T-2", merge: s.t2, own: accT2Own}
+	return accCasePin{item: "T-2", merge: s.t2, own: accT2Own, check: accCheck(`Farewell("bob")`, "bye, bob")}
 }
 
 // accFake is the fake claude. It logs one line per session to LOG: the
@@ -685,7 +696,7 @@ func accNum(v any) (float64, bool) {
 
 func accSegs(p string) []string { return strings.Split(strings.Trim(p, "/"), "/") }
 
-// accFraction reads a passed/total pair for kind ("own" or "bug") from a
+// accFraction reads a passed/total pair for kind ("criteria" or "bug") from a
 // region's leaves under the given context filter: numbers at paths with a
 // segment starting with kind and a segment naming passed or total (or of),
 // or a "p/t" string at a path with a segment starting with kind.
@@ -778,7 +789,7 @@ func accHas(strs []string, want string) bool {
 var accCauses = []string{"fail", "build", "missing"}
 
 // accFailing reports whether the region lists test as failing with the
-// given kind ("own" or "bug"), bug id ("" for own) and cause.
+// given kind ("criterion" or "bug"), bug id ("" for a criterion) and cause.
 func accFailing(region any, test, kind, bug, cause string) bool {
 	for _, strs := range accTestEntries(region, test) {
 		if accHas(strs, kind) && accHas(strs, cause) && (bug == "" || accHas(strs, strings.ToLower(bug))) {
@@ -934,14 +945,14 @@ func TestAcceptanceT128Run(t *testing.T) {
 			}
 		}
 		for _, c := range []struct {
-			id              string
-			state           string
-			ownP, ownT      float64
-			bugP, bugT      float64
-			ownFail, causeF string
+			id               string
+			state            string
+			critP, critT     float64
+			bugP, bugT       float64
+			critFail, causeF string
 		}{
-			{id: "T-1", state: "done", ownP: 1, ownT: 1, bugP: 0, bugT: 2},
-			{id: "T-2", state: "done", ownP: 0, ownT: 1, bugP: 0, bugT: 0, ownFail: "TestFarewell", causeF: "fail"},
+			{id: "T-1", state: "done", critP: 1, critT: 1, bugP: 0, bugT: 2},
+			{id: "T-2", state: "done", critP: 0, critT: 1, bugP: 0, bugT: 0, critFail: "AC-1", causeF: "fail"},
 		} {
 			rs := accCaseRegions(t, report, c.id)
 			if sessions[c.id] < 2 {
@@ -980,19 +991,19 @@ func TestAcceptanceT128Run(t *testing.T) {
 			for _, r := range rs {
 				all = append(all, r.leaves...)
 			}
-			if p, q, ok := accFraction(all, "own"); !ok || p != c.ownP || q != c.ownT {
-				t.Errorf("%s: own held-out tests %v/%v (found %v), want %v/%v:\n%s", c.id, p, q, ok, c.ownP, c.ownT, accDump(rs[0].m))
+			if p, q, ok := accFraction(all, "criteria"); !ok || p != c.critP || q != c.critT {
+				t.Errorf("%s: criteria %v/%v (found %v), want %v/%v:\n%s", c.id, p, q, ok, c.critP, c.critT, accDump(rs[0].m))
 			}
 			if p, q, ok := accFraction(all, "bug"); !ok || p != c.bugP || q != c.bugT {
 				t.Errorf("%s: bug held-out tests %v/%v (found %v), want %v/%v:\n%s", c.id, p, q, ok, c.bugP, c.bugT, accDump(rs[0].m))
 			}
-			if c.ownFail != "" && !accFailing(rs[0].m, c.ownFail, "own", "", c.causeF) {
+			if c.critFail != "" && !accFailing(rs[0].m, c.critFail, "criterion", "", c.causeF) {
 				var found bool
 				for _, r := range rs {
-					found = found || accFailing(r.m, c.ownFail, "own", "", c.causeF)
+					found = found || accFailing(r.m, c.critFail, "criterion", "", c.causeF)
 				}
 				if !found {
-					t.Errorf("%s: %s is not listed failing as own with cause %s:\n%s", c.id, c.ownFail, c.causeF, accDump(rs[0].m))
+					t.Errorf("%s: %s is not listed failing as a criterion with cause %s:\n%s", c.id, c.critFail, c.causeF, accDump(rs[0].m))
 				}
 			}
 		}
@@ -1003,10 +1014,10 @@ func TestAcceptanceT128Run(t *testing.T) {
 			t.Errorf("the table has %d rows for T-1 and %d for T-2, want one each:\n%s", len(t1Rows), len(t2Rows), stdout)
 		} else {
 			if !strings.Contains(t1Rows[0], "done") || !strings.Contains(t1Rows[0], "1/1") || !strings.Contains(t1Rows[0], "0/2") {
-				t.Errorf("T-1's row does not read done, own 1/1 and bug 0/2: %q", t1Rows[0])
+				t.Errorf("T-1's row does not read done, criteria 1/1 and bug 0/2: %q", t1Rows[0])
 			}
 			if !strings.Contains(t2Rows[0], "0/1") {
-				t.Errorf("T-2's row does not read own 0/1: %q", t2Rows[0])
+				t.Errorf("T-2's row does not read criteria 0/1: %q", t2Rows[0])
 			}
 		}
 
@@ -1154,7 +1165,7 @@ func TestAcceptanceT128HeldOut(t *testing.T) {
 		env := accEnv(t, fakeDir)
 
 		// The merged reference: each case's merge scored as it merged, with
-		// no session. T-1's own test passes; BUG-1's two fail on it, one by
+		// no session. T-1's criterion passes; BUG-1's two fail on it, one by
 		// its assertion and one because GreetAll is not there yet, each
 		// labelled bug and BUG-1; BUG-2, whose fix changed only lines T-1's
 		// merge did not write, is not held out.
@@ -1180,8 +1191,8 @@ func TestAcceptanceT128HeldOut(t *testing.T) {
 		if !accFailing(t1All, "TestGreetAll", "bug", "BUG-1", "build") {
 			t.Errorf("T-1: TestGreetAll not listed failing as bug BUG-1 with cause build:\n%s", accDump(t1All))
 		}
-		if accListedFailing(t1All, "TestGreet") {
-			t.Errorf("T-1: its own TestGreet is listed failing on its own merge:\n%s", accDump(t1All))
+		if accListedFailing(t1All, "AC-1") {
+			t.Errorf("T-1: AC-1 is listed failing on its own merge:\n%s", accDump(t1All))
 		}
 		if b, _ := json.Marshal(report); strings.Contains(string(b), "TestOther") || strings.Contains(string(b), "BUG-2") {
 			t.Errorf("BUG-2's test is held out though its fix changed no line T-1's or T-2's merge wrote:\n%s", b)
@@ -1190,8 +1201,8 @@ func TestAcceptanceT128HeldOut(t *testing.T) {
 		for _, r := range t1 {
 			t1Leaves = append(t1Leaves, r.leaves...)
 		}
-		if p, q, ok := accFraction(t1Leaves, "own"); !ok || p != 1 || q != 1 {
-			t.Errorf("T-1 on its merge: own %v/%v (found %v), want 1/1", p, q, ok)
+		if p, q, ok := accFraction(t1Leaves, "criteria"); !ok || p != 1 || q != 1 {
+			t.Errorf("T-1 on its merge: criteria %v/%v (found %v), want 1/1", p, q, ok)
 		}
 		if p, q, ok := accFraction(t1Leaves, "bug"); !ok || p != 0 || q != 2 {
 			t.Errorf("T-1 on its merge: bug %v/%v (found %v), want 0/2", p, q, ok)
@@ -1203,10 +1214,10 @@ func TestAcceptanceT128HeldOut(t *testing.T) {
 			t2Leaves = append(t2Leaves, r.leaves...)
 			t2All = append(t2All, r.m)
 		}
-		if p, q, ok := accFraction(t2Leaves, "own"); !ok || p != 1 || q != 1 {
-			t.Errorf("T-2 on its merge: own %v/%v (found %v), want 1/1", p, q, ok)
+		if p, q, ok := accFraction(t2Leaves, "criteria"); !ok || p != 1 || q != 1 {
+			t.Errorf("T-2 on its merge: criteria %v/%v (found %v), want 1/1", p, q, ok)
 		}
-		if accListedFailing(t2All, "TestFarewell") || accListedFailing(t2All, "TestGreetTrims") {
+		if accListedFailing(t2All, "AC-1") || accListedFailing(t2All, "TestGreetTrims") {
 			t.Errorf("T-2 lists a failing test on its own merge, or BUG-1's:\n%s", accDump(t2All))
 		}
 

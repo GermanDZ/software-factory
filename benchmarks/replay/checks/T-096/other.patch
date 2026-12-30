@@ -1,0 +1,73 @@
+diff --git a/cmd/factory/internal/cli/cli.go b/cmd/factory/internal/cli/cli.go
+index 00115b0b..8a473b44 100644
+--- a/cmd/factory/internal/cli/cli.go
++++ b/cmd/factory/internal/cli/cli.go
+@@ -1015,26 +1015,14 @@ func (p *proc) estimates(r *runner.Runner, e *state.Engine, open []state.State)
+ // a decision's title line, then each part under its heading line, its
+ // text two spaces in (T-096).
+ func (p *proc) explain(s state.State) {
+-	if s.Decision != "" && s.Title != "" {
+-		fmt.Fprintf(p.stdout, "\n%s — %s\n", s.ID, s.Title)
+-	} else if s.Decision != "" {
+-		fmt.Fprintf(p.stdout, "\n%s\n", s.ID)
+-	} else if s.OwnerQuestions != "" {
+-		fmt.Fprintln(p.stdout)
+-	}
+-	for _, part := range []struct{ head, text string }{
+-		{"owner questions:", s.OwnerQuestions},
+-		{"decision:", s.Decision},
+-		{"decided by:", s.DecidedBy},
+-	} {
+-		if part.text == "" {
+-			continue
+-		}
+-		fmt.Fprintln(p.stdout, part.head)
+-		for _, l := range strings.Split(part.text, "\n") {
+-			fmt.Fprintln(p.stdout, strings.TrimRight("  "+l, " \t"))
++	for _, l := range strings.Split(s.OwnerQuestions, "\n") {
++		if l = strings.TrimSpace(l); l != "" {
++			fmt.Fprintln(p.stdout, l)
+ 		}
+ 	}
++	if s.Decision != "" {
++		fmt.Fprintf(p.stdout, "%s\n\n%s\n\n%s\n", s.DecidedBy, s.Title, s.Decision)
++	}
+ }
+ 
+ // print prints the states, as a table or JSON. est, when not nil, adds
+diff --git a/internal/state/explain.go b/internal/state/explain.go
+index 0b0d28e9..cf11b2c8 100644
+--- a/internal/state/explain.go
++++ b/internal/state/explain.go
+@@ -40,11 +40,11 @@ func (e *Engine) Explain(s *State) {
+ 	if s.Decision == "" {
+ 		s.Decision = d.Path + " has no decision part"
+ 	}
+-	edit := "set " + d.ID + "'s **status** to something other than proposed on " + adapter.Short(e.Adapter.Base) + ", and it reads decided"
++	edit := "change the status line in " + d.Path + " on " + adapter.Short(e.Adapter.Base) + " from proposed to your own word"
+ 	if e.Adapter.Runs("owner") {
+-		s.DecidedBy = "the owner judge (sf-judge-owner) decides it in the owner's place, unless the owner decides it first: " + edit
++		s.DecidedBy = "Left alone, this goes to the owner judge, who answers for the owner. To answer first, " + edit + "."
+ 	} else {
+-		s.DecidedBy = "the owner alone: " + edit
++		s.DecidedBy = "It waits on the owner. To answer, " + edit + "."
+ 	}
+ }
+ 
+diff --git a/internal/state/state.go b/internal/state/state.go
+index c20f3bde..071d6b86 100644
+--- a/internal/state/state.go
++++ b/internal/state/state.go
+@@ -161,9 +161,9 @@ type State struct {
+ 	// (T-096): a needs-owner item's kept plan questions; a proposed
+ 	// decision's decision text and who decides it. Informational: nothing
+ 	// routes on them. Empty on every other row and in every list.
+-	OwnerQuestions string `json:"owner_questions,omitempty"`
+-	Decision       string `json:"decision,omitempty"`
+-	DecidedBy      string `json:"decided_by,omitempty"`
++	OwnerQuestions string `json:"asks,omitempty"`
++	Decision       string `json:"text,omitempty"`
++	DecidedBy      string `json:"waits_on,omitempty"`
+ 	// questionsAt is the ref planned read the plan's open questions at,
+ 	// set only when it sent the item to the owner; Explain reads it.
+ 	questionsAt string

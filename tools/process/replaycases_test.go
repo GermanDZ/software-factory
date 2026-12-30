@@ -14,8 +14,10 @@ import (
 // TestReplayCasesPinned holds benchmarks/replay/cases.yml to this
 // repository's history (T-128, D-223): each case's merge is a first-parent
 // merge naming its item, the item reads pending at its first parent, its own
-// files are files the merge added, and its bugs are what decision §3's line
-// rule gives up to until; every arm under benchmarks/replay/arms/ reads.
+// files are files the merge added, its bugs are what decision §3's line
+// rule gives up to until, and each of its item's criteria has a check, with
+// its other correct build, or a reason it was dropped (T-148, D-273); every
+// arm under benchmarks/replay/arms/ reads.
 func TestReplayCasesPinned(t *testing.T) {
 	t.Parallel()
 	if strings.TrimSpace(strings.Join(gitLines(t, "rev-parse", "--is-shallow-repository"), "")) == "true" {

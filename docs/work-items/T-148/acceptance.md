@@ -1,0 +1,15 @@
+---
+tests: [tools/replay/checks_acceptance_test.go]
+---
+
+The file reuses the helpers of T-128's acceptance tests, in the same package: `accRun`, `accBuilds`, `accEnv`, `accVars`, `accGit`, `accWrite`, `accCommit`, `accRows`, `accFrac`, `accLines`, `accCaseDirs`, `accRoot` and `accAdapter`. The build keeps their names and signatures. It writes its own fixture and its own `cases.yml`, in the plan's format, not through `accWriteBench`. The fixture source is a small command: T-1 (five criteria as filed, three checked and two dropped; its merge drops AC-5 from the item and adds an AC-6) and T-2 (one of each). BUG-1's test is scored and BUG-2's two tests are `left_out`.
+
+- AC-1: `TestAcceptanceT148Score`, subtest "T-148 AC-1: …". The Makefile's bench line with the sessions faked, a baseline that misses T-1's AC-2 and an arm that meets everything, both in words the merge does not use. `report.json` and the table give each case's and the total's criteria (2/3 and 3/3, 1/1, 3/4 and 4/4), the dropped counts (2, 1, 3), each dropped criterion's reason, the one failed criterion with its cause, the bug counts apart, and the 2 bug tests left out.
+- AC-2: `TestAcceptanceT148Try`, subtest "T-148 AC-2: …". The built tool with `-try`, on eleven sets of pins. Exit 0: fair checks, a check that does not compile on the parent alone, and a fault in the case `-case` leaves out. Otherwise non-zero, with the case, the criterion and the tree named and no fair check named: too strict for the other build, too strict for the merge, passes on the parent, skips, compiles nowhere, does not compile on the other build, a patch that does not apply, a fault in the second case. T-1's other build is a patch onto the merge, T-2's onto the parent. No `claude` and no `gh` is started.
+- AC-3: `TestAcceptanceT148Pins`, subtest "T-148 AC-3: …". On the fixture, through `replaycase.Load` and `Checker.Check` (the calls `make check` and the tool make): right pins pass, and a check, a drop, a reason or the other build taken away names T-1 and exactly the criteria left without. Over the real `cases.yml`, each of the 36 criteria, read at the merges' first parents, has a check with an `other.patch` or a reason that is not `not written yet`. Then `tools/process`'s `TestReplayCasesPinned`, compiled and run in a clone on a copy of the pins, passes on them whole and fails naming the case and the criterion with a check and a drop taken away.
+- AC-4: `TestAcceptanceT148Clash`, subtest "T-148 AC-4: …". Both builds add `stopLoop`, the name of the check's helper, to the base's `stop_test.go`. The right one reads 3/3; the wrong one reads `fail` on AC-2 alone, not `build`.
+- AC-5: no test. It is marked `[tried]`: a person runs the command over the ten real cases after the merge.
+
+On the base all four fail by assertion: the report holds no criteria, `-try` is no flag, and no pin is refused for a criterion.
+
+Added by the build, 2026-12-30: the AC-5 line is from before D-274, which took the `[tried]` mark away. AC-5's test is the build's own, `TestTryRealCases` in `tools/replay/realcases/realcases_test.go`, and is not among the tests listed above.
