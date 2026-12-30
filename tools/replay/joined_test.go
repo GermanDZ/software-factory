@@ -13,7 +13,9 @@ import (
 // A joined session that leaves only a plan and cannot be resumed, or that
 // builds with no plan: the case goes on from where it stands on the
 // baseline's factory and adapter, and the report says it did not hold as one
-// session doing both.
+// session doing both. One that commits its plan and its build held, though
+// neither commit is on origin yet: the fake pushes nothing, as a session that
+// holds no credentials does not (BUG-058).
 func TestJoinedSessionSplits(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -24,7 +26,9 @@ func TestJoinedSessionSplits(t *testing.T) {
 			"sf-build sf-build sf-ship", "the joined session ended at planned, next sf-build", "done", 3},
 		{"a plan with an open question ends where the baseline's would", "stops", "1. Which name? I recommend ann.",
 			"sf-build", "the joined session ended at needs-owner, next owner", "needs-owner", 1},
-		{"a build that skipped its plan does not read as the two joined", "no-plan", "None.",
+		{"BUG-058 AC-1: a session that commits the plan and the build, and pushes neither, has no note", "whole", "None.",
+			"sf-build sf-ship", "", "done", 2},
+		{"BUG-058 AC-1: a session that commits a build and no plan has the note", "no-plan", "None.",
 			"sf-build sf-ship", "the joined session ended at built with no plan on its branch", "done", 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -74,7 +78,11 @@ func TestJoinedSessionSplits(t *testing.T) {
 					t.Errorf("session %d: plan part %v under a cap of %s, want %v under %s", i, call.planPart, call.cap, joined, limit)
 				}
 			}
-			if want := "\nnote: T-3 (joined): " + c.split + "\n"; !strings.Contains(stdout, want) || strings.Contains(stdout, "note: T-3 (baseline)") {
+			if c.split == "" {
+				if strings.Contains(stdout, "the joined session ended at") || strings.Contains(stdout, "note: T-3") {
+					t.Errorf("the table has a note for a joined session that held:\n%s", stdout)
+				}
+			} else if want := "\nnote: T-3 (joined): " + c.split + "\n"; !strings.Contains(stdout, want) || strings.Contains(stdout, "note: T-3 (baseline)") {
 				t.Errorf("the table does not say the arm's case split, and only it, as %q:\n%s", want, stdout)
 			}
 			var rep struct {

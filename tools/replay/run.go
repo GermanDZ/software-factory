@@ -280,8 +280,8 @@ func (p prepared) reached(st itemState) (from, rev string) {
 	return "", ""
 }
 
-// tip is the commit of the item's branch in the case's clone, where a red
-// gate leaves its record unpushed; "" when the clone has no such branch.
+// tip is the commit of the item's branch in the case's clone, where a session
+// leaves its commits and a red gate its record, unpushed; "" when the clone has no such branch.
 func (p prepared) tip(st itemState) string {
 	if st.Branch == "" {
 		return ""
@@ -328,14 +328,16 @@ func stuckOnGate(repo, item string) bool {
 	return false
 }
 
-// hasPlan says whether what the item reached holds its plan. Nothing in
-// built asks for one: a build may start with none (T-145).
+// hasPlan says whether the item's branch holds its plan. Nothing in built
+// asks for one: a build may start with none (T-145). It reads the case's
+// clone, where the session committed: origin has the branch from the claim on,
+// and a build's commits only once the tests judge's step pushes them (BUG-058).
 func (p prepared) hasPlan(item string, st itemState) bool {
-	from, rev := p.reached(st)
-	if from == "" {
+	rev := p.tip(st)
+	if rev == "" {
 		return false
 	}
-	files, err := replaycase.Git(from, "ls-tree", "-r", "--name-only", rev)
+	files, err := replaycase.Git(p.repo, "ls-tree", "-r", "--name-only", rev)
 	if err != nil {
 		return false
 	}
