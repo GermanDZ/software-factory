@@ -256,13 +256,14 @@ func (e *Engine) discussionRows(n Name) []State {
 	return out
 }
 
-// Reply is the first row of id that owes a reply, nil when none does.
-func (e *Engine) Reply(id string) (*State, error) {
+// Reply is the row of id that owes a reply on issue n, or for n 0 the
+// first that does; nil when none does.
+func (e *Engine) Reply(id string, n int) (*State, error) {
 	if _, err := e.Discussions(); err != nil {
 		return nil, err
 	}
 	for _, s := range e.discussionRows(ReplyOwed) {
-		if s.ID == id {
+		if s.ID == id && (n == 0 || s.Issue == n) {
 			return &s, nil
 		}
 	}

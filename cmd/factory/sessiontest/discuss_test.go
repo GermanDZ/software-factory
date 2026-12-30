@@ -44,6 +44,13 @@ func (f *discussFix) fake(t *testing.T, name, script, old, new string) {
 	}
 }
 
+// failPosts has the forge refuse every comment until post.fail is removed.
+func (f *discussFix) failPosts(t *testing.T) {
+	t.Helper()
+	f.fake(t, "gh", discussGH, "post() { # post <issue number>\n", "post() {\n[ -f \"$GH_DIR/post.fail\" ] && { echo 'HTTP 502' >&2; exit 1; }\n")
+	plugWrite(t, filepath.Join(f.gh, "post.fail"), "")
+}
+
 func talkWorktree(f *discussFix) string {
 	return filepath.Join(filepath.Dir(f.repo), "repo-worktrees", "T-1-discuss")
 }
@@ -91,9 +98,8 @@ func TestDiscussReplyGuards(t *testing.T) {
 	t.Run("T-149 AC-2: a reply the forge did not take stays in the worktree, and factory discuss posts it later, once", func(t *testing.T) {
 		t.Parallel()
 		f := talkRepo(t, strings.Replace(discussOn, "retries: 1", "retries: 0", 1))
-		f.fake(t, "gh", discussGH, "post() { # post <issue number>\n", "post() {\n[ -f \"$GH_DIR/post.fail\" ] && { echo 'HTTP 502' >&2; exit 1; }\n")
+		f.failPosts(t)
 		f.reply(t, "T-1", 11, "factory: answer\n\nYes.")
-		plugWrite(t, filepath.Join(f.gh, "post.fail"), "")
 		if _, all, err := f.factory(t, "", "step", "T-1", "--step", "discuss"); err == nil || !strings.Contains(all, "HTTP 502") {
 			t.Errorf("the step with a failing post: %v\n%s", err, all)
 		}
@@ -108,6 +114,59 @@ func TestDiscussReplyGuards(t *testing.T) {
 		if got := f.posted(t); len(got) != 1 || !strings.HasPrefix(got[0], "#11 factory: answer") {
 			t.Errorf("posted %q, want the reply once", got)
 		}
+	})
+
+	t.Run("T-149 AC-2: a reply the forge did not take is posted by the next step, with no session", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, strings.Replace(discussOn, "retries: 1", "retries: 0", 1))
+		f.failPosts(t)
+		f.reply(t, "T-1", 11, "factory: answer\n\nYes.")
+		for range 2 { // while the forge refuses it, no session is paid for again
+			_, _, _ = f.factory(t, "", "run", "--max", "1")
+		}
+		wantList(t, "T-1's sessions while the forge refuses the reply", ofID(f.sessions(t), "T-1"), []string{"sf-discuss T-1"})
+		if err := os.Remove(filepath.Join(f.gh, "post.fail")); err != nil {
+			t.Fatal(err)
+		}
+		_, all, err := f.factory(t, "", "step", "T-1", "--step", "discuss")
+		if got := f.posted(t); err != nil || len(got) != 1 {
+			t.Errorf("the step (%v) posted %q, want the kept reply\n%s", err, got, all)
+		}
+		wantList(t, "T-1's sessions", ofID(f.sessions(t), "T-1"), []string{"sf-discuss T-1"})
+		if _, err := os.Stat(talkWorktree(f)); !os.IsNotExist(err) {
+			t.Errorf("the worktree is there after its reply was posted (%v)", err)
+		}
+	})
+
+	t.Run("T-149 AC-2: a session that times out with a reply the forge did not take leaves it to the next run", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, strings.Replace(discussOn, "retries: 1", "retries: 0, timeout: 2s", 1))
+		f.fake(t, "claude", discussClaude, "echo '{\"session_id\"", "[ \"${who% *}\" = sf-discuss ] && exec sleep 60\necho '{\"session_id\"")
+		f.failPosts(t)
+		f.reply(t, "T-1", 11, "factory: answer\n\nYes.")
+		_, _, _ = f.factory(t, "", "run", "--max", "1")
+		if err := os.Remove(filepath.Join(f.gh, "post.fail")); err != nil {
+			t.Fatal(err)
+		}
+		_, all, _ := f.factory(t, "", "run", "--max", "1")
+		if got := f.posted(t); len(got) != 1 {
+			t.Errorf("the next run posted %q, want the kept reply\n%s", got, all)
+		}
+	})
+
+	t.Run("T-149 AC-2: a reply that names an older unread comment ends its round, and the newer one is owed the next", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, discussOn)
+		f.say(t, 11, "OWNER", "And on Sundays?")
+		f.reply(t, "T-1", 11, "factory: answer\n\nYes.")
+		plugWrite(t, filepath.Join(f.out, "reply/T-1/read"), "1001")
+		if _, all, err := f.factory(t, "", "step", "T-1", "--step", "discuss"); err != nil {
+			t.Errorf("the step: %v\n%s", err, all)
+		}
+		if p, _ := filepath.Glob(filepath.Join(f.out, "prompt-*")); len(p) != 1 {
+			t.Errorf("%d attempts, want 1: the reply is on the issue", len(p))
+		}
+		wantList(t, "the rows", nexts(f.rows(t), "sf-discuss"), []string{"T-1 #11"})
 	})
 
 	t.Run("T-149 AC-2: a reply file that is a link, is no JSON or names a comment nobody trusted wrote is not posted", func(t *testing.T) {
@@ -161,6 +220,31 @@ func TestDiscussRun(t *testing.T) {
 		_, all, _ = f.factory(t, "", "run", "--max", "1")
 		if got := f.posted(t); len(got) != 1 {
 			t.Errorf("after a new comment the run posted %q, want one reply\n%s", got, all)
+		}
+	})
+
+	t.Run("T-149 AC-6: a reply stuck on one issue does not hold back the reply on another issue of the same item", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, discussOn)
+		_, _, _ = f.factory(t, "", "run", "--max", "1") // stuck on #11
+		f.issue(t, 20, "OWNER", "the same, again")
+		f.say(t, 20, "OWNER", "<!-- factory:covered T-1 -->\nAnd the colour?")
+		f.reply(t, "T-1", 20, "factory: answer\n\nBlue.")
+		_, all, _ := f.factory(t, "", "run", "--max", "1")
+		if got := f.posted(t); len(got) != 1 || !strings.HasPrefix(got[0], "#20 ") {
+			t.Errorf("posted %q, want the reply on #20\n%s", got, all)
+		}
+	})
+
+	t.Run("T-149 AC-6: a session that leaves its reply file as a link is stuck, and the next run does not pay for it again", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, discussOn)
+		f.fake(t, "claude", discussClaude, "echo '{\"session_id\":\"\"", "mkdir -p docs/work-items/T-1; ln -sf /dev/null docs/work-items/T-1/discuss.json\necho '{\"session_id\":\"s1\"")
+		_, _, _ = f.factory(t, "", "run", "--max", "1")
+		first, _ := filepath.Glob(filepath.Join(f.out, "prompt-*"))
+		_, all, _ := f.factory(t, "", "run", "--max", "1")
+		if s := f.sessions(t); len(first) != 2 || len(ofID(s, "T-1")) != 1 {
+			t.Errorf("%d attempts, then sessions %q, want T-1 left after two attempts\n%s", len(first), s, all)
 		}
 	})
 

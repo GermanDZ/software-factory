@@ -291,6 +291,8 @@ type Entry struct {
 	// a line with none skips nothing (BUG-040). A reply's is "comment:"
 	// and the comment it was owed to, which no commit moves (T-149).
 	Tip string `json:"tip,omitempty"`
+	// Issue: set only on a discussion's reply, the issue it was owed on.
+	Issue int `json:"issue,omitempty"`
 }
 
 // ToolRun is one before or after tool the runner ran.
@@ -381,6 +383,12 @@ func (r *Runner) logf(format string, args ...any) {
 
 // Step runs one step of one item: the step named, or the item's next.
 func (r *Runner) Step(id, stepName string) (*Result, error) {
+	return r.step(target{id: id, step: stepName})
+}
+
+// step is Step on a target, which names the issue of a discussion's reply.
+func (r *Runner) step(t target) (*Result, error) {
+	id, stepName := t.id, t.step
 	// An item a live run of this clone holds starts nothing here, and
 	// nothing is logged, so its start line stays the last (BUG-039).
 	if err := r.heldError(id); err != nil {
@@ -396,7 +404,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	if err := r.checkSandbox(e.Adapter); err != nil {
 		return nil, err
 	}
-	b, err := brief.Build(e, id, stepName)
+	b, err := brief.BuildOn(e, id, stepName, t.issue)
 	if err != nil {
 		return nil, err
 	}
@@ -473,6 +481,14 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	makeWorktree := r.worktree
 	if talk {
 		makeWorktree = r.discussWorktree
+		// Read again before the worktree is replaced: another run may
+		// have started its session there while this one read the forge.
+		if err := r.heldError(id); err != nil {
+			return nil, err
+		}
+		if done := r.postKept(e, b, res); done {
+			return res, nil
+		}
 	}
 	wt, err := makeWorktree(e, id)
 	if err != nil {
@@ -519,12 +535,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// runner's clock, so a test fixes it (BUG-017); the line keeps the
 		// real clock, which windows over the log read.
 		startNow := r.now()
-		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
+		r.record(Entry{Time: start, Item: id, Step: st.Step, Issue: b.State.Issue, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
 		// Every session Step starts is fenced when the adapter says so
 		// (T-126, D-217 §1); the other callers' are not yet.
 		sess, runErr := r.claudeWith(e.Adapter, wt, st, prompt, sessionID, id, sessionOpts{sandbox: e.Adapter.Session.Sandbox})
-		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
+		entry := Entry{Time: start, Item: id, Step: st.Step, Issue: b.State.Issue, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if attempt == 1 {
 			entry.Tools = before
@@ -632,7 +648,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// refusal's, logged stuck below (BUG-044, D-197).
 		// A reply to what the brief gave is one round done, though a
 		// comment made meanwhile is owed the next (T-149).
-		replied := talk && now.Discussion != nil && now.Discussion.Answered >= b.State.Comment
+		replied := talk && now.Discussion != nil && now.Discussion.Answered > b.State.Discussion.Answered
 		if !never && (replied || slices.Contains(st.To, string(now.State)) && now.Next != st.Skill) {
 			entry.Outcome = "advanced"
 			res.Advanced, res.NotPosted = true, nil
@@ -664,8 +680,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// Resuming would meet the same hang: one attempt, stuck, and
 			// no error, so factory run goes on (T-110).
 			entry.Outcome = "stuck"
-			entry.Tip = commentTip(b.State)
-			r.recordStuck(entry)
+			if unsent := talk && toolErr != nil && r.hasReply(e, id); unsent {
+				r.record(entry) // the next run posts it
+			} else {
+				entry.Tip = commentTip(b.State)
+				r.recordStuck(entry)
+			}
 			r.logf("%s: stuck at %s; a session that timed out is not resumed", id, now.State)
 			return res, nil
 		}
@@ -1097,7 +1117,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		again = target{}
 		cache.trim(r)
-		res, err := r.Step(id, next.step)
+		res, err := r.step(next)
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
 			spent += res.CostUSD
@@ -1288,7 +1308,7 @@ func (r *Runner) leaveHeld(e *state.Engine, skip, noted map[string]bool) (map[st
 	}
 	ids := slices.Sorted(maps.Keys(held))
 	for _, id := range ids {
-		left[id], left[replyKey(id)] = true, true // one session per item at a time
+		left[id], left[replyKey(id, 0)] = true, true // one session per item at a time
 		if noted != nil && !noted[id] {
 			if s, err := e.Of(id); err == nil && s.State == state.Done {
 				continue

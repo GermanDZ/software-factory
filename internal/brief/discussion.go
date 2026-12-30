@@ -19,15 +19,16 @@ const (
 	maxWords      = 20000 // bytes of one comment, or of the issue's body
 )
 
-// replyOwed is own's discussion row that owes a reply, the lowest issue's,
+// replyOwed is own's discussion row that owes a reply, issue n's or for 0
+// the lowest issue's,
 // or a NoSessionError saying why no session is owed.
-func replyOwed(e *state.Engine, own state.State) (state.State, error) {
+func replyOwed(e *state.Engine, own state.State, n int) (state.State, error) {
 	no := &NoSessionError{ID: own.ID, State: own.State, Step: Discuss}
 	if off := e.Adapter.DiscussionsOff(); off != "" {
 		no.Why = "discussions are off (" + off + ")"
 		return own, no
 	}
-	row, err := e.Reply(own.ID)
+	row, err := e.Reply(own.ID, n)
 	switch {
 	case err != nil:
 		no.Why = "discussions not read (" + err.Error() + ")"

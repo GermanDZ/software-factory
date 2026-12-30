@@ -15,8 +15,12 @@ import (
 )
 
 // target is what a pass runs: an item's or a decision's own next step, or
-// the step named, a discussion's reply.
-type target struct{ id, step string }
+// the step named; a discussion's reply names its issue too, since an id
+// may have several.
+type target struct {
+	id, step string
+	issue    int
+}
 
 // key names a target in the run's skips: a stuck reply is not its item's
 // own step, nor the other way round.
@@ -24,18 +28,19 @@ func (t target) key() string {
 	if t.step == "" {
 		return t.id
 	}
-	return t.id + " " + t.step
+	return fmt.Sprintf("%s %s #%d", t.id, t.step, t.issue)
 }
 
-func replyKey(id string) string { return target{id, brief.Discuss}.key() }
+// replyKey is the key of id's reply on issue n; n 0 holds all of them.
+func replyKey(id string, n int) string { return target{id, brief.Discuss, n}.key() }
 
 // pickReply is the first reply owed on a discussion, lowest issue first,
 // that skip does not hold; none when the discussions were not read.
 func pickReply(e *state.Engine, skip map[string]bool) target {
 	list, _ := e.Discussions()
 	for _, d := range list {
-		if d.State == state.ReplyOwed && !skip[replyKey(d.ID)] {
-			return target{d.ID, brief.Discuss}
+		if d.State == state.ReplyOwed && !skip[replyKey(d.ID, 0)] && !skip[replyKey(d.ID, d.Issue.Number)] {
+			return target{d.ID, brief.Discuss, d.Issue.Number}
 		}
 	}
 	return target{}
@@ -46,7 +51,7 @@ func pickReply(e *state.Engine, skip map[string]bool) target {
 // discussion, if it has one, holds nothing.
 func stillOwed(e *state.Engine, t target) bool {
 	if t.step != "" {
-		row, err := e.Reply(t.id)
+		row, err := e.Reply(t.id, t.issue)
 		return err == nil && row != nil
 	}
 	list, err := e.Discussions()
@@ -81,17 +86,19 @@ func talkWaits(s state.State, now time.Time) string {
 func (r *Runner) leaveStuckReplies(e *state.Engine, entries []Entry, left, noted map[string]bool) map[string]bool {
 	stuck := map[string]Entry{}
 	for _, en := range entries {
-		if l, ok := stuck[en.Item]; en.Step == brief.Discuss && (!ok || !en.Time.Before(l.Time)) {
-			stuck[en.Item] = en
+		key := replyKey(en.Item, en.Issue)
+		if l, ok := stuck[key]; en.Step == brief.Discuss && (!ok || !en.Time.Before(l.Time)) {
+			stuck[key] = en
 		}
 	}
 	out := left
-	for _, id := range slices.Sorted(maps.Keys(stuck)) {
-		en, key := stuck[id], replyKey(id)
+	for _, key := range slices.Sorted(maps.Keys(stuck)) {
+		en := stuck[key]
+		id := en.Item
 		if en.Outcome != "stuck" || en.Tip == "" || left[key] {
 			continue
 		}
-		row, err := e.Reply(id)
+		row, err := e.Reply(id, en.Issue)
 		if err != nil || row == nil || commentTip(*row) != en.Tip {
 			continue
 		}
@@ -124,6 +131,46 @@ func (r *Runner) discussWorktree(e *state.Engine, id string) (string, error) {
 func (r *Runner) hasReply(e *state.Engine, id string) bool {
 	root, err := tools.MainWorktree(r.Root)
 	return err == nil && tools.HasReply(root, e.Adapter, id)
+}
+
+// postKept posts a reply an earlier step left because the forge did not
+// take it, and says whether that ends this step: the reply is on b's
+// issue, or the forge still refuses it and no session is paid for the same
+// words. A kept reply the tool now refuses, or one for another issue,
+// leaves the step its session.
+func (r *Runner) postKept(e *state.Engine, b *brief.Brief, res *Result) (done bool) {
+	id, st := b.State.ID, b.Step
+	if !r.hasReply(e, id) {
+		return false
+	}
+	entry := Entry{Time: time.Now(), Item: id, Step: st.Step, Issue: b.State.Issue, Attempt: 1, Model: st.Model, Effort: st.Effort,
+		From: string(b.State.State), Outcome: "stuck"}
+	runs, err := r.runTools(id, st.After)
+	if err != nil && !r.hasReply(e, id) {
+		return false
+	}
+	now := b.State
+	if err == nil {
+		if now, err = r.rereadDiscussion(id, b.State.Issue); err == nil {
+			if now.State == state.ReplyOwed && now.Discussion.Answered <= b.State.Discussion.Answered {
+				return false
+			}
+			entry.Outcome, res.Advanced = "advanced", true
+			if err := tools.DropDiscussWorktree(r.Root, e.Adapter, id); err != nil {
+				r.logf("%s: removing the discussion's worktree: %v", id, err)
+			}
+		}
+	} else {
+		res.NotPosted = err
+	}
+	if err != nil {
+		entry.Error = err.Error() // no tip: the next run tries it again
+	}
+	res.To = now.State
+	entry.Reached, entry.Tools, entry.Seconds = string(now.State), runs, time.Since(entry.Time).Seconds()
+	r.record(entry)
+	r.logf("%s: %s with the reply an earlier session left; no session started", id, entry.Outcome)
+	return true
 }
 
 // rereadDiscussion is issue n's row of id on a fresh engine, as the judge

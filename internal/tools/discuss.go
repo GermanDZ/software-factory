@@ -55,7 +55,7 @@ func (discuss) Run(env Env) error {
 	// The session wrote this file: read and remove it only as a regular
 	// file under the worktree, never through a symlink it planted.
 	if err := noSymlinkBelow(wt, filepath.ToSlash(rel)); err != nil {
-		return err
+		return fmt.Errorf("%w; not posted", err)
 	}
 	fi, err := os.Lstat(p)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -172,10 +172,14 @@ func DropDiscussWorktree(root string, a *adapter.Adapter, id string) error {
 }
 
 // HasReply says whether the discussion's worktree holds a reply not
-// posted; root is the main worktree.
+// posted, a file the tool would read; root is the main worktree.
 func HasReply(root string, a *adapter.Adapter, id string) bool {
-	_, err := os.Lstat(filepath.Join(DiscussPath(root, a, id), DiscussFile(a.ItemsDir, id)))
-	return err == nil
+	wt, rel := DiscussPath(root, a, id), DiscussFile(a.ItemsDir, id)
+	if noSymlinkBelow(wt, filepath.ToSlash(rel)) != nil {
+		return false
+	}
+	fi, err := os.Lstat(filepath.Join(wt, rel))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // removeDiscuss removes what stands at path, a worktree or, when git does

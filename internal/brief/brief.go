@@ -87,6 +87,12 @@ func (e *NoSessionError) Error() string {
 // Build renders the brief for id. stepName is a step (build) or skill
 // (sf-build); empty means the step the engine says is next.
 func Build(e *state.Engine, id, stepName string) (*Brief, error) {
+	return BuildOn(e, id, stepName, 0)
+}
+
+// BuildOn is Build for a discussion's reply on issue n, when the id has
+// several (T-149); 0 is the lowest that owes one, and any other step's.
+func BuildOn(e *state.Engine, id, stepName string, n int) (*Brief, error) {
 	// The item's own base names its branch's start, its gate and its pull
 	// request in the brief (T-140, D-207); a refused field reads unready
 	// through Of on the command's engine.
@@ -119,7 +125,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
 	}
 	own := s // the item's or decision's own state, beside a discussion's
 	if st.Step == Discuss {
-		if s, err = replyOwed(e, own); err != nil {
+		if s, err = replyOwed(e, own, n); err != nil {
 			return nil, err
 		}
 	}
