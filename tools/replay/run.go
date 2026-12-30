@@ -182,6 +182,7 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 	var st itemState
 	prev, same := "", 0
 	joined := false // the step before was a joined one
+	shipFrom := ""  // the branch's commit when the step before began, if it was a ship
 	for {
 		b, err := factory("--json", "state", c.Item)
 		if err != nil {
@@ -203,6 +204,10 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 		if st.State == "done" || !strings.HasPrefix(st.Next, "sf-") {
 			break
 		}
+		if st.Next == "sf-ship" && shipFrom != "" && stuckOnGate(p.repo, c.Item) && p.sameWork(shipFrom, st) {
+			res.Note = "stopped: ship was stuck, its gate red, with the work unchanged"
+			break
+		}
 		key := st.State + " " + st.Next
 		if res.Steps > 0 && key == prev {
 			if same++; same >= 2 {
@@ -222,6 +227,10 @@ func (r *run) replayCase(c replaycase.Case, a *evalcase.Arm, dir string) *Result
 			break
 		}
 		r.logf("%s (%s): %s at %s", c.Item, name, st.Next, st.State)
+		shipFrom = ""
+		if st.Next == "sf-ship" {
+			shipFrom = p.tip(st)
+		}
 		var out []byte
 		if joined = joins && st.Next == "sf-plan"; joined {
 			res.Joined++
@@ -271,6 +280,54 @@ func (p prepared) reached(st itemState) (from, rev string) {
 	return "", ""
 }
 
+// tip is the commit of the item's branch in the case's clone, where a red
+// gate leaves its record unpushed; "" when the clone has no such branch.
+func (p prepared) tip(st itemState) string {
+	if st.Branch == "" {
+		return ""
+	}
+	sha, err := replaycase.Git(p.repo, "rev-parse", "--verify", "-q", "refs/heads/"+strings.TrimPrefix(st.Branch, "origin/"))
+	if err != nil {
+		return ""
+	}
+	return sha
+}
+
+// sameWork says whether the item's branch holds the same files as the commit
+// from did, its items_dir aside: the gate's records and the item's notes are
+// not work (BUG-057).
+func (p prepared) sameWork(from string, st itemState) bool {
+	to := p.tip(st)
+	if to == "" {
+		return false
+	}
+	items := replaycase.ItemsDir(p.repo, "refs/remotes/origin/main")
+	out, err := replaycase.Git(p.repo, "diff", "--no-ext-diff", "--name-only", from, to, "--", ".", ":(exclude,top)"+items)
+	return err == nil && out == ""
+}
+
+// stuckOnGate says whether the item's last session in the run log is a ship
+// that ended stuck with its gate red. A gate tool that refused to run, over a
+// change left uncommitted say, is not a red gate: only one whose command ran
+// says its exit (internal/tools' Gate).
+func stuckOnGate(repo, item string) bool {
+	var last runner.Entry
+	for _, e := range logEntries(repo) {
+		if e.Item == item {
+			last = e
+		}
+	}
+	if last.Step != "ship" || last.Outcome != "stuck" {
+		return false
+	}
+	for _, t := range last.Tools {
+		if t.Name == "gate" && strings.Contains(t.Error, " failed with exit ") {
+			return true
+		}
+	}
+	return false
+}
+
 // hasPlan says whether what the item reached holds its plan. Nothing in
 // built asks for one: a build may start with none (T-145).
 func (p prepared) hasPlan(item string, st itemState) bool {
@@ -290,22 +347,27 @@ func (p prepared) hasPlan(item string, st itemState) bool {
 	return false
 }
 
+// logEntries is the case repository's run log; nil when it has none.
+func logEntries(repo string) []runner.Entry {
+	p, err := (&runner.Runner{Root: repo}).LogPath()
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	entries, _, _ := runner.ReadLog(f)
+	return entries
+}
+
 // logTotals reads the case repository's run log: the item's cost, the
 // sessions it started and their seconds. A session resumed is one session; an
 // entry with turns and no id is one of its own (D-258 §7).
 func logTotals(repo, item string) (cost float64, sessions int, seconds float64) {
-	p, err := (&runner.Runner{Root: repo}).LogPath()
-	if err != nil {
-		return 0, 0, 0
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return 0, 0, 0
-	}
-	defer f.Close()
-	entries, _, _ := runner.ReadLog(f)
 	seen := map[string]bool{}
-	for _, e := range entries {
+	for _, e := range logEntries(repo) {
 		if e.Item != item {
 			continue
 		}
