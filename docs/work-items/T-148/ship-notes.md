@@ -37,6 +37,12 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 - `-reference`, case by case: 34 of 34 criteria and 0 of 4 bug tests (BUG-029's one and BUG-023's three, all `fail`), with 4 bug tests left out. That is what the plan expected.
 - `/code-review` on `origin/main...HEAD`: eight findings, all fixed. In the tool: a check that ends its process no longer costs the others their results (each is run again alone), `-try` notes a check with no result on the parent, and every case's report is built before any session starts. In the checks: T-044 AC-1, AC-2, AC-4 and AC-5, T-110 AC-1 and T-112 asked for a layout, a word order, a word list or a way to pass a file that their criteria leave free.
 
+## At ship
+
+The head read `verified` after `git merge origin/main`, which brought in only changes to other items' files. The tests judge's pass at b6603e3 holds, and the branch has no commit of its own outside `docs/work-items` since it, so neither `/code-review` nor the acceptance reviewer ran. The verdict has no findings and no `Pre-existing` line to file. The gate and the smoke are the runner's, after the session.
+
+Gotchas: `factory evidence` and `factory pr` on this branch run longer than one session command may (600 s); see Not checked.
+
 ## Not checked
 
 - Important: the ten other builds are written by hand, by the session that wrote the checks. They vary what a user sees and not the design, so a check can still ask too much of a build with another design; the review found six such places after `-try` was green. No independent build was at hand: `../software-factory-bench` is not on this machine. A build from the next real run can replace one (D-273).
@@ -48,3 +54,4 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 - Nit: `TestTryRealCases` creates about 40,000 files under `TMPDIR` (one count, that test alone), so `make test-churn`, which no gate runs, is further above its bound of 140,000, which T-123's notes already found passed (143,068). The bound is left as it is: raising it is a decision with three full runs behind it (D-247), and 150,000 is its ceiling (D-274).
 - Nit: `make test-fast` runs `TestTryRealCases` too, about 90 s more on each loop, though few changes can affect it. Leaving it out needs an exception in the `Makefile` (D-274).
 - Nit: `factory evidence`, and `factory pr`, which runs it, take long on this branch. Each of up to ten mutants runs every criterion's tests again: about 109 s for `tools/replay/realcases` and 99 s for `tools/replay`, so about 35 minutes for ten, and some 10 more for the runs on the head, the base and the unchanged scratch tree. That is an estimate from the tests judge's times; the judge stopped a run after 20 minutes, and none has been seen to finish. It prints nothing meanwhile, so silence is not a hang, and a session's command limit of 600 s is too short for it. Left: `mutants_max` is the adapter's, for every item, and a narrower AC-5 test would not try the ten real cases.
+- Nit: the tests judge's last round (b6603e3) ran no mutant: its results come from `factory evidence` without the mutants command, for the time it takes.
