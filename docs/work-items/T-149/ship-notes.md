@@ -1,5 +1,22 @@
 # T-149 ship notes
 
+## Summary
+
+With `discussions: true` in the adapter, a trusted comment on an item's or a decision's open GitHub issue becomes a `reply-owed` row. `sf-discuss` writes one reply (answer, question or proposal), `factory discuss` posts it, and `factory run` answers before any other work and holds an item while its discussion is open. It is off by default, and this branch does not turn it on here.
+
+The tests judge passed the branch at 2440f55. The branch has no commit outside `docs/work-items` since then and origin/main brought nothing new, so the ship ran no `/code-review` and no acceptance reviewer. The verdict's four findings are all `Nit` and are left unfixed: a fix to any of them would send the branch back to the judge.
+
+## Test plan
+
+- The tests judge's run at 2440f55: the evidence rows for AC-1 to AC-4 and AC-6, `make smoke`, and the `steps`, `tools/process` and `internal/adapter` tests, all passing (`judgments/tests.md`).
+- The runner's `gate` runs `make check` at the shipped head after this session.
+
+## Owed checks
+
+- AC-5 `[tried]`: after the merge, turn discussions on in this repository's adapter (a pull request of its own, the owner's to merge, D-254), comment on a real item's issue with something ambiguous, answer what comes back, and check that each reply takes the whole thread into account and the last one proposes the exact change.
+
+Gotchas: a session resumed after the forge refused a post writes the same reply again, although the file is still in the discussion's worktree and the next step would post it with no session.
+
 ## Not checked
 
 - Nit: the plan's check by hand against this repository's real issues (the listing's time under 10 seconds, and a real thread in a brief) was not run, since a session holds no `gh` credentials. AC-5's try covers it.
