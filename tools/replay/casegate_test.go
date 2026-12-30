@@ -168,7 +168,7 @@ type gateResult struct {
 func gateRun(t *testing.T, s gateSource, ships string) (gateResult, string, string) {
 	t.Helper()
 	benchDir, fake := t.TempDir(), t.TempDir()
-	cases := accWriteBench(t, benchDir, s.accSource, accCasePin{item: "T-1", merge: s.t1, own: accT1Own})
+	cases := accWriteBench(t, benchDir, s.accSource, accCasePin{item: "T-1", merge: s.t1, own: accT1Own, check: accPinT1(s.accSource).check})
 	for name, body := range map[string]string{
 		"claude": strings.NewReplacer("DIR", fake, "SHIP", ships).Replace(gateFake),
 		"gh":     "#!/bin/sh\nexit 1\n",

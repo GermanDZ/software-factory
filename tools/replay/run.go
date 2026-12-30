@@ -78,7 +78,10 @@ func (r *run) all() error {
 		rep.Arms = append(rep.Arms, info)
 	}
 	for _, c := range r.cases {
-		cr := CaseReport{Item: c.Item, Merge: c.Merge}
+		cr, err := r.caseReport(c)
+		if err != nil {
+			return err
+		}
 		if r.reference {
 			r.logf("%s: scoring its merge", c.Item)
 			res := &Result{State: "merged"}

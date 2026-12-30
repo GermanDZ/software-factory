@@ -14,10 +14,11 @@ import (
 	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
-// scoreRepo is a tiny module: init, an item merge adding a_test.go (TestF),
-// a commit adding dup_test.go that redeclares TestF and fails, and a bug
-// merge adding b_test.go, which needs G and so cannot compile before it.
-func scoreRepo(t *testing.T) (dir, item, dup, bug string) {
+// scoreRepo is a tiny module: init, an item merge adding F, and a bug merge
+// adding b_test.go, whose TestG needs G and so cannot compile before it; then
+// a commit without b_test.go and with a dup_test.go that redeclares TestG and
+// fails.
+func scoreRepo(t *testing.T) (dir, item, bug, dup string) {
 	t.Helper()
 	dir = t.TempDir()
 	git := func(args ...string) string {
@@ -51,12 +52,6 @@ func scoreRepo(t *testing.T) (dir, item, dup, bug string) {
 	git("checkout", "-q", "main")
 	git("merge", "-q", "--no-ff", "-m", "Merge feat/T-1-f", "feat/T-1-f")
 	item = git("rev-parse", "HEAD")
-	write("dup_test.go", "package s\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { t.Fatal(\"the build's own\") }\n")
-	git("rm", "-q", "a_test.go")
-	git("add", "-A")
-	git("commit", "-qm", "a result that redeclares TestF")
-	dup = git("rev-parse", "HEAD")
-	git("checkout", "-q", item)
 	git("checkout", "-qb", "fix/BUG-1-g")
 	write("a.go", "package s\n\nfunc F() int { return 1 }\n\nfunc G() int { return 2 }\n")
 	write("b_test.go", "package s\n\nimport \"testing\"\n\nfunc TestG(t *testing.T) {\n\tif G() != 2 {\n\t\tt.Fatal(G())\n\t}\n}\n")
@@ -65,41 +60,72 @@ func scoreRepo(t *testing.T) (dir, item, dup, bug string) {
 	git("checkout", "-q", "main")
 	git("merge", "-q", "--no-ff", "-m", "Merge fix/BUG-1-g", "fix/BUG-1-g")
 	bug = git("rev-parse", "HEAD")
-	return dir, item, dup, bug
+	write("dup_test.go", "package s\n\nimport \"testing\"\n\nfunc TestG(t *testing.T) { t.Fatal(\"the build's own\") }\n")
+	git("rm", "-q", "b_test.go")
+	git("add", "-A")
+	git("commit", "-qm", "a result that redeclares TestG")
+	dup = git("rev-parse", "HEAD")
+	return dir, item, bug, dup
 }
 
 func TestScoreRounds(t *testing.T) {
 	t.Parallel()
-	dir, item, dup, bug := scoreRepo(t)
+	dir, item, bug, dup := scoreRepo(t)
 	c := replaycase.Case{Item: "T-1", Merge: item, Own: []string{"a_test.go"},
-		Bugs: []replaycase.Bug{{Item: "BUG-1", Merge: bug, Tests: []string{"b_test.go"}}}}
+		Check: "package replaychecks\n\nimport (\n\t\"testing\"\n\n\t\"example.com/s\"\n)\n\nfunc TestAC1(t *testing.T) {\n\tif s.F() != 1 {\n\t\tt.Fatal(s.F())\n\t}\n}\n",
+		Bugs:  []replaycase.Bug{{Item: "BUG-1", Merge: bug, Tests: []string{"b_test.go"}}}}
 	r := &run{src: dir, stderr: io.Discard}
 
-	t.Run("a bug test that cannot compile before its fix leaves the own tests of its package passing", func(t *testing.T) {
+	t.Run("a bug test that cannot compile before its fix leaves the criteria passing", func(t *testing.T) {
 		s := r.score(c, dir, item, t.TempDir())
 		if s.Err != nil {
 			t.Fatal(s.Err)
 		}
-		if s.Own != (Count{1, 1}) || s.Bug != (Count{0, 1}) {
-			t.Fatalf("own %v bug %v, want 1/1 and 0/1", s.Own, s.Bug)
+		if s.Criteria != (Count{1, 1}) || s.Bug != (Count{0, 1}) {
+			t.Fatalf("criteria %v bug %v, want 1/1 and 0/1", s.Criteria, s.Bug)
 		}
 		if len(s.Failing) != 1 || s.Failing[0].Test != "TestG" || s.Failing[0].Cause != "build" || s.Failing[0].Bug != "BUG-1" {
 			t.Fatalf("failing %+v, want TestG bug BUG-1 build", s.Failing)
 		}
 	})
-	t.Run("a result test file that redeclares a held-out test is removed before the score", func(t *testing.T) {
+	t.Run("a result test file that redeclares a bug's test is removed before the score", func(t *testing.T) {
 		s := r.score(c, dir, dup, t.TempDir())
 		if s.Err != nil {
 			t.Fatal(s.Err)
 		}
-		if s.Own != (Count{1, 1}) {
-			t.Fatalf("own %v, want 1/1 with dup_test.go removed; failing %+v", s.Own, s.Failing)
+		if s.Bug != (Count{1, 1}) {
+			t.Fatalf("bug %v, want 1/1 with dup_test.go removed; failing %+v", s.Bug, s.Failing)
 		}
 	})
 	t.Run("the score of the fix itself passes both", func(t *testing.T) {
 		s := r.score(c, dir, bug, t.TempDir())
-		if s.Err != nil || s.Own != (Count{1, 1}) || s.Bug != (Count{1, 1}) {
-			t.Fatalf("own %v bug %v err %v, want 1/1 and 1/1", s.Own, s.Bug, s.Err)
+		if s.Err != nil || s.Criteria != (Count{1, 1}) || s.Bug != (Count{1, 1}) {
+			t.Fatalf("criteria %v bug %v err %v, want 1/1 and 1/1", s.Criteria, s.Bug, s.Err)
+		}
+	})
+	t.Run("a bug left out is not scored", func(t *testing.T) {
+		c := c
+		c.Bugs = []replaycase.Bug{{Item: "BUG-1", Merge: bug, Tests: []string{"b_test.go"}, LeftOut: "it calls G"}}
+		if s := r.score(c, dir, item, t.TempDir()); s.Err != nil || s.Bug != (Count{}) || len(s.Failing) != 0 {
+			t.Fatalf("bug %v failing %+v err %v, want none", s.Bug, s.Failing, s.Err)
+		}
+	})
+	t.Run("a build's own replaychecks package does not stand in the check's way", func(t *testing.T) {
+		d := t.TempDir()
+		sd, err := r.tree(dir, item, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := filepath.Join(sd, filepath.FromSlash(checksPkg))
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkg, "own.go"), []byte("package other\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var s Score
+		if out, err := r.scoreChecks(&s, c, sd); err != nil || s.Criteria != (Count{1, 1}) {
+			t.Fatalf("criteria %v err %v, want 1/1\n%s", s.Criteria, err, out)
 		}
 	})
 }
@@ -110,15 +136,16 @@ func TestReadJSON(t *testing.T) {
 {"Action":"run","Test":"TestA/sub"}
 {"Action":"fail","Test":"TestA/sub"}
 {"Action":"pass","Test":"TestA"}
+{"Action":"output","Test":"TestB","Output":"no\n"}
 {"Action":"fail","Test":"TestB"}
 not json
 {"Action":"fail"}
 `
-	res, ran := readJSON([]byte(out))
-	if !ran || res["TestA"] != "pass" || res["TestB"] != "fail" || len(res) != 2 {
-		t.Fatalf("readJSON = %v, %v", res, ran)
+	res, printed, ran := readJSON([]byte(out))
+	if !ran || res["TestA"] != "pass" || res["TestB"] != "fail" || len(res) != 2 || printed != "no\n" {
+		t.Fatalf("readJSON = %v, %q, %v", res, printed, ran)
 	}
-	if _, ran := readJSON([]byte(`{"Action":"fail","Package":"x"}`)); ran {
+	if _, _, ran := readJSON([]byte(`{"Action":"fail","Package":"x"}`)); ran {
 		t.Fatal("a package with no test event read as ran")
 	}
 }

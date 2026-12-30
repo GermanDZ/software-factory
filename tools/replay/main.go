@@ -1,11 +1,12 @@
 // Command replay is make bench B=replay's tool (T-128): it re-runs merged
 // items of a repository from their merges' first parents, through the
-// factory binary under test, and scores each result with the tests the
-// item's merge added and those of later bug fixes that changed the lines it
-// wrote (replaycase). With -reference it scores each merge itself, with no
-// session; with -arms, each case runs once more per arm (an overlay of a
-// step's model or text, as make judge-eval's arms, T-071). It exits 0 once
-// report.json is written (as D-032).
+// factory binary under test, and scores each result with checks of the
+// item's criteria (T-148) and the tests of later bug fixes that changed the
+// lines its merge wrote (replaycase). With -reference it scores each merge
+// itself, with no session; with -arms, each case runs once more per arm (an
+// overlay of a step's model or text, as make judge-eval's arms, T-071). It
+// exits 0 once report.json is written (as D-032). With -try it starts no
+// session and scores no run: it tries the checks themselves (try.go).
 package main
 
 import (
@@ -22,7 +23,7 @@ import (
 	"github.com/GermanDZ/software-factory/tools/replay/replaycase"
 )
 
-const usage = "usage: replay -cases <cases.yml> -out <dir> -factory <bin> [-module dir] [-budget usd] [-max steps] [-arms a,b] [-case ID] [-reference]"
+const usage = "usage: replay -cases <cases.yml> -out <dir> -factory <bin> [-module dir] [-budget usd] [-max steps] [-arms a,b] [-case ID] [-reference | -try]"
 
 func main() {
 	os.Exit(replay(os.Args[1:], nil, os.Stdout, os.Stderr))
@@ -45,10 +46,11 @@ func replay(args []string, env []string, stdout, stderr io.Writer) int {
 	armsFlag := fs.String("arms", "", "arms under <cases dir>/arms/, comma-separated")
 	only := fs.String("case", "", "run this case alone")
 	reference := fs.Bool("reference", false, "score each case's merge itself, with no session")
+	try := fs.Bool("try", false, "try each case's checks on its merge, its other correct build and its merge's first parent, with no session")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *casesFlag == "" || *outFlag == "" || (!*reference && *factory == "") || fs.NArg() != 0 {
+	if *casesFlag == "" || *outFlag == "" || (!*reference && !*try && *factory == "") || *reference && *try || fs.NArg() != 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
@@ -60,6 +62,16 @@ func replay(args []string, env []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return 1
+	}
+	if *try {
+		faults, err := r.try()
+		if err != nil {
+			fmt.Fprintf(stderr, "replay: %v\n", err)
+		}
+		if err != nil || faults > 0 {
+			return 1
+		}
+		return 0
 	}
 	if err := r.all(); err != nil {
 		fmt.Fprintf(stderr, "replay: %v\n", err)

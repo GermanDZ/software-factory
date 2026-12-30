@@ -1,13 +1,17 @@
 // Package replaycase reads and checks make bench B=replay's pinned cases
 // (T-128): merged items of a repository, each replayed from its merge's first
-// parent and scored with the tests its merge added and those of the later
-// bug fixes that changed lines its merge wrote. tools/replay runs them;
-// tools/process checks this repository's pins against its history.
+// parent and scored with checks of its criteria (T-148), kept beside
+// cases.yml under checks/<ID>/, and with the tests of the later bug fixes that
+// changed lines its merge wrote. tools/replay runs them; tools/process checks
+// this repository's pins against its history.
 package replaycase
 
 import (
 	"bufio"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,21 +36,80 @@ type File struct {
 
 // Case is one merged item.
 type Case struct {
-	Item  string   `yaml:"item"`
-	Merge string   `yaml:"merge"`
-	Own   []string `yaml:"own"`
-	Bugs  []Bug    `yaml:"bugs"`
+	Item  string `yaml:"item"`
+	Merge string `yaml:"merge"`
+	// Own are the command tests the merge added: why the item is a case
+	// (D-223), not what scores it.
+	Own  []string `yaml:"own"`
+	Bugs []Bug    `yaml:"bugs"`
+	// Other says what Patch applies to and where the other correct build
+	// came from.
+	Other Other `yaml:"other"`
+	// Dropped gives, for each criterion with no check, why it has none.
+	Dropped map[string]string `yaml:"dropped"`
+	// Check and Patch are the case's files under checks/<ID>/, "" when
+	// there is none: a Go test file whose TestAC<n> checks AC-<n>, and the
+	// git patch that makes the other correct build.
+	Check string `yaml:"-"`
+	Patch string `yaml:"-"`
+}
+
+// Other is a case's other correct build: a patch onto the merge or onto the
+// merge's first parent.
+type Other struct {
+	Onto string `yaml:"onto"`
+	From string `yaml:"from"`
 }
 
 // Bug is a later bug whose fix changed a line the case's merge wrote, and
-// the cmd/factory tests its merge added.
+// the cmd/factory tests its merge added. LeftOut, when set, says why no
+// result can compile them: they are counted, not scored.
 type Bug struct {
-	Item  string   `yaml:"item"`
-	Merge string   `yaml:"merge"`
-	Tests []string `yaml:"tests"`
+	Item    string   `yaml:"item"`
+	Merge   string   `yaml:"merge"`
+	Tests   []string `yaml:"tests"`
+	LeftOut string   `yaml:"left_out"`
 }
 
-// Load reads a cases.yml.
+// ChecksDir holds, beside cases.yml, a directory per case with CheckFile and
+// PatchFile. The check does not end in .go: it is written for old trees, and
+// no go command, gofmt or scan of this repository may read it.
+const (
+	ChecksDir = "checks"
+	CheckFile = "check_test.go.txt"
+	PatchFile = "other.patch"
+)
+
+var checkName = regexp.MustCompile(`^TestAC(\d+)$`)
+
+// Checked gives the criteria the case's check file checks, by number: AC-<n>
+// for each top-level TestAC<n>.
+func (c Case) Checked() ([]string, error) {
+	if c.Check == "" {
+		return nil, nil
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), CheckFile, c.Check, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var ns []int
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil {
+			if m := checkName.FindStringSubmatch(fd.Name.Name); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				ns = append(ns, n)
+			}
+		}
+	}
+	sort.Ints(ns)
+	var acs []string
+	for _, n := range ns {
+		acs = append(acs, fmt.Sprintf("AC-%d", n))
+	}
+	return acs, nil
+}
+
+// Load reads a cases.yml and each case's files beside it.
 func Load(path string) (File, error) {
 	var f File
 	b, err := os.ReadFile(path)
@@ -58,6 +121,16 @@ func Load(path string) (File, error) {
 	}
 	if f.Source == "" || !sha.MatchString(f.Until) || len(f.Cases) == 0 {
 		return f, fmt.Errorf("%s: wants source, until (40 hex) and cases", path)
+	}
+	for i := range f.Cases {
+		c := &f.Cases[i]
+		for name, to := range map[string]*string{CheckFile: &c.Check, PatchFile: &c.Patch} {
+			b, err := os.ReadFile(filepath.Join(filepath.Dir(path), ChecksDir, c.Item, name))
+			if err != nil && !os.IsNotExist(err) {
+				return f, err
+			}
+			*to = string(b)
+		}
 	}
 	return f, nil
 }
@@ -159,8 +232,12 @@ func (k *Checker) Check(c Case) error {
 	p1 := c.Merge + "^1"
 	if f := ItemFile(k.Src, p1, c.Item); f == "" {
 		fail("item", "no item file at the merge's first parent")
-	} else if b, _ := Git(k.Src, "show", p1+":"+f); !regexp.MustCompile(`(?m)^status:\s*pending\s*$`).MatchString(b) {
-		fail("item", "%s does not read status: pending at the merge's first parent", f)
+	} else {
+		b, _ := Git(k.Src, "show", p1+":"+f)
+		if !regexp.MustCompile(`(?m)^status:\s*pending\s*$`).MatchString(b) {
+			fail("item", "%s does not read status: pending at the merge's first parent", f)
+		}
+		checkCriteria(c, b, fail)
 	}
 	added, err := Added(k.Src, c.Merge)
 	if err != nil {
@@ -181,6 +258,83 @@ func (k *Checker) Check(c Case) error {
 		fail("bugs", "pinned %s, the rule gives %s", have, want)
 	}
 	return join(bad)
+}
+
+var criterionID = regexp.MustCompile(`^AC-\d+\b`)
+
+// criteria reads the ids of an item file's acceptance criteria.
+func criteria(item string) ([]string, error) {
+	parts := strings.SplitN(item, "---\n", 3)
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("the item file has no frontmatter")
+	}
+	var front struct {
+		Acceptance []string `yaml:"acceptance"`
+	}
+	if err := yaml.Unmarshal([]byte(parts[1]), &front); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, a := range front.Acceptance {
+		id := criterionID.FindString(a)
+		if id == "" {
+			return nil, fmt.Errorf("a criterion has no AC-n: %q", a)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// checkCriteria holds the case to one of a check, with its other correct
+// build, and a reason it was dropped for every criterion of its item, read
+// as filed at the merge's first parent (T-148).
+func checkCriteria(c Case, item string, fail func(field, f string, a ...any)) {
+	acs, err := criteria(item)
+	if err != nil {
+		fail("item", "%v", err)
+		return
+	}
+	names, err := c.Checked()
+	if err != nil {
+		fail("checks", "%v", err)
+		return
+	}
+	left := map[string]bool{} // checks and drops no criterion has claimed yet
+	checked := map[string]bool{}
+	for _, ac := range names {
+		checked[ac], left[ac] = true, true
+	}
+	for ac := range c.Dropped {
+		left[ac] = true
+	}
+	for _, ac := range acs {
+		delete(left, ac)
+		reason, dropped := c.Dropped[ac]
+		switch {
+		case checked[ac] && dropped:
+			fail(ac, "has a check and a reason it was dropped")
+		case checked[ac] && strings.TrimSpace(c.Patch) == "":
+			fail(ac, "has a check and no other correct build (%s/%s/%s)", ChecksDir, c.Item, PatchFile)
+		case !checked[ac] && !dropped:
+			fail(ac, "has neither a check nor a reason it was dropped")
+		case dropped && strings.TrimSpace(reason) == "":
+			fail(ac, "was dropped with no reason")
+		}
+	}
+	var unknown []string
+	for ac := range left {
+		unknown = append(unknown, ac)
+	}
+	sort.Strings(unknown)
+	for _, ac := range unknown {
+		fail(ac, "is checked or dropped, and the item as filed has no such criterion")
+	}
+	if len(checked) > 0 && c.Other.Onto != "merge" && c.Other.Onto != "parent" {
+		fail("other", "onto is %q, want merge or parent", c.Other.Onto)
+	}
+	if len(checked) > 0 && strings.TrimSpace(c.Other.From) == "" {
+		fail("other", "from does not say where the build came from")
+	}
 }
 
 func join(bad []string) error {
