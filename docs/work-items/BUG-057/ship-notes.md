@@ -4,7 +4,7 @@
 
 A replay case's repository now gets the tags its base already had, so a gate that reads a release tag can pass, and a ship step that ends stuck on a red gate without changing the work is not run again (D-270, amending D-223). AC-1 and AC-2 are met. AC-3 is `[tried]` and ships open.
 
-At ship, origin/main merged cleanly (only docs and work items). The tests judge passed 333a1c5 with no findings, and no commit of the branch changes anything outside `docs/work-items` since, so neither `/code-review` nor the acceptance reviewer was run again.
+At ship, origin/main merged cleanly (only docs and work items). The tests judge passed 333a1c5 with no findings, and no code had changed since, so neither `/code-review` nor the acceptance reviewer was run. The first gate after the done commit then failed one process test: the AC-2 cases are named in a table's fields, which `TestDoneItemsCriteriaAreNamedByTests` does not read. `tools/replay/casegate_test.go` now wraps the table in a `t.Run` that names AC-2. That is a test-only change outside `docs/work-items`, so the branch goes back to the tests judge.
 
 ## Test plan
 
@@ -14,7 +14,7 @@ The tests judge ran the AC-1 and AC-2 tests, `make smoke` and `go test ./tools/p
 
 - AC-3: the next real `make bench B=replay` run (paid) has at least one case whose base holds `tools/process/judgeevalreport_test.go` (not T-044 or T-048) read `done`, and no case's `gate.log` says `not in this clone`.
 
-Gotchas: run `make check` in the replay's old case clones one at a time; with two at once, `internal/runner`'s tests came near Go's 600-second timeout.
+Gotchas: a criterion named only in a table's case names fails the gate once the item is `done`; name it in a `t.Run(` or `func Test` line. Also, run `make check` in the replay's old case clones one at a time; with two at once, `internal/runner`'s tests came near Go's 600-second timeout.
 
 ## Checked by hand
 

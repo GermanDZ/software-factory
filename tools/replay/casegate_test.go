@@ -253,34 +253,37 @@ func TestStuckShipNotRunAgainOnUnchangedWork(t *testing.T) {
 	t.Parallel()
 	const stuck = "stopped: ship was stuck, its gate red, with the work unchanged"
 	const twice = "stopped: the same state and next after two steps"
-	for _, c := range []struct {
-		name, gate, ships, steps, note string
-		done                           bool
-	}{
-		{"BUG-057 AC-2: a stuck ship that changed only the item's records is not run again, and the note says so",
-			"false", "notes", "sf-build sf-ship", stuck, false},
-		{"BUG-057 AC-2: a stuck ship that took its own change back left the work unchanged",
-			"false", "back", "sf-build sf-ship", stuck, false},
-		{"BUG-057 AC-2: a stuck ship that changed the work is run again, to the two-step rule",
-			"false", "code", "sf-build sf-ship sf-ship", twice, false},
-		{"BUG-057 AC-2: a second ship that changes nothing more is where it stops",
-			"false", "code notes", "sf-build sf-ship sf-ship", stuck, false},
-		{"BUG-057 AC-2: a second ship whose fix is the last the gate needs ends done",
-			`test "$(grep -c fix fixes.txt)" = 2`, "code", "sf-build sf-ship sf-ship", "", true},
-		{"BUG-057 AC-2: a ship whose gate is green is run again, though it changed no work",
-			"true", "open", "sf-build sf-ship sf-ship", twice, false},
-		{"BUG-057 AC-2: a ship that left its fix uncommitted, so that no gate ran, is run again",
-			"grep -q fix fixes.txt", "dirty code", "sf-build sf-ship sf-ship", "", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			res, steps, _ := gateRun(t, makeGateSource(t, c.gate), c.ships)
-			if steps != c.steps || res.Steps != len(strings.Fields(c.steps)) {
-				t.Errorf("the case ran %q and reports %d steps, want %q", steps, res.Steps, c.steps)
-			}
-			if res.Note != c.note || (res.State == "done") != c.done {
-				t.Errorf("the case ended %+v, want done %v with the note %q", res, c.done, c.note)
-			}
-		})
-	}
+	t.Run("BUG-057 AC-2: a stuck ship step is run again only when it changed the work", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			name, gate, ships, steps, note string
+			done                           bool
+		}{
+			{"BUG-057 AC-2: a stuck ship that changed only the item's records is not run again, and the note says so",
+				"false", "notes", "sf-build sf-ship", stuck, false},
+			{"BUG-057 AC-2: a stuck ship that took its own change back left the work unchanged",
+				"false", "back", "sf-build sf-ship", stuck, false},
+			{"BUG-057 AC-2: a stuck ship that changed the work is run again, to the two-step rule",
+				"false", "code", "sf-build sf-ship sf-ship", twice, false},
+			{"BUG-057 AC-2: a second ship that changes nothing more is where it stops",
+				"false", "code notes", "sf-build sf-ship sf-ship", stuck, false},
+			{"BUG-057 AC-2: a second ship whose fix is the last the gate needs ends done",
+				`test "$(grep -c fix fixes.txt)" = 2`, "code", "sf-build sf-ship sf-ship", "", true},
+			{"BUG-057 AC-2: a ship whose gate is green is run again, though it changed no work",
+				"true", "open", "sf-build sf-ship sf-ship", twice, false},
+			{"BUG-057 AC-2: a ship that left its fix uncommitted, so that no gate ran, is run again",
+				"grep -q fix fixes.txt", "dirty code", "sf-build sf-ship sf-ship", "", true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				res, steps, _ := gateRun(t, makeGateSource(t, c.gate), c.ships)
+				if steps != c.steps || res.Steps != len(strings.Fields(c.steps)) {
+					t.Errorf("the case ran %q and reports %d steps, want %q", steps, res.Steps, c.steps)
+				}
+				if res.Note != c.note || (res.State == "done") != c.done {
+					t.Errorf("the case ended %+v, want done %v with the note %q", res, c.done, c.note)
+				}
+			})
+		}
+	})
 }
