@@ -97,6 +97,13 @@ func TestMatch(t *testing.T) {
 	}
 	own := task{ID: "own", Number: 9, Description: "ask about the roof", values: map[string]string{}}
 	byID, copies := match([]task{card(7, "T-1", "T-1"), own, card(3, "", "T-1"), card(4, "T-22", "T-2"), card(5, "D-9", "D-9")}, listed)
+	// Changed to another listed id, in either place, a card is still its own.
+	for name, changed := range map[string]task{"its field": card(1, "T-2", "T-1"), "its description": card(1, "T-1", "T-2")} {
+		byID, copies := match([]task{changed, card(2, "T-2", "T-2")}, listed)
+		if byID["T-1"].Number != 1 || byID["T-2"].Number != 2 || len(copies) != 0 {
+			t.Errorf("%s changed: matched %v, copies %q", name, byID, copies)
+		}
+	}
 	got := map[string]int{}
 	for id, c := range byID {
 		got[id] = c.Number
@@ -106,6 +113,17 @@ func TestMatch(t *testing.T) {
 	}
 	if len(copies) != 1 || !strings.Contains(copies[0], "T-1") || !strings.Contains(copies[0], "7") {
 		t.Errorf("copies: %q", copies)
+	}
+}
+
+// The engine's words for a forge it could not read are the ones looked for.
+func TestUnreadIsTheEnginesNote(t *testing.T) {
+	t.Parallel()
+	if !(row{Notes: []string{"a note", state.LookupFailedNote + "HTTP 401"}}).unread() {
+		t.Error("a failed lookup is not seen")
+	}
+	if (row{Notes: []string{"criteria no test names: AC-1"}}).unread() {
+		t.Error("another note reads as a failed lookup")
 	}
 }
 
@@ -210,7 +228,7 @@ func TestConfig(t *testing.T) {
 		"empty":                  {"", "k", "empty"},
 		"no key":                 {goodConfig, "", KeyVar},
 		"two keys":               {goodConfig, "a\nb", KeyVar},
-		"a missing key file":     {strings.Replace(withFile, file, file+"-not", 1), "", "key-not"},
+		"a key for a file":       {strings.Replace(withFile, file, "abc-secret", 1), "", "key_file"},
 		"a key in it":            {edit("workspace: ws", "workspace: ws\n  key: abc-secret"), "k", "field key not found"},
 		"an unknown field":       {goodConfig + "every: 5m\n", "k", "every"},
 		"a second document":      {goodConfig + "---\n" + goodConfig, "k", "more than one"},

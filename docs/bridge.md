@@ -84,7 +84,7 @@ factory-bridge --config /etc/factory-bridge/bridge.yml --once
 
 It exits 0 when every repository is up to date, 1 when one is not, and 2 for a bad flag or configuration. The first pass makes one request per card, so a repository with 200 items takes about three minutes. Then leave `--once` out, and it goes on until it is stopped.
 
-Only one bridge may write to a project. A second one started with the same configuration file on the same machine is refused; one on another machine, or with a copy of the file, is not.
+Only one bridge may write to a project. A second one started with the same configuration file on the same machine is refused; one on another machine, or with a copy of the file, is not. An editor that saves by replacing the file makes such a copy: stop the bridge before you change the file or try it with `--once`.
 
 ### As systemd units
 
@@ -150,6 +150,7 @@ You may reorder the columns, add your own, and make cards of your own. The bridg
 
 What the board does not show:
 
+- the decisions of a repository whose adapter does not run the owner judge, since `factory status` lists none there;
 - sessions running now, since they are read from the processes of the machine `factory run` is on;
 - anything newer than the last pass;
 - that a repository stopped answering. Its cards stay as they were, and the bridge's log says so.
@@ -161,6 +162,7 @@ The bridge prints to stderr (`journalctl -u factory-bridge`), and each line name
 - `<name>: dashboard <url> did not answer: …; its cards are left as they are`: the pass goes on with the next repository.
 - `kaneo <url> did not answer: …`: the pass ends. A 401 here is a wrong or expired key.
 - `<name>: <ID>'s card was not written: …`: Kaneo refused that card alone.
+- `<name>: its dashboard could not ask the forge about <ID>, …`: those cards stay as they are, since their pull requests are not known, and the others are written. Look at `gh auth status` on this machine.
 - `<name>: its dashboard says: …`: the dashboard answered with a note, a failed fetch for one, so its cards may be behind.
 
 Each later pass reads the board again and writes what is still missing.

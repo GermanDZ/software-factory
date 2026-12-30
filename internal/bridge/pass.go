@@ -72,11 +72,17 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stderr 
 
 // loop starts a pass every interval, counted from one's start to the next's,
 // until ctx ends. One that takes longer is followed at once by the next, never
-// joined by it. What a pass could not do, it said, and a later one does.
+// joined by it, unless it failed: then there is a pause first. What a pass could not do, it said, and a later one does.
 func (b *bridge) loop(ctx context.Context) {
 	for ctx.Err() == nil {
 		next := time.Now().Add(b.cfg.Interval)
-		b.pass(ctx)
+		if !b.pass(ctx) {
+			// A write that got no answer may still be on its way into the
+			// board: the next pass must not read before it lands.
+			if settled := time.Now().Add(min(b.cfg.Interval, kaneoTimeout)); settled.After(next) {
+				next = settled
+			}
+		}
 		if sleep(ctx, time.Until(next)) != nil {
 			return
 		}
@@ -131,7 +137,8 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer) (bool, err
 	for _, q := range a.Queue {
 		waits[q.ID] = append(waits[q.ID], q)
 	}
-	listed, ids := map[string]card{}, []string{}
+	listed := map[string]card{}
+	var ids, unread []string
 	for _, it := range a.Items {
 		if _, twice := listed[it.ID]; it.ID == "" || twice {
 			continue
@@ -140,7 +147,12 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer) (bool, err
 		if !known {
 			b.say("%s: %s is %q, a state this bridge does not know; its card goes to %s", r.Name, it.ID, it.State, c.column)
 		}
-		listed[it.ID], ids = c, append(ids, it.ID)
+		listed[it.ID] = c
+		if it.unread() {
+			unread = append(unread, it.ID)
+			continue
+		}
+		ids = append(ids, it.ID)
 	}
 	p, err := b.kaneo.open(ctx, b.cfg.Kaneo.Workspace, r)
 	if err != nil {
@@ -158,7 +170,10 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer) (bool, err
 			listed[id], ids = there[id].gone(id), append(ids, id)
 		}
 	}
-	ok := true
+	ok := len(unread) == 0
+	if !ok {
+		b.say("%s: its dashboard could not ask the forge about %s: their cards are left as they are", r.Name, strings.Join(unread, ", "))
+	}
 	for _, id := range ids {
 		if t, found := there[id]; found {
 			err = p.update(ctx, t, listed[id])

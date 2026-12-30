@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,16 +26,23 @@ type answer struct {
 
 // row is an item, or a decision waiting on someone.
 type row struct {
-	ID         string  `json:"id"`
-	Title      string  `json:"title"`
-	State      string  `json:"state"`
-	Next       string  `json:"next"`
-	Branch     string  `json:"branch"`
-	PR         string  `json:"pr"`
-	Priority   string  `json:"priority"`
-	OwnerReads bool    `json:"owner_reads"`
-	MergeHeld  bool    `json:"merge_held"`
-	CostUSD    float64 `json:"cost_usd"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	State      string   `json:"state"`
+	Next       string   `json:"next"`
+	Branch     string   `json:"branch"`
+	PR         string   `json:"pr"`
+	Priority   string   `json:"priority"`
+	OwnerReads bool     `json:"owner_reads"`
+	MergeHeld  bool     `json:"merge_held"`
+	CostUSD    float64  `json:"cost_usd"`
+	Notes      []string `json:"notes"`
+}
+
+// unread says the dashboard could not ask the forge about the row, whose
+// state was then derived as if it had no pull request.
+func (r row) unread() bool {
+	return slices.ContainsFunc(r.Notes, func(n string) bool { return strings.Contains(n, "lookup failed") })
 }
 
 // queued is an entry of the person's queue: a row that waits on a person,

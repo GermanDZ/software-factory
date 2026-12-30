@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -285,5 +286,74 @@ func TestTheLoopsPassesAndItsEnd(t *testing.T) {
 		if d := began[i].Sub(began[i-1]); d < 800*time.Millisecond {
 			t.Errorf("pass %d began %s after the one before, want about a second", i+1, d)
 		}
+	}
+}
+
+// A dashboard whose forge does not answer derives an item without its pull
+// request: that card is left as it is, and no wait is hidden.
+func TestAForgeThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	r, k := alpha(t), newKaneo(t)
+	cfg := config(t, k.srv.URL, "", source{"alpha", "AA", newDoor(t, r.serve()).srv.URL})
+	pass(t, cfg)
+	want := k.board(t, "AA")
+	if want.Cards["T-7"].Column != "Needs you" {
+		t.Fatalf("T-7 is in %q", want.Cards["T-7"].Column)
+	}
+	k.wrote()
+	prs := filepath.Join(r.bin, "prs.json")
+	if err := os.Rename(prs, prs+".away"); err != nil {
+		t.Fatal(err)
+	}
+	r.accept("D-1", "a call to judge") // what git says still moves
+	code, out := once(t, cfg)
+	if code != 1 {
+		t.Errorf("exited %d, want 1:\n%s", code, out)
+	}
+	says(t, "no forge", out, "alpha", "T-7", "left as")
+	now := k.board(t, "AA")
+	if now.Cards["T-7"] != want.Cards["T-7"] {
+		t.Errorf("T-7's card is\n%+v\nwant\n%+v", now.Cards["T-7"], want.Cards["T-7"])
+	}
+	if len(now.Cards) != len(want.Cards) || now.Cards["D-1"].State != "decided" {
+		t.Errorf("%d cards, want %d, and D-1 reads %q", len(now.Cards), len(want.Cards), now.Cards["D-1"].State)
+	}
+	if err := os.Rename(prs+".away", prs); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, cfg)
+}
+
+// After Kaneo went silent a pass that overran its interval is not followed
+// at once: a card still being stored would not be on the board it reads.
+func TestAPauseAfterNoAnswer(t *testing.T) {
+	t.Parallel()
+	k := newKaneo(t)
+	var mu sync.Mutex
+	var failed, again time.Time
+	at := before(t, k, func(http.ResponseWriter, *http.Request, string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if failed.IsZero() {
+			time.Sleep(1200 * time.Millisecond) // longer than the interval
+			failed = time.Now()
+			panic(http.ErrAbortHandler)
+		}
+		if again.IsZero() {
+			again = time.Now()
+		}
+		return false
+	})
+	_, src := answers(t, twoCards)
+	cmd, errs := bridge(t, config(t, at, "interval: 1s\n", src))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	eventually(t, "the next pass had not begun: "+errs.String(), func() bool { mu.Lock(); defer mu.Unlock(); return !again.IsZero() })
+	mu.Lock()
+	defer mu.Unlock()
+	if d := again.Sub(failed); d < 900*time.Millisecond {
+		t.Errorf("the next pass began %s after Kaneo went silent, want a second", d)
 	}
 }

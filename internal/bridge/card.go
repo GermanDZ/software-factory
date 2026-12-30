@@ -185,34 +185,43 @@ func (t task) markedID() string {
 	return strings.TrimSpace(id)
 }
 
-// idOf is the id a card is for, empty for a card a person made: its
-// field's, or its description's when the field is empty or was changed to
-// an id nobody lists.
-func (t task) idOf(listed map[string]card) string {
-	id, marked := t.values[fieldID], t.markedID()
-	_, there := listed[id]
-	if _, ok := listed[marked]; id == "" || !there && ok {
-		return marked
-	}
-	return id
-}
-
 // match gives each id its card: of several, the one with the lowest number,
-// the others being copies.
+// the others being copies. A card's id is its field's, or its description's
+// when the field is empty; a card with neither is a person's own. Where the
+// two differ one was changed by hand, so that card waits until the others
+// have theirs, and takes whichever listed id is left.
 func match(tasks []task, listed map[string]card) (byID map[string]task, copies []string) {
 	byID = map[string]task{}
 	tasks = slices.Clone(tasks)
 	slices.SortStableFunc(tasks, func(a, b task) int { return a.Number - b.Number })
-	for _, t := range tasks {
-		id := t.idOf(listed)
-		if id == "" {
-			continue
-		}
+	take := func(id string, t task) {
 		if first, twice := byID[id]; twice {
 			copies = append(copies, fmt.Sprintf("%s has two cards, numbers %d and %d: the second is left as it is", id, first.Number, t.Number))
-			continue
+			return
 		}
 		byID[id] = t
+	}
+	var differ []task
+	for _, t := range tasks {
+		switch field, marked := t.values[fieldID], t.markedID(); {
+		case field != "" && marked != "" && field != marked:
+			differ = append(differ, t)
+		case field != "":
+			take(field, t)
+		case marked != "":
+			take(marked, t)
+		}
+	}
+	for _, t := range differ {
+		id := t.values[fieldID]
+		for _, other := range []string{id, t.markedID()} {
+			_, wanted := listed[other]
+			if _, taken := byID[other]; wanted && !taken {
+				id = other
+				break
+			}
+		}
+		take(id, t)
 	}
 	return byID, copies
 }

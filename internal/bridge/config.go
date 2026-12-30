@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"regexp"
@@ -108,9 +109,14 @@ func (c *config) readKey(getenv func(string) string) error {
 		}
 		b, err := os.ReadFile(c.Kaneo.KeyFile)
 		if err != nil {
-			return fmt.Errorf("reading the key for Kaneo: %w", err)
+			// Without the path, which may be the key itself, pasted there.
+			var pe *fs.PathError
+			if errors.As(err, &pe) {
+				err = pe.Err
+			}
+			return fmt.Errorf("the file kaneo.key_file names was not read: %w", err)
 		}
-		from, c.key = c.Kaneo.KeyFile, strings.TrimSpace(string(b))
+		from, c.key = "the file kaneo.key_file names", strings.TrimSpace(string(b))
 	}
 	if c.key == "" || strings.ContainsFunc(c.key, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return fmt.Errorf("%s must hold Kaneo's key and nothing else", from)
