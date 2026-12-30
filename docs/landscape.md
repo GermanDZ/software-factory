@@ -378,6 +378,26 @@ The selection gap is the case for the shared checks: the gate, the `AC-n` tests 
 
 - **Plan and build as one session, measured** (T-145): a replay arm that joins them for features, reported beside the baseline on held-out tests, sessions, cost and seconds; the owner's run decides whether the split stays.
 
+### Measured, 2026-12-30
+
+`make bench B=replay ARM=joined BUDGET=250` at fe7f2a04, every case run in both columns, none `not run: budget`, 158.30 USD, 14 hours (T-145 AC-4, D-271).
+
+| | Plan and build apart | Joined |
+|---|---|---|
+| Eight feature cases, cost | 79.75 USD | 62.19 USD, 22% less, and less in each of the eight |
+| of it, plan and build steps | 17.34 + 31.85 USD | 33.87 USD |
+| Two bug cases, the same work in both | 8.83 USD | 7.54 USD, 15% less: the noise of one run |
+| Sessions, all ten | 81 | 75 |
+| Held-out tests, own | 4 of 20 | 4 of 20 |
+| Held-out tests, bug | 0 of 8 | 0 of 8 |
+
+- **Joining costs less; how much less is not settled**, since the bug cases moved by 15% with nothing changed.
+- **Quality was not measured.** One failed own test of each baseline case, rerun by hand, showed mostly mismatches with wording, order and helper names the item never states, so both columns sit near the floor. The tests judge passed every case in both.
+- **SECONDS says nothing here**: eight cases have no tag `v0.2.0`, so their gate failed on every ship attempt (BUG-057).
+- **The report's "no plan on its branch" notes are wrong** where checked (T-092, T-048, T-110): the plan was there (BUG-058).
+
+The split stays until a second run can compare quality (D-271).
+
 ### Not yet, worth doing
 
 - **Build at `effort: medium` against `high`**, a replay arm the format already allows (D-130), once a replay run's budget is spent anyway: the paper's effort result was a budget effect, and a step session has a timeout (D-189).
