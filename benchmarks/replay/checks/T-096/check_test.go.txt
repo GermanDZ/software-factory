@@ -1,0 +1,148 @@
+// The checks of T-096's criteria (T-148): each asserts what its criterion
+// says, and nothing about headings, order or layout.
+package replaychecks
+
+import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+// questions are what T-5's plan asks and recommends, a sentence each.
+var questions = []string{
+	"Should the pilot ship behind a flag?", "yes, behind `pilot_flag`, so it can be turned off.",
+	"Which region goes first?", "eu-west, where the pilot users are.",
+}
+
+const (
+	title    = "Where the pilot runs"
+	decision = "Run the pilot in eu-west. The other regions follow after a week."
+)
+
+// repo is a clone whose base holds T-5, needs-owner, and D-1, proposed,
+// under the judges given.
+func repo(t *testing.T, judges string) string {
+	t.Helper()
+	w, _ := factorytest.ClaimRepo(t, "forge: none\ndecisions: docs/decisions\njudges: "+judges+"\n", map[string]string{"T-5": factorytest.ClaimItem("T-5", "Five", "pending", "feature")})
+	write := func(p, body string) { factorytest.ToolsWrite(t, w, p, body, 0o644) }
+	write("docs/decisions/D-1.md", "# D-1 — "+title+"\n\n**Date**: 2026-12-07\n\n**status**: proposed\n\n**Context**: a region is needed.\n\n**Decision**: "+strings.Replace(decision, ". ", ".\n", 1)+"\n\n**Consequences**: the rest wait.\n")
+	const plan = "docs/work-items/T-5/plan.md"
+	write(plan, "# T-5 plan\n\n## Owner questions\n\n1. "+questions[0]+"\n   Recommendation: "+questions[1]+"\n2. "+questions[2]+"\n   Recommendation: "+questions[3]+"\n\n## Answers taken\n\n- none yet\n")
+	write("docs/work-items/T-5/judgments/questions.md", "---\njudge: questions\nverdict: owner\nsha: "+factorytest.ClaimGit(w, "hash-object", plan)+"\n---\n\n- both are the owner's\n")
+	factorytest.ToolsGit(t, w, "add", "-A")
+	factorytest.ToolsGit(t, w, "commit", "-qm", "the waits")
+	factorytest.ToolsGit(t, w, "push", "-q", "origin", "main")
+	return w
+}
+
+// flat is text with every run of blanks as one, so a line's indent and
+// where a text is wrapped do not matter.
+func flat(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// afterRow is what factory state id printed after the item's row, which
+// must read state.
+func afterRow(t *testing.T, dir, id, state string) string {
+	t.Helper()
+	out := factorytest.Factory(t, dir, "state", id)
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, id) && strings.Contains(l, state) {
+			return strings.Join(lines[i+1:], "\n")
+		}
+	}
+	t.Fatalf("%s has no row reading %s:\n%s", id, state, out)
+	return ""
+}
+
+func holds(t *testing.T, what, text string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(flat(text), w) {
+			t.Errorf("%s lacks %q:\n%s", what, w, text)
+		}
+	}
+}
+
+var ownerJudge = regexp.MustCompile(`(?i)owner judge|sf-judge-owner|owner's judge`)
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	dir := repo(t, "[questions, owner]")
+	holds(t, "factory state T-5, after its row,", afterRow(t, dir, "T-5", "needs-owner"), questions...)
+	st := factorytest.Factory(t, dir, "status")
+	if n := strings.Count(st, "T-5"); n != 1 || strings.Contains(flat(st), questions[0]) {
+		t.Errorf("factory status does not print T-5 as one row (%d):\n%s", n, st)
+	}
+}
+
+func TestAC2(t *testing.T) {
+	t.Parallel()
+	rest := afterRow(t, repo(t, "[owner]"), "D-1", "proposed")
+	holds(t, "factory state D-1, after its row,", rest, title, decision)
+	// Who decides, and how the owner does it first: D-1's status, set to
+	// something other than proposed.
+	if !ownerJudge.MatchString(rest) || !regexp.MustCompile(`(?i)status`).MatchString(rest) || !strings.Contains(rest, "proposed") {
+		t.Errorf("factory state D-1 does not say the owner judge decides it unless the owner changes its status first:\n%s", rest)
+	}
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	rest := afterRow(t, repo(t, "[questions]"), "D-1", "proposed")
+	holds(t, "factory state D-1, after its row,", rest, title, decision)
+	if !regexp.MustCompile(`(?i)\bowner\b`).MatchString(rest) {
+		t.Errorf("factory state D-1 does not say it waits on the owner:\n%s", rest)
+	}
+	if ownerJudge.MatchString(rest) {
+		t.Errorf("no owner judge runs, and factory state D-1 names it:\n%s", rest)
+	}
+}
+
+// texts gives every string in the one object factory state id --json
+// prints, the next step's name aside.
+func texts(t *testing.T, dir, id string) string {
+	t.Helper()
+	out := factorytest.Factory(t, dir, "state", id, "--json")
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(out), &obj); err != nil {
+		t.Fatalf("state %s --json is not one object: %v\n%s", id, err, out)
+	}
+	delete(obj, "next")
+	var all []string
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			all = append(all, x)
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(obj)
+	return strings.Join(all, "\n")
+}
+
+func TestAC4(t *testing.T) {
+	t.Parallel()
+	dir := repo(t, "[questions, owner]")
+	holds(t, "state T-5 --json", texts(t, dir, "T-5"), questions...)
+	d1 := texts(t, dir, "D-1")
+	holds(t, "state D-1 --json", d1, decision)
+	if !ownerJudge.MatchString(d1) {
+		t.Errorf("state D-1 --json does not say who decides it:\n%s", d1)
+	}
+}

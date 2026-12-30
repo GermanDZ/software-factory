@@ -1,0 +1,60 @@
+diff --git a/internal/tools/claim.go b/internal/tools/claim.go
+index 9c665c2a..c73e2e8c 100644
+--- a/internal/tools/claim.go
++++ b/internal/tools/claim.go
+@@ -76,7 +76,6 @@ func (claim) Run(env Env) error {
+ 	if _, err := git(env.Root, claimFetch(remote, id)...); err != nil {
+ 		return err
+ 	}
+-	defer dropUnmapped(env.Root, remote, id)
+ 	e, err := state.New(env.Root, &a, nil)
+ 	if err != nil {
+ 		return err
+@@ -107,7 +106,7 @@ func (claim) Run(env Env) error {
+ 			}
+ 			fmt.Fprintf(env.Stdout, "pushed %s, which this clone held and %s did not: an interrupted claim\n", branch, remote)
+ 		}
+-		_, err := fmt.Fprintf(env.Stdout, "claimed: %s (%s), worktree %s\n", branch, s.State, at)
++		_, err := fmt.Fprintf(env.Stdout, "%s holds this item already; it reads %s, and its worktree here is %s\n", branch, s.State, at)
+ 		return err
+ 	}
+ 
+@@ -214,38 +213,6 @@ func claimFetch(remote, id string) []string {
+ 	return append(args, "fetch", "--quiet", "--prune", remote)
+ }
+ 
+-// dropUnmapped deletes, once claim has read them, the tracking refs
+-// claimFetch made that the clone's own remote.<remote>.fetch does not map:
+-// no later fetch would move or prune them, and a ref frozen at the commit
+-// claim saw would mislead status, sweep and the merge tools (T-107). A
+-// clone whose refspec maps them keeps them, as its own fetch would. It is
+-// best effort, like claim's undo: a git that fails leaves the refs.
+-func dropUnmapped(root, remote, id string) {
+-	out, _ := git(root, "config", "--get-all", "remote."+remote+".fetch")
+-	specs := strings.Fields(string(out))
+-	if slices.Contains(specs, "+refs/heads/*:refs/remotes/"+remote+"/*") && !slices.ContainsFunc(specs, func(s string) bool { return strings.HasPrefix(s, "^") }) {
+-		return
+-	}
+-	args := []string{"for-each-ref", "--format=%(refname)"}
+-	prefix := "refs/remotes/" + remote + "/"
+-	for _, typ := range claimTypes {
+-		args = append(args, prefix+typ+"/"+id+"*")
+-	}
+-	refs, err := git(root, args...)
+-	if err != nil {
+-		return
+-	}
+-	var del strings.Builder
+-	for _, ref := range strings.Fields(string(refs)) {
+-		if b, ok := strings.CutPrefix(ref, prefix); ok && !refspecMaps(specs, "refs/heads/"+b, ref) {
+-			fmt.Fprintf(&del, "delete %s\n", ref)
+-		}
+-	}
+-	if del.Len() > 0 {
+-		_, _ = gitInput(root, []byte(del.String()), "update-ref", "--stdin")
+-	}
+-}
+-
+ // refspecMaps reports whether fetch refspecs map the origin's src onto the
+ // local dst: a positive refspec ([+]<src>:<dst>, each side at most one '*')
+ // maps it and no negative one (^<src>) excludes it, as git fetch reads them.

@@ -1,0 +1,40 @@
+// The check of T-108's criterion (T-148).
+package replaychecks
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+// The origin's hook refuses the push and, as claim's worktree stands then,
+// locks it: git worktree remove --force refuses a locked worktree and says
+// why. The reason it gives is what claim has to carry.
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	const reason = "kept by the fixture"
+	_, v := factorytest.ClaimRepo(t, "forge: none\n", map[string]string{"T-2": factorytest.ClaimItem("T-2", "One", "pending", "feature")})
+	gitDir := factorytest.ClaimGit(v, "rev-parse", "--absolute-git-dir")
+	factorytest.ToolsWrite(t, filepath.Join(filepath.Dir(v), "o.git"), "hooks/pre-receive",
+		"#!/bin/sh\nfor w in '"+gitDir+"'/worktrees/*/; do echo '"+reason+"' > \"$w/locked\"; done\nexit 1\n", 0o755)
+	out, errs, code := factorytest.ShipRun(t, v, nil, "--offline", "claim", "T-2")
+	if code == 0 {
+		t.Fatalf("claim exits 0 though its push failed:\n%s%s", out, errs)
+	}
+	if n := strings.Count(factorytest.ClaimGit(v, "worktree", "list", "--porcelain"), "worktree "); n != 2 {
+		t.Fatalf("fixture: %d worktrees after the claim, want the one it could not remove kept", n)
+	}
+	if !strings.Contains(out+errs, reason) {
+		t.Errorf("claim does not carry git's reason for the failed cleanup:\n%s%s", out, errs)
+	}
+	if strings.Contains(out+errs, "worktree put back") {
+		t.Errorf("claim says the worktree was put back:\n%s%s", out, errs)
+	}
+}

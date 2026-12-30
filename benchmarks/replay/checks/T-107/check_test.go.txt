@@ -1,0 +1,43 @@
+// The check of T-107's criterion (T-148).
+package replaychecks
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+// The item was retitled after its claim, so the holder's branch has a name
+// the second clone cannot make up from the item: only a claim that read the
+// origin's branch can name it.
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	w, _ := factorytest.ClaimRepo(t, "forge: none\n", map[string]string{"T-2": factorytest.ClaimItem("T-2", "First name", "pending", "feature")})
+	if out, errs, code := factorytest.ShipRun(t, w, nil, "--offline", "claim", "T-2"); code != 0 {
+		t.Fatalf("the holder's claim exits %d:\n%s%s", code, out, errs)
+	}
+	const holder = "feat/T-2-first-name"
+	if factorytest.ClaimGit(w, "ls-remote", "origin", "refs/heads/"+holder) == "" {
+		t.Fatalf("the origin holds no %s", holder)
+	}
+	factorytest.ToolsWrite(t, w, "docs/work-items/T-2.md", factorytest.ClaimItem("T-2", "Second name", "pending", "feature"), 0o644)
+	factorytest.ToolsGit(t, w, "commit", "-qam", "docs: a better title")
+	factorytest.ToolsGit(t, w, "push", "-q", "origin", "HEAD:main")
+
+	root := filepath.Dir(w)
+	s := filepath.Join(root, "s")
+	factorytest.ToolsGit(t, root, "clone", "-q", "--single-branch", "-b", "main", filepath.Join(root, "o.git"), s)
+	factorytest.ToolsGit(t, s, "config", "user.email", "s@example.com")
+	factorytest.ToolsGit(t, s, "config", "user.name", "s")
+	out, errs, _ := factorytest.ShipRun(t, s, nil, "--offline", "claim", "T-2")
+	if !strings.Contains(out+errs, holder) {
+		t.Errorf("claim does not name the holder's branch %s:\n%s%s", holder, out, errs)
+	}
+}

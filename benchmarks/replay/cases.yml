@@ -14,11 +14,9 @@ cases:
   - item: T-092
     merge: 5b4a939700fe424b0d321fff518972bbf64b273b
     own: [cmd/factory/statustest/decisions_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: the list is sentences under a heading and over a count, none judged is said in words, the usage is worded anew, the JSON is indented, and the dashboard lists under other keys and as a bulleted list"
     bugs:
       - item: BUG-029
         merge: e47c68e860036a2bf1dc7ccc8b4eecfafd6cc634
@@ -26,11 +24,9 @@ cases:
   - item: T-097
     merge: 5b22b41459b85a35f588b1047494e8ec8066155d
     own: [cmd/factory/claimtest/overrule_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: the refusals, the branch's line, the help and the new decision's title, Accepted by, Context and Consequences are worded anew"
     bugs:
       - item: BUG-034
         merge: 6596072d994ca6cf3c8380ed5debfc580540d37c
@@ -52,23 +48,23 @@ cases:
   - item: T-107
     merge: 033ab38718704cae4cfb1646c1adfa1357ee9f34
     own: [cmd/factory/claimtest/claimsingle_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: the holder's line is worded anew, and the tracking refs claim fetched stay in the clone"
     bugs: []
   - item: T-108
     merge: 803194039852d9733d090d3e5f5bf0bbfef6e2ba
     own: [cmd/factory/claimtest/claimundo_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: every clause on what the cleanup did is worded anew"
     bugs: []
   - item: T-096
     merge: 85fbe4c7f51147ca6e5d59489737990d18635ccd
     own: [cmd/factory/statustest/explain_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: who decides comes before the title and the text, with no headings or indent and other words, and the JSON fields have other names"
     bugs: []
   - item: T-112
     merge: fdc19f65b76557fce277d7d7ddaf87c07f424900
