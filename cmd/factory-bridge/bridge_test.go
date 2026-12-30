@@ -6,11 +6,12 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The cases of T-151 its acceptance tests leave out, on their fake Kaneo.
@@ -224,8 +225,65 @@ func TestASecondBridgeIsRefused(t *testing.T) {
 	if code := <-ended; code != 0 {
 		t.Errorf("the first bridge exited %d:\n%s", code, errs)
 	}
-	if _, err := os.Stat(cfg); err != nil {
-		t.Error(err)
-	}
 	pass(t, cfg)
+}
+
+// A signal ends the loop in the middle of a pass, and nobody is blamed for
+// not answering; passes start an interval apart and never overlap.
+func TestTheLoopsPassesAndItsEnd(t *testing.T) {
+	t.Parallel()
+	k := newKaneo(t)
+	var mu sync.Mutex
+	var began []time.Time
+	busy, held := false, make(chan struct{})
+	at := before(t, k, func(w http.ResponseWriter, r *http.Request, _ string) bool {
+		mu.Lock()
+		if busy {
+			t.Error("two passes ran at once")
+		}
+		n := len(began)
+		if r.URL.Path == "/api/project" && r.Method == "GET" { // a pass's first request
+			n++
+			began = append(began, time.Now())
+		}
+		busy = true
+		mu.Unlock()
+		defer func() { mu.Lock(); busy = false; mu.Unlock() }()
+		if n == 3 {
+			close(held)
+			<-r.Context().Done()
+			return true
+		}
+		return false
+	})
+	_, src := answers(t, twoCards)
+	cmd, errs := bridge(t, config(t, at, "interval: 1s\n", src))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { cmd.Wait(); close(ended) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-ended })
+	for _, c := range []struct {
+		what string
+		on   <-chan struct{}
+		then func()
+	}{{"the third pass", held, func() { cmd.Process.Signal(syscall.SIGTERM) }}, {"the end", ended, func() {}}} {
+		select {
+		case <-c.on:
+			c.then()
+		case <-time.After(30 * time.Second):
+			t.Fatalf("30 seconds passed without %s:\n%s", c.what, errs)
+		}
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 0 || strings.Contains(errs.String(), "did not answer") {
+		t.Errorf("SIGTERM ended the loop with %d:\n%s", code, errs)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i := 1; i < len(began); i++ {
+		if d := began[i].Sub(began[i-1]); d < 800*time.Millisecond {
+			t.Errorf("pass %d began %s after the one before, want about a second", i+1, d)
+		}
+	}
 }

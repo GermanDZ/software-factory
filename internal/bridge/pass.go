@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // bridge is one configuration being served.
@@ -41,10 +42,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stderr 
 	}
 	bad := func(err error) int { fmt.Fprintf(stderr, "factory-bridge: %v\n", err); return 2 }
 	if *file == "" || fs.NArg() > 0 {
-		return bad(errors.New("usage: factory-bridge --config <file> --once"))
-	}
-	if !*once {
-		return bad(errors.New("only --once is built yet"))
+		return bad(errors.New("usage: factory-bridge --config <file> [--once]"))
 	}
 	f, err := os.Open(*file)
 	if err != nil {
@@ -62,10 +60,27 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stderr 
 		return 1
 	}
 	b := &bridge{cfg: cfg, kaneo: newKaneo(cfg), stderr: stderr}
+	if !*once {
+		b.loop(ctx)
+		return 0
+	}
 	if !b.pass(ctx) {
 		return 1
 	}
 	return 0
+}
+
+// loop starts a pass every interval, counted from one's start to the next's,
+// until ctx ends. One that takes longer is followed at once by the next, never
+// joined by it. What a pass could not do, it said, and a later one does.
+func (b *bridge) loop(ctx context.Context) {
+	for ctx.Err() == nil {
+		next := time.Now().Add(b.cfg.Interval)
+		b.pass(ctx)
+		if sleep(ctx, time.Until(next)) != nil {
+			return
+		}
+	}
 }
 
 // say prints one line, never with Kaneo's key in it.
