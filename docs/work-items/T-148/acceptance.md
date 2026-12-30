@@ -11,3 +11,5 @@ The file reuses the helpers of T-128's acceptance tests, in the same package: `a
 - AC-5: no test. It is marked `[tried]`: a person runs the command over the ten real cases after the merge.
 
 On the base all four fail by assertion: the report holds no criteria, `-try` is no flag, and no pin is refused for a criterion.
+
+Added by the build, 2026-12-30: the AC-5 line is from before D-274, which took the `[tried]` mark away. AC-5's test is the build's own, `TestTryRealCases` in `tools/replay/realcases/realcases_test.go`, and is not among the tests listed above.
