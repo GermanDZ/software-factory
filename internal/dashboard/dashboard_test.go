@@ -451,3 +451,40 @@ func TestDashboardBurnAndQueue(t *testing.T) {
 		}
 	})
 }
+
+// A cost of 0 with no run log is not a cost, and a next step of merge does
+// not say whose it is: the answer says both (T-151).
+func TestDashboardSaysWhatItRead(t *testing.T) {
+	t.Parallel()
+	_, dir := dashRepo(t)
+	s := dashServer(t, dir)
+	h := s.Handler()
+	if v := apiState(t, h); v.RunLog || v.Merge != "owner" {
+		t.Errorf("no run log, merge: owner: run_log %v, merge %q", v.RunLog, v.Merge)
+	}
+	writeLog(t, s)
+	if v := apiState(t, h); v.RunLog {
+		t.Error("an empty run log reads as one")
+	}
+	writeLog(t, s, runner.Entry{Time: time.Now(), Item: "T-1", Step: "build", Attempt: 1, CostUSD: 1})
+	write(t, dir, ".claude/factory.yml", strings.NewReplacer("forge: none", "forge: github", "merge: owner", "merge: self").Replace(dashAdapter))
+	sh(t, dir, "git", "commit", "-qam", "the factory merges")
+	sh(t, dir, "git", "push", "-q", "origin", "main")
+	if v := apiState(t, h); !v.RunLog || v.Merge != "self" {
+		t.Errorf("a run log, merge: self: run_log %v, merge %q", v.RunLog, v.Merge)
+	}
+	// One that cannot be read is no run log.
+	p, err := s.Runner.LogPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if v := apiState(t, h); v.RunLog || len(v.Notes) == 0 {
+		t.Errorf("a run log that is a directory: run_log %v, notes %q", v.RunLog, v.Notes)
+	}
+}
