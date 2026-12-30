@@ -152,8 +152,24 @@ func (r *run) scoreChecks(s *Score, c replaycase.Case, sd string) (string, error
 
 // goTest runs the named top-level tests of one package of the tree sd. It
 // returns, for each, "" when it passed or why it did not, and what the
-// command printed.
+// commands printed. A test that panics or hangs ends the process, and the
+// others with it: each left with no result is run again alone.
 func (r *run) goTest(sd, pkg string, names []string) (causes []string, printed string) {
+	causes, printed = r.goTestOnce(sd, pkg, names)
+	if len(names) == 1 {
+		return causes, printed
+	}
+	for i, n := range names {
+		if causes[i] == "missing" {
+			alone, out := r.goTestOnce(sd, pkg, []string{n})
+			causes[i], printed = alone[0], printed+out
+		}
+	}
+	return causes, printed
+}
+
+// goTestOnce is goTest's one run of go test.
+func (r *run) goTestOnce(sd, pkg string, names []string) (causes []string, printed string) {
 	quoted := make([]string, len(names))
 	for i, n := range names {
 		quoted[i] = regexp.QuoteMeta(n)

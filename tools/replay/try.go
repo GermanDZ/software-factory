@@ -42,6 +42,9 @@ func (r *run) try() (faults int, err error) {
 				switch cause := causes[ac]; {
 				case tree == "parent" && cause == "":
 					fault(ac, "passes", tree)
+				case tree == "parent" && cause == "missing":
+					// It ended its process before a result: it showed nothing.
+					fmt.Fprintf(r.stdout, "note: %s %s: gives no result on parent, so nothing shows it fails there\n", c.Item, ac)
 				case tree == "parent":
 					uncompiled = uncompiled || cause == "build"
 				case cause == "build":

@@ -3,6 +3,7 @@ package main_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,6 +41,26 @@ func TestCheckerCriteria(t *testing.T) {
 		if !strings.HasPrefix(faults, c.want) || strings.Contains(faults, "\n") {
 			t.Errorf("%s: the faults read %q, want the one line %q", c.name, faults, c.want)
 		}
+	}
+}
+
+// A check that ended its process with no result showed nothing on the first
+// parent: -try says so, and it is no fault (AC-2 names three).
+func TestTrySaysACheckGaveNoResult(t *testing.T) {
+	t.Parallel()
+	s := chkMakeSource(t)
+	c := chkCases(t, s)[0]
+	c.check = chkFile("", chkGreet, chkBye, "func TestAC4(t *testing.T) {\n\tif out, _ := exec.Command(bin, \"count\", \"a\").Output(); !strings.Contains(string(out), \"1\") {\n\t\tos.Exit(1)\n\t}\n}\n")
+	_, tool := accBuilds(t)
+	dir := t.TempDir()
+	cmd := exec.Command(tool, "-cases", chkWriteBench(t, filepath.Join(dir, "bench"), s, c), "-out", filepath.Join(dir, "out"), "-try")
+	cmd.Dir = s.dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("-try: %v\n%s", err, out)
+	}
+	if want := "note: T-1 AC-4: gives no result on parent"; !strings.Contains(string(out), want) || strings.Count(string(out), "note:") != 1 {
+		t.Errorf("-try printed no single %q:\n%s", want, out)
 	}
 }
 

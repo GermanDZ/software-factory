@@ -20,3 +20,18 @@ Both were expected by the plan. T-112's AC-1, AC-2 and AC-4, which the plan doub
 ## Owed checks
 
 - AC-5 [tried]: after the merge, run `go run ./tools/replay -cases benchmarks/replay/cases.yml -out <empty dir outside the checkout> -try`. It starts no session and spends nothing. It should end `total: 34 checked, 2 dropped, 0 faults` and exit 0, as `benchmarks/README.md` says.
+
+## What was run
+
+- `-try` over the ten cases: `total: 34 checked, 2 dropped, 0 faults`, exit 0, in one command. Each `parent.log` was read: every check fails there for its criterion's reason.
+- `-reference`, case by case: 34 of 34 criteria and 0 of 4 bug tests (BUG-029's one and BUG-023's three, all `fail`), with 4 bug tests left out. That is what the plan expected.
+- `/code-review` on `origin/main...HEAD`: eight findings, all fixed. In the tool: a check that ends its process no longer costs the others their results (each is run again alone), `-try` notes a check with no result on the parent, and every case's report is built before any session starts. In the checks: T-044 AC-1, AC-2, AC-4 and AC-5, T-110 AC-1 and T-112 asked for a layout, a word order, a word list or a way to pass a file that their criteria leave free.
+
+## Not checked
+
+- Important: the ten other builds are written by hand, by the session that wrote the checks. They vary what a user sees and not the design, so a check can still ask too much of a build with another design; the review found six such places after `-try` was green. No independent build was at hand: `../software-factory-bench` is not on this machine. A build from the next real run can replace one (D-273).
+- Important: no real replay ran, since it spends money and is the owner's. The new score has been seen on merges, on the other builds and on fixtures with a fake session only.
+- Nit: T-107's check retitles the item, so the holder's branch has another name than the loser's. A build that names the holder only when both names are the same fails it.
+- Nit: T-108's check makes the cleanup fail with a locked worktree. A build that removes a locked worktree by force has no failure to report there, and fails the check.
+- Nit: T-112's check finds how `factory verdict` takes the answer by trying the ways its usage names. Where none works, all the criteria that need it fail together.
+- Pre-existing: a bug's test still reads `build` when the build added a clashing helper to a test file its base had. AC-4 is about the held-out checks only.

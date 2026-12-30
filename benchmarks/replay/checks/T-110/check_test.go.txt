@@ -116,7 +116,11 @@ func (f fixture) endings(t *testing.T, item string) (out []ending) {
 	return out
 }
 
-var timedOut = regexp.MustCompile(`(?i)tim(ed|e)[ -]?out\b.*\b2(\.0)? ?s`)
+// timedOut says whether an error says the session timed out, and after 2s,
+// in whichever order.
+func timedOut(e string) bool {
+	return regexp.MustCompile(`(?i)\btim(ed|e)[ -]?out\b`).MatchString(e) && regexp.MustCompile(`\b2(\.0+)? ?s`).MatchString(e)
+}
 
 func TestAC1(t *testing.T) {
 	t.Parallel()
@@ -129,7 +133,7 @@ func TestAC1(t *testing.T) {
 		t.Errorf("%d of the session's processes still run", alive)
 	}
 	es := f.endings(t, "T-1")
-	if len(es) == 0 || es[len(es)-1].Outcome != "stuck" || !timedOut.MatchString(es[len(es)-1].Error) {
+	if len(es) == 0 || es[len(es)-1].Outcome != "stuck" || !timedOut(es[len(es)-1].Error) {
 		t.Errorf("the run log's lines %+v do not end stuck, timed out after 2s", es)
 	}
 }

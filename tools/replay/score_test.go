@@ -110,6 +110,31 @@ func TestScoreRounds(t *testing.T) {
 			t.Fatalf("bug %v failing %+v err %v, want none", s.Bug, s.Failing, s.Err)
 		}
 	})
+	t.Run("a check that ends the test process does not take the others' results with it", func(t *testing.T) {
+		c := c
+		c.Bugs = nil
+		c.Check = "package replaychecks\n\nimport \"testing\"\n\nfunc TestAC1(t *testing.T) { panic(\"no feature\") }\n\nfunc TestAC2(t *testing.T) {}\n\nfunc TestAC3(t *testing.T) { t.Fatal(\"no\") }\n"
+		s := r.score(c, dir, item, t.TempDir())
+		if s.Err != nil || s.Criteria != (Count{1, 3}) {
+			t.Fatalf("criteria %v err %v, want 1/3; failing %+v", s.Criteria, s.Err, s.Failing)
+		}
+		for i, f := range s.Failing {
+			if f.Cause != "fail" || f.Criterion != []string{"AC-1", "AC-3"}[i] {
+				t.Errorf("failing %+v, want AC-1 and AC-3 as fail", s.Failing)
+			}
+		}
+	})
+	t.Run("a case that cannot be reported stops the run before any case is made", func(t *testing.T) {
+		out := t.TempDir()
+		bad := replaycase.Case{Item: "T-2", Merge: item, Bugs: []replaycase.Bug{{Item: "BUG-1", Merge: bug, Tests: []string{"gone_test.go"}, LeftOut: "x"}}}
+		r := &run{src: dir, out: out, factory: filepath.Join(out, "no-factory"), budget: 1, max: 1, stdout: io.Discard, stderr: io.Discard, cases: []replaycase.Case{c, bad}}
+		if err := r.all(); err == nil {
+			t.Error("the run went on without T-2's bug tests")
+		}
+		if _, err := os.Stat(filepath.Join(out, "cases")); err == nil {
+			t.Error("a case was made before the fault was found")
+		}
+	})
 	t.Run("a build's own replaychecks package does not stand in the check's way", func(t *testing.T) {
 		d := t.TempDir()
 		sd, err := r.tree(dir, item, d)

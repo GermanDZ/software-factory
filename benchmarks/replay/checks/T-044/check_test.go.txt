@@ -83,20 +83,21 @@ func TestAC1(t *testing.T) {
 	}
 }
 
-// beside is what the section says from each mention of p to the next
-// mention of a changed path.
+// beside is what the section says of p: each line that names it, whatever
+// stands before or after the name, and the lines under it up to the next one
+// that names a changed path.
 func beside(sec, p string) []string {
-	marks := regexp.MustCompile(regexp.QuoteMeta(conformance)+`|Makefile`).FindAllStringIndex(sec, -1)
 	var out []string
-	for i, m := range marks {
-		if sec[m[0]:m[1]] != p {
-			continue
+	mine := false
+	for _, l := range strings.Split(sec, "\n") {
+		switch {
+		case strings.Contains(l, p):
+			out, mine = append(out, strings.ReplaceAll(l, p, "")), true
+		case strings.Contains(l, conformance) || strings.Contains(l, "Makefile"):
+			mine = false
+		case mine:
+			out[len(out)-1] += "\n" + l
 		}
-		end := len(sec)
-		if i+1 < len(marks) {
-			end = marks[i+1][0]
-		}
-		out = append(out, sec[m[1]:end])
 	}
 	return out
 }
@@ -157,10 +158,18 @@ func TestAC3(t *testing.T) {
 
 func TestAC4(t *testing.T) {
 	t.Parallel()
-	w := repo(t, changed)
-	out, _, _ := factorytest.ShipRun(t, w, nil, "--offline", "--config", config(t, ""), "evidence", "T-1")
-	if text := out + judgeBrief(t, w, ""); strings.Contains(text, heading) {
-		t.Errorf("with no checks: a %s section is printed:\n%s", heading, text)
+	// The base says nothing of a changed check path in any of the three: with
+	// no checks: none names one, or heads a section with the word.
+	w := repo(t, map[string]string{conformance: changed[conformance]})
+	evidence, _, _ := factorytest.ShipRun(t, w, nil, "--offline", "--config", config(t, ""), "evidence", "T-1")
+	env, _, bodyFile := factorytest.ShipGH(t)
+	if out, errs, code := factorytest.ShipRun(t, w, env, "--offline", "--config", config(t, ""), "pr", "T-1"); code != 0 {
+		t.Fatalf("factory pr exits %d:\n%s%s", code, out, errs)
+	}
+	for name, text := range map[string]string{"evidence": evidence, "pr": factorytest.ShipRead(t, bodyFile), "the judge's brief": judgeBrief(t, w, "")} {
+		if strings.Contains(text, conformance) || regexp.MustCompile(`(?im)^#+ .*\bchecks?\b`).MatchString(text) {
+			t.Errorf("with no checks: %s speaks of changed checks:\n%s", name, text)
+		}
 	}
 	b, err := os.ReadFile("../../../.claude/factory.yml")
 	if err != nil {
@@ -188,8 +197,9 @@ func TestAC5(t *testing.T) {
 		if code == 0 {
 			t.Errorf("checks: [%s]: status exits 0:\n%s", entry, out)
 		}
+		// The rule in any words: the refusal says more than the entry.
 		rule := strings.ReplaceAll(out+errs, entry, "")
-		if rule == out+errs || !regexp.MustCompile(`(?i)absolute|relative|outside|inside|within|leave|escape|reach|parent|\.\.`).MatchString(rule) {
+		if rule == out+errs || len(regexp.MustCompile(`[A-Za-z]{2,}`).FindAllString(rule, -1)) < 5 {
 			t.Errorf("checks: [%s]: status does not name the entry and its rule:\n%s", entry, out+errs)
 		}
 	}

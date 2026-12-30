@@ -6,9 +6,11 @@ package replaychecks
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -70,21 +72,65 @@ const (
 	answerWord = `answer|verdict|judg|finding`
 )
 
-// verdict writes the answer and runs factory verdict T-1 tests, with the
-// file's path after it when the build does not look there by itself.
+// verdict writes the answer where the brief says and runs factory verdict
+// T-1 tests on it, the way this build takes a file.
 func verdict(t *testing.T, w, at, answer string) (said string, code int) {
 	t.Helper()
-	for _, more := range [][]string{nil, {at}} {
-		factorytest.PlugWrite(t, at, answer)
-		out, errs, c := factorytest.ShipRun(t, w, nil, append([]string{"--offline", "verdict", "T-1", "tests"}, more...)...)
-		if more == nil || c == 0 {
-			said, code = out+errs, c
+	return give(t, w, at, answer, form(t))
+}
+
+// give runs factory verdict T-1 tests with the arguments in how, PATH in them
+// standing for the answer's file; "<" puts the file on stdin.
+func give(t *testing.T, w, at, answer string, how []string) (string, int) {
+	t.Helper()
+	factorytest.PlugWrite(t, at, answer)
+	cmd := exec.Command(bin, "--offline", "verdict", "T-1", "tests")
+	cmd.Dir = w
+	for _, a := range how {
+		if a == "<" {
+			f, err := os.Open(at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			cmd.Stdin = f
+			continue
 		}
-		if c == 0 {
-			break
-		}
+		cmd.Args = append(cmd.Args, strings.ReplaceAll(a, "PATH", at))
 	}
-	return said, code
+	out, _ := cmd.CombinedOutput()
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+var (
+	formOnce sync.Once
+	formHow  []string
+)
+
+// form is how this build's factory verdict takes the answer's file, which
+// the criterion leaves free: found where the brief says, as an argument,
+// after a flag its usage names, or on stdin. It is the first of these that
+// takes a valid answer; with none, the plain call.
+func form(t *testing.T) []string {
+	t.Helper()
+	formOnce.Do(func() {
+		w, _, at := repo(t)
+		ways := [][]string{nil, {"PATH"}}
+		out, errs, _ := factorytest.ShipRun(t, w, nil, "verdict", "--help")
+		for _, f := range regexp.MustCompile(`--?[a-z][a-z-]*`).FindAllString(out+errs, -1) {
+			if strings.Trim(f, "-") == "help" || f == "-h" {
+				continue // exits 0 and records nothing
+			}
+			ways = append(ways, []string{f, "PATH"})
+		}
+		for _, how := range append(ways, []string{"<"}, []string{"-", "<"}) {
+			if _, code := give(t, w, at, answer(t, "pass"), how); code == 0 {
+				formHow = how
+				return
+			}
+		}
+	})
+	return formHow
 }
 
 func TestAC1(t *testing.T) {
