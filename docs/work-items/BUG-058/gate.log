@@ -1,0 +1,48 @@
+go vet ./...
+go tool staticcheck ./...
+ok  	github.com/GermanDZ/software-factory/cmd/factory	2.215s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/claimtest	16.687s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/gatetest	18.789s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/internal/cli	0.009s
+?   	github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest	[no test files]
+ok  	github.com/GermanDZ/software-factory/cmd/factory/mergetest	19.278s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/prtest	17.319s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/sessiontest	14.614s
+ok  	github.com/GermanDZ/software-factory/cmd/factory/statustest	21.954s
+ok  	github.com/GermanDZ/software-factory/docs/work-items/T-063/bin	0.011s
+ok  	github.com/GermanDZ/software-factory/internal/adapter	0.023s
+ok  	github.com/GermanDZ/software-factory/internal/brief	2.878s
+ok  	github.com/GermanDZ/software-factory/internal/dashboard	6.532s
+ok  	github.com/GermanDZ/software-factory/internal/environ	0.026s
+ok  	github.com/GermanDZ/software-factory/internal/gitcat	2.065s
+ok  	github.com/GermanDZ/software-factory/internal/gitfixture	0.790s
+ok  	github.com/GermanDZ/software-factory/internal/items	0.112s
+ok  	github.com/GermanDZ/software-factory/internal/outcome	0.003s
+ok  	github.com/GermanDZ/software-factory/internal/product	0.026s
+?   	github.com/GermanDZ/software-factory/internal/release	[no test files]
+ok  	github.com/GermanDZ/software-factory/internal/runner	101.342s
+ok  	github.com/GermanDZ/software-factory/internal/sandbox	0.006s
+ok  	github.com/GermanDZ/software-factory/internal/state	29.817s
+ok  	github.com/GermanDZ/software-factory/internal/testbin	3.380s
+ok  	github.com/GermanDZ/software-factory/internal/testgit	0.251s
+ok  	github.com/GermanDZ/software-factory/internal/tools	1.138s
+ok  	github.com/GermanDZ/software-factory/steps	0.461s
+ok  	github.com/GermanDZ/software-factory/tools/bench	83.383s
+ok  	github.com/GermanDZ/software-factory/tools/churn	0.476s
+ok  	github.com/GermanDZ/software-factory/tools/gate	0.687s
+?   	github.com/GermanDZ/software-factory/tools/internal/scratch	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval	23.834s
+ok  	github.com/GermanDZ/software-factory/tools/judgeeval/evalcase	0.029s
+ok  	github.com/GermanDZ/software-factory/tools/mutants	3.383s
+--- FAIL: TestDoneItemsCriteriaAreNamedByTests (0.75s)
+    conformance_test.go:73: BUG-058 is done but no test declaration names "BUG-058 AC-1"
+FAIL
+FAIL	github.com/GermanDZ/software-factory/tools/process	175.885s
+ok  	github.com/GermanDZ/software-factory/tools/replay	113.129s
+?   	github.com/GermanDZ/software-factory/tools/replay/replaycase	[no test files]
+ok  	github.com/GermanDZ/software-factory/tools/smoke	2.614s
+ok  	github.com/GermanDZ/software-factory/tools/stage	9.251s
+ok  	github.com/GermanDZ/software-factory/tools/testtimes	10.571s
+FAIL
+make: *** [Makefile:39: test] Error 1
+gate: make check failed
