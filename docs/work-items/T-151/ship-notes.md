@@ -1,5 +1,20 @@
 # T-151 ship notes
 
+## Summary
+
+`factory-bridge` (`cmd/factory-bridge` over `internal/bridge`) reads each repository's `factory dashboard` and keeps one Kaneo board current. It writes nothing to a repository. `/api/state` gains `run_log` and `merge`. `docs/bridge.md` says how to run it; D-278 and D-279 record the calls taken.
+
+The tests judge passed this code at 533ccda, and the only commit since is its verdict, so the ship ran no `/code-review` and no acceptance reviewer. Its one Nit, a long doc-comment line in `internal/bridge/pass.go`, is left: rewrapping it would send the branch back to the judge.
+
+AC-5 is `[tried]` and stays open: the owner runs the week after the merge, by `docs/bridge.md`.
+
+## Test plan
+
+- `go test -count=1 ./internal/bridge ./cmd/factory-bridge ./internal/dashboard ./tools/process`, run at the ship.
+- The gate and the smoke are the runner's, after this session.
+
+Gotchas: the bridge's fake Kaneo and its client come from one reading of Kaneo's source, so green tests say nothing about a real Kaneo.
+
 ## Not checked
 
 - Important: a real Kaneo. The bridge was written from Kaneo's source at 2.53.0 (`100a37d`) and tested against a fake made from the same reading; this machine has none and its network reaches none. AC-5's week is the first contact. A card's text coming back changed by Kaneo's editor would show there, as a write on every pass.
