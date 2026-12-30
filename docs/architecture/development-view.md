@@ -33,7 +33,7 @@ tools/stage/            make stage and make product-data: this repository staged
 tools/fuzz/              make fuzz: every fuzz target under ./... fuzzed for T, one after another, a failing input's path printed (T-136, D-226)
 tools/testtimes/        make test-times: each package's elapsed seconds from go test -json, slowest first, and the wall clock (T-085, D-152)
 tools/bench/            make bench: runs a pinned benchmark into a directory outside the checkout (T-016)
-tools/replay/           make bench B=replay: re-runs merged items from their parents and scores them with the tests that merged (T-128)
+tools/replay/           make bench B=replay: re-runs merged items from their parents and scores them by checks of their criteria (T-128, T-148)
 tools/judgeeval/         make judge-eval: one judge, or the build's answer to a finding, over one set of eval cases, in clones outside the checkout; recall and false flags, or graded right and regressions; with arms beside the current step (T-056, T-071)
 tools/judgeeval/evalcase/  the eval-case, build-case and arm formats under evals/judges/ and their check (T-056, T-071)
 tools/internal/scratch/ the output directory make bench and make judge-eval refuse inside the checkout (T-056)
@@ -81,8 +81,8 @@ What each package is for and where to enter it. How its functions behave is in t
 | `tools/judgeeval/evalcase` | The eval cases, build cases and arms on disk, and the factory and adapter an arm runs with. | `Read`, `LoadSet`, `Problems`, `Case`, `BuildCase`, `Arm`, `PrepareText`, `PrepareJoin`, `WriteConfig` |
 | `tools/mutants` | `commands.mutants`: one patch per mutant of the lines a branch added. Standard library only. | `run`, `addedLines`, `sitesIn`, `sample`, `patch` |
 | `tools/process` | Tests only: items, decisions, docs and views conform to [process.md](../process.md). | One file per rule, `*_test.go` |
-| `tools/replay` | `make bench B=replay`: merged items run again from their merges' parents and scored with held-out tests. | `replay`, `run`, `prepare`, `score`, `Report`, `Result` |
-| `tools/replay/replaycase` | The replay's pinned cases and the check that history still gives them. | `Load`, `Resolve`, `Checker`, `Checker.Check`, `Checker.Bugs` |
+| `tools/replay` | `make bench B=replay`: merged items run again from their merges' parents and scored by checks of their items' criteria and later bugs' tests; `-try` tries the checks (T-148). | `replay`, `run`, `prepare`, `score`, `try`, `Report`, `Result` |
+| `tools/replay/replaycase` | The replay's pinned cases, their checks and other builds, and the check that history still gives them and every criterion has a check or a reason. | `Load`, `Case.Checked`, `Resolve`, `Checker`, `Checker.Check`, `Checker.Bugs` |
 | `tools/smoke` | Tests only, beside `smoke.sh`: the smoke passes under a session's push lock and pushes nothing past its own fixture. | `TestSmokeIgnoresGitConfigEnvironment` |
 | `tools/stage` | Tests only, beside `stage.sh` and `data.sh`: `make stage`, whose `factory` is a wrapper that loads the staged copy of the plugin, and `make product-data`, run as a walk runs them. | `TestStageRoadmap`, `TestStageSeeds`, `TestStagePlugin`, `TestProductData` |
 | `tools/testtimes` | `make test-times`: each package's elapsed seconds, slowest first, then the wall clock. | `run` |

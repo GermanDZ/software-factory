@@ -1,8 +1,13 @@
 package main_test
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/GermanDZ/software-factory/tools/replay/replaycase"
 )
 
 // The pins' faults the acceptance tests leave out: a check or a reason that
@@ -35,5 +40,32 @@ func TestCheckerCriteria(t *testing.T) {
 		if !strings.HasPrefix(faults, c.want) || strings.Contains(faults, "\n") {
 			t.Errorf("%s: the faults read %q, want the one line %q", c.name, faults, c.want)
 		}
+	}
+}
+
+// TestReplayCountsInREADME holds the counts benchmarks/README.md states to
+// the pins, so a person who runs -try compares it with the truth (AC-5).
+func TestReplayCountsInREADME(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(accRoot(t), "benchmarks")
+	f, err := replaycase.Load(filepath.Join(dir, "replay", "cases.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, dropped := 0, 0
+	for _, c := range f.Cases {
+		acs, err := c.Checked()
+		if err != nil {
+			t.Fatalf("%s: %v", c.Item, err)
+		}
+		checked, dropped = checked+len(acs), dropped+len(c.Dropped)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("%d criteria: %d checked and %d dropped", checked+dropped, checked, dropped)
+	if !strings.Contains(string(b), want) {
+		t.Errorf("benchmarks/README.md does not say %q", want)
 	}
 }

@@ -1,0 +1,146 @@
+diff --git a/.claude/factory.yml b/.claude/factory.yml
+index 898af5aa..de29fa6a 100644
+--- a/.claude/factory.yml
++++ b/.claude/factory.yml
+@@ -9,7 +9,12 @@ decisions: docs/decisions
+ # branch that changes one is reported in evidence, the pull request and the
+ # tests judge's brief, and needs a decision naming it. Read from origin/main,
+ # so a branch's own edit here is reported, not obeyed.
+-checks: [Makefile, tools/process/, "steps/judge-*.md", .claude/factory.yml]
++checks:
++  - .claude/factory.yml
++  - steps/judge-*.md
++  - tools/process
++  - Makefile
++  - go.mod
+ # What each step reads first, by step (T-021, D-027): all's entries, then the
+ # step's. path#heading is that section only; no space before the #.
+ read_first:
+diff --git a/internal/adapter/adapter.go b/internal/adapter/adapter.go
+index a9c17766..1988b07c 100644
+--- a/internal/adapter/adapter.go
++++ b/internal/adapter/adapter.go
+@@ -136,9 +136,9 @@ func (a *Adapter) checkChecks(name string) error {
+ 		case strings.TrimSpace(b) != b:
+ 			return fmt.Errorf("%s: checks entry %q has spaces around it: git would read them as part of the path", name, b)
+ 		case path.IsAbs(b) || filepath.IsAbs(b):
+-			return fmt.Errorf("%s: checks entry %q is absolute: an entry must be relative to the repository", name, b)
++			return fmt.Errorf("%s: checks: %q must be relative", name, b)
+ 		case slices.Contains(strings.Split(b, "/"), ".."):
+-			return fmt.Errorf("%s: checks entry %q holds ..: an entry must stay inside the repository", name, b)
++			return fmt.Errorf("%s: checks: %q would leave the repository", name, b)
+ 		case strings.HasPrefix(b, ":") || strings.HasPrefix(c, ":"):
+ 			return fmt.Errorf("%s: checks entry %q starts with \":\": git would read it as pathspec magic", name, b)
+ 		case strings.Contains(c, "**"):
+diff --git a/internal/brief/brief.go b/internal/brief/brief.go
+index 410695c0..53287f90 100644
+--- a/internal/brief/brief.go
++++ b/internal/brief/brief.go
+@@ -191,7 +191,7 @@ func Build(e *state.Engine, id, stepName string) (*Brief, error) {
+ 			fmt.Fprintf(&b, "- `%s`\n", c)
+ 		}
+ 	case len(checks) > 0:
+-		fmt.Fprintf(&b, "\n%s\n\nThe branch changes these paths, which the adapter's `checks:` names as what judges a change, against its merge-base with the base:\n\n%s", tools.ChecksHeading, tools.ChecksLines(checks, nil))
++		fmt.Fprintf(&b, "\n## Look at these first\n\nThey judge the branch, and the branch changes them.\n\n| path | lines added | lines removed |\n|---|---|---|\n%s", tools.ChecksLines(checks, nil))
+ 	}
+ 	mark("checks")
+ 	fmt.Fprintf(&b, "\n## The step\n\n%s\n\n## What good looks like\n\n", body)
+diff --git a/internal/tools/checks.go b/internal/tools/checks.go
+index 0dffb721..428d9169 100644
+--- a/internal/tools/checks.go
++++ b/internal/tools/checks.go
+@@ -16,7 +16,7 @@ const ChecksHeading = "## Checks changed"
+ 
+ // checksIntro is the section's fixed sentence. It names no sha or date, so
+ // the pull request's body stays the same across runs (D-024 §2).
+-const checksIntro = "The branch changes paths the adapter's `checks:` names as what judges a change, against its merge-base with the base. The gate ran the branch's own copy of each; a decision the branch adds should say why (D-117). Nothing is gated on this list."
++const checksIntro = "What judges this change is changed by it:\n\n| path | lines added | lines removed | why |\n|---|---|---|---|"
+ 
+ // checksUnread is said when git could not make the diff; git's own error,
+ // which names the head, goes to stderr.
+@@ -28,15 +28,15 @@ const checksUnread = "The changed checks could not be read: git could not diff t
+ func ChecksLines(changes []state.CheckChange, named map[string][]string) string {
+ 	var b strings.Builder
+ 	for _, c := range changes {
+-		fmt.Fprintf(&b, "- `%s`: %s", checkPath(c.Path), c.Counts())
++		fmt.Fprintf(&b, "| %s | %d | %d |", checkPath(c.Path), c.Added, c.Removed)
+ 		if named != nil {
+ 			if ds := named[c.Path]; len(ds) > 0 {
+-				b.WriteString(": " + strings.Join(ds, ", "))
++				b.WriteString(" see " + strings.Join(ds, " and "))
+ 			} else {
+-				b.WriteString(": no decision")
++				b.WriteString(" no decision")
+ 			}
+ 		}
+-		b.WriteString("\n")
++		b.WriteString(" |\n")
+ 	}
+ 	return b.String()
+ }
+@@ -58,7 +58,7 @@ func checksSection(env Env, head string, decisions bool) string {
+ 	if decisions {
+ 		named = checksNamed(env, head, changes)
+ 	}
+-	return ChecksHeading + "\n\n" + checksIntro + "\n\n" + ChecksLines(changes, named)
++	return ChecksHeading + "\n\n" + checksIntro + "\n" + ChecksLines(changes, named)
+ }
+ 
+ // checksNamed maps each changed path to the decisions the branch adds
+diff --git a/internal/tools/pr.go b/internal/tools/pr.go
+index 2227c2b7..bc127073 100644
+--- a/internal/tools/pr.go
++++ b/internal/tools/pr.go
+@@ -104,7 +104,7 @@ func (pr) Run(env Env) error {
+ 		// closes the issue when the pull request merges (D-068).
+ 		body += fmt.Sprintf("Closes #%d\n\n", ev.Issue)
+ 	}
+-	body += "## Decisions\n\n" + decisionsText + checksText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
++	body += checksText + "## Decisions\n\n" + decisionsText + "## Evidence\n\n" + ev.Markdown() + "\n## Gate\n\n" + gateText + "\n## Smoke\n\n" + smokeText + "\n## Tests judge\n\n" + testsText + "\n## Not checked\n\n" + strings.Join(notChecked, "\n") + "\n"
+ 
+ 	typ, _, _ := strings.Cut(env.Vars.Branch, "/")
+ 	s := Shipment{
+diff --git a/skills/sf-judge-tests/SKILL.md b/skills/sf-judge-tests/SKILL.md
+index b65a0ad7..330012f7 100644
+--- a/skills/sf-judge-tests/SKILL.md
++++ b/skills/sf-judge-tests/SKILL.md
+@@ -80,13 +80,10 @@ Then check the diff for:
+ - a decision log edited rather than appended to, or an accepted decision
+   changed without a new one superseding it;
+ - docs the change affects (usage guide, design doc, runbook) left stale;
+-- a change to the checks that judge it. The adapter's `checks:` names the
+-  paths that judge a change (the gate's own machinery), and the brief lists
+-  the ones this branch changes under `## Checks changed`
+-  (run `factory brief $0 --step judge-tests` for it): a change to a
+-  path listed there that no decision on the branch names is an `Important`
+-  finding naming the path; a change a decision names is judged on that
+-  decision's reasons;
++- the branch loosening its own judge: `## Look at these first` lists the files
++  it touches that the gate relies on (the adapter's `checks:`), as `factory brief $0 --step judge-tests`
++  prints it. One of them changed with no decision of this branch
++  naming it is an `Important` finding; where one names it, weigh its reasons;
+ - the item's `status` saying more than the tests show.
+ 
+ Where they apply, hold each document the branch adds to the rubric for its kind
+diff --git a/steps/judge-tests.md b/steps/judge-tests.md
+index 898a4100..f64f6c69 100644
+--- a/steps/judge-tests.md
++++ b/steps/judge-tests.md
+@@ -85,13 +85,10 @@ Then check the diff for:
+ - a decision log edited rather than appended to, or an accepted decision
+   changed without a new one superseding it;
+ - docs the change affects (usage guide, design doc, runbook) left stale;
+-{{if .Checks}}- a change to the checks that judge it. The adapter's `checks:` names the
+-  paths that judge a change (the gate's own machinery), and the brief lists
+-  the ones this branch changes under `## Checks changed`{{if not .Runner}}
+-  (run `factory brief {{.ID}} --step judge-tests` for it){{end}}: a change to a
+-  path listed there that no decision on the branch names is an `Important`
+-  finding naming the path; a change a decision names is judged on that
+-  decision's reasons;
++{{if .Checks}}- the branch loosening its own judge: `## Look at these first` lists the files
++  it touches that the gate relies on (the adapter's `checks:`){{if not .Runner}}, as `factory brief {{.ID}} --step judge-tests`
++  prints it{{end}}. One of them changed with no decision of this branch
++  naming it is an `Important` finding; where one names it, weigh its reasons;
+ {{end}}- the item's `status` saying more than the tests show.
+ 
+ Where they apply, hold each document the branch adds to the rubric for its kind

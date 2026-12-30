@@ -161,8 +161,8 @@ dist:
 # stamped like a release, so the run says which factory it measured.
 # B=replay (T-128) re-runs the merged items pinned in
 # benchmarks/replay/cases.yml from their merges' first parents, within BUDGET
-# for the run and MAX steps a case, and scores each with the tests that
-# merged; ARM=a,b runs the cases once more per arm of benchmarks/replay/arms/
+# for the run and MAX steps a case, and scores each by checks of its item's
+# criteria (D-273); ARM=a,b runs the cases once more per arm of benchmarks/replay/arms/
 # (D-223). ARM= with another benchmark is refused.
 B =
 ARM =

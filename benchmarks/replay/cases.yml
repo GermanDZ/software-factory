@@ -35,12 +35,11 @@ cases:
   - item: T-048
     merge: af0f4a8959457c4117b1a4ce426b1780c80ab13b
     own: [cmd/factory/prtest/verify_test.go, cmd/factory/statustest/verify_test.go]
+    other:
+      onto: merge
+      from: "by hand: the build's and the judge's paragraphs, the note and the pull request's lines are worded anew, its section stands under another heading after the tests judge's, and a verify that did not pass makes no draft"
     dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
-      AC-5: not written yet (T-148)
+      AC-5: "it asks that the briefs print what they print at the base, so its check passes on the merge's first parent too"
     bugs:
       - item: BUG-023
         merge: 7844ba78b3ca1ed10e05d5db8cef8c733406f893
@@ -69,19 +68,18 @@ cases:
   - item: T-112
     merge: fdc19f65b76557fce277d7d7ddaf87c07f424900
     own: [cmd/factory/claimtest/verdict_test.go, cmd/factory/sessiontest/verdict_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: the answer has another file name, a finding's lines are joined by a slash, and the refusals, the commit, the printed line and the verdict's heading are worded anew"
     bugs: []
   - item: T-110
     merge: 3f88f064850d2146a3cd804581f26f19ff66dfb1
     own: [cmd/factory/sessiontest/timeout_test.go]
+    other:
+      onto: merge
+      from: "by hand: the timeout's error, the attempt's progress line and the stuck line are worded anew"
     dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
+      AC-2: "it asks how the adapter parses and names nothing a user would see it by: a two-hour limit cannot be waited for, and with timeout 0 the first parent runs a session with no limit too"
     bugs:
       - item: BUG-040
         merge: 7f58ae9748824124ee34c40a4e4e9d31ac19d9c7
@@ -89,12 +87,9 @@ cases:
   - item: T-076
     merge: a2e65f57a8906f008e689519c28b94a4a52da676
     own: [cmd/factory/statustest/stopcount_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
-      AC-5: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: the note names each commit before its item and in other words, and the brief's part and the judge's options have other headings, order of ids and words"
     bugs:
       - item: BUG-036
         merge: 0fa239a69517c13a806d89d4cf6f08e724dbef4b
@@ -106,10 +101,7 @@ cases:
   - item: T-044
     merge: 19c6032658bc34ae5eca6adcd217053dfd7a433f
     own: [cmd/factory/mergetest/checks_test.go, cmd/factory/prtest/checks_test.go, cmd/factory/statustest/checks_test.go]
-    dropped:
-      AC-1: not written yet (T-148)
-      AC-2: not written yet (T-148)
-      AC-3: not written yet (T-148)
-      AC-4: not written yet (T-148)
-      AC-5: not written yet (T-148)
+    other:
+      onto: merge
+      from: "by hand: the section is a table under another introduction and before the decisions, the judge's brief has another heading and rule, the refusals are worded anew, and this repository's checks are a longer list in another order"
     bugs: []

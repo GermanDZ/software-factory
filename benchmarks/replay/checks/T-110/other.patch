@@ -1,0 +1,34 @@
+diff --git a/internal/runner/runner.go b/internal/runner/runner.go
+index 4d8579ee..ef253bc0 100644
+--- a/internal/runner/runner.go
++++ b/internal/runner/runner.go
+@@ -494,7 +494,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
+ 			// no error, so factory run goes on (T-110).
+ 			entry.Outcome = "stuck"
+ 			r.record(entry)
+-			r.logf("%s: stuck at %s; a session that timed out is not resumed", id, now.State)
++			r.logf("%s: gave up at %s, the session took too long", id, now.State)
+ 			return res, nil
+ 		}
+ 		if apiErr != nil {
+@@ -523,9 +523,9 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
+ // (T-110).
+ func limitText(limit time.Duration) string {
+ 	if limit == 0 {
+-		return "no time limit"
++		return "unbounded"
+ 	}
+-	return "limit " + limit.String()
++	return "for at most " + limit.String()
+ }
+ 
+ // apiStatus is the status of the *APIError err wraps, for the run log's
+@@ -1496,7 +1496,7 @@ const sessionWaitDelay = 5 * time.Second
+ type TimeoutError struct{ Limit time.Duration }
+ 
+ func (e *TimeoutError) Error() string {
+-	return fmt.Sprintf("the session timed out after %s", e.Limit)
++	return fmt.Sprintf("time out: ended by the factory after %s, session.timeout", e.Limit)
+ }
+ 
+ // InterruptError is a session the runner ended because it was itself

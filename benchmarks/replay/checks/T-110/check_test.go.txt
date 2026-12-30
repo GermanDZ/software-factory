@@ -1,0 +1,155 @@
+// The checks of T-110's criteria (T-148). Where nothing ends a session, each
+// ends by a deadline of its own and kills what it started.
+package replaychecks
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+// fixture is a repository whose sessions run a fake claude: it records its
+// item and its pid in dir, prints a session id, and on T-1 ignores SIGTERM,
+// leaves a child in the background and does not return.
+type fixture struct {
+	dir, repo, cfg string
+	env            []string
+}
+
+func setup(t *testing.T) fixture {
+	t.Helper()
+	f := fixture{dir: t.TempDir(), repo: factorytest.PlugRepo(t), cfg: filepath.Join(t.TempDir(), "factory.yml")}
+	fake := "#!/bin/sh\ncat > /dev/null\nid=$(basename \"$PWD\")\n" +
+		"echo '{\"session_id\":\"s1\",\"total_cost_usd\":0,\"num_turns\":1,\"is_error\":false,\"result\":\"ok\"}'\n" +
+		"if [ \"$id\" = T-1 ]; then\n  trap '' TERM\n  sleep 300 &\n  echo $! >> 'DIR/pids'\n  echo $$ >> 'DIR/pids'\n  echo $id >> 'DIR/calls'\n  exec sleep 300\nfi\n" +
+		"echo $id >> 'DIR/calls'\n"
+	factorytest.PlugWrite(t, filepath.Join(f.dir, "claude"), strings.ReplaceAll(fake, "DIR", f.dir))
+	if err := os.Chmod(filepath.Join(f.dir, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	factorytest.PlugWrite(t, f.cfg, "forge: none\ntest_globs: [\"*_test.go\"]\njudges: [questions, tests]\nsession: {timeout: 2s, retries: 3}\n")
+	f.env = factorytest.PlugEnv(t.TempDir(), f.dir, "FACTORY_PLUGIN_DIR="+factorytest.PlugPlugin(t, t.TempDir()))
+	return f
+}
+
+func (f fixture) read(name string) []string {
+	b, _ := os.ReadFile(filepath.Join(f.dir, name))
+	return strings.Fields(string(b))
+}
+
+// run starts factory with args and waits for its exit, at most limit after
+// its first session started. It gives how long after that it came back and
+// whether it did, then kills what is left. alive counts the session's
+// processes still there a second after the exit.
+func (f fixture) run(t *testing.T, limit time.Duration, args ...string) (took time.Duration, back bool, alive int, log string) {
+	t.Helper()
+	out, err := os.Create(filepath.Join(f.dir, "out")) // a file: a session left behind holds no pipe
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	cmd := exec.Command(bin, append([]string{"--repo", f.repo, "--config", f.cfg, "--offline"}, args...)...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = t.TempDir(), f.env, out, out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }()
+	begun := time.Now()
+	for len(f.read("calls")) == 0 && time.Since(begun) < time.Minute {
+		time.Sleep(20 * time.Millisecond)
+	}
+	begun = time.Now()
+	select {
+	case <-exited:
+		took, back = time.Since(begun), true
+	case <-time.After(limit):
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-exited
+	}
+	time.Sleep(time.Second)
+	for _, p := range f.read("pids") {
+		if pid, err := strconv.Atoi(p); err == nil && running(pid) {
+			alive++
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	b, _ := os.ReadFile(out.Name())
+	return took, back, alive, string(b)
+}
+
+// running says whether pid runs: a killed process nobody has reaped does not.
+func running(pid int) bool {
+	st, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && !strings.HasPrefix(strings.TrimSpace(string(st)), "Z")
+}
+
+type ending struct{ Item, Outcome, Error string }
+
+// endings are the item's run log lines, its start lines aside.
+func (f fixture) endings(t *testing.T, item string) (out []ending) {
+	t.Helper()
+	raw, errs, err := factorytest.PlugRun(t, bin, f.env, "--repo", f.repo, "log", "--raw")
+	if err != nil {
+		t.Fatalf("factory log --raw: %v\n%s", err, errs)
+	}
+	for _, l := range strings.Split(raw, "\n") {
+		var e ending
+		if json.Unmarshal([]byte(l), &e) == nil && e.Item == item && e.Outcome != "started" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+var timedOut = regexp.MustCompile(`(?i)tim(ed|e)[ -]?out\b.*\b2(\.0)? ?s`)
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	took, back, alive, log := f.run(t, 12*time.Second, "step", "T-1")
+	if !back || took > 10*time.Second {
+		t.Errorf("factory step came back: %v, after %s; want within ten seconds\n%s", back, took, log)
+	}
+	if alive > 0 {
+		t.Errorf("%d of the session's processes still run", alive)
+	}
+	es := f.endings(t, "T-1")
+	if len(es) == 0 || es[len(es)-1].Outcome != "stuck" || !timedOut.MatchString(es[len(es)-1].Error) {
+		t.Errorf("the run log's lines %+v do not end stuck, timed out after 2s", es)
+	}
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	factorytest.PlugWrite(t, filepath.Join(f.repo, "docs/work-items/T-2.md"), "---\nid: T-2\ntitle: another feature\nstatus: pending\nkind: feature\npriority: high\nacceptance: [\"AC-1 it works\"]\n---\n")
+	factorytest.PlugGit(t, f.repo, "add", "-A")
+	factorytest.PlugGit(t, f.repo, "commit", "-qm", "T-2")
+	factorytest.PlugGit(t, f.repo, "push", "-q", "origin", "main")
+	_, _, _, log := f.run(t, 25*time.Second, "run", "--max", "2")
+	calls := strings.Join(f.read("calls"), " ")
+	if n := strings.Count(calls, "T-1"); n != 1 {
+		t.Errorf("T-1 had %d sessions (%s), want one, not resumed\n%s", n, calls, log)
+	}
+	if !strings.Contains(calls, "T-2") {
+		t.Errorf("factory run did not go on with T-2 (%s)\n%s", calls, log)
+	}
+	if es := f.endings(t, "T-1"); len(es) != 1 || es[0].Outcome != "stuck" {
+		t.Errorf("T-1's run log lines %+v, want one, stuck", es)
+	}
+}

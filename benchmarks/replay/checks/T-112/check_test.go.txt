@@ -1,0 +1,214 @@
+// The checks of T-112's criteria (T-148). The criteria do not say where the
+// judge's answer goes, so the checks read it where the judge does: the .json
+// path its brief names. The answer's keys are the criterion's words.
+package replaychecks
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/GermanDZ/software-factory/cmd/factory/internal/factorytest"
+)
+
+var bin string
+
+func TestMain(m *testing.M) { os.Exit(factorytest.Main(m, &bin)) }
+
+const verdictFile = "docs/work-items/T-1/judgments/tests.md"
+
+type finding struct {
+	Severity string `json:"severity"`
+	Text     string `json:"text"`
+}
+
+func answer(t *testing.T, verdict string, fs ...finding) string {
+	t.Helper()
+	m := map[string]any{"findings": append([]finding{}, fs...)}
+	if verdict != "" {
+		m["verdict"] = verdict
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// repo is a clone whose T-1 reads built, T-1's worktree, and where the
+// judge's brief says its answer goes.
+func repo(t *testing.T) (w, wt, at string) {
+	t.Helper()
+	w, _ = factorytest.ClaimRepo(t, "forge: none\njudges: [tests]\n", map[string]string{"T-1": factorytest.ClaimItem("T-1", "Judge it", "pending", "feature")})
+	if out, errs, code := factorytest.ShipRun(t, w, nil, "--offline", "claim", "T-1"); code != 0 {
+		t.Fatalf("factory claim exits %d:\n%s%s", code, out, errs)
+	}
+	wt = filepath.Join(filepath.Dir(w), "w-worktrees", "T-1")
+	factorytest.ToolsWrite(t, wt, "a/one_test.go", "// T-1 AC-1: x\n", 0o644)
+	factorytest.ToolsGit(t, wt, "add", "-A")
+	factorytest.ToolsGit(t, wt, "commit", "-qm", "work")
+	brief := factorytest.Factory(t, w, "brief", "T-1", "--step", "judge-tests")
+	for _, p := range regexp.MustCompile(answerPath).FindAllString(brief, -1) {
+		if regexp.MustCompile(answerWord).MatchString(p) {
+			if !filepath.IsAbs(p) {
+				p = filepath.Join(wt, p)
+			}
+			return w, wt, p
+		}
+	}
+	t.Fatal("the judge's brief names no .json file for its answer")
+	return "", "", ""
+}
+
+const (
+	answerPath = `[A-Za-z0-9_./-]+\.json`
+	answerWord = `answer|verdict|judg|finding`
+)
+
+// verdict writes the answer and runs factory verdict T-1 tests, with the
+// file's path after it when the build does not look there by itself.
+func verdict(t *testing.T, w, at, answer string) (said string, code int) {
+	t.Helper()
+	for _, more := range [][]string{nil, {at}} {
+		factorytest.PlugWrite(t, at, answer)
+		out, errs, c := factorytest.ShipRun(t, w, nil, append([]string{"--offline", "verdict", "T-1", "tests"}, more...)...)
+		if more == nil || c == 0 {
+			said, code = out+errs, c
+		}
+		if c == 0 {
+			break
+		}
+	}
+	return said, code
+}
+
+func TestAC1(t *testing.T) {
+	t.Parallel()
+	w, wt, at := repo(t)
+	if out := factorytest.Factory(t, w, "tools"); !regexp.MustCompile(`(?m)\bverdict\b`).MatchString(out) {
+		t.Errorf("factory tools does not list verdict:\n%s", out)
+	}
+	head := factorytest.ClaimGit(wt, "rev-parse", "HEAD")
+	if said, code := verdict(t, w, at, answer(t, "fail", finding{"Important", "a/one_test.go:1: asserts nothing"})); code != 0 {
+		t.Fatalf("factory verdict exits %d:\n%s", code, said)
+	}
+	raw := factorytest.ClaimGit(w, "show", "refs/heads/feat/T-1-judge-it:"+verdictFile)
+	parts := strings.SplitN(raw, "---\n", 3)
+	if len(parts) != 3 {
+		t.Fatalf("no verdict is committed on the item's branch: %q", raw)
+	}
+	var front map[string]string
+	if err := yaml.Unmarshal([]byte(parts[1]), &front); err != nil {
+		t.Fatal(err)
+	}
+	if front["verdict"] != "fail" || front["sha"] != head {
+		t.Errorf("the verdict reads %s at %s, want fail at %s", front["verdict"], front["sha"], head)
+	}
+	for _, k := range []string{"judge", "step_hash", "release", "model", "effort"} {
+		if _, ok := front[k]; !ok {
+			t.Errorf("the verdict lacks %s:\n%s", k, parts[1])
+		}
+	}
+	if !strings.Contains(parts[2], "asserts nothing") {
+		t.Errorf("the verdict lacks the finding:\n%s", parts[2])
+	}
+}
+
+func TestAC2(t *testing.T) {
+	t.Parallel()
+	w, _, at := repo(t)
+	fs := []finding{
+		{"Important", "a/one_test.go:1: alpha asserts nothing\n- alphainner one\n- alphainner two"},
+		{"Nit", "a/one_test.go:2: beta is a long name\nImportant: betainner is quoted"},
+		{"Pre-existing", "a/one_test.go:3: gamma was there\n- Important: gammainner is quoted"},
+	}
+	if said, code := verdict(t, w, at, answer(t, "fail", fs...)); code != 0 {
+		t.Fatalf("factory verdict exits %d:\n%s", code, said)
+	}
+	notes := factorytest.States(t, factorytest.Factory(t, w, "--json", "state", "T-1"))["T-1"].Notes
+	severity := regexp.MustCompile(`^\W*(Important|Nit|Pre-existing)\b`)
+	n := 0
+	for _, note := range notes {
+		m := severity.FindStringSubmatch(note)
+		if m == nil {
+			if strings.Contains(note, "inner") {
+				t.Errorf("a line of a finding is a note of its own: %q", note)
+			}
+			continue
+		}
+		n++
+		for i, word := range []string{"alpha ", "beta ", "gamma "} {
+			if strings.Contains(note, word) != (m[1] == fs[i].Severity) {
+				t.Errorf("the state's finding %q does not keep its own severity", note)
+			}
+		}
+	}
+	if n != len(fs) {
+		t.Errorf("the state shows %d findings, want %d:\n%s", n, len(fs), strings.Join(notes, "\n"))
+	}
+}
+
+func TestAC3(t *testing.T) {
+	t.Parallel()
+	for verdict, want := range map[string]string{"pass": "verified", "fail": "refuted"} {
+		t.Run(verdict, func(t *testing.T) {
+			t.Parallel()
+			w, wt, _ := repo(t)
+			// The judge: it writes its answer where its brief says, and
+			// commits nothing.
+			dir := t.TempDir()
+			var fs []finding
+			if verdict == "fail" {
+				fs = []finding{{"Important", "a/one_test.go:1: asserts nothing"}}
+			}
+			factorytest.PlugWrite(t, filepath.Join(dir, "answer"), answer(t, verdict, fs...))
+			factorytest.PlugWrite(t, filepath.Join(dir, "claude"), "#!/bin/sh\ncat > '"+dir+"/brief'\n"+
+				"p=$(grep -oE '"+answerPath+"' '"+dir+"/brief' | grep -E '"+answerWord+"' | head -n 1)\n"+
+				"if [ -n \"$p\" ]; then mkdir -p \"$(dirname \"$p\")\" && cp '"+dir+"/answer' \"$p\"; fi\n"+
+				`echo '{"session_id":"s1","total_cost_usd":0,"num_turns":1,"is_error":false,"result":"ok"}'`+"\n")
+			if err := os.Chmod(filepath.Join(dir, "claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			head := factorytest.ClaimGit(wt, "rev-parse", "HEAD")
+			env := factorytest.PlugEnv(t.TempDir(), dir, "FACTORY_PLUGIN_DIR="+factorytest.PlugPlugin(t, t.TempDir()))
+			out, errs, err := factorytest.PlugRun(t, bin, env, "--repo", w, "--offline", "step", "T-1")
+			if err != nil {
+				t.Fatalf("factory step: %v\n%s%s", err, out, errs)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dir, "brief")); len(b) == 0 || factorytest.ClaimGit(wt, "rev-parse", "HEAD") == head {
+				t.Errorf("no session ran, or nothing committed its verdict:\n%s%s", out, errs)
+			}
+			if s := factorytest.States(t, factorytest.Factory(t, w, "--json", "state", "T-1"))["T-1"].State; s != want {
+				t.Errorf("after the judge T-1 reads %s, want %s:\n%s%s", s, want, out, errs)
+			}
+		})
+	}
+}
+
+func TestAC4(t *testing.T) {
+	t.Parallel()
+	said := map[string]string{}
+	for name, a := range map[string]string{
+		"no verdict":          answer(t, "", finding{"Important", "x.go:1: y"}),
+		"an unknown severity": answer(t, "fail", finding{"Gigantic", "x.go:1: y"}),
+	} {
+		w, wt, at := repo(t)
+		head := factorytest.ClaimGit(wt, "rev-parse", "HEAD")
+		text, code := verdict(t, w, at, a)
+		if code == 0 {
+			t.Errorf("%s: factory verdict exits 0:\n%s", name, text)
+		}
+		if _, err := os.Stat(filepath.Join(wt, verdictFile)); err == nil || factorytest.ClaimGit(wt, "rev-parse", "HEAD") != head {
+			t.Errorf("%s: factory verdict wrote a verdict", name)
+		}
+		said[name] = strings.ReplaceAll(text, wt, "")
+	}
+	if !regexp.MustCompile(`(?i)gigantic|severity`).MatchString(said["an unknown severity"]) || said["no verdict"] == said["an unknown severity"] {
+		t.Errorf("factory verdict does not name the fault: %q", said)
+	}
+}
