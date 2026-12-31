@@ -124,6 +124,10 @@ person_queue: 12
 # factory inbox, and factory run before each pick, file open issues by the
 # owner, members and collaborators as items (T-034, D-054 §3, D-066, D-069).
 inbox: {}
+# A session answers the owner's, members' and collaborators' comments on an
+# item's or a decision's open issue, one paid reply a round (T-149, D-272,
+# D-275). factory run answers before it starts anything else.
+discussions: true
 session:
   # A runner session holds no forge credentials and runs no gh: the runner's
   # tools push, open pull requests and merge (T-041, D-096).
