@@ -101,6 +101,8 @@ func PassPath(s state.State, kind string, a *adapter.Adapter) (path []string, ok
 func Estimates(entries []Entry, list []state.State, kinds map[string]string, a *adapter.Adapter, now time.Time) map[string]*ItemEstimate {
 	m := NewMedians(entries, kinds)
 	var queue []state.State
+	// A discussion's row shares its item's id and has no path (T-149).
+	list = slices.DeleteFunc(slices.Clone(list), state.IsDiscussion)
 	for _, s := range list {
 		if s.Branch != "" && strings.HasPrefix(s.Next, "sf-") {
 			queue = append(queue, s)

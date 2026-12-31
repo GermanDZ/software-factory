@@ -288,8 +288,11 @@ type Entry struct {
 	// stuck: its branch's commit, or "blob:" and its item file's blob on
 	// the base when no branch claims it. factory run starts no session on
 	// an item whose last line is stuck at its next step with the same tip;
-	// a line with none skips nothing (BUG-040).
+	// a line with none skips nothing (BUG-040). A reply's is "comment:"
+	// and the comment it was owed to, which no commit moves (T-149).
 	Tip string `json:"tip,omitempty"`
+	// Issue: set only on a discussion's reply, the issue it was owed on.
+	Issue int `json:"issue,omitempty"`
 }
 
 // ToolRun is one before or after tool the runner ran.
@@ -363,9 +366,13 @@ type Result struct {
 	// resumed, and factory run skips the item for the rest of the run
 	// (T-035, D-071 §4). A ship whose gate tool failed is resumed instead
 	// (T-147, D-251).
-	Held     bool
-	Attempts int
-	CostUSD  float64
+	Held bool
+	// NotPosted is why a discussion's last refused reply did not reach its
+	// issue, when no attempt's did (T-149): factory step fails with it, and
+	// factory run goes on, as for any stuck step.
+	NotPosted error
+	Attempts  int
+	CostUSD   float64
 }
 
 func (r *Runner) logf(format string, args ...any) {
@@ -376,6 +383,12 @@ func (r *Runner) logf(format string, args ...any) {
 
 // Step runs one step of one item: the step named, or the item's next.
 func (r *Runner) Step(id, stepName string) (*Result, error) {
+	return r.step(target{id: id, step: stepName})
+}
+
+// step is Step on a target, which names the issue of a discussion's reply.
+func (r *Runner) step(t target) (*Result, error) {
+	id, stepName := t.id, t.step
 	// An item a live run of this clone holds starts nothing here, and
 	// nothing is logged, so its start line stays the last (BUG-039).
 	if err := r.heldError(id); err != nil {
@@ -391,7 +404,7 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	if err := r.checkSandbox(e.Adapter); err != nil {
 		return nil, err
 	}
-	b, err := brief.Build(e, id, stepName)
+	b, err := brief.BuildOn(e, id, stepName, t.issue)
 	if err != nil {
 		return nil, err
 	}
@@ -463,7 +476,21 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			return res, nil
 		}
 	}
-	wt, err := r.worktree(e, id)
+	// A discussion's reply has a worktree and a reading of its own (T-149).
+	talk := st.Step == brief.Discuss
+	makeWorktree := r.worktree
+	if talk {
+		makeWorktree = r.discussWorktree
+		// Read again before the worktree is replaced: another run may
+		// have started its session there while this one read the forge.
+		if err := r.heldError(id); err != nil {
+			return nil, err
+		}
+		if done := r.postKept(e, b, res); done {
+			return res, nil
+		}
+	}
+	wt, err := makeWorktree(e, id)
 	if err != nil {
 		// No session starts in a worktree that could not be made or filled
 		// (commands.worktree): logged stuck, with the before tools' runs
@@ -489,6 +516,13 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 	if err := r.heldError(id); err != nil {
 		return nil, err
 	}
+	if talk { // after the held check: a holder's worktree is the same path
+		defer func() {
+			if err := tools.DropDiscussWorktree(r.Root, e.Adapter, id); err != nil {
+				r.logf("%s: removing the discussion's worktree %s: %v", id, wt, err)
+			}
+		}()
+	}
 	prompt := b.Text
 	briefBytes := len(b.Text)
 	sessionID := ""
@@ -501,12 +535,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// runner's clock, so a test fixes it (BUG-017); the line keeps the
 		// real clock, which windows over the log read.
 		startNow := r.now()
-		r.record(Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
+		r.record(Entry{Time: start, Item: id, Step: st.Step, Issue: b.State.Issue, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Outcome: OutcomeStarted, Worktree: wt, PID: os.Getpid()})
 		// Every session Step starts is fenced when the adapter says so
 		// (T-126, D-217 §1); the other callers' are not yet.
 		sess, runErr := r.claudeWith(e.Adapter, wt, st, prompt, sessionID, id, sessionOpts{sandbox: e.Adapter.Session.Sandbox})
-		entry := Entry{Time: start, Item: id, Step: st.Step, Attempt: attempt, Model: st.Model, Effort: st.Effort,
+		entry := Entry{Time: start, Item: id, Step: st.Step, Issue: b.State.Issue, Attempt: attempt, Model: st.Model, Effort: st.Effort,
 			From: string(from), Seconds: time.Since(start).Seconds(), Worktree: wt, BriefBytes: &briefBytes}
 		if attempt == 1 {
 			entry.Tools = before
@@ -566,12 +600,32 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		if toolErr != nil {
 			entry.Error = strings.TrimPrefix(entry.Error+"; "+toolErr.Error(), "; ")
+			if talk {
+				res.NotPosted = toolErr // until an attempt's reply stands
+			}
 		}
 		// A session holds no credentials, so an item it filed is pushed
-		// here, as after factory file's session (D-121).
-		r.pushFiled(&entry, known, true)
+		// here, as after factory file's session (D-121). A reply's files
+		// nothing.
+		if !talk {
+			r.pushFiled(&entry, known, true)
+		}
 
-		now, err := r.reread(id)
+		var now state.State
+		if talk {
+			now, err = r.rereadDiscussion(id, b.State.Issue)
+		} else {
+			now, err = r.reread(id)
+		}
+		if err != nil && talk {
+			// The forge did not answer after the session: whether the
+			// reply stands is not known, and the next run reads it.
+			entry.Outcome = "stuck"
+			entry.Error = strings.TrimPrefix(entry.Error+"; "+err.Error(), "; ")
+			r.record(entry)
+			r.logf("%s: stuck; its discussion could not be read after the session: %v", id, err)
+			return res, refused(apiErr)
+		}
 		if err != nil {
 			// The session ran and cost money: log it before giving up, so
 			// factory log counts it (BUG-003). Nothing was reached.
@@ -592,9 +646,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		// A session that never ran moved nothing: where the item reads is
 		// what an earlier attempt or run left, and the attempt is the
 		// refusal's, logged stuck below (BUG-044, D-197).
-		if !never && slices.Contains(st.To, string(now.State)) && now.Next != st.Skill {
+		// A reply to what the brief gave is one round done, though a
+		// comment made meanwhile is owed the next (T-149).
+		replied := talk && now.Discussion != nil && now.Discussion.Answered > b.State.Discussion.Answered
+		if !never && (replied || slices.Contains(st.To, string(now.State)) && now.Next != st.Skill) {
 			entry.Outcome = "advanced"
-			res.Advanced = true
+			res.Advanced, res.NotPosted = true, nil
 			r.record(entry)
 			r.logf("%s: %s reached %s ($%.2f, %d turns)", id, st.Skill, now.State, entry.CostUSD, entry.Turns)
 			return res, refused(apiErr)
@@ -623,7 +680,12 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 			// Resuming would meet the same hang: one attempt, stuck, and
 			// no error, so factory run goes on (T-110).
 			entry.Outcome = "stuck"
-			r.recordStuck(entry)
+			if unsent := talk && toolErr != nil && r.hasReply(e, id); unsent {
+				r.record(entry) // the next run posts it
+			} else {
+				entry.Tip = commentTip(b.State)
+				r.recordStuck(entry)
+			}
 			r.logf("%s: stuck at %s; a session that timed out is not resumed", id, now.State)
 			return res, nil
 		}
@@ -637,7 +699,11 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		if attempt == e.Adapter.Session.Retries+1 || sessionID == "" {
 			entry.Outcome = "stuck"
-			if sessionID != "" && toolErr == nil {
+			// A reply the tool refused is the session's doing; one the
+			// forge did not take is still in the worktree.
+			refusedReply := talk && toolErr != nil && !r.hasReply(e, id)
+			if sessionID != "" && (toolErr == nil || refusedReply) {
+				entry.Tip = commentTip(b.State)
 				r.recordStuck(entry)
 			} else {
 				// No session id (claude missing, logged out, no JSON) or an
@@ -650,7 +716,11 @@ func (r *Runner) Step(id, stepName string) (*Result, error) {
 		}
 		entry.Outcome = "retry"
 		r.record(entry)
-		prompt = retryPrompt(id, st, now, runErr, failed, toolErr)
+		if talk {
+			prompt = retryReply(id, now, runErr, toolErr)
+		} else {
+			prompt = retryPrompt(id, st, now, runErr, failed, toolErr)
+		}
 		r.logf("%s: reads %s, not %s%s; resuming the session", id, now.State, strings.Join(st.To, " or "), notes(now))
 	}
 	return res, nil
@@ -824,7 +894,8 @@ func retryPrompt(id string, st steps.Step, now state.State, runErr error, tool s
 }
 
 // Run steps items until none needs a session, max steps have run, or the
-// budget is spent: in-flight items first, in the adapter's order, then the
+// budget is spent: replies owed on discussions first (T-149), then
+// in-flight items, in the adapter's order, then the
 // next ready one. An item that sticks is skipped for the rest of the run.
 // Each of those ends prints one line; at max, the item it left (BUG-026).
 // Before each session it paces itself (T-032): it waits for room in the
@@ -848,8 +919,10 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	passLeft := map[string]bool{}
 	timesLeft := map[string]int{}
 	spent := 0.0
-	steps := 0  // the steps counted toward max: not a refusal that did not advance (D-059)
-	again := "" // the item a 429 or a 5xx refused, run again after the wait
+	steps := 0                     // the steps counted toward max: not a refusal that did not advance (D-059)
+	var again target               // the step a 429 or a 5xx refused, run again after the wait
+	talkNoted := map[string]bool{} // items a discussion holds whose line printed (T-149)
+	discussionsNoted := false      // discussions that could not be read are noted once per run
 	backoff := time.Duration(0)
 	serverBackoff := time.Duration(0) // a 5xx's own back-off (BUG-043)
 	serverRefusals := 0               // sessions refused with 500 or above in a row
@@ -900,7 +973,39 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		if e, err = r.sweep(e, sweep); err != nil {
 			return out, err
 		}
-		if again == "" && e.Adapter.InboxOff() == "" {
+		// What this pass does not pick: the items a live run of this clone
+		// holds, each said once per run (BUG-039); those left this pass
+		// (BUG-048); and those an earlier run left stuck, with nothing
+		// moved since, each said once per run (BUG-040).
+		leaving := func() (map[string]bool, error) {
+			left, err := r.leaveHeld(e, skip, heldNoted)
+			if err != nil {
+				return nil, err
+			}
+			if len(passLeft) > 0 {
+				left = maps.Clone(left)
+				if left == nil {
+					left = map[string]bool{}
+				}
+				maps.Copy(left, passLeft)
+			}
+			return r.leaveStuck(e, left, stuckNoted)
+		}
+		// A reply owed comes before an issue to file and before the step
+		// a refusal left (T-149).
+		reply := target{}
+		if e.Adapter.DiscussionsOff() == "" {
+			if _, err := e.Discussions(); err != nil && !discussionsNoted {
+				r.logf("discussions not read (%s)", firstLine(err.Error()))
+				discussionsNoted = true
+			}
+			left, err := leaving()
+			if err != nil {
+				return out, err
+			}
+			reply = pickReply(e, left)
+		}
+		if again.id == "" && reply.id == "" && e.Adapter.InboxOff() == "" {
 			// The inbox before each pick: at most one issue filed per
 			// pass, a step toward max and budget like any other (D-069).
 			filed, res, err := r.inboxStep(ctx, e, skipIssues, &inboxNoted)
@@ -916,33 +1021,20 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				continue // the new item is picked by order: like any other
 			}
 		}
-		id := again
-		if id != "" {
+		next := again
+		if next.id != "" {
 			// The wait was long: another run, a person or the refused
 			// session itself may have moved the item to where it owes no
-			// step; then it is picked, or not, as any other, after a 429
-			// as after a 5xx (BUG-043, BUG-045).
-			if s, err := e.Of(id); err != nil || !strings.HasPrefix(s.Next, "sf-") {
-				id = ""
+			// step, or the owner opened a discussion on it; then it is
+			// picked, or not, as any other, after a 429 as after a 5xx
+			// (BUG-043, BUG-045).
+			if reply.id != "" || !stillOwed(e, next) {
+				next = target{}
 			}
 		}
-		if id == "" {
-			// The items a live run of this clone holds are left to it,
-			// each said once per run (BUG-039).
-			left, err := r.leaveHeld(e, skip, heldNoted)
+		if next.id == "" {
+			left, err := leaving()
 			if err != nil {
-				return out, err
-			}
-			if len(passLeft) > 0 {
-				left = maps.Clone(left)
-				if left == nil {
-					left = map[string]bool{}
-				}
-				maps.Copy(left, passLeft)
-			}
-			// Items an earlier run left stuck, with nothing moved since,
-			// each said once per run (BUG-040).
-			if left, err = r.leaveStuck(e, left, stuckNoted); err != nil {
 				return out, err
 			}
 			p, err := pick(e, left)
@@ -961,8 +1053,14 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 					unreadNoted[u.id] = true
 				}
 			}
-			id = p.id
-			if id == "" && len(passLeft) > 0 {
+			for _, h := range p.talks {
+				if !talkNoted[h.ID] {
+					r.logf("%s", talkWaits(h, r.now()))
+					talkNoted[h.ID] = true
+				}
+			}
+			next = p.target
+			if next.id == "" && len(passLeft) > 0 {
 				// The items left this pass are read again, on the next
 				// pass's fetch, before the run ends (BUG-048).
 				clear(passLeft)
@@ -970,10 +1068,11 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			}
 			clear(passLeft) // a pass that picked: read them again after it
 		}
-		if id == "" {
+		if next.id == "" {
 			r.logf("no item needs a session")
 			break
 		}
+		id, key := next.id, next.key()
 		b := budgetFor(e.Adapter, r.Environ)
 		if b.HourlyUSD > 0 || b.DailyUSD > 0 {
 			entries, err := r.readLog()
@@ -981,8 +1080,12 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				return out, err
 			}
 			need := 0.0
-			if s, err := e.Of(id); err == nil {
-				need, _, _, _ = NewMedians(entries, kindsOf(e)).Of(kindOf(e, id), strings.TrimPrefix(s.Next, "sf-"))
+			step := next.step
+			if s, err := e.Of(id); err == nil && step == "" {
+				step = strings.TrimPrefix(s.Next, "sf-")
+			}
+			if step != "" {
+				need, _, _, _ = NewMedians(entries, kindsOf(e)).Of(kindOf(e, id), step)
 			}
 			if at, why := windowOpen(entries, r.now(), need, b); at.After(r.now()) {
 				if err := r.wait(ctx, WaitBudget, why, at); err != nil {
@@ -1012,9 +1115,9 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				}
 			}
 		}
-		again = ""
+		again = target{}
 		cache.trim(r)
-		res, err := r.Step(id, "")
+		res, err := r.step(next)
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
 			spent += res.CostUSD
@@ -1045,7 +1148,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				return out, err
 			}
 			if res == nil || !res.Advanced {
-				again = id // the same step; an advanced item is picked as any other
+				again = next // the same step; an advanced item is picked as any other
 			}
 			continue
 		}
@@ -1058,7 +1161,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				steps++
 			}
 			if res != nil && res.Held {
-				skip[id] = true // a ship left held is not tried again this run (D-071)
+				skip[key] = true // a ship left held is not tried again this run (D-071)
 			}
 			serverRefusals++
 			if serverRefusals >= serverRefusalsMax {
@@ -1075,7 +1178,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				return out, err
 			}
 			if res == nil || !res.Advanced {
-				again = id
+				again = next
 			}
 			continue
 		}
@@ -1105,11 +1208,11 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// session started, so no step counts. The item is left for
 			// this pass and read again on a later one; twice, for the run.
 			r.logf("%s left this pass: %v", id, err)
-			if timesLeft[id]++; timesLeft[id] >= 2 {
+			if timesLeft[key]++; timesLeft[key] >= 2 {
 				r.logf("%s left for the rest of the run: its step's read owed no session twice", id)
-				skip[id] = true
+				skip[key] = true
 			} else {
-				passLeft[id] = true
+				passLeft[key] = true
 			}
 			continue
 		}
@@ -1120,7 +1223,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			// A before tool failed: stuck, as an item that did not
 			// advance, and the run goes on (D-047 §2). No session ran,
 			// so the 5xx count stays (D-198 §3).
-			skip[id] = true
+			skip[key] = true
 			continue
 		}
 		serverBackoff, serverRefusals = 0, 0
@@ -1128,7 +1231,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 			return out, err
 		}
 		if !res.Advanced || res.Held {
-			skip[id] = true
+			skip[key] = true
 		}
 	}
 	return out, nil
@@ -1179,6 +1282,9 @@ func (r *Runner) nextPick(skip, heldNoted, stuckNoted map[string]bool) (id, next
 		return "", "", err
 	}
 	id = p.id
+	if p.step != "" {
+		return id, "sf-" + p.step, nil
+	}
 	s, err := e.Of(id)
 	if err != nil {
 		return "", "", err
@@ -1202,7 +1308,7 @@ func (r *Runner) leaveHeld(e *state.Engine, skip, noted map[string]bool) (map[st
 	}
 	ids := slices.Sorted(maps.Keys(held))
 	for _, id := range ids {
-		left[id] = true
+		left[id], left[replyKey(id, 0)] = true, true // one session per item at a time
 		if noted != nil && !noted[id] {
 			if s, err := e.Of(id); err == nil && s.State == state.Done {
 				continue
@@ -1253,19 +1359,23 @@ func (r *Runner) leaveStuck(e *state.Engine, left, noted map[string]bool) (map[s
 		}
 	}
 	if out == nil {
-		return left, nil
+		out = left
 	}
-	return out, nil
+	return r.leaveStuckReplies(e, entries, out, noted), nil
 }
 
 // stuckAt is each item whose newest run log line is stuck with a tip
-// recorded, with that line (BUG-040).
+// recorded, with that line (BUG-040). A discussion's lines are its own
+// (stuckReplies): neither hides that the other is stuck (T-149).
 func stuckAt(entries []Entry) map[string]Entry {
 	last := map[string]Entry{}
 	for _, en := range entries {
 		// The newest by time, the later line on a tie (a start line and
 		// its ending line share one): no reliance on the file's order
 		// beyond that (D-013).
+		if en.Step == brief.Discuss {
+			continue
+		}
 		if l, ok := last[en.Item]; en.Item != "" && en.Item != "-" && (!ok || !en.Time.Before(l.Time)) {
 			last[en.Item] = en
 		}
@@ -1334,7 +1444,10 @@ func kindOf(e *state.Engine, id string) string {
 // limit is set, the rows waiting on a person, the open [tried] criteria of
 // the items in flight (each a try row once its item merges), and the limit.
 type picked struct {
-	id                     string
+	target
+	// talks are the rows of the discussions whose item was passed over,
+	// one per item (T-149, D-272 §5).
+	talks                  []state.State
 	held                   []string
 	queue, inFlight, limit int
 	// unread are the items with a branch whose pull request lookup failed,
@@ -1369,14 +1482,52 @@ func (p picked) waits(id string) string {
 // is passed over, since it would add a try row, and the pick goes on
 // (T-090, D-164).
 // Pacing, not a gate: the engine still reads the item ready.
+// Before all of them comes a reply owed on a discussion, which no
+// person_queue holds; and an item or decision with an open discussion, a
+// question or proposal waiting or a reply still owed, is passed over
+// (T-149). When the discussions could not be read, so is each item that
+// names an issue, since a question may be open on it; offline, which the
+// operator chose, holds none.
 func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	all, err := e.All(false)
 	if err != nil {
 		return picked{}, err
 	}
 	var p picked
+	if p.target = pickReply(e, skip); p.id != "" {
+		return p, nil
+	}
+	hold := map[string]state.State{}
 	for _, s := range all {
-		if s.Branch != "" && strings.HasPrefix(s.Next, "sf-") && !skip[s.ID] {
+		if _, ok := hold[s.ID]; !ok && state.IsDiscussion(s) {
+			hold[s.ID] = s
+		}
+	}
+	_, unreadErr := e.Discussions()
+	if errors.Is(unreadErr, state.ErrOffline) {
+		unreadErr = nil
+	}
+	// passed says whether a discussion keeps the pick off s, which it
+	// would take, and notes why.
+	noted := map[string]bool{}
+	passed := func(s state.State) bool {
+		h, held := hold[s.ID]
+		blind := unreadErr != nil && e.Items[s.ID].Issue > 0
+		if (held || blind) && !noted[s.ID] {
+			noted[s.ID] = true
+			if held {
+				p.talks = append(p.talks, h)
+			} else {
+				p.unread = append(p.unread, unread{s.ID, "its discussion: " + unreadErr.Error()})
+			}
+		}
+		return held || blind
+	}
+	for _, s := range all {
+		if state.IsDiscussion(s) {
+			continue
+		}
+		if s.Branch != "" && strings.HasPrefix(s.Next, "sf-") && !skip[s.ID] && !passed(s) {
 			p.id = s.ID
 			return p, nil
 		}
@@ -1397,7 +1548,7 @@ func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 		full = p.queue+p.inFlight >= p.limit
 	}
 	for _, s := range all {
-		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "" || s.State == state.Judged && e.MergesSelf()) && !skip[s.ID] {
+		if (s.State == state.Ready || s.State == state.Proposed && s.Next != "" || s.State == state.Judged && e.MergesSelf()) && !skip[s.ID] && !passed(s) {
 			if it, ok := e.Items[s.ID]; full && s.State == state.Ready && ok && len(it.Tried()) > 0 {
 				p.held = append(p.held, s.ID)
 				continue
@@ -2192,7 +2343,7 @@ func (r *Runner) LogPath() (string, error) {
 // worktree, a session with no id, a failed after tool) goes through
 // record, with no tip, and the next run tries the item again.
 func (r *Runner) recordStuck(en Entry) {
-	if en.Step != "merge" {
+	if en.Step != "merge" && en.Tip == "" {
 		if e, err := r.Engine(); err == nil {
 			en.Tip = e.Tip(en.Item)
 		}

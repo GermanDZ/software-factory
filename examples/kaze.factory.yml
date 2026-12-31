@@ -36,6 +36,7 @@ tools:
 # person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait (T-090, D-164); unset or 0: no limit
 # acceptance_author: true   # a planned feature's acceptance tests are written by their own session (sf-acceptance) before the build, which does not see them as its to change (T-127); unset: off
 # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; a bare `inbox:` is off (T-034)
+# discussions: true   # a session answers the owner's, members' and collaborators' comments on an item's or a decision's open GitHub issue, each reply a paid session (T-149, D-272); unset: off
 # product: {dir: docs/product}   # personas and journeys, read from the base; factory journeys lists them and the walks a study would run (T-077, D-141)
 # item_file: "{id}-{slug}"   # the name factory new item gives an item's file: <ID>-<slug>.md from the title; the engine reads <ID>.md and <ID>-<slug>.md whatever it says (T-141, D-208); unset: <ID>.md
 # item_base: {field: group, ref: "origin/integration/{value}", pattern: '^[a-z0-9-]+$', create_from: origin/main}   # an item's own base from its front-matter field, so a group of items ships into one integration branch; read from the default branch, a bad value reads unready (T-140, D-207); unset: every item on base

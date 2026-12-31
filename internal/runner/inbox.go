@@ -43,12 +43,6 @@ var ErrIssuesNotRead = errors.New("issues not read")
 // found already covers the issue.
 var coveredRe = regexp.MustCompile(`(?m)^\s*covered:\s*([A-Z]+-[0-9]+)\s*$`)
 
-// coveredMarker is the hidden marker of the comment that names the item
-// covering an issue; issues is the one place it is read back.
-func coveredMarker(id string) string { return "<!-- factory:covered " + id + " -->" }
-
-var coveredMarkerRe = regexp.MustCompile(`<!-- factory:covered ([A-Z]+-[0-9]+) -->`)
-
 // Inbox files the repository's open issues that pass the adapter's inbox
 // filter and that no item names yet, at most max of them, each with the
 // sf-item step as factory file does, and says what it did with each issue
@@ -163,7 +157,7 @@ func coveredBy(cs []tools.Comment) string {
 		if !tools.Trusted(c.Association) {
 			continue
 		}
-		if m := coveredMarkerRe.FindStringSubmatch(c.Body); m != nil {
+		if m := state.CoveredRe.FindStringSubmatch(c.Body); m != nil {
 			return m[1]
 		}
 	}
@@ -208,7 +202,7 @@ func (r *Runner) fileIssue(forge tools.Issues, is tools.Issue) InboxLine {
 			// file the issue again.
 			why := fmt.Sprintf("%s does not name issue #%d (issue: %d)", f.id, is.Number, it.Issue)
 			f.entry.Item = f.id
-			if cerr := forge.CommentOnce(is.Number, coveredMarker(f.id), coveredMarker(f.id)+"\nFiled as "+f.id+"."); cerr != nil {
+			if cerr := forge.CommentOnce(is.Number, state.CoveredMarker(f.id), state.FiledComment(f.id)); cerr != nil {
 				why += "; the covered comment failed: " + cerr.Error()
 			}
 			return stuck(why)
@@ -233,7 +227,7 @@ func (r *Runner) fileIssue(forge tools.Issues, is tools.Issue) InboxLine {
 		return stuck(fmt.Sprintf("the session says %s covers it, which is no item", id))
 	}
 	line.ID = id
-	if err := forge.CommentOnce(is.Number, coveredMarker(id), coveredMarker(id)+"\nThe factory already has this request as "+id+"; it files no new item for it."); err != nil {
+	if err := forge.CommentOnce(is.Number, state.CoveredMarker(id), state.CoveredComment(id)); err != nil {
 		return stuck(fmt.Sprintf("covered by %s, but the comment failed: %v", id, err))
 	}
 	f.entry.Outcome = "covered"

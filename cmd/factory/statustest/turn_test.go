@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GermanDZ/software-factory/internal/brief"
 	"github.com/GermanDZ/software-factory/steps"
 )
 
@@ -76,6 +77,11 @@ func TestTurnEndsTheSession(t *testing.T) {
 				if _, stderr, code := cliRun(t, dir, filepath.Join(dir, ".claude/factory.yml"), "brief", "T-1", "--step", st.Step); code == 0 || !strings.Contains(stderr, "project step") {
 					t.Errorf("brief --step %s: exit %d, stderr %q", st.Step, code, stderr)
 				}
+				continue
+			}
+			if st.Step == brief.Discuss {
+				// Briefed only with a reply owed on the forge:
+				// TestDiscussReplyGuards (sessiontest) reads its prompt.
 				continue
 			}
 			items++

@@ -113,10 +113,6 @@ func (i Issues) Comments(n int) ([]Comment, error) {
 	return list, nil
 }
 
-// shippedMarker is the hidden marker of the one comment pr keeps on an
-// item's issue.
-func shippedMarker(id string) string { return "<!-- factory:shipped " + id + " -->" }
-
 // Trusted says whether a comment's or issue's author association is one
 // whose markers count: the owner, a member or a collaborator.
 func Trusted(association string) bool {

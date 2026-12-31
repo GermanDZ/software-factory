@@ -139,6 +139,10 @@ type Adapter struct {
 	// Inbox files the repository's open GitHub issues as items (T-034,
 	// D-054 §3). nil, a bare `inbox:` included, is off; `inbox: {}` is on.
 	Inbox *Inbox `yaml:"inbox"`
+	// Discussions has a session answer the trusted comments on an item's
+	// or a decision's open GitHub issue, round after round (T-149, D-272).
+	// Off unless true: each reply is a paid session.
+	Discussions bool `yaml:"discussions"`
 	// Bookkeeping are repository-relative paths outside items_dir, a
 	// directory covering what is under it, whose change on a branch is not
 	// the branch's work (T-042, D-109): it neither makes the tests verdict
@@ -614,6 +618,18 @@ func (a *Adapter) InboxOff() string {
 		return "forge none"
 	case a.Inbox == nil:
 		return "no inbox: in the adapter"
+	}
+	return ""
+}
+
+// DiscussionsOff says why no discussion is read on this adapter: forge
+// none, which has no issues, or no discussions: true; "" when they are.
+func (a *Adapter) DiscussionsOff() string {
+	switch {
+	case a.Forge == "none":
+		return "forge none"
+	case !a.Discussions:
+		return "no discussions: true in the adapter"
 	}
 	return ""
 }

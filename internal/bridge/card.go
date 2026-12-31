@@ -145,6 +145,9 @@ func describe(r row, waits []queued) string {
 			}
 			text = "To try: " + text
 		}
+		if q.Kind == "discussion" && q.URL != "" {
+			text = "To answer: " + q.URL
+		}
 		if text != "" {
 			parts = append(parts, text)
 		}

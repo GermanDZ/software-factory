@@ -65,6 +65,7 @@ write application code; the first work item does that.
    # person_queue: 3   # factory run starts no ready item with an AC-n [tried] criterion while this many try or needs-person rows wait; unset or 0: no limit
    # acceptance_author: true   # a planned feature's acceptance tests are written by their own session (sf-acceptance) before the build, which does not see them as its to change (T-127); unset: off
    # inbox: {label: factory}   # factory inbox files open GitHub issues by the owner, members and collaborators as items; unset: off
+   # discussions: true   # a session answers the owner's, members' and collaborators' comments on an item's or a decision's open GitHub issue, each reply a paid session (T-149, D-272); unset: off
    # judge_rounds: 3   # failed rounds of the spec or tests judge in a row before the owner judge reads the item; 0: no limit
    # observe: [tests]   # judges whose verdicts route as a pass while they are measured; only tests and spec (D-126)
    # bookkeeping: [docs/progress.md]   # generated files a done commit regenerates, outside items_dir: not a branch's work, still the gate's

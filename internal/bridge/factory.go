@@ -46,10 +46,12 @@ func (r row) unread() bool {
 }
 
 // queued is an entry of the person's queue: a row that waits on a person,
-// or one criterion of a done item to try.
+// one criterion of a done item to try, or a discussion whose last reply
+// asks something.
 type queued struct {
 	ID           string     `json:"id"`
-	Kind         string     `json:"kind"` // person or try
+	Kind         string     `json:"kind"` // person, try or discussion
+	URL          string     `json:"url"`  // a discussion's issue
 	Reasons      string     `json:"reasons"`
 	AC           string     `json:"ac"`
 	Criterion    string     `json:"criterion"`
