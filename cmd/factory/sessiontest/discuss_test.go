@@ -290,3 +290,70 @@ func TestDiscussRun(t *testing.T) {
 		}
 	})
 }
+
+func TestDiscussTitled(t *testing.T) {
+	t.Parallel()
+
+	t.Run("T-154 AC-3: with no inbox to say it, the first reply under an id says what the issue is about, before its marker, and the next does not", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, discussOn)
+		f.issue(t, 20, "OWNER", "Was it the heron?")
+		talkTitle := func(s string) { plugWrite(t, filepath.Join(f.gh, "issues/20/title"), s+"\n") }
+		talkReply := func(id string) string {
+			t.Helper()
+			f.reply(t, id, 20, "factory: answer\n\nNo.")
+			_, all, err := f.factory(t, "", "step", id, "--step", "discuss")
+			got := f.posted(t)
+			if err != nil || len(got) == 0 {
+				t.Fatalf("the step: %v, posted %q\n%s", err, got, all)
+			}
+			return got[len(got)-1]
+		}
+		talkTitle("T-2: who parked it?")
+		if got := talkReply("T-2"); !strings.HasSuffix(got, "No.\n\nThis issue is about T-2: the item T-2\n\n<!-- factory:reply T-2 to 0 -->") {
+			t.Errorf("the first reply is %q", got)
+		}
+		f.say(t, 20, "OWNER", "Then who?")
+		if got := talkReply("T-2"); strings.Contains(got, "is about") {
+			t.Errorf("the second reply says it again: %q", got)
+		}
+		// T-1's own issue is linked by its issue:, so nothing is said there.
+		f.reply(t, "T-1", 11, "factory: answer\n\nYes.")
+		if _, all, err := f.factory(t, "", "step", "T-1", "--step", "discuss"); err != nil {
+			t.Fatalf("T-1's step: %v\n%s", err, all)
+		}
+		for _, p := range f.posted(t) {
+			if strings.HasPrefix(p, "#11 ") && strings.Contains(p, "is about") {
+				t.Errorf("the reply on #11 is %q", p)
+			}
+		}
+		talkTitle("T-1: who parked it?")
+		f.say(t, 20, "OWNER", "And this one?")
+		if got := talkReply("T-1"); !strings.Contains(got, "This issue is about T-1: the item T-1\n") {
+			t.Errorf("the first reply under the next id is %q", got)
+		}
+	})
+
+	t.Run("T-154 AC-3: a run whose comment the forge refuses says so once, though it reads the issues again, and goes on", func(t *testing.T) {
+		t.Parallel()
+		f := talkRepo(t, discussOn+"inbox: {}\n")
+		f.close(t, 11)
+		f.failPosts(t)
+		f.issue(t, 20, "OWNER", "")
+		plugWrite(t, filepath.Join(f.gh, "issues/20/title"), "T-2: who parked it?\n")
+		_, all, _ := f.factory(t, "", "run", "--max", "5")
+		if n := strings.Count(all, "inbox: #20 T-2 stuck: "); n != 1 {
+			t.Errorf("the run says it %d times, want once\n%s", n, all)
+		}
+		log, err := os.ReadFile(filepath.Join(f.gh, "log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(log), "issues/20/comments -f body="); n < 2 {
+			t.Errorf("the comment was tried %d times, want each pass\n%s", n, all)
+		}
+		if len(f.sessions(t)) == 0 {
+			t.Errorf("the run started nothing\n%s", all)
+		}
+	})
+}

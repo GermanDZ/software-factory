@@ -1,9 +1,12 @@
 package brief
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/items"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
@@ -29,6 +32,34 @@ func TestDiscussionBounds(t *testing.T) {
 		}
 		if !strings.Contains(s, "``````markdown") {
 			t.Error("the thread's backticks can close its fence")
+		}
+	})
+}
+
+func TestDiscussionBody(t *testing.T) {
+	t.Parallel()
+	t.Run("T-154 AC-2: the body of an issue its title links stands once, marked comment 0 and unread, in a thread too long for a brief, and is not counted among those left out", func(t *testing.T) {
+		t.Parallel()
+		is := state.Issue{Number: 12, Title: "T-1: why?", Author: "pat", Body: "Was it the heron?"}
+		for i := range int64(9) {
+			is.Comments = append(is.Comments, state.IssueComment{ID: i + 1, Author: "pat", Body: strings.Repeat("x", 12000)})
+		}
+		e := &state.Engine{Adapter: &adapter.Adapter{Forge: "github", Discussions: true}, Items: map[string]items.Item{"T-1": {ID: "T-1"}}}
+		part := func() string {
+			var b strings.Builder
+			discussion(&b, "docs/work-items", e.Linked([]state.Issue{is})[0], "Edit nothing.")
+			return b.String()
+		}
+		s := part()
+		if strings.Count(s, is.Body) != 1 || !strings.Contains(s, "by pat, the text below is comment 0, unread\n") || strings.Contains(s, "--- comment 0 ") {
+			t.Errorf("the body is not there once, marked:\n%.300s", s)
+		}
+		if kept := strings.Count(s, "--- comment "); !strings.Contains(s, fmt.Sprintf("--- %d older comments left out, %d of them unread", 9-kept, 9-kept)) {
+			t.Errorf("%d comments kept, and the count of the others is not of comments alone", kept)
+		}
+		is.Comments = []state.IssueComment{{ID: 1, Body: "factory: answer\n\nNo.\n\n" + state.ReplyMarker("T-1", 0)}}
+		if s := part(); !strings.Contains(s, "comment 0\n") || strings.Contains(s, "comment 0, unread") {
+			t.Errorf("an answered body reads as unread:\n%.300s", s)
 		}
 	})
 }

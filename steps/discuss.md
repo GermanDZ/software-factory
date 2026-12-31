@@ -28,7 +28,8 @@ the factory commits and posts them after your session, since you hold no credent
 
 1. Read the whole thread, oldest first, then the item or the decision, its plan
    and the decisions it cites. The comments marked unread are the ones you
-   answer, all of them in one reply; the earlier ones say what is settled.
+   answer, all of them in one reply; the earlier ones say what is settled. The
+   issue's own text may be marked unread too: then it is one of them.
 2. Look up in the repository whatever the reply depends on: where the item
    stands, what is built, what a change would touch.
 3. Pick the one form that fits, and make it the reply's first line:

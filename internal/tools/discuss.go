@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
@@ -32,7 +31,8 @@ func (discuss) Args() Args {
 }
 
 // DiscussReply is a session's reply: the issue, the newest comment it
-// read there, and the comment to post.
+// read there, 0 for the body of an issue linked by its title, and the
+// comment to post.
 type DiscussReply struct {
 	Issue int    `json:"issue"`
 	Read  int64  `json:"read"`
@@ -101,8 +101,12 @@ func (discuss) Run(env Env) error {
 			return fmt.Errorf("applying the change: %w; the reply is kept", err)
 		}
 	}
-	body := r.Body + "\n\n" + state.ReplyMarker(id, r.Read)
-	if _, err := newGitHub(env, env.Root).gh("api", "-X", "POST", "repos/{owner}/{repo}/issues/"+strconv.Itoa(r.Issue)+"/comments", "-f", "body="+body); err != nil {
+	body := r.Body
+	if d.Titled && a.InboxOff() != "" && !d.Replied() { // no inbox pass says it (D-289 §6)
+		body += "\n\n" + state.AboutLine(id, env.Engine.Title(id))
+	}
+	body += "\n\n" + state.ReplyMarker(id, r.Read)
+	if err := (Issues{newGitHub(env, env.Root)}).Comment(r.Issue, body); err != nil {
 		return fmt.Errorf("posting the reply on issue #%d: %w", r.Issue, err)
 	}
 	fmt.Fprintf(env.Stdout, "discuss: replied on issue #%d (%s)\n", r.Issue, state.ReplyForm(r.Body))

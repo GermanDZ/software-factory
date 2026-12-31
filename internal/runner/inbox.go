@@ -14,7 +14,8 @@ import (
 )
 
 // InboxLine is what the inbox did with one open issue: Status is filed,
-// named, covered, skipped, stuck or left (the --max was reached).
+// named, covered, discussed (its title links it to ID, T-154), skipped,
+// stuck or left (the --max was reached).
 type InboxLine struct {
 	Issue          int
 	ID             string
@@ -33,7 +34,8 @@ func (l InboxLine) String() string {
 	return s + " " + l.Status + ": " + l.Reason
 }
 
-// Stuck says whether a filing the inbox started left no usable item.
+// Stuck says whether a filing the inbox started left no usable item, or an
+// issue could not be read or commented.
 func (l InboxLine) Stuck() bool { return l.Status == "stuck" }
 
 // ErrIssuesNotRead wraps a failure to list the repository's open issues.
@@ -48,8 +50,9 @@ var coveredRe = regexp.MustCompile(`(?m)^\s*covered:\s*([A-Z]+-[0-9]+)\s*$`)
 // sf-item step as factory file does, and says what it did with each issue
 // (T-034, D-054 §3). An issue is named by an item's issue: on the base or
 // on a pushed branch named after the item, or by a trusted
-// factory:covered marker, in its body or a comment. Nothing is stored: the next pass reads the
-// same again.
+// factory:covered marker, in its body or a comment. One whose title links it
+// to an item or a decision is a discussion: it is told so once and never
+// filed (T-154). Nothing is stored: the next pass reads the same again.
 func (r *Runner) Inbox(max int) ([]InboxLine, error) {
 	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
 		return nil, err
@@ -74,8 +77,9 @@ func (r *Runner) Inbox(max int) ([]InboxLine, error) {
 }
 
 // inboxScan lists the open issues and says what is already settled for
-// each (named, skipped, covered, or stuck reading its comments) and which
-// are left to file, oldest first, with the forge to comment them on.
+// each (named, discussed, skipped, covered, or stuck on its comments) and
+// which are left to file, oldest first, with the forge to comment them on.
+// It comments on a discussed one that was not told yet what it is about.
 func (r *Runner) inboxScan(e *state.Engine) (lines []InboxLine, todo []tools.Issue, forge tools.Issues, err error) {
 	if off := e.Adapter.InboxOff(); off != "" {
 		return nil, nil, forge, fmt.Errorf("inbox: off (%s)", off)
@@ -89,10 +93,18 @@ func (r *Runner) inboxScan(e *state.Engine) (lines []InboxLine, todo []tools.Iss
 	if err != nil {
 		return nil, nil, forge, fmt.Errorf("%w: %v", ErrIssuesNotRead, err)
 	}
-	names := r.issueNames(e)
+	names, link := r.issueNames(e), e.Linker()
 	for _, is := range list {
 		if id, ok := names[is.Number]; ok {
 			lines = append(lines, InboxLine{Issue: is.Number, ID: id, Status: "named"})
+			continue
+		}
+		if id, by := link(trustedIssue(is)); by == state.ByTitle {
+			line := InboxLine{Issue: is.Number, ID: id, Status: "discussed"}
+			if err := sayAbout(forge, is.Number, id, e.Title(id)); err != nil {
+				line.Status, line.Reason = "stuck", err.Error()
+			}
+			lines = append(lines, line)
 			continue
 		}
 		if why := skipIssue(is, allowed, e.Adapter.Inbox.Label); why != "" {
@@ -115,6 +127,39 @@ func (r *Runner) inboxScan(e *state.Engine) (lines []InboxLine, todo []tools.Iss
 		todo = append(todo, is)
 	}
 	return lines, todo, forge, nil
+}
+
+// trustedIssue is is as a discussion reads it, without its comments: a
+// stranger's words are left out.
+func trustedIssue(is tools.Issue) state.Issue {
+	out := state.Issue{Number: is.Number}
+	if tools.Trusted(is.Association) {
+		out.Title, out.Body, out.Author = is.Title, is.Body, is.Author
+	}
+	return out
+}
+
+// sayAbout comments on issue n that it is about id, unless the newest such
+// comment there says so already: a title changed to another id and back is
+// told each time (T-154).
+func sayAbout(forge tools.Issues, n int, id, title string) error {
+	cs, err := forge.Comments(n)
+	if err != nil {
+		return fmt.Errorf("comments not read: %w", err)
+	}
+	told := ""
+	for _, c := range cs {
+		if about := state.AboutID(c.Body); about != "" && tools.Trusted(c.Association) {
+			told = about
+		}
+	}
+	if told == id {
+		return nil
+	}
+	if err := forge.Comment(n, state.AboutComment(id, title)); err != nil {
+		return fmt.Errorf("the comment that says what it is about failed: %w", err)
+	}
+	return nil
 }
 
 // issueNames maps each issue an item names to that item: its issue: on

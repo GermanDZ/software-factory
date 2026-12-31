@@ -132,7 +132,7 @@ The twenty-five states are `state.Names()`; `nextStep` in `internal/state/state.
 | `needs-owner` | those questions with a current `owner` verdict, or with no questions judge; a current spec `owner`; or a judge's `fail`, or a build stop on unchanged criteria, for the `judge_rounds`-th time in a row, with every round in `State.Rounds` (D-078, D-138) | `sf-judge-owner`; owner when `judges` leaves out `owner` |
 | `needs-person` | it would read `needs-owner`, and a current owner verdict says `person`; `State.Ask` carries what it asks (D-055, D-166) | `person`: `factory run` skips it |
 | `try` | never `Of`'s: a row `Engine.All` adds per `[tried]` criterion of an item `done` on the base that no record closes | `person`: `factory run` never picks it |
-| `reply-owed` | never `Of`'s: a row per linked open issue holding a trusted person's comment no reply has read (`Engine.Discussions`, D-275) | `sf-discuss` |
+| `reply-owed` | never `Of`'s: a row per linked open issue holding a trusted person's comment, or the body its title links (T-154), no reply has read (`Engine.Discussions`, D-275) | `sf-discuss` |
 | `asked` | such a row whose last reply is a `question` or a `proposal`, nothing unread | `person`; `factory run` starts nothing on that item (D-277) |
 | `settled` | such an issue with nothing owed; never listed | none |
 | `planned` | a plan, no work; recorded acceptance tests are not work | `sf-build`; `sf-acceptance` first for a feature with no acceptance record, under `acceptance_author` |
