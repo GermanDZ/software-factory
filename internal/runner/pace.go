@@ -184,6 +184,28 @@ func budgetFor(a *adapter.Adapter, env []string) adapter.Budget {
 	return b
 }
 
+// budgetOpen is when the adapter's hourly and daily budgets have room for
+// t's step, at its median cost, and which of them holds it until then;
+// the zero time with neither set.
+func (r *Runner) budgetOpen(e *state.Engine, t target, b adapter.Budget) (at time.Time, why string, err error) {
+	if b.HourlyUSD <= 0 && b.DailyUSD <= 0 {
+		return at, "", nil
+	}
+	entries, err := r.readLog()
+	if err != nil {
+		return at, "", err
+	}
+	need, step := 0.0, t.step
+	if s, err := e.Of(t.id); err == nil && step == "" {
+		step = strings.TrimPrefix(s.Next, "sf-")
+	}
+	if step != "" {
+		need, _, _, _ = NewMedians(entries, kindsOf(e)).Of(kindOf(e, t.id), step)
+	}
+	at, why = windowOpen(entries, r.now(), need, b)
+	return at, why, nil
+}
+
 // windowOpen is the first time, from now, at which the rolling hour and
 // the rolling 24 hours of the entries' cost each have room for need: need
 // capped at the limit, or any spend at all (spent below the limit) when

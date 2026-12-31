@@ -25,12 +25,13 @@ const (
 	Settled   Name = "settled"    // nothing is owed on either side; never listed
 )
 
-// Issue is an open issue as a discussion reads it: only what the owner, a
+// Issue is an issue as a discussion reads it: only what the owner, a
 // member or a collaborator wrote. Title and Body are empty when its author
-// is none of them.
+// is none of them. The engine's own listing holds open ones only.
 type Issue struct {
 	Number                   int
 	Title, Body, URL, Author string
+	Closed                   bool
 	Comments                 []IssueComment // oldest first
 }
 
@@ -41,7 +42,7 @@ type IssueComment struct {
 	At                time.Time
 }
 
-// Discussion is an open issue linked to one item or decision, and where it
+// Discussion is an issue linked to one item or decision, and where it
 // stands (T-149).
 type Discussion struct {
 	ID    string // the item or decision
@@ -98,10 +99,24 @@ func ReplyMarker(id string, read int64) string {
 	return fmt.Sprintf("<!-- factory:reply %s to %d -->", id, read)
 }
 
+// BoardMarker ends what the dashboard writes for a person on a board
+// (T-152): key is the comment or the card the words come from, looked for
+// before they are written again.
+func BoardMarker(key string) string { return "<!-- factory:board " + key + " -->" }
+
+// BoardKey is the key text's last board marker names, "" with none.
+func BoardKey(text string) string {
+	if ms := boardMarkerRe.FindAllStringSubmatch(text, -1); ms != nil {
+		return ms[len(ms)-1][1]
+	}
+	return ""
+}
+
 // CoveredRe finds the item or decision a covered marker names.
 var CoveredRe = regexp.MustCompile(`<!-- factory:covered ([A-Z]+-[0-9]+) -->`)
 
 var (
+	boardMarkerRe = regexp.MustCompile(`<!-- factory:board ([A-Za-z0-9_-]+) -->`)
 	replyMarkerRe = regexp.MustCompile(`<!-- factory:reply [A-Z]+-[0-9]+ to ([0-9]+) -->`)
 	ownCommentRe  = regexp.MustCompile(`^<!-- factory:(?:covered|shipped) [A-Z]+-[0-9]+ -->(?:\s*(?:Filed as [A-Z]+-[0-9]+\.|The factory already has this request as [A-Z]+-[0-9]+; it files no new item for it\.|Shipped in \S+\.))?$`)
 	replyFormRe   = regexp.MustCompile(`(?i)^factory: (answer|question|proposal|applied)\b`)
@@ -149,17 +164,18 @@ func (e *Engine) Discussions() ([]Discussion, error) {
 		issues, err := e.LookupDiscussions()
 		e.disc = &discussions{err: err}
 		if err == nil {
-			e.disc.list = e.discuss(issues)
+			e.disc.list = e.Linked(issues)
 		}
 	}
 	return e.disc.list, e.disc.err
 }
 
-// discuss links each issue to its one id and says where it stands. The id
-// is the lowest item not done whose issue: names it, else the lowest done
-// one, else the first trusted factory:covered marker naming an item or a
-// decision the engine knows.
-func (e *Engine) discuss(issues []Issue) []Discussion {
+// Linked are the issues linked to an id, each to one, and where each
+// stands, whatever the adapter's discussions: says. The id is the lowest
+// item not done whose issue: names it, else the lowest done one, else the
+// first trusted factory:covered marker, in the issue's body or a comment
+// (T-152), naming an item or a decision the engine knows.
+func (e *Engine) Linked(issues []Issue) []Discussion {
 	list := slices.Collect(maps.Values(e.Items))
 	items.Sort(list, []string{"id"})
 	named := map[int]string{}
@@ -173,10 +189,14 @@ func (e *Engine) discuss(issues []Issue) []Discussion {
 	var out []Discussion
 	for _, is := range issues {
 		id := named[is.Number]
-		for _, c := range is.Comments {
-			if m := CoveredRe.FindStringSubmatch(c.Body); id == "" && m != nil && e.Known(m[1]) == nil {
+		covers := func(text string) {
+			if m := CoveredRe.FindStringSubmatch(text); id == "" && m != nil && e.Known(m[1]) == nil {
 				id = m[1]
 			}
+		}
+		covers(is.Body)
+		for _, c := range is.Comments {
+			covers(c.Body)
 		}
 		if id != "" {
 			out = append(out, discussionOf(id, is))
@@ -270,11 +290,11 @@ func (e *Engine) Reply(id string, n int) (*State, error) {
 	return nil, nil
 }
 
-// discussionsQuery lists the open issues, 100 a page, each with its last
-// 100 comments: every discussion in one gh call.
+// discussionsQuery lists the issues in some states, 100 a page, each with
+// its last 100 comments: every discussion in one gh call.
 const discussionsQuery = `query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
-    issues(first: 100, after: $endCursor, states: OPEN) {
+    issues(first: 100, after: $endCursor, %s) {
       pageInfo { hasNextPage endCursor }
       nodes { number title body url author { login } authorAssociation
         comments(last: 100) { totalCount nodes { databaseId author { login } authorAssociation body createdAt url } } }
@@ -338,6 +358,17 @@ type restComment struct {
 // whole, one call each, so a stranger's flood hides neither an old marker
 // nor the owner's words.
 func GitHubDiscussions(root string, env []string) func() ([]Issue, error) {
+	return gitHubIssues(root, env, "states: OPEN", false)
+}
+
+// GitHubClosed lists, as GitHubDiscussions does, the closed issues updated
+// since a time (T-152).
+func GitHubClosed(root string, env []string, since time.Time) ([]Issue, error) {
+	which := fmt.Sprintf("states: CLOSED, filterBy: {since: %q}", since.UTC().Format(time.RFC3339))
+	return gitHubIssues(root, env, which, true)()
+}
+
+func gitHubIssues(root string, env []string, which string, closed bool) func() ([]Issue, error) {
 	gh := func(args ...string) (*json.Decoder, error) {
 		cmd := environ.Command(env, "gh", args...)
 		cmd.Dir = root
@@ -350,7 +381,7 @@ func GitHubDiscussions(root string, env []string) func() ([]Issue, error) {
 		return json.NewDecoder(bytes.NewReader(out)), nil
 	}
 	return func() ([]Issue, error) {
-		dec, err := gh("api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query="+discussionsQuery)
+		dec, err := gh("api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query="+fmt.Sprintf(discussionsQuery, which))
 		if err != nil {
 			return nil, err
 		}
@@ -363,7 +394,7 @@ func GitHubDiscussions(root string, env []string) func() ([]Issue, error) {
 				return nil, fmt.Errorf("the issues listing: %w", err)
 			}
 			for _, n := range p.Data.Repository.Issues.Nodes {
-				is := Issue{Number: n.Number, URL: n.URL}
+				is := Issue{Number: n.Number, URL: n.URL, Closed: closed}
 				if slices.Contains(trustedAuthors, n.Association) {
 					is.Title, is.Body, is.Author = n.Title, n.Body, n.Author.name()
 				}
