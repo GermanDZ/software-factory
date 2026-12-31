@@ -4,6 +4,8 @@ Test plan, at 75fa97a: the gate command does not fit in one 600 s call; it was s
 
 Gotchas: a session's shell call ends at 600 s, and this gate takes longer; the runner's `gate` is the one whole run.
 
+Ship, second round (2026-12-31). `factory state` reads `verified` at df1391c and origin/main was already merged. No commit outside `docs/work-items` follows the verdict, so no `/code-review` or acceptance reviewer ran. The verdict has no findings. All six criteria are met, so the item is done.
+
 ## Not checked
 
 - Nit: the bridge was not run against a real Kaneo, nor the listing of closed issues against the real GitHub. The routes and the events' `oldPriority`, `newPriority`, `oldStatus` and `newStatus` are from Kaneo's source at `100a37d`, as the plan gives them. The owner's first `--once` is the first contact.
