@@ -184,10 +184,9 @@ type (
 		Archived *string `json:"archivedAt"`
 	}
 	kColumn struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Slug     string `json:"slug"`
-		Position int    `json:"position"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Slug string `json:"slug"`
 	}
 	kField struct {
 		ID       string `json:"id"`
@@ -212,8 +211,7 @@ type project struct {
 	k        *kaneo
 	id       string
 	archived bool
-	columns  []kColumn
-	slugs    map[string]string // a column's name here to its slug there
+	slugs    map[string]string // a place's name to the status of a card in it
 	fields   map[string]string // a field's name to its id
 	tasks    []task
 }
@@ -236,41 +234,47 @@ func (k *kaneo) open(ctx context.Context, workspace string, r repository) (*proj
 	if at.ID == "" {
 		return nil, &noAnswer{errors.New("it gave a project with no id")}
 	}
-	p := &project{k: k, id: at.ID, archived: at.Archived != nil, slugs: map[string]string{}, fields: map[string]string{}}
+	p := &project{k: k, id: at.ID, archived: at.Archived != nil, slugs: map[string]string{backlog: planned}, fields: map[string]string{}}
 	for _, step := range []func(context.Context) error{p.makeColumns, p.makeFields, p.readTasks} {
 		if err := step(ctx); err != nil {
-			return nil, err
-		}
-	}
-	if len(p.tasks) == 0 {
-		// Only while it is empty: after that a person's order stands.
-		if err := p.order(ctx); err != nil {
 			return nil, err
 		}
 	}
 	return p, nil
 }
 
+// makeColumns finds the board's columns, makes those a person deleted and
+// gives a column this bridge once renamed Kaneo's name back. It touches no
+// other: a board made before T-153 keeps its old ones (D-288 §8).
 func (p *project) makeColumns(ctx context.Context) error {
-	var err error
-	if p.columns, err = list[kColumn](ctx, p.k, "/column/"+url.PathEscape(p.id)); err != nil {
+	have, err := list[kColumn](ctx, p.k, "/column/"+url.PathEscape(p.id))
+	if err != nil {
 		return err
 	}
 	for _, want := range columns {
-		i := slices.IndexFunc(p.columns, func(c kColumn) bool { return c.Slug == want.slug })
-		if i < 0 {
-			// A deleted one made again: "Ready" is then no longer to-do.
-			i = slices.IndexFunc(p.columns, func(c kColumn) bool { return strings.EqualFold(c.Name, want.name) })
+		i := -1
+		// A deleted one made again no longer has the slug Kaneo gave it.
+		for _, is := range []func(kColumn) bool{
+			func(c kColumn) bool { return c.Slug == want.slug },
+			func(c kColumn) bool { return strings.EqualFold(c.Name, want.name) },
+			func(c kColumn) bool { return want.was != "" && c.Name == want.was },
+		} {
+			if i = slices.IndexFunc(have, is); i >= 0 {
+				break
+			}
 		}
-		if i < 0 {
-			var made kColumn
-			if err := p.k.do(ctx, http.MethodPost, "/column/"+url.PathEscape(p.id), map[string]string{"name": want.name}, &made); err != nil {
+		var c kColumn
+		if i >= 0 {
+			c = have[i]
+		} else {
+			in := map[string]any{"name": want.name}
+			if want.name == done {
+				in["isFinal"] = true
+			}
+			if err := p.k.do(ctx, http.MethodPost, "/column/"+url.PathEscape(p.id), in, &c); err != nil {
 				return err
 			}
-			p.columns = append(p.columns, made)
-			i = len(p.columns) - 1
 		}
-		c := &p.columns[i]
 		if c.ID == "" || c.Slug == "" {
 			return &noAnswer{fmt.Errorf("it gave the column %s no id or no slug", want.name)}
 		}
@@ -278,39 +282,10 @@ func (p *project) makeColumns(ctx context.Context) error {
 			if err := p.k.do(ctx, http.MethodPut, "/column/"+url.PathEscape(c.ID), map[string]string{"name": want.name}, nil); err != nil {
 				return err
 			}
-			c.Name = want.name
 		}
 		p.slugs[want.name] = c.Slug
 	}
 	return nil
-}
-
-// order puts the bridge's columns first, in their order.
-func (p *project) order(ctx context.Context) error {
-	place := func(c kColumn) int {
-		for i, want := range columns {
-			if p.slugs[want.name] == c.Slug {
-				return i
-			}
-		}
-		return len(columns)
-	}
-	is := slices.Clone(p.columns)
-	slices.SortStableFunc(is, func(a, b kColumn) int { return a.Position - b.Position })
-	want := slices.Clone(is)
-	slices.SortStableFunc(want, func(a, b kColumn) int { return place(a) - place(b) })
-	if slices.Equal(is, want) {
-		return nil
-	}
-	type at struct {
-		ID       string `json:"id"`
-		Position int    `json:"position"`
-	}
-	var to []at
-	for i, c := range want {
-		to = append(to, at{c.ID, i})
-	}
-	return p.k.do(ctx, http.MethodPut, "/column/reorder/"+url.PathEscape(p.id), map[string]any{"columns": to}, nil)
 }
 
 func (p *project) makeFields(ctx context.Context) error {
@@ -483,18 +458,17 @@ func (p *project) create(ctx context.Context, c card) error {
 	}, nil)
 }
 
-// update writes what differs between the card there and the one wanted.
+// update writes what differs between the card there and the one wanted, each
+// field by its own route: the released Kaneo has none that takes several and
+// leaves the rest alone (D-290).
 func (p *project) update(ctx context.Context, t task, c card) error {
-	patch := map[string]string{}
 	for _, d := range []struct{ name, is, want string }{
-		{"title", t.Title, c.title}, {"description", t.Description, c.description}, {"priority", t.Priority, c.priority}, {"status", t.Status, p.slugs[c.column]},
+		{"status", t.Status, p.slugs[c.column]}, {"title", t.Title, c.title}, {"description", t.Description, c.description}, {"priority", t.Priority, c.priority},
 	} {
-		if strings.TrimSpace(d.is) != strings.TrimSpace(d.want) {
-			patch[d.name] = d.want
+		if strings.TrimSpace(d.is) == strings.TrimSpace(d.want) {
+			continue
 		}
-	}
-	if len(patch) > 0 {
-		if err := p.k.do(ctx, http.MethodPatch, "/task/"+url.PathEscape(t.ID), patch, nil); err != nil {
+		if err := p.k.do(ctx, http.MethodPut, "/task/"+d.name+"/"+url.PathEscape(t.ID), map[string]string{d.name: d.want}, nil); err != nil {
 			return err
 		}
 	}

@@ -144,7 +144,7 @@ func TestADeletedColumnIsMadeOnce(t *testing.T) {
 	})
 	pass(t, cfg)
 	b := k.board(t, "ONE")
-	if len(b.Columns) != len(theColumns) || b.Cards["T-1"].Column != "Ready" {
+	if len(b.Columns) != len(theColumns) || b.Cards["T-1"].Column != "To Do" {
 		t.Errorf("the columns are %q and T-1 is in %q", b.Columns, b.Cards["T-1"].Column)
 	}
 	k.wrote()
@@ -161,9 +161,9 @@ func TestWhatTheDashboardSaysIsPrinted(t *testing.T) {
 		t.Errorf("exited %d, want 0:\n%s", code, out)
 	}
 	says(t, "a note", out, "one", "fetch failed, reading the last fetched base")
-	says(t, "an unknown state", out, "one", "T-1", "simmering", "In progress")
+	says(t, "an unknown state", out, "one", "T-1", "simmering", "In Progress")
 	// A dashboard from before run_log and merge.
-	if c := k.board(t, "ONE").Cards["T-1"]; c.Column != "In progress" || c.Cost != "not known" || c.Next != "none" {
+	if c := k.board(t, "ONE").Cards["T-1"]; c.Column != "In Progress" || c.Cost != "not known" || c.Next != "none" {
 		t.Errorf("T-1 reads %+v", c)
 	}
 }
@@ -297,7 +297,7 @@ func TestAForgeThatDoesNotAnswer(t *testing.T) {
 	cfg := config(t, k.srv.URL, "", source{"alpha", "AA", newDoor(t, r.serve()).srv.URL})
 	pass(t, cfg)
 	want := k.board(t, "AA")
-	if want.Cards["T-7"].Column != "Needs you" {
+	if want.Cards["T-7"].Column != "In Review" {
 		t.Fatalf("T-7 is in %q", want.Cards["T-7"].Column)
 	}
 	k.wrote()

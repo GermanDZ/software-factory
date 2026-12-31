@@ -18,7 +18,7 @@ const (
 )
 
 // act takes up what a person did to an item's card, a priority changed or
-// the card moved to Parked: it asks the dashboard, once, and says on the
+// the card moved to Backlog: it asks the dashboard, once, and says on the
 // card what came of it. The board never sets a value (D-272 §10): the card
 // is put back after, by the update every card gets. later says to leave the
 // card alone, for a pass that can ask.
@@ -41,7 +41,7 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 		}
 		changes = append(changes, c)
 	}
-	if t.Status == d.p.slugs[parked] && want.column != parked {
+	if t.Status == d.p.slugs[backlog] && want.column != backlog {
 		changes = append(changes, change{"status_changed", t.Status, "park it", "park", url.Values{}})
 	}
 	if len(changes) == 0 {
@@ -125,12 +125,12 @@ func lastEdit(events []kEvent, kind, me string) (by *kEvent, was string) {
 	return by, was
 }
 
-// requests takes up the cards people made in Requests, or moved there, once
+// requests takes up the cards people made in To Do, or moved there, once
 // each: the card's State says so, and stays the person's otherwise.
 func (d *desk) requests(ctx context.Context) error {
 	for _, t := range d.p.tasks {
 		state := t.values[fieldState]
-		if t.Status != d.p.slugs[requests] || t.values[fieldID] != "" || t.markedID() != "" || state != "" && state != stateFiling {
+		if t.Status != d.p.slugs[toDo] || t.values[fieldID] != "" || t.markedID() != "" || state != "" && state != stateFiling {
 			continue
 		}
 		if !d.r.from.IsZero() && t.created().Before(d.r.from) || time.Since(t.created()) < d.b.cfg.Quiet {

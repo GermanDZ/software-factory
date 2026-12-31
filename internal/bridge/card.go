@@ -8,58 +8,87 @@ import (
 	"unicode/utf8"
 )
 
-// column is one of the board's: its name, the slug a card's status holds,
-// and the name Kaneo gives it in a new project, when it makes it.
+// column is one of the board's: the name Kaneo gives it, the slug a card's
+// status holds, and the name this bridge once gave it (D-278), when another.
 type column struct{ name, slug, was string }
 
+// The places a card stands in: Kaneo's own four columns, and its Backlog.
 const (
-	requests   = "Requests"
-	ready      = "Ready"
-	blocked    = "Blocked"
-	inProgress = "In progress"
-	inReview   = "In review"
-	needsYou   = "Needs you"
-	parked     = "Parked"
+	backlog    = "Backlog"
+	toDo       = "To Do"
+	inProgress = "In Progress"
+	inReview   = "In Review"
 	done       = "Done"
 )
 
-// columns are the board's, in order. A slug never changes on a rename, so
-// Ready keeps the one Kaneo gave "To Do".
+// planned is the status of a card in Backlog, which is no column.
+const planned = "planned"
+
+// columns are the four a new project has, in order. A slug never changes on
+// a rename.
 var columns = []column{
-	{requests, "requests", ""},
-	{ready, "to-do", "To Do"},
-	{blocked, "blocked", ""},
-	{inProgress, "in-progress", "In Progress"},
-	{inReview, "in-review", "In Review"},
-	{needsYou, "needs-you", ""},
-	{parked, "parked", ""},
+	{toDo, "to-do", "Ready"},
+	{inProgress, "in-progress", "In progress"},
+	{inReview, "in-review", "In review"},
 	{done, "done", ""},
 }
 
-// byState is the column of each state that waits on no person.
+// byState is the place of each state (D-288 §2).
 var byState = map[string]string{
-	"filing": requests, "unready": requests,
-	"ready":   ready,
-	"blocked": blocked,
-	"claimed": inProgress, "questioned": inProgress, "needs-owner": inProgress, "planned": inProgress, "building": inProgress, "refuted": inProgress,
+	"filing": backlog, "unready": backlog, "blocked": backlog, "parked": backlog,
+	"ready":   toDo,
+	"claimed": inProgress, "questioned": inProgress, "needs-owner": inProgress, "needs-person": inProgress, "planned": inProgress, "building": inProgress, "refuted": inProgress,
 	"built": inReview, "verified": inReview, "shipped": inReview, "commented": inReview, "conflicted": inReview, "proposed": inReview, "judged": inReview,
-	"parked": parked,
-	"done":   done, "decided": done,
-	// Always in the queue, or next a person's.
-	"needs-person": needsYou, "try": needsYou,
+	"try":  inReview, // a done item's, beside it in the queue
+	"done": done, "decided": done,
 }
 
-// columnOf is the column of a row; known is false for a state this bridge
-// has never heard of, which goes to In progress.
-func columnOf(r row, inQueue bool, merge string) (name string, known bool) {
+// waitsOnPerson says whether something about a row waits on a person, and
+// not on the owner judge.
+func waitsOnPerson(r row, inQueue bool, merge string) bool {
+	return inQueue || r.Next == "owner" || r.Next == "person" || r.OwnerReads || r.MergeHeld || r.Next == "merge" && merge != "self"
+}
+
+// columnOf is the place of a row: its state's, but for a done one that still
+// waits on a person, which Kaneo's My tasks would leave out in Done. known is
+// false for a state this bridge has never heard of, which goes to In Progress.
+func columnOf(r row, waits bool) (name string, known bool) {
 	name, known = byState[r.State]
-	if !known {
+	switch {
+	case !known:
 		name = inProgress
-	}
-	if inQueue || r.Next == "owner" || r.Next == "person" || r.OwnerReads || r.MergeHeld || r.Next == "merge" && merge != "self" {
-		name = needsYou
+	case name == done && waits:
+		name = inReview
 	}
 	return name, known
+}
+
+// says is the State and the Next step of a row's card: the engine's words,
+// but for the tries of a merged item, each named, and an answer owed on an
+// issue, which nothing goes on without (T-149).
+func says(r row, waits []queued) (state, next string) {
+	state = r.State
+	var steps []string
+	answer := false
+	for _, q := range waits {
+		switch {
+		case q.Kind == "try" && r.State == "done":
+			state = "done, to try"
+			steps = append(steps, "try "+q.AC)
+		case q.Kind == "discussion":
+			answer = true
+		}
+	}
+	if len(steps) == 0 && r.Next != "" && (!answer || r.Next == "person" || r.Next == "owner") {
+		steps = append(steps, r.Next)
+	}
+	if answer {
+		steps = append(steps, "answer")
+	}
+	if len(steps) == 0 {
+		return state, "none"
+	}
+	return state, strings.Join(steps, ", ")
 }
 
 // The card's custom fields, by name.
@@ -91,11 +120,9 @@ func cardOf(r row, waits []queued, a *answer) (c card, known bool) {
 	if p, ok := priorities[r.Priority]; ok {
 		c.priority = p
 	}
-	c.column, known = columnOf(r, len(waits) > 0, a.Merge)
-	c.values = map[string]string{fieldID: r.ID, fieldState: r.State, fieldNext: r.Next, fieldCost: "not known", fieldSince: since(waits)}
-	if r.Next == "" {
-		c.values[fieldNext] = "none"
-	}
+	c.column, known = columnOf(r, waitsOnPerson(r, len(waits) > 0, a.Merge))
+	state, next := says(r, waits)
+	c.values = map[string]string{fieldID: r.ID, fieldState: state, fieldNext: next, fieldCost: "not known", fieldSince: since(waits)}
 	if a.RunLog {
 		c.values[fieldCost] = fmt.Sprintf("$%.2f", r.CostUSD)
 	}
@@ -172,7 +199,7 @@ type task struct {
 	Number      int    `json:"number"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
-	Status      string `json:"status"` // its column's slug, or archived, or planned
+	Status      string `json:"status"` // its column's slug, or archived, or planned for Backlog
 	Priority    string `json:"priority"`
 	Created     string `json:"createdAt"`
 

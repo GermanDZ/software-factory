@@ -39,7 +39,7 @@ func actDesk(t *testing.T, events []map[string]any, code int, body string) (d *d
 	cfg := &config{Quiet: time.Minute}
 	cfg.Kaneo.URL, cfg.Kaneo.PerMinute = board.URL, 1_000_000
 	b := &bridge{cfg: cfg, kaneo: newKaneo(cfg), stderr: io.Discard, turn: map[string]int{}}
-	p := &project{k: b.kaneo, slugs: map[string]string{parked: "parked", requests: "requests", ready: "to-do"}, fields: map[string]string{fieldState: "f"}}
+	p := &project{k: b.kaneo, slugs: map[string]string{backlog: planned, toDo: "to-do"}, fields: map[string]string{fieldState: "f"}}
 	return &desk{b: b, r: repository{Name: "a", Start: true, RelayFrom: "2026-01-01", from: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, p: p,
 		ear: &ear{me: "me", accounts: []string{"own"}}, dash: newDashboard(dash.URL, time.Minute), threads: &threads{}, talks: map[string]*talk{}}, asked, wrote
 }
@@ -68,11 +68,11 @@ func TestActTellsAPersonsEditFromTheRepositorys(t *testing.T) {
 		{"the repository changed", []map[string]any{event("e2", prio, "me", "high", "low"), event("e1", prio, "own", "low", "high")}, "low", "medium", "to-do", "", false},
 		{"an edit made since the card was listed", []map[string]any{event("e2", prio, "own", "high", "urgent"), event("e1", prio, "own", "low", "high")}, "high", "low", "to-do", "", true},
 		{"an event that does not say its values", []map[string]any{{"id": "e1", "type": prio, "userId": "own"}}, "high", "low", "to-do", "priority=high", false},
-		{"a card parked", []map[string]any{event("e1", status, "own", "to-do", "parked")}, "low", "low", "parked", "/park ", false},
-		{"a card moved out of Parked and back, and the item unparked since", []map[string]any{event("e2", status, "own", "to-do", "parked"), event("e1", status, "own", "parked", "to-do")}, "low", "low", "parked", "", false},
+		{"a card parked", []map[string]any{event("e1", status, "own", "to-do", "planned")}, "low", "low", "planned", "/park ", false},
+		{"a card moved out of Backlog and back, and the item unparked since", []map[string]any{event("e2", status, "own", "to-do", "planned"), event("e1", status, "own", "planned", "to-do")}, "low", "low", "planned", "", false},
 	} {
 		d, asked, _ := actDesk(t, c.events, 200, `{"done":"https://forge.test/1","url":"https://forge.test/1"}`)
-		later, err := d.act(context.Background(), task{ID: "t", Priority: c.is, Status: c.in}, card{id: "T-1", priority: c.want, column: ready})
+		later, err := d.act(context.Background(), task{ID: "t", Priority: c.is, Status: c.in}, card{id: "T-1", priority: c.want, column: toDo})
 		if err != nil || later != c.later || c.asks == "" && len(*asked) != 0 || c.asks != "" && (len(*asked) != 1 || !strings.Contains((*asked)[0], c.asks)) {
 			t.Errorf("%s: asked %q, later %v, %v; want %q, %v", c.name, *asked, later, err, c.asks, c.later)
 		}
@@ -95,7 +95,7 @@ func TestRequestLeftForALaterPass(t *testing.T) {
 		return out
 	}
 	run := func(d *desk, state string) error {
-		d.p.tasks = []task{{ID: "t", Title: "x", Status: "requests", Created: ago(time.Hour), values: map[string]string{fieldState: state}}}
+		d.p.tasks = []task{{ID: "t", Title: "x", Status: "to-do", Created: ago(time.Hour), values: map[string]string{fieldState: state}}}
 		return d.requests(context.Background())
 	}
 

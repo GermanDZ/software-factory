@@ -84,7 +84,7 @@ var (
 	alphaStates = map[string]string{"D-1": "proposed", "T-1": "ready", "T-2": "building", "T-3": "parked", "T-4": "done", "T-5": "done", "T-6": "blocked", "T-7": "shipped"}
 	betaStates  = map[string]string{"D-1": "needs-person", "D-2": "judged", "T-1": "ready", "T-7": "shipped", "T-9": "filing"}
 
-	theColumns = []string{"Requests", "Ready", "Blocked", "In progress", "In review", "Needs you", "Parked", "Done"}
+	theColumns = []string{"To Do", "In Progress", "In Review", "Done"}
 )
 
 // build starts an item: a pushed branch with work and its criterion unnamed.
@@ -142,16 +142,16 @@ func TestAcceptanceT151OnePass(t *testing.T) {
 		}{
 			{"AA", "alpha", map[string]card{
 				// The owner judge's, not a person's.
-				"D-1": {Title: "D-1 a call to judge", Column: "In review", Priority: "no-priority", State: "proposed", Next: "sf-judge-owner", Cost: "$12.34"},
-				"T-1": {Title: "T-1 the first", Column: "Ready", Priority: "urgent", State: "ready", Next: "sf-build", Cost: "$0.00"},
-				"T-2": {Title: "T-2 the second", Column: "In progress", Priority: "high", State: "building", Next: "sf-build", Cost: "$3.75"},
-				"T-3": {Title: "T-3 the third", Column: "Parked", Priority: "medium", State: "parked", Next: none, Cost: "$0.00"},
+				"D-1": {Title: "D-1 a call to judge", Column: "In Review", Priority: "no-priority", State: "proposed", Next: "sf-judge-owner", Cost: "$12.34"},
+				"T-1": {Title: "T-1 the first", Column: "To Do", Priority: "urgent", State: "ready", Next: "sf-build", Cost: "$0.00"},
+				"T-2": {Title: "T-2 the second", Column: "In Progress", Priority: "high", State: "building", Next: "sf-build", Cost: "$3.75"},
+				"T-3": {Title: "T-3 the third", Column: "planned", Priority: "medium", State: "parked", Next: none, Cost: "$0.00"},
 				"T-4": {Title: "T-4 the fourth", Column: "Done", Priority: "low", State: "done", Next: none, Cost: "$0.50"},
 				// Done, and waiting for a person's tries: one card, not three.
-				"T-5": {Title: "T-5 the fifth", Column: "Needs you", Priority: "high", State: "done", Next: none, Cost: "$0.00", WaitSince: "2026-11-21"},
-				"T-6": {Title: "T-6 the sixth", Column: "Blocked", Priority: "low", State: "blocked", Next: none, Cost: "$0.00"},
+				"T-5": {Title: "T-5 the fifth", Column: "In Review", Priority: "high", State: "done, to try", Next: "try AC-2, try AC-3", Cost: "$0.00", WaitSince: "2026-11-21"},
+				"T-6": {Title: "T-6 the sixth", Column: "planned", Priority: "low", State: "blocked", Next: none, Cost: "$0.00"},
 				// alpha's owner merges.
-				"T-7": {Title: "T-7 the seventh", Column: "Needs you", Priority: "medium", State: "shipped", Next: "merge", Cost: "$0.00"},
+				"T-7": {Title: "T-7 the seventh", Column: "In Review", Priority: "medium", State: "shipped", Next: "merge", Cost: "$0.00"},
 			}, map[string][]string{
 				"T-2": {"feat/T-2-x"},
 				"T-5": {"To try: AC-2", "drive it and say it feels right", "To try: AC-3", "read the page aloud"},
@@ -159,11 +159,11 @@ func TestAcceptanceT151OnePass(t *testing.T) {
 			}},
 			// The clone has no run log, and the factory merges.
 			{"BB", "beta", map[string]card{
-				"D-1": {Title: "D-1 a call for a person", Column: "Needs you", Priority: "no-priority", State: "needs-person", Next: "person", Cost: "not known", WaitSince: "2026-11-25"},
-				"D-2": {Title: "D-2 a call judged", Column: "In review", Priority: "no-priority", State: "judged", Next: "merge", Cost: "not known"},
-				"T-1": {Title: "T-1 beta's own first", Column: "Ready", Priority: "medium", State: "ready", Next: "sf-build", Cost: "not known"},
-				"T-7": {Title: "T-7 beta's seventh", Column: "In review", Priority: "medium", State: "shipped", Next: "sf-ship", Cost: "not known"},
-				"T-9": {Title: "T-9 a request", Column: "Requests", Priority: "low", State: "filing", Next: "merge", Cost: "not known"},
+				"D-1": {Title: "D-1 a call for a person", Column: "In Progress", Priority: "no-priority", State: "needs-person", Next: "person", Cost: "not known", WaitSince: "2026-11-25"},
+				"D-2": {Title: "D-2 a call judged", Column: "In Review", Priority: "no-priority", State: "judged", Next: "merge", Cost: "not known"},
+				"T-1": {Title: "T-1 beta's own first", Column: "To Do", Priority: "medium", State: "ready", Next: "sf-build", Cost: "not known"},
+				"T-7": {Title: "T-7 beta's seventh", Column: "In Review", Priority: "medium", State: "shipped", Next: "sf-ship", Cost: "not known"},
+				"T-9": {Title: "T-9 a request", Column: "planned", Priority: "low", State: "filing", Next: "merge", Cost: "not known"},
 			}, map[string][]string{"D-1": {"It sends mail outside the repository."}, "T-9": {"https://github.com/o/r/pull/29"}}},
 		} {
 			got := k.board(t, c.key)
@@ -226,7 +226,7 @@ func TestAcceptanceT151OneCardPerItem(t *testing.T) {
 			wroteOnly(t, "T-1 begun", k.wrote(), k.find(t, "AA", "T-1"))
 			moved := k.board(t, "AA")
 			c := want.Cards["T-1"]
-			c.Column, c.State, c.Next, c.Description = "In progress", "building", "sf-build", moved.Cards["T-1"].Description
+			c.Column, c.State, c.Next, c.Description = "In Progress", "building", "sf-build", moved.Cards["T-1"].Description
 			want.Cards["T-1"] = c
 			sameCards(t, "T-1 begun", moved, want)
 			quiet("after T-1 began")
@@ -300,8 +300,8 @@ func TestAcceptanceT151OneCardPerItem(t *testing.T) {
 				r.build(id, "number "+id, "low")
 				pass(t, cfg)
 				wroteOnly(t, id+" begun", k.wrote(), k.find(t, "BIG", id))
-				if got := k.board(t, "BIG"); len(got.Cards) != n || got.Cards[id].Column != "In progress" {
-					t.Errorf("%s begun: %d cards and it is in %q, want %d and In progress", id, len(got.Cards), got.Cards[id].Column, n)
+				if got := k.board(t, "BIG"); len(got.Cards) != n || got.Cards[id].Column != "In Progress" {
+					t.Errorf("%s begun: %d cards and it is in %q, want %d and In Progress", id, len(got.Cards), got.Cards[id].Column, n)
 				}
 			}
 		})
@@ -371,8 +371,8 @@ func TestAcceptanceT151DraggedCard(t *testing.T) {
 		var dragged []*fkTask
 		for id, to := range map[string]string{
 			"T-1": "done", "T-4": "to-do", "T-5": "done", "T-7": "in-progress",
-			"T-2": "later",                      // a column of the person's own
-			"T-3": "archived", "T-6": "planned", // Kaneo's lists off the board
+			"T-2": "later",                        // a column of the person's own
+			"T-3": "archived", "T-6": "in-review", // from Kaneo's lists off the board, or to one
 		} {
 			c := k.find(t, "AA", id)
 			k.edit(func() { c.Status = to })
@@ -535,7 +535,7 @@ func TestAcceptanceT151NoAnswer(t *testing.T) {
 				return func(when string) {
 					t.Helper()
 					now := s.k.board(t, key)
-					if c, d := now.Cards["T-1"], now.Cards["D-1"]; c.Column != "In progress" || c.State != "building" || d.Column != "Done" || d.State != "decided" || len(now.Cards) != len(was.Cards) {
+					if c, d := now.Cards["T-1"], now.Cards["D-1"]; c.Column != "In Progress" || c.State != "building" || d.Column != "Done" || d.State != "decided" || len(now.Cards) != len(was.Cards) {
 						t.Errorf("%s: %s did not catch up: T-1 %+v, D-1 %+v, %d cards", when, key, c, d, len(now.Cards))
 					}
 				}

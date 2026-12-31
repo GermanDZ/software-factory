@@ -162,9 +162,10 @@ To find a user id, list any id at all, let the person comment on a card, and rea
 | On the board | What happens |
 |---|---|
 | Comment on an item's or a decision's card | It is copied to the open GitHub issue of that id, or to one opened for it. The card says where, and who answers |
-| Make a card in Requests, or move your own there | After `quiet` it becomes a request, as from the dashboard's page. The card's State says `requested` or `not requested`, and a comment has the link or the reason. The item gets a card of its own; yours is yours to delete |
+| Make a card in To Do, or move your own there | After `quiet` it becomes a request, as from the dashboard's page. The card's State says `requested` or `not requested`, and a comment has the link or the reason. The item gets a card of its own; yours is yours to delete |
 | Change a card's priority | A pull request that changes it; `urgent` is `critical`. The card goes back to the old value until that merges |
-| Move a card to Parked | A pull request that parks the item. The card goes back until that merges |
+| Move an item's card to Backlog | A pull request that parks the item. The card goes back until that merges. A blocked item's card is in Backlog already, so the board cannot park it |
+| Make a card of your own in Backlog | Nothing: it is a note, and no word of it leaves the board. Move it to To Do to ask |
 | Anything else | The next pass puts it back |
 
 The factory's replies, those that open with `factory: answer`, `question`, `proposal` or `applied`, are copied to the card with their link. What you write on GitHub yourself is not. Edits and deletions of a comment already relayed are not followed. Overruling, pausing, unparking and tries stay on the dashboard, or in a comment.
@@ -187,18 +188,17 @@ Stopping the dashboard ends the session it is running, and waits for it.
 
 | Column | Holds |
 |---|---|
-| Requests | `filing`, `unready` |
-| Ready | `ready` |
-| Blocked | `blocked` |
-| In progress | an item a session works on, or is to work on next |
-| In review | `built`, `verified`, `shipped`, `commented`, `conflicted`, and a decision for the owner judge |
-| Needs you | whatever waits on a person: a `needs-person` row, a criterion to try, a question or proposal on its issue (T-149), a pull request the owner merges |
-| Parked | `parked` |
-| Done | `done`, a decision no longer waiting, and an item no longer listed |
+| Backlog, a page beside the columns | `filing`, `unready`, `blocked`, `parked` |
+| To Do | `ready` |
+| In Progress | `claimed`, `questioned`, `needs-owner`, `needs-person`, `planned`, `building`, `refuted` |
+| In Review | `built`, `verified`, `shipped`, `commented`, `conflicted`, a decision `proposed` or `judged`, and a `done` item something still waits on |
+| Done | a `done` item nothing waits on, a decision no longer waiting, and an item no longer listed |
 
-Each card carries the exact state, the next step, the cost and, where the engine dates it, the day the wait began. Its description has the branch, the pull request and what is asked of you.
+These are the columns Kaneo gives a new project (D-288). Each card carries the exact state, the next step, the cost and, where the engine dates it, the day the wait began. Its description has the branch, the pull request and what is asked of you.
 
-You may reorder the columns, add your own, and make cards of your own. The bridge leaves a card with no `Factory id` alone, but for one in Requests where accounts are listed. Do not duplicate one of its cards: the copy has the same id, so the bridge leaves it as it is and names it on every pass.
+An item merged with a criterion to try says `done, to try`, and its Next step names each one left: `try AC-2, try AC-3`. `answer` there means that a question or a proposal on its GitHub issue waits for you (T-149).
+
+You may reorder the columns, add your own, and make cards of your own. The bridge leaves a card with no `Factory id` alone, but for one in To Do where accounts are listed. Do not duplicate one of its cards: the copy has the same id, so the bridge leaves it as it is and names it on every pass.
 
 What the board does not show:
 
@@ -206,6 +206,18 @@ What the board does not show:
 - sessions running now, since they are read from the processes of the machine `factory run` is on;
 - anything newer than the last pass;
 - that a repository stopped answering. Its cards stay as they were, and the bridge's log says so.
+
+## A board made before T-153
+
+The bridge once made eight columns. It now uses four, and moves its own cards by itself; your own cards stay where they are.
+
+1. Stop the bridge.
+2. Look at your own cards in Ready, which becomes To Do. Where accounts are listed, one made since `relay_from` is a request on the first pass: move those that are none to Backlog.
+3. Move what still waits in Requests to To Do. The bridge no longer reads that column.
+4. Update the bridge and start it. The first pass moves every card of its own, and gives Ready, In progress and In review the names Kaneo gave them, unless you had renamed them.
+5. Delete Requests, Blocked, Needs you and Parked in Kaneo. It refuses while a card is in one: move or delete the cards of your own that are left there.
+
+A week of trying the board (T-151 AC-5) starts after this.
 
 ## When something does not answer
 

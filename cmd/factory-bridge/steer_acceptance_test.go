@@ -415,17 +415,17 @@ func TestAcceptanceT152Requests(t *testing.T) {
 		g := newGate(t, dash)
 		cfg := steerConfig(t, k, []string{owner}, "", steerable{name: "alpha", key: "AA", dashboard: g.srv.URL, relayFrom: relayDay})
 		pass(t, cfg)
-		req := k.add("AA", owner, "requests", "Let the till print receipts", "On paper, says the kestrel.\n\nTwo copies.", hour())
+		req := k.add("AA", owner, "to-do", "Let the till print receipts", "On paper, says the kestrel.\n\nTwo copies.", hour())
 		// Whoever put it there last is who asks.
-		movedIn := k.add("AA", stranger, "to-do", "Sell on Sundays", "Says the merlin.", hour())
-		k.move(movedIn, owner, "requests", "", hour().Add(time.Minute))
-		movedByOther := k.add("AA", owner, "to-do", "Close on Mondays", "", hour())
-		k.move(movedByOther, stranger, "requests", "", hour().Add(time.Minute))
-		others := k.add("AA", stranger, "requests", "Give it all away", "", hour())
-		old := k.add("AA", owner, "requests", "A note from before the day", "", time.Date(2026, 11, 19, 23, 59, 59, 0, time.UTC))
-		own := k.add("AA", owner, "to-do", "Ask about the roof", "", hour())
+		movedIn := k.add("AA", stranger, "planned", "Sell on Sundays", "Says the merlin.", hour())
+		k.move(movedIn, owner, "to-do", "", hour().Add(time.Minute))
+		movedByOther := k.add("AA", owner, "planned", "Close on Mondays", "", hour())
+		k.move(movedByOther, stranger, "to-do", "", hour().Add(time.Minute))
+		others := k.add("AA", stranger, "to-do", "Give it all away", "", hour())
+		old := k.add("AA", owner, "to-do", "A note from before the day", "", time.Date(2026, 11, 19, 23, 59, 59, 0, time.UTC))
+		own := k.add("AA", owner, "planned", "Ask about the roof", "", hour())
 		// Still being written: not yet quiet for a minute.
-		young := k.add("AA", owner, "requests", "Half a sent", "", time.Now())
+		young := k.add("AA", owner, "to-do", "Half a sent", "", time.Now())
 		for range 3 {
 			pass(t, cfg)
 		}
@@ -449,7 +449,7 @@ func TestAcceptanceT152Requests(t *testing.T) {
 				t.Errorf("%s: its issue does not hold the card's text, or is marked as covered:\n%s", what, is[0].Body)
 			}
 			wantCount(t, what+": the card says so with the link", tells(k.told(c), is[0].url()), 1)
-			if got := k.shown(c); got.Column != "Requests" || got.State != "requested" || got.Title != c.Title || got.FactoryID != "" {
+			if got := k.shown(c); got.Column != "To Do" || got.State != "requested" || got.Title != c.Title || got.FactoryID != "" {
 				t.Errorf("%s: the card is %+v, want it where it was, its State requested", what, got)
 			}
 		}
@@ -467,7 +467,7 @@ func TestAcceptanceT152Requests(t *testing.T) {
 				t.Errorf("%s became %d requests", what, n)
 			}
 		}
-		if got := k.shown(own); len(k.told(own)) != 0 || got.State != "" || got.Column != "Ready" {
+		if got := k.shown(own); len(k.told(own)) != 0 || got.State != "" || got.Column != "planned" {
 			t.Errorf("a person's own card was touched: %+v %q", got, k.told(own))
 		}
 
@@ -507,7 +507,7 @@ func TestAcceptanceT152Requests(t *testing.T) {
 			k, g := newTalk(t), newGate(t, dash)
 			cfg := steerConfig(t, k, []string{owner}, "", steerable{name: "alpha", key: "AA", dashboard: g.srv.URL, relayFrom: relayDay})
 			pass(t, cfg)
-			c := k.add("AA", owner, "requests", "Let the till print receipts", "Says the kestrel.", hour())
+			c := k.add("AA", owner, "to-do", "Let the till print receipts", "Says the kestrel.", hour())
 			return k, g, cfg, func(when string) {
 				t.Helper()
 				d := s.look()
@@ -558,7 +558,7 @@ func TestAcceptanceT152Requests(t *testing.T) {
 			k, g := newTalk(t), newGate(t, dash)
 			cfg := steerConfig(t, k, []string{owner}, "", steerable{name: "alpha", key: "AA", dashboard: g.srv.URL, relayFrom: relayDay, start: start})
 			pass(t, cfg)
-			return k, g, cfg, k.add("AA", owner, "requests", "Let the till print receipts", "Says the kestrel.", hour())
+			return k, g, cfg, k.add("AA", owner, "to-do", "Let the till print receipts", "Says the kestrel.", hour())
 		}
 		k, _, cfg, c := round(false)
 		for range 3 {
@@ -659,11 +659,11 @@ func TestAcceptanceT152PriorityAndParking(t *testing.T) {
 		now := time.Now()
 		k.move(c["T-1"], owner, "", "urgent", now)
 		k.move(c["T-2"], owner, "", "high", now)
-		k.move(c["T-3"], owner, "parked", "", now)
+		k.move(c["T-3"], owner, "planned", "", now)
 		k.move(c["T-4"], stranger, "", "low", now)
 		k.move(c["T-5"], owner, "", "no-priority", now)
 		k.move(c["T-6"], owner, "done", "", now) // no action: it goes back
-		k.move(c["T-7"], stranger, "parked", "", now)
+		k.move(c["T-7"], stranger, "planned", "", now)
 		var bump, stow *fgPR
 		for n := 1; n <= 3; n++ {
 			tryPass(t, cfg)
@@ -706,8 +706,8 @@ func TestAcceptanceT152PriorityAndParking(t *testing.T) {
 		sameCards(t, "with the priority merged", k.board(t, "AA"), want)
 		s.merge(stow)
 		pass(t, cfg)
-		if got := k.shown(c["T-3"]); got.Column != "Parked" || got.State != "parked" {
-			t.Errorf("with the parking merged T-3 is in %q, %q, want Parked", got.Column, got.State)
+		if got := k.shown(c["T-3"]); got.Column != "planned" || got.State != "parked" {
+			t.Errorf("with the parking merged T-3 is in %q, %q, want planned", got.Column, got.State)
 		}
 		had := k.count()
 		pass(t, cfg)
@@ -741,7 +741,7 @@ func TestAcceptanceT152PriorityAndParking(t *testing.T) {
 			want := k.board(t, "AA")
 			t1, t3 := k.find(t, "AA", "T-1"), k.find(t, "AA", "T-3")
 			k.move(t1, owner, "", "high", time.Now())
-			k.move(t3, owner, "parked", "", time.Now())
+			k.move(t3, owner, "planned", "", time.Now())
 			return k, g, cfg, func(when string) {
 				t.Helper()
 				sameCards(t, when, k.board(t, "AA"), want)
