@@ -144,12 +144,62 @@ func TestADeletedColumnIsMadeOnce(t *testing.T) {
 	})
 	pass(t, cfg)
 	b := k.board(t, "ONE")
-	if len(b.Columns) != len(theColumns) || b.Cards["T-1"].Column != "Ready" {
+	if len(b.Columns) != len(theColumns) || b.Cards["T-1"].Column != "To Do" {
 		t.Errorf("the columns are %q and T-1 is in %q", b.Columns, b.Cards["T-1"].Column)
 	}
 	k.wrote()
 	pass(t, cfg)
 	wroteOnly(t, "the pass after", k.wrote())
+}
+
+// Before T-153 the bridge made a deleted "to-do" again as Ready, whose slug
+// is then its own: it is that column still, and no fifth one is made.
+func TestAColumnTheOldBridgeMadeAgainIsToDo(t *testing.T) {
+	t.Parallel()
+	k := newKaneo(t)
+	_, src := answers(t, twoCards)
+	cfg := config(t, k.srv.URL, "", src)
+	pass(t, cfg)
+	k.edit(func() {
+		for _, c := range k.projects[0].columns {
+			if c.Slug == "to-do" {
+				c.Name, c.Slug = "Ready", "ready"
+			}
+		}
+		for _, c := range k.tasks {
+			if c.Status == "to-do" {
+				c.Status = "ready"
+			}
+		}
+	})
+	pass(t, cfg)
+	k.columnsAre(t, "after the update", "ONE", "To Do (ready)", "In Progress (in-progress)", "In Review (in-review)", "Done (done) final")
+	if c := k.board(t, "ONE").Cards["T-1"]; c.Column != "To Do" {
+		t.Errorf("T-1 is in %q, want To Do", c.Column)
+	}
+	quietPass(t, "after the update", cfg, k)
+}
+
+// A decision made is listed no more, but a question asked on its issue still
+// waits for a person (T-149): its card must not be lost in Done.
+func TestADecisionMadeThatStillWaits(t *testing.T) {
+	t.Parallel()
+	c, k := &canned{}, newKaneo(t)
+	cfg := config(t, k.srv.URL, assignOwner, source{"one", "ONE", newAnswer(t, c).srv.URL})
+	for _, step := range []struct {
+		when string
+		body []byte
+		want spot
+	}{
+		{"proposed", stateOf("self", []js{rowIs("D-1", "proposed", "sf-judge-owner")}), spot{atReview, "proposed", "sf-judge-owner", "", ""}},
+		{"decided, and a question on it", stateOf("self", []js{}, talkOf("D-1")), spot{atReview, "decided", "answer", owner, ""}},
+		{"answered", stateOf("self", []js{}), spot{atDone, "decided", "none", "", ""}},
+	} {
+		c.set(step.body)
+		pass(t, cfg)
+		sameSpots(t, step.when, k.spots(t, "ONE"), map[string]spot{"D-1": step.want})
+		quietPass(t, step.when, cfg, k)
+	}
 }
 
 func TestWhatTheDashboardSaysIsPrinted(t *testing.T) {
@@ -161,9 +211,9 @@ func TestWhatTheDashboardSaysIsPrinted(t *testing.T) {
 		t.Errorf("exited %d, want 0:\n%s", code, out)
 	}
 	says(t, "a note", out, "one", "fetch failed, reading the last fetched base")
-	says(t, "an unknown state", out, "one", "T-1", "simmering", "In progress")
+	says(t, "an unknown state", out, "one", "T-1", "simmering", "In Progress")
 	// A dashboard from before run_log and merge.
-	if c := k.board(t, "ONE").Cards["T-1"]; c.Column != "In progress" || c.Cost != "not known" || c.Next != "none" {
+	if c := k.board(t, "ONE").Cards["T-1"]; c.Column != "In Progress" || c.Cost != "not known" || c.Next != "none" {
 		t.Errorf("T-1 reads %+v", c)
 	}
 }
@@ -297,7 +347,7 @@ func TestAForgeThatDoesNotAnswer(t *testing.T) {
 	cfg := config(t, k.srv.URL, "", source{"alpha", "AA", newDoor(t, r.serve()).srv.URL})
 	pass(t, cfg)
 	want := k.board(t, "AA")
-	if want.Cards["T-7"].Column != "Needs you" {
+	if want.Cards["T-7"].Column != "In Review" {
 		t.Fatalf("T-7 is in %q", want.Cards["T-7"].Column)
 	}
 	k.wrote()

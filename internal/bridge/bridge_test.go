@@ -16,43 +16,55 @@ import (
 func TestColumnOfEveryState(t *testing.T) {
 	t.Parallel()
 	want := map[state.Name]string{
-		state.Filing: requests, state.Unready: requests, state.Ready: ready, state.Blocked: blocked,
-		state.Claimed: inProgress, state.Questioned: inProgress, state.NeedsOwner: inProgress, state.Planned: inProgress, state.Building: inProgress, state.Refuted: inProgress,
-		state.Built: inReview, state.Verified: inReview, state.Shipped: inReview, state.Commented: inReview, state.Conflicted: inReview, state.Proposed: inReview, state.Judged: inReview,
-		state.NeedsPerson: needsYou, state.Try: needsYou, state.Parked: parked, state.Done: done, state.Decided: done,
+		state.Filing: backlog, state.Unready: backlog, state.Blocked: backlog, state.Parked: backlog, state.Ready: toDo,
+		state.Claimed: inProgress, state.Questioned: inProgress, state.NeedsOwner: inProgress, state.NeedsPerson: inProgress, state.Planned: inProgress, state.Building: inProgress, state.Refuted: inProgress,
+		state.Built: inReview, state.Verified: inReview, state.Shipped: inReview, state.Commented: inReview, state.Conflicted: inReview, state.Proposed: inReview, state.Judged: inReview, state.Try: inReview,
+		state.Done: done, state.Decided: done,
 	}
 	for _, n := range state.Names() {
 		if state.IsDiscussion(state.State{State: n}) {
 			continue // never a card's row: it waits in the queue, beside its item (T-149)
 		}
-		// The factory merges, and the next step is a session's.
-		got, known := columnOf(row{State: string(n), Next: "sf-x"}, false, "self")
-		if !known || got != want[n] {
+		if got, known := columnOf(row{State: string(n)}, false); !known || got != want[n] {
 			t.Errorf("%s goes to %q (known %v), want %q", n, got, known, want[n])
 		}
-		if got, _ := columnOf(row{State: string(n)}, true, "self"); got != needsYou {
-			t.Errorf("%s in the person's queue goes to %q", n, got)
+		waiting := want[n]
+		if waiting == done {
+			waiting = inReview
+		}
+		if got, _ := columnOf(row{State: string(n)}, true); got != waiting {
+			t.Errorf("%s that waits on a person goes to %q, want %q", n, got, waiting)
 		}
 	}
+	for _, waits := range []bool{false, true} {
+		if got, known := columnOf(row{State: "simmering"}, waits); got != inProgress || known {
+			t.Errorf("a state nobody told the bridge of goes to %q (known %v)", got, known)
+		}
+	}
+}
+
+func TestWaitsOnPerson(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		row   row
+		queue bool
 		merge string
-		want  string
-		known bool
+		want  bool
 	}{
-		{"a state nobody told the bridge of", row{State: "simmering"}, "self", inProgress, false},
-		{"and it waits on a person", row{State: "simmering", Next: "person"}, "self", needsYou, false},
-		{"the owner answers", row{State: "needs-owner", Next: "owner"}, "self", needsYou, true},
-		{"the owner judge answers", row{State: "needs-owner", Next: "sf-judge-owner"}, "owner", inProgress, true},
-		{"the gate left it to the owner", row{State: "shipped", OwnerReads: true}, "self", needsYou, true},
-		{"the merge judge held it", row{State: "shipped", MergeHeld: true}, "self", needsYou, true},
-		{"the factory merges", row{State: "judged", Next: "merge"}, "self", inReview, true},
-		{"the owner merges", row{State: "judged", Next: "merge"}, "owner", needsYou, true},
-		{"a dashboard that does not say who merges", row{State: "filing", Next: "merge"}, "", needsYou, true},
+		{"a session's step", row{State: "ready", Next: "sf-build"}, false, "owner", false},
+		{"in the queue", row{State: "done"}, true, "self", true},
+		{"a person's step", row{State: "simmering", Next: "person"}, false, "self", true},
+		{"the owner answers", row{State: "needs-owner", Next: "owner"}, false, "self", true},
+		{"the owner judge answers", row{State: "needs-owner", Next: "sf-judge-owner"}, false, "owner", false},
+		{"the gate left it to the owner", row{State: "shipped", OwnerReads: true}, false, "self", true},
+		{"the merge judge held it", row{State: "shipped", MergeHeld: true}, false, "self", true},
+		{"the factory merges", row{State: "judged", Next: "merge"}, false, "self", false},
+		{"the owner merges", row{State: "judged", Next: "merge"}, false, "owner", true},
+		{"a dashboard that does not say who merges", row{State: "filing", Next: "merge"}, false, "", true},
 	} {
-		if got, known := columnOf(c.row, false, c.merge); got != c.want || known != c.known {
-			t.Errorf("%s: %q (known %v), want %q (%v)", c.name, got, known, c.want, c.known)
+		if got := waitsOnPerson(c.row, c.queue, c.merge); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
@@ -254,6 +266,7 @@ func TestConfig(t *testing.T) {
 		"an interval of nothing": {goodConfig + "interval: 0s\n", "k", "interval"},
 		"a number for a time":    {goodConfig + "timeout: 5\n", "k", "5"},
 		"a timeout before now":   {goodConfig + "timeout: -1s\n", "k", "timeout"},
+		"a blank assignee":       {edit("workspace: ws", "workspace: ws\n  assignee: \" \""), "k", "kaneo.assignee"},
 		"no requests":            {edit("workspace: ws", "workspace: ws\n  requests_per_minute: 0"), "k", "requests_per_minute"},
 	} {
 		_, err := readConfig(strings.NewReader(c.text), env(c.key))
@@ -269,7 +282,7 @@ func TestConfig(t *testing.T) {
 func TestColumnsAreMade(t *testing.T) {
 	t.Parallel()
 	for s, name := range byState {
-		if !slices.ContainsFunc(columns, func(c column) bool { return c.name == name }) {
+		if name != backlog && !slices.ContainsFunc(columns, func(c column) bool { return c.name == name }) {
 			t.Errorf("%s maps to %q, which is no column", s, name)
 		}
 	}

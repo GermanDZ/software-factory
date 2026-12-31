@@ -178,7 +178,7 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer, dash *dash
 		}
 		ids = append(ids, it.ID)
 	}
-	p, err := b.kaneo.open(ctx, b.cfg.Kaneo.Workspace, r)
+	p, err := b.kaneo.open(ctx, b.cfg.Kaneo.Workspace, b.cfg.Kaneo.Assignee, r)
 	if err != nil {
 		return false, err
 	}
@@ -191,7 +191,7 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer, dash *dash
 	}
 	for _, id := range slices.Sorted(maps.Keys(there)) {
 		if _, ok := listed[id]; !ok {
-			listed[id], ids = there[id].gone(id), append(ids, id)
+			listed[id], ids = there[id].gone(id, waits[id]), append(ids, id)
 		}
 	}
 	ok := len(unread) == 0
@@ -217,6 +217,11 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer, dash *dash
 		} else {
 			err = p.create(ctx, listed[id])
 		}
+		for _, l := range p.left {
+			b.say("%s: %s", r.Name, l)
+			ok = false
+		}
+		p.left = nil
 		var no *refusal
 		if errors.As(err, &no) {
 			b.say("%s: %s's card was not written: %v", r.Name, id, no)

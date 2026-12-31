@@ -16,15 +16,20 @@ import (
 	"time"
 )
 
-// The fake Kaneo of T-151's acceptance tests: the requests the plan's
-// contract lists and no others, with the status codes, the paging, the
-// slugs and the answers' shapes of Kaneo's own source at commit 100a37d
-// (2.53.0, apps/api/src). It was read, not run: AC-5 meets the real one.
+// The fake Kaneo of T-151's acceptance tests: the requests the plans'
+// contracts list and no others, with the status codes, the paging, the
+// slugs and the answers' shapes of Kaneo's own source. T-151 read it at
+// commit 100a37d; what T-153 added (a PUT per field, the assignee, the
+// labels) follows the release, the tag v2.53.0 (784f16f), whose PATCH
+// /task/{id} takes startDate alone.
 
 const (
 	fkKey       = "kaneo-secret-key-1f2e3d"
 	fkWorkspace = "ws1"
 )
+
+// fkMembers are the workspace's accounts, those a card can be assigned to.
+var fkMembers = []string{"usr_owner", "usr_other", "usr_bridge"}
 
 type fkProject struct {
 	ID, Name, Slug string
@@ -46,7 +51,11 @@ type fkTask struct {
 	ID, Project, Title, Description, Status, Priority string
 	Number, Position                                  int
 	Values                                            map[string]string // by field id
+	User                                              string            // the assignee's id, or empty
+	Labels                                            []fkLabel         // the card's own copies
 }
+
+type fkLabel struct{ ID, Name, Color string }
 
 // fkWrite is one request that changed the board.
 type fkWrite struct {
@@ -67,6 +76,13 @@ type fakeKaneo struct {
 	tasks    []*fkTask
 	writes   []fkWrite
 	odd      []string // requests outside the contract
+	// labels are the workspace's own, each name's colour.
+	labels map[string]string
+	// noLabels refuses to attach or detach one, as to a role that may not.
+	noLabels bool
+	// labelGone: a person detaches the label just before the bridge does.
+	labelGone bool
+	refused   []string // requests of the contract, refused as Kaneo may
 	// down, when set, answers every request in Kaneo's place.
 	down http.HandlerFunc
 	// cutAt: the write of this number (from 1, counted from now) is stored
@@ -77,7 +93,7 @@ type fakeKaneo struct {
 
 func newKaneo(t *testing.T) *fakeKaneo {
 	t.Helper()
-	f := &fakeKaneo{t: t}
+	f := &fakeKaneo{t: t, labels: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() {
 		f.srv.CloseClientConnections()
@@ -133,7 +149,11 @@ func (f *fakeKaneo) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if bad != nil {
-		f.odd = append(f.odd, fmt.Sprintf("%s %s %s: %d %s", r.Method, r.URL, body, bad.code, bad.msg))
+		list := &f.odd
+		if slices.Contains(fkMayRefuse, bad.msg) {
+			list = &f.refused
+		}
+		*list = append(*list, fmt.Sprintf("%s %s %s: %d %s", r.Method, r.URL, body, bad.code, bad.msg))
 	}
 	var out []byte
 	if bad == nil {
@@ -155,6 +175,15 @@ func (f *fakeKaneo) serve(w http.ResponseWriter, r *http.Request) {
 		w.Write(out)
 	}
 }
+
+// fkMayRefuse are the refusals the contract has the bridge live with.
+var fkMayRefuse = []string{fkNoMember, fkNoLabels, fkLabelGone}
+
+const (
+	fkNoMember  = "Assignee is not a member of this workspace"
+	fkNoLabels  = "Missing label:create, task:update or label:update permission"
+	fkLabelGone = "Label not found"
+)
 
 var fkNotSlug = regexp.MustCompile(`[^\p{L}\p{M}\p{N}]+`)
 
@@ -233,10 +262,21 @@ func (p *fkProject) fieldJSON(i int) map[string]any {
 	return map[string]any{"id": d.ID, "projectId": p.ID, "name": d.Name, "type": d.Type, "required": false, "defaultValue": nil, "options": nil, "position": i + 1}
 }
 
-func (k *fkTask) json() map[string]any {
-	return map[string]any{"id": k.ID, "projectId": k.Project, "position": k.Position, "number": k.Number, "userId": nil, "title": k.Title, "description": k.Description,
+func (k *fkTask) json() map[string]any { return k.jsonWith(k.Labels) }
+
+// jsonWith is the card with those of its labels a page of them holds.
+func (k *fkTask) jsonWith(labels []fkLabel) map[string]any {
+	var user any
+	if k.User != "" {
+		user = k.User
+	}
+	ls := []any{}
+	for _, l := range labels {
+		ls = append(ls, map[string]any{"id": l.ID, "name": l.Name, "color": l.Color})
+	}
+	return map[string]any{"id": k.ID, "projectId": k.Project, "position": k.Position, "number": k.Number, "userId": user, "title": k.Title, "description": k.Description,
 		"status": k.Status, "priority": k.Priority, "startDate": nil, "dueDate": nil, "dueDateTimeZone": nil, "recurrence": nil, "createdAt": "2026-01-01T00:00:00.000Z",
-		"assigneeName": nil, "assigneeId": nil, "assigneeImage": nil, "labels": []any{}, "externalLinks": []any{}}
+		"assigneeName": nil, "assigneeId": user, "assigneeImage": nil, "labels": ls, "externalLinks": []any{}}
 }
 
 func (p *fkProject) checkValue(field, value string) *fkStatus {
@@ -265,7 +305,7 @@ func (f *fakeKaneo) route(r *http.Request, body []byte) (any, *fkWrite, *fkStatu
 	s := strings.Split(path, "/")
 	q := r.URL.Query()
 	var in map[string]any
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
 		if json.Unmarshal(body, &in) != nil {
 			return nil, nil, &fkStatus{400, "Malformed JSON in request body"}
 		}
@@ -346,7 +386,8 @@ func (f *fakeKaneo) route(r *http.Request, body []byte) (any, *fkWrite, *fkStatu
 		for _, c := range p.columns {
 			pos = max(pos, c.Position)
 		}
-		c := &fkColumn{f.id("col"), str("name"), slug, pos + 1, false}
+		final, _ := in["isFinal"].(bool)
+		c := &fkColumn{f.id("col"), str("name"), slug, pos + 1, final}
 		p.columns = append(p.columns, c)
 		return p.columnJSON(c), &fkWrite{Project: p.ID}, nil
 	case is("PUT", "column", "reorder", "*"):
@@ -467,37 +508,85 @@ func (f *fakeKaneo) route(r *http.Request, body []byte) (any, *fkWrite, *fkStatu
 		f.tasks = append(f.tasks, k)
 		return k.json(), &fkWrite{Task: k.ID, Project: p.ID}, nil
 	case is("PATCH", "task", "*"):
-		k := f.task(s[1])
+		return nil, nil, &fkStatus{400, "PATCH /task/{id} takes startDate alone in 2.53.0"}
+	case is("PUT", "task", "*", "*"):
+		k := f.task(s[2])
 		if k == nil {
 			return nil, nil, &fkStatus{404, "Task not found"}
 		}
-		if len(in) == 0 {
-			return nil, nil, &fkStatus{400, "Provide at least one task field"}
-		}
-		n := *k
-		for f, to := range map[string]*string{"title": &n.Title, "description": &n.Description, "priority": &n.Priority, "status": &n.Status} {
-			if _, there := in[f]; there {
-				if e := need(f); e != nil {
-					return nil, nil, e
-				}
-				*to = str(f)
-				delete(in, f)
+		if s[1] == "assignee" {
+			v, there := in["userId"]
+			id, isStr := v.(string)
+			if len(in) != 1 || !there || v != nil && (!isStr || id == "") {
+				return nil, nil, &fkStatus{400, "userId must be a user id or null, and alone"}
 			}
+			if id != "" && !slices.Contains(fkMembers, id) {
+				return nil, nil, &fkStatus{403, fkNoMember}
+			}
+			k.User = id
+			return k.json(), &fkWrite{Task: k.ID, Project: k.Project}, nil
 		}
-		if len(in) != 0 {
-			return nil, nil, &fkStatus{400, fmt.Sprintf("fields outside the contract: %v", in)}
+		to := map[string]*string{"title": &k.Title, "description": &k.Description, "priority": &k.Priority, "status": &k.Status}[s[1]]
+		if to == nil {
+			return nil, nil, &fkStatus{404, "Not Found"}
 		}
-		if !slices.Contains(fkPriorities, n.Priority) || !f.project(k.Project).validStatus(n.Status) {
-			return nil, nil, &fkStatus{400, "Invalid status or priority"}
+		if e := need(s[1]); e != nil {
+			return nil, nil, e
 		}
-		*k = n
+		if v := str(s[1]); len(in) != 1 || s[1] == "priority" && !slices.Contains(fkPriorities, v) || s[1] == "status" && !f.project(k.Project).validStatus(v) || s[1] == "title" && v == "" {
+			return nil, nil, &fkStatus{400, "Invalid " + s[1] + ", or fields beside it"}
+		}
+		*to = str(s[1])
 		return k.json(), &fkWrite{Task: k.ID, Project: k.Project}, nil
+	case is("POST", "label"):
+		if e := need("name", "color", "workspaceId", "taskId"); e != nil {
+			return nil, nil, e
+		}
+		k := f.task(str("taskId"))
+		switch {
+		case str("workspaceId") != fkWorkspace || str("name") == "" || str("color") == "":
+			return nil, nil, &fkStatus{400, "a label needs a name, a color and this workspace"}
+		case k == nil:
+			return nil, nil, &fkStatus{404, "Task not found"}
+		case f.noLabels:
+			return nil, nil, &fkStatus{403, fkNoLabels}
+		}
+		if _, there := f.labels[str("name")]; !there {
+			f.labels[str("name")] = str("color")
+		}
+		i := slices.IndexFunc(k.Labels, func(l fkLabel) bool { return l.Name == str("name") })
+		if i < 0 {
+			i, k.Labels = len(k.Labels), append(k.Labels, fkLabel{f.id("lbl"), str("name"), f.labels[str("name")]})
+		}
+		l := k.Labels[i]
+		return map[string]any{"id": l.ID, "name": l.Name, "color": l.Color, "taskId": k.ID, "workspaceId": fkWorkspace}, &fkWrite{Task: k.ID, Project: k.Project}, nil
+	case is("DELETE", "label", "*", "task"):
+		if len(body) != 0 {
+			return nil, nil, &fkStatus{400, "detaching a label takes no body"}
+		}
+		if f.noLabels {
+			return nil, nil, &fkStatus{403, fkNoLabels}
+		}
+		for _, k := range f.tasks {
+			i := slices.IndexFunc(k.Labels, func(l fkLabel) bool { return l.ID == s[1] })
+			if i < 0 {
+				continue
+			}
+			l := k.Labels[i]
+			k.Labels = slices.Delete(slices.Clone(k.Labels), i, i+1)
+			if f.labelGone {
+				break
+			}
+			return map[string]any{"id": l.ID, "name": l.Name, "color": l.Color, "taskId": k.ID, "workspaceId": fkWorkspace}, &fkWrite{Task: k.ID, Project: k.Project}, nil
+		}
+		return nil, nil, &fkStatus{404, fkLabelGone}
 	}
 	return nil, nil, &fkStatus{404, "Not Found"}
 }
 
 // taskList is GET /task/tasks/{projectId}: 50 cards a page by default and
-// 100 at most, archived and planned ones in lists of their own.
+// 100 at most, archived and planned ones in lists of their own. The labels
+// of a page's cards are paged apart, 100 at a time, by relatedPage.
 func (f *fakeKaneo) taskList(id string, q func(string) string) (any, *fkWrite, *fkStatus) {
 	p := f.project(id)
 	if p == nil {
@@ -528,19 +617,33 @@ func (f *fakeKaneo) taskList(id string, q func(string) string) (any, *fkWrite, *
 	}
 	total := len(all)
 	from := min((page-1)*size, total)
-	in := map[string][]any{}
+	related := 1
+	if n, _ := strconv.Atoi(q("relatedPage")); n > 0 {
+		related = n
+	}
+	in, labels := map[string][]any{}, 0
 	for _, k := range all[from:min(from+size, total)] {
-		in[k.Status] = append(in[k.Status], k.json())
+		var ls []fkLabel
+		for _, l := range k.Labels {
+			if labels/100 == related-1 {
+				ls = append(ls, l)
+			}
+			labels++
+		}
+		in[k.Status] = append(in[k.Status], k.jsonWith(ls))
 	}
 	list := func(s string) []any { return append([]any{}, in[s]...) }
 	cols := []any{}
 	for _, c := range p.sorted() {
+		if related > 1 && len(in[c.Slug]) == 0 {
+			continue // the columns are paged too, but for those of the cards
+		}
 		cols = append(cols, map[string]any{"id": c.Slug, "columnId": c.ID, "slug": c.Slug, "name": c.Name, "position": c.Position, "icon": nil, "isFinal": c.Final, "tasks": list(c.Slug)})
 	}
 	return map[string]any{
 		"data": map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "icon": "Layout", "description": nil, "isPublic": false, "workspaceId": fkWorkspace,
 			"backgroundVersion": nil, "columns": cols, "archivedTasks": list("archived"), "plannedTasks": list("planned")},
-		"pagination": map[string]any{"total": total, "page": page, "pageSize": size, "totalPages": max(1, (total+size-1)/size), "relatedPage": 1, "relatedPageSize": 100, "relatedTotalPages": 1},
+		"pagination": map[string]any{"total": total, "page": page, "pageSize": size, "totalPages": max(1, (total+size-1)/size), "relatedPage": related, "relatedPageSize": 100, "relatedTotalPages": max(1, (labels+99)/100)},
 	}, nil, nil
 }
 

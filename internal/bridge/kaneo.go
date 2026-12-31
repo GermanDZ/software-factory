@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -20,6 +21,7 @@ const (
 	maxWait      = time.Minute // the longest Retry-After waited for
 	maxRefusals  = 5           // 429s in a row for one request
 	pageSize     = 100         // the most Kaneo gives
+	labelColor   = "#6b7280"   // of a label the workspace lacks
 )
 
 // kaneo is the client of Kaneo's API, one request at a time.
@@ -74,6 +76,7 @@ func (e *noAnswer) Error() string { return e.why.Error() }
 
 // refusal is Kaneo refusing one request.
 type refusal struct {
+	code    int
 	status  string
 	message string
 }
@@ -126,7 +129,7 @@ func (k *kaneo) do(ctx context.Context, method, path string, in, out any) error 
 			return nil
 		case code >= 400 && code < 500 && code != http.StatusUnauthorized:
 			json.Unmarshal(b, &said) // a message is a help, not a need
-			return &refusal{res.Status, said.Message}
+			return &refusal{code, res.Status, said.Message}
 		default:
 			return &noAnswer{fmt.Errorf("it answered %s", res.Status)}
 		}
@@ -184,10 +187,9 @@ type (
 		Archived *string `json:"archivedAt"`
 	}
 	kColumn struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Slug     string `json:"slug"`
-		Position int    `json:"position"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Slug string `json:"slug"`
 	}
 	kField struct {
 		ID       string `json:"id"`
@@ -200,6 +202,11 @@ type (
 		FieldID string `json:"fieldId"`
 		Value   any    `json:"value"`
 	}
+	// kLabel is a card's own copy of one of the workspace's labels.
+	kLabel struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
 	kSetValue struct {
 		TaskID  string `json:"taskId,omitempty"`
 		FieldID string `json:"fieldId"`
@@ -209,19 +216,21 @@ type (
 
 // project is one of Kaneo's, with what it holds.
 type project struct {
-	k        *kaneo
-	id       string
-	archived bool
-	columns  []kColumn
-	slugs    map[string]string // a column's name here to its slug there
-	fields   map[string]string // a field's name to its id
-	tasks    []task
+	k         *kaneo
+	id        string
+	workspace string
+	assignee  string   // whom to assign, empty for nobody or once Kaneo refused them
+	left      []string // what Kaneo refused of cards otherwise written, to be said
+	archived  bool
+	slugs     map[string]string // a place's name to the status of a card in it
+	fields    map[string]string // a field's name to its id
+	tasks     []task
 }
 
 // open finds the repository's project, makes what it lacks and reads its
 // cards. Each part is looked for before it is made, so a setup cut short
 // goes on from where it was.
-func (k *kaneo) open(ctx context.Context, workspace string, r repository) (*project, error) {
+func (k *kaneo) open(ctx context.Context, workspace, assignee string, r repository) (*project, error) {
 	all, err := list[kProject](ctx, k, "/project?includeArchived=true&workspaceId="+url.QueryEscape(workspace))
 	if err != nil {
 		return nil, err
@@ -236,41 +245,47 @@ func (k *kaneo) open(ctx context.Context, workspace string, r repository) (*proj
 	if at.ID == "" {
 		return nil, &noAnswer{errors.New("it gave a project with no id")}
 	}
-	p := &project{k: k, id: at.ID, archived: at.Archived != nil, slugs: map[string]string{}, fields: map[string]string{}}
+	p := &project{k: k, id: at.ID, workspace: workspace, assignee: assignee, archived: at.Archived != nil, slugs: map[string]string{backlog: planned}, fields: map[string]string{}}
 	for _, step := range []func(context.Context) error{p.makeColumns, p.makeFields, p.readTasks} {
 		if err := step(ctx); err != nil {
-			return nil, err
-		}
-	}
-	if len(p.tasks) == 0 {
-		// Only while it is empty: after that a person's order stands.
-		if err := p.order(ctx); err != nil {
 			return nil, err
 		}
 	}
 	return p, nil
 }
 
+// makeColumns finds the board's columns, makes those a person deleted and
+// gives a column this bridge once renamed Kaneo's name back. It touches no
+// other: a board made before T-153 keeps its old ones (D-288 §8).
 func (p *project) makeColumns(ctx context.Context) error {
-	var err error
-	if p.columns, err = list[kColumn](ctx, p.k, "/column/"+url.PathEscape(p.id)); err != nil {
+	have, err := list[kColumn](ctx, p.k, "/column/"+url.PathEscape(p.id))
+	if err != nil {
 		return err
 	}
 	for _, want := range columns {
-		i := slices.IndexFunc(p.columns, func(c kColumn) bool { return c.Slug == want.slug })
-		if i < 0 {
-			// A deleted one made again: "Ready" is then no longer to-do.
-			i = slices.IndexFunc(p.columns, func(c kColumn) bool { return strings.EqualFold(c.Name, want.name) })
+		i := -1
+		// A deleted one made again no longer has the slug Kaneo gave it.
+		for _, is := range []func(kColumn) bool{
+			func(c kColumn) bool { return c.Slug == want.slug },
+			func(c kColumn) bool { return strings.EqualFold(c.Name, want.name) },
+			func(c kColumn) bool { return want.was != "" && c.Name == want.was },
+		} {
+			if i = slices.IndexFunc(have, is); i >= 0 {
+				break
+			}
 		}
-		if i < 0 {
-			var made kColumn
-			if err := p.k.do(ctx, http.MethodPost, "/column/"+url.PathEscape(p.id), map[string]string{"name": want.name}, &made); err != nil {
+		var c kColumn
+		if i >= 0 {
+			c = have[i]
+		} else {
+			in := map[string]any{"name": want.name}
+			if want.name == done {
+				in["isFinal"] = true
+			}
+			if err := p.k.do(ctx, http.MethodPost, "/column/"+url.PathEscape(p.id), in, &c); err != nil {
 				return err
 			}
-			p.columns = append(p.columns, made)
-			i = len(p.columns) - 1
 		}
-		c := &p.columns[i]
 		if c.ID == "" || c.Slug == "" {
 			return &noAnswer{fmt.Errorf("it gave the column %s no id or no slug", want.name)}
 		}
@@ -278,39 +293,10 @@ func (p *project) makeColumns(ctx context.Context) error {
 			if err := p.k.do(ctx, http.MethodPut, "/column/"+url.PathEscape(c.ID), map[string]string{"name": want.name}, nil); err != nil {
 				return err
 			}
-			c.Name = want.name
 		}
 		p.slugs[want.name] = c.Slug
 	}
 	return nil
-}
-
-// order puts the bridge's columns first, in their order.
-func (p *project) order(ctx context.Context) error {
-	place := func(c kColumn) int {
-		for i, want := range columns {
-			if p.slugs[want.name] == c.Slug {
-				return i
-			}
-		}
-		return len(columns)
-	}
-	is := slices.Clone(p.columns)
-	slices.SortStableFunc(is, func(a, b kColumn) int { return a.Position - b.Position })
-	want := slices.Clone(is)
-	slices.SortStableFunc(want, func(a, b kColumn) int { return place(a) - place(b) })
-	if slices.Equal(is, want) {
-		return nil
-	}
-	type at struct {
-		ID       string `json:"id"`
-		Position int    `json:"position"`
-	}
-	var to []at
-	for i, c := range want {
-		to = append(to, at{c.ID, i})
-	}
-	return p.k.do(ctx, http.MethodPut, "/column/reorder/"+url.PathEscape(p.id), map[string]any{"columns": to}, nil)
 }
 
 func (p *project) makeFields(ctx context.Context) error {
@@ -336,6 +322,41 @@ func (p *project) makeFields(ctx context.Context) error {
 	return nil
 }
 
+// kTasks is one page of a project's cards.
+type kTasks struct {
+	Data struct {
+		Columns []struct {
+			Tasks []task `json:"tasks"`
+		} `json:"columns"`
+		Archived []task `json:"archivedTasks"`
+		Planned  []task `json:"plannedTasks"`
+	} `json:"data"`
+	Pagination *struct {
+		Total      *int `json:"total"`
+		TotalPages int  `json:"totalPages"`
+		LabelPages int  `json:"relatedTotalPages"` // of this page's cards
+	} `json:"pagination"`
+}
+
+func (r *kTasks) all() []task {
+	out := slices.Concat(r.Data.Archived, r.Data.Planned)
+	for _, c := range r.Data.Columns {
+		out = append(out, c.Tasks...)
+	}
+	return out
+}
+
+func (k *kaneo) tasks(ctx context.Context, path string) (*kTasks, error) {
+	var res kTasks
+	if err := k.do(ctx, http.MethodGet, path, nil, &res); err != nil {
+		return nil, err
+	}
+	if res.Pagination == nil || res.Pagination.Total == nil {
+		return nil, &noAnswer{errors.New("its list of cards does not say how many there are")}
+	}
+	return &res, nil
+}
+
 // readTasks reads every card and its values. A card missed here would be
 // made twice, so a list that does not add up is an error.
 func (p *project) readTasks(ctx context.Context) error {
@@ -343,42 +364,33 @@ func (p *project) readTasks(ctx context.Context) error {
 	var order []string
 	total, pages := 0, 1
 	for page := 1; page <= pages; page++ {
-		var res struct {
-			Data struct {
-				Columns []struct {
-					Tasks []task `json:"tasks"`
-				} `json:"columns"`
-				Archived []task `json:"archivedTasks"`
-				Planned  []task `json:"plannedTasks"`
-			} `json:"data"`
-			Pagination *struct {
-				Total      *int `json:"total"`
-				TotalPages int  `json:"totalPages"`
-			} `json:"pagination"`
-		}
 		path := fmt.Sprintf("/task/tasks/%s?limit=%d&page=%d&sortBy=number&sortOrder=asc", url.PathEscape(p.id), pageSize, page)
-		if err := p.k.do(ctx, http.MethodGet, path, nil, &res); err != nil {
+		res, err := p.k.tasks(ctx, path)
+		if err != nil {
 			return err
-		}
-		if res.Pagination == nil || res.Pagination.Total == nil {
-			return &noAnswer{errors.New("its list of cards does not say how many there are")}
 		}
 		if page == 1 {
 			total, pages = *res.Pagination.Total, res.Pagination.TotalPages
 		} else if n := *res.Pagination.Total; n != total {
 			return fmt.Errorf("the cards in Kaneo changed while they were read: %d, then %d", total, n)
 		}
-		lists := [][]task{res.Data.Archived, res.Data.Planned}
-		for _, c := range res.Data.Columns {
-			lists = append(lists, c.Tasks)
+		for _, t := range res.all() {
+			if byID[t.ID] == nil {
+				order = append(order, t.ID)
+			}
+			t.values = map[string]string{}
+			byID[t.ID] = &t
 		}
-		for _, l := range lists {
-			for _, t := range l {
-				if byID[t.ID] == nil {
-					order = append(order, t.ID)
+		// The labels of a page's cards have pages of their own.
+		for related := 2; related <= res.Pagination.LabelPages; related++ {
+			more, err := p.k.tasks(ctx, fmt.Sprintf("%s&relatedPage=%d", path, related))
+			if err != nil {
+				return err
+			}
+			for _, t := range more.all() {
+				if of := byID[t.ID]; of != nil {
+					of.Labels = append(of.Labels, t.Labels...)
 				}
-				t.values = map[string]string{}
-				byID[t.ID] = &t
 			}
 		}
 	}
@@ -470,7 +482,8 @@ func (p *project) set(ctx context.Context, taskID, field, value string) error {
 }
 
 // create makes a card with its values in one request, so that no card is
-// ever without its id.
+// ever without its id. It is assigned and labelled after, so that an account
+// or a label Kaneo refuses costs no card.
 func (p *project) create(ctx context.Context, c card) error {
 	values := []kSetValue{}
 	for _, f := range fields {
@@ -478,23 +491,99 @@ func (p *project) create(ctx context.Context, c card) error {
 			values = append(values, kSetValue{FieldID: p.fields[f.name], Value: v})
 		}
 	}
-	return p.k.do(ctx, http.MethodPost, "/task/"+url.PathEscape(p.id), map[string]any{
+	var t task
+	if err := p.k.do(ctx, http.MethodPost, "/task/"+url.PathEscape(p.id), map[string]any{
 		"title": c.title, "description": c.description, "priority": c.priority, "status": p.slugs[c.column], "customFields": values,
-	}, nil)
+	}, &t); err != nil {
+		return err
+	}
+	if t.ID == "" {
+		return &noAnswer{fmt.Errorf("it gave the card of %s no id", c.id)}
+	}
+	return p.mark(ctx, t, c)
 }
 
-// update writes what differs between the card there and the one wanted.
-func (p *project) update(ctx context.Context, t task, c card) error {
-	patch := map[string]string{}
-	for _, d := range []struct{ name, is, want string }{
-		{"title", t.Title, c.title}, {"description", t.Description, c.description}, {"priority", t.Priority, c.priority}, {"status", t.Status, p.slugs[c.column]},
-	} {
-		if strings.TrimSpace(d.is) != strings.TrimSpace(d.want) {
-			patch[d.name] = d.want
+// mark assigns a card that waits on a person and nobody has, and attaches
+// its label.
+func (p *project) mark(ctx context.Context, t task, c card) error {
+	if c.waits && t.UserID == "" {
+		if err := p.assign(ctx, t.ID, p.assignee); err != nil {
+			return err
 		}
 	}
-	if len(patch) > 0 {
-		if err := p.k.do(ctx, http.MethodPatch, "/task/"+url.PathEscape(t.ID), patch, nil); err != nil {
+	if c.label == "" || slices.ContainsFunc(t.Labels, func(l kLabel) bool { return l.Name == c.label }) {
+		return nil
+	}
+	return p.labelled(c, p.k.do(ctx, http.MethodPost, "/label", map[string]string{"name": c.label, "color": labelColor, "workspaceId": p.workspace, "taskId": t.ID}, nil))
+}
+
+// unmark takes back an assignment to the named account where nothing waits,
+// whoever made it, and the bridge's labels that are not the card's now.
+func (p *project) unmark(ctx context.Context, t task, c card) error {
+	if !c.waits && t.UserID != "" && t.UserID == p.assignee {
+		if err := p.assign(ctx, t.ID, nil); err != nil {
+			return err
+		}
+	}
+	for _, l := range t.Labels {
+		if l.Name == c.label || !slices.Contains(slices.Collect(maps.Values(labels)), l.Name) {
+			continue
+		}
+		err := p.k.do(ctx, http.MethodDelete, "/label/"+url.PathEscape(l.ID)+"/task", nil, nil)
+		var no *refusal
+		if errors.As(err, &no) && no.code == http.StatusNotFound {
+			continue // gone already
+		}
+		if err := p.labelled(c, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// assign sets a card's assignee to a user id, or to nil for nobody. The
+// first refusal is said, and nothing more is asked for this project in this
+// pass: the next would be refused as well. A 404 is the card's own, deleted
+// since it was listed.
+func (p *project) assign(ctx context.Context, taskID string, to any) error {
+	if p.assignee == "" {
+		return nil
+	}
+	err := p.k.do(ctx, http.MethodPut, "/task/assignee/"+url.PathEscape(taskID), map[string]any{"userId": to}, nil)
+	var no *refusal
+	if errors.As(err, &no) && no.code != http.StatusNotFound {
+		p.left = append(p.left, fmt.Sprintf("nobody is assigned: Kaneo refused kaneo.assignee %s: %v", p.assignee, no))
+		p.assignee = ""
+		return nil
+	}
+	return err
+}
+
+// labelled takes a label's refusal, which costs nothing else of the card.
+func (p *project) labelled(c card, err error) error {
+	var no *refusal
+	if errors.As(err, &no) {
+		p.left = append(p.left, fmt.Sprintf("%s's label was not written: %v", c.id, no))
+		return nil
+	}
+	return err
+}
+
+// update writes what differs between the card there and the one wanted, each
+// field by its own route: the released Kaneo has none that takes several and
+// leaves the rest alone (D-290). An assignment is taken back first and made
+// last, since Kaneo tells the assignee of each move of their card.
+func (p *project) update(ctx context.Context, t task, c card) error {
+	if err := p.unmark(ctx, t, c); err != nil {
+		return err
+	}
+	for _, d := range []struct{ name, is, want string }{
+		{"status", t.Status, p.slugs[c.column]}, {"title", t.Title, c.title}, {"description", t.Description, c.description}, {"priority", t.Priority, c.priority},
+	} {
+		if strings.TrimSpace(d.is) == strings.TrimSpace(d.want) {
+			continue
+		}
+		if err := p.k.do(ctx, http.MethodPut, "/task/"+d.name+"/"+url.PathEscape(t.ID), map[string]string{d.name: d.want}, nil); err != nil {
 			return err
 		}
 	}
@@ -510,5 +599,5 @@ func (p *project) update(ctx context.Context, t task, c card) error {
 			return err
 		}
 	}
-	return nil
+	return p.mark(ctx, t, c)
 }

@@ -697,7 +697,8 @@ type tkEvent struct {
 
 // talk is the fake Kaneo of T-151 behind the routes this item adds, with
 // the answers' shapes of Kaneo's source at 100a37d: comments are events of
-// the type comment, and a card's changes name who made them.
+// the type comment, and a card's changes name who made them. A label leaves
+// no line in the history (v2.53.0).
 type talk struct {
 	*fakeKaneo
 	front *httptest.Server
@@ -744,13 +745,25 @@ func (k *talk) holds(id string) (status, priority string, ok bool) {
 	return "", "", false
 }
 
+// assignee is whom the card is assigned to, empty for nobody.
+func (k *talk) assignee(id string) string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if c := k.task(id); c != nil {
+		return c.User
+	}
+	return ""
+}
+
 func (k *talk) answer(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	if !k.people(rec, r, body) {
 		id, isTask := strings.CutPrefix(r.URL.Path, "/api/task/")
+		id = id[strings.LastIndex(id, "/")+1:] // after the field's name, in a PUT
 		status, priority, had := k.holds(id)
+		user := k.assignee(id)
 		k.serve(rec, r)
 		k.tk.Lock()
 		if rec.Code == 200 && isTask {
@@ -761,9 +774,16 @@ func (k *talk) answer(w http.ResponseWriter, r *http.Request) {
 				json.Unmarshal(rec.Body.Bytes(), &made)
 				k.created[made.ID] = now
 				k.event(made.ID, "created", robot, now, map[string]string{})
-			case http.MethodPatch:
+			case http.MethodPut:
 				if s, p, _ := k.holds(id); had {
 					k.changed(id, robot, now, status, s, priority, p)
+				}
+				if to := k.assignee(id); to != user {
+					kind := "assignee_changed"
+					if to == "" {
+						kind = "unassigned"
+					}
+					k.event(id, kind, robot, now, map[string]string{})
 				}
 			case http.MethodGet:
 				k.dates(rec)
