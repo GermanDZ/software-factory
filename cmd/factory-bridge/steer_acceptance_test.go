@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GermanDZ/software-factory/internal/gitfixture"
 )
 
 // T-152's acceptance tests, written before its build from the item and its
@@ -973,7 +975,7 @@ func TestAcceptanceT152LeavesItToTheRun(t *testing.T) {
 
 		// The run is another clone's, on its own machine.
 		there := t.TempDir() + "/clone"
-		sh(t, s.work, "git", "clone", "-q", "--config", "user.name=t", "--config", "user.email=t@example.com", s.origin, there)
+		gitfixture.Clone(t, s.origin, there)
 		if out, err := s.factory(there, "run", "--max", "1"); err != nil || !slices.Equal(s.sessions(), []string{"sf-discuss T-1"}) {
 			t.Fatalf("factory run --max 1 elsewhere: %v, sessions %q, want the reply:\n%s", err, s.sessions(), out)
 		}
