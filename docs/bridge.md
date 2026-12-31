@@ -4,7 +4,7 @@
 
 By default the board only shows, and nothing done on it reaches a repository. Where you [list accounts](#steering-from-the-board), their comments, requests, priorities and parking go to the repository through its dashboard, and the factory's replies come back to the card (T-152, D-283 to D-285). The board never sets a state: a card dragged to another column goes back on the next pass (D-272 §10).
 
-The factory does not need it. It is for an operator with several repositories who wants one queue (T-151, D-278, D-279).
+The factory does not need it. It is for an operator with several repositories who wants one queue (T-151, D-278, D-279): Kaneo's My tasks page, where you name [whom to assign](#what-waits-on-you) (T-153, D-288).
 
 ## What runs, and where
 
@@ -42,10 +42,10 @@ mv "$to/runs.jsonl.new" "$to/runs.jsonl"
 
 ## Kaneo
 
-The bridge was written from the source of Kaneo 2.53.0 (commit `100a37d`). It was not run against a real one before T-151 merged.
+The bridge is written for the release Kaneo 2.53.0 (tag `v2.53.0`), and was run against it for T-153, with an old board and a new one. The version in `package.json` on Kaneo's `main` is the last release's, so pin a release and not a commit (D-290).
 
 1. Start Kaneo from its own `compose.yml`, with two changes. Pin the image to a version, since that file says `latest`. Publish its port on `127.0.0.1`, or on the address you reach the machine by, since it publishes on every address.
-2. Create an account and a workspace. Note the workspace's id. To steer from the board, give the bridge an account of its own in that workspace, one no person uses: what that account writes on a card is the bridge's memory.
+2. Create an account and a workspace. Note the workspace's id. To steer from the board, give the bridge an account of its own in that workspace, one no person uses: what that account writes on a card is the bridge's memory. Give the account whose key the bridge uses the role **Admin**: Kaneo refuses a Member the columns and the assignments.
 3. Create an API key, on the bridge's own account if it has one, and put it alone in a file only the bridge's user can read.
 4. Leave Kaneo's GitHub integration off for these projects. It makes issues from cards and moves cards itself (D-272).
 5. Keep the projects private. A card's text can hold what a judge wrote about a private repository.
@@ -69,6 +69,7 @@ kaneo:
   workspace: <workspace id>
   key_file: /etc/factory-bridge/kaneo.key
   requests_per_minute: 80         # default; Kaneo's own limit is 100 for a key
+  assignee: <Kaneo user id>       # who is assigned what waits on a person; absent: nobody
 interval: 5m                      # default, from one pass's start to the next's
 timeout: 2m                       # default, for one dashboard's answer
 repositories:
@@ -84,7 +85,7 @@ Try one pass first:
 factory-bridge --config /etc/factory-bridge/bridge.yml --once
 ```
 
-It exits 0 when every repository is up to date, 1 when one is not, and 2 for a bad flag or configuration. The first pass makes one request per card, so a repository with 200 items takes about three minutes. Then leave `--once` out, and it goes on until it is stopped.
+It exits 0 when every repository is up to date, 1 when one is not, and 2 for a bad flag or configuration. The first pass makes one request per card, and one more for each it assigns or labels, so a repository with 200 items takes about three minutes. Then leave `--once` out, and it goes on until it is stopped.
 
 Only one bridge may write to a project. A second one started with the same configuration file on the same machine is refused; one on another machine, or with a copy of the file, is not. An editor that saves by replacing the file makes such a copy: stop the bridge before you change the file or try it with `--once`.
 
@@ -155,7 +156,7 @@ repositories:
     start: false                  # default; true lets the bridge start paid sessions here
 ```
 
-To find a user id, list any id at all, let the person comment on a card, and read it in the bridge's answer: `Not relayed: the account … is not listed`.
+[What waits on you](#what-waits-on-you) says how to find a user id.
 
 **What is relayed can be read by whoever reads the repository's issues**, which for a public repository is everyone. It is set per repository, and from a day on, so that turning it on publishes no old note. The Kaneo account's name is not written.
 
@@ -198,6 +199,8 @@ These are the columns Kaneo gives a new project (D-288). Each card carries the e
 
 An item merged with a criterion to try says `done, to try`, and its Next step names each one left: `try AC-2, try AC-3`. `answer` there means that a question or a proposal on its GitHub issue waits for you (T-149).
 
+A row of Kaneo's Backlog page shows none of that, so there a card has one label: `blocked`, `parked`, or `request` for `filing` and `unready`. On the bridge's own cards those three names are the bridge's, and it takes one off that is not right, whoever put it there. It touches no other label, and none on a card of your own.
+
 You may reorder the columns, add your own, and make cards of your own. The bridge leaves a card with no `Factory id` alone, but for one in To Do where accounts are listed. Do not duplicate one of its cards: the copy has the same id, so the bridge leaves it as it is and names it on every pass.
 
 What the board does not show:
@@ -206,6 +209,16 @@ What the board does not show:
 - sessions running now, since they are read from the processes of the machine `factory run` is on;
 - anything newer than the last pass;
 - that a repository stopped answering. Its cards stay as they were, and the bridge's log says so.
+
+### What waits on you
+
+A card waits on a person when a criterion is to try, a question or a proposal on its issue wants an answer, a judge passed the call to a person, or the owner is to read or merge its pull request. Name an account in `kaneo.assignee` and the bridge assigns it those cards, wherever they stand, and takes the assignment back once nothing waits. Kaneo's My tasks page then lists them for every project.
+
+- Any member of the workspace can be named; they need not be in `accounts`. To list the members with their user ids: `curl -H "x-api-key: $(cat /etc/factory-bridge/kaneo.key)" http://127.0.0.1:5173/api/workspace/<workspace id>/members`.
+- A card assigned to anyone else stays theirs, waiting or not. One you assign to the named account yourself is cleared when nothing waits on it (D-291).
+- When you name another account, clear the old one's assignments by hand: the bridge reads them as another person's.
+- My tasks lists 100 cards at most, and leaves out those in a final column. Do not make a column other than Done final.
+- Kaneo tells the account of each new assignment, unless the bridge's key is that account's own.
 
 ## A board made before T-153
 
@@ -226,6 +239,8 @@ The bridge prints to stderr (`journalctl -u factory-bridge`), and each line name
 - `<name>: dashboard <url> did not answer: …; its cards are left as they are`: the pass goes on with the next repository.
 - `kaneo <url> did not answer: …`: the pass ends. A 401 here is a wrong or expired key.
 - `<name>: <ID>'s card was not written: …`: Kaneo refused that card alone.
+- `<name>: nobody is assigned: Kaneo refused kaneo.assignee <id>: …`: the account is no member of the workspace, or the bridge's own is no Admin there. Everything else was written.
+- `<name>: <ID>'s label was not written: …`: Kaneo refused that label alone.
 - `<name>: its dashboard could not ask the forge about <ID>, …`: those cards stay as they are, since their pull requests are not known, and the others are written. Look at `gh auth status` on this machine.
 - `<name>: its dashboard says: …`: the dashboard answered with a note, a failed fetch for one, so its cards may be behind.
 - `<name>: its discussions were not read, so nothing done on the board is taken up: …`: the dashboard is an older `factory`, or could not ask the forge. A card somebody changed is left as it is until a pass can ask.

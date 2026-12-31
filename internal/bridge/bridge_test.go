@@ -266,6 +266,7 @@ func TestConfig(t *testing.T) {
 		"an interval of nothing": {goodConfig + "interval: 0s\n", "k", "interval"},
 		"a number for a time":    {goodConfig + "timeout: 5\n", "k", "5"},
 		"a timeout before now":   {goodConfig + "timeout: -1s\n", "k", "timeout"},
+		"a blank assignee":       {edit("workspace: ws", "workspace: ws\n  assignee: \" \""), "k", "kaneo.assignee"},
 		"no requests":            {edit("workspace: ws", "workspace: ws\n  requests_per_minute: 0"), "k", "requests_per_minute"},
 	} {
 		_, err := readConfig(strings.NewReader(c.text), env(c.key))

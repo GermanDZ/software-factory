@@ -152,6 +152,34 @@ func TestADeletedColumnIsMadeOnce(t *testing.T) {
 	wroteOnly(t, "the pass after", k.wrote())
 }
 
+// Before T-153 the bridge made a deleted "to-do" again as Ready, whose slug
+// is then its own: it is that column still, and no fifth one is made.
+func TestAColumnTheOldBridgeMadeAgainIsToDo(t *testing.T) {
+	t.Parallel()
+	k := newKaneo(t)
+	_, src := answers(t, twoCards)
+	cfg := config(t, k.srv.URL, "", src)
+	pass(t, cfg)
+	k.edit(func() {
+		for _, c := range k.projects[0].columns {
+			if c.Slug == "to-do" {
+				c.Name, c.Slug = "Ready", "ready"
+			}
+		}
+		for _, c := range k.tasks {
+			if c.Status == "to-do" {
+				c.Status = "ready"
+			}
+		}
+	})
+	pass(t, cfg)
+	k.columnsAre(t, "after the update", "ONE", "To Do (ready)", "In Progress (in-progress)", "In Review (in-review)", "Done (done) final")
+	if c := k.board(t, "ONE").Cards["T-1"]; c.Column != "To Do" {
+		t.Errorf("T-1 is in %q, want To Do", c.Column)
+	}
+	quietPass(t, "after the update", cfg, k)
+}
+
 func TestWhatTheDashboardSaysIsPrinted(t *testing.T) {
 	t.Parallel()
 	k := newKaneo(t)

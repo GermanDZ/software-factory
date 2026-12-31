@@ -43,6 +43,11 @@ var byState = map[string]string{
 	"done": done, "decided": done,
 }
 
+// labels name, on a card in Backlog, why it is there: Kaneo's page of it
+// shows no custom field. On the bridge's own cards these names are the
+// bridge's, whoever put one there; it touches no other (D-291).
+var labels = map[string]string{"blocked": "blocked", "parked": "parked", "filing": "request", "unready": "request"}
+
 // waitsOnPerson says whether something about a row waits on a person, and
 // not on the owner judge.
 func waitsOnPerson(r row, inQueue bool, merge string) bool {
@@ -111,6 +116,8 @@ var priorities = map[string]string{"critical": "urgent", "high": "high", "medium
 // card is what a row's card must say.
 type card struct {
 	id, title, description, priority, column string
+	label                                    string            // one of labels, or none
+	waits                                    bool              // on a person
 	values                                   map[string]string // by the field's name
 }
 
@@ -120,7 +127,8 @@ func cardOf(r row, waits []queued, a *answer) (c card, known bool) {
 	if p, ok := priorities[r.Priority]; ok {
 		c.priority = p
 	}
-	c.column, known = columnOf(r, waitsOnPerson(r, len(waits) > 0, a.Merge))
+	c.label, c.waits = labels[r.State], waitsOnPerson(r, len(waits) > 0, a.Merge)
+	c.column, known = columnOf(r, c.waits)
 	state, next := says(r, waits)
 	c.values = map[string]string{fieldID: r.ID, fieldState: state, fieldNext: next, fieldCost: "not known", fieldSince: since(waits)}
 	if a.RunLog {
@@ -202,6 +210,9 @@ type task struct {
 	Status      string `json:"status"` // its column's slug, or archived, or planned for Backlog
 	Priority    string `json:"priority"`
 	Created     string `json:"createdAt"`
+	UserID      string `json:"userId"` // the assignee, empty with none
+
+	Labels []kLabel `json:"labels"`
 
 	values map[string]string // by the field's name
 }

@@ -30,6 +30,9 @@ type config struct {
 		// Accounts are the user ids whose comments and actions count. With
 		// none the board only shows.
 		Accounts []string `yaml:"accounts"`
+		// Assignee is the user id of whom the cards that wait on a person
+		// are assigned to. With none nobody is.
+		Assignee string `yaml:"assignee"`
 	} `yaml:"kaneo"`
 	Interval     time.Duration `yaml:"interval"` // from one pass's start to the next's
 	Timeout      time.Duration `yaml:"timeout"`  // for one dashboard's answer
@@ -90,6 +93,8 @@ func readConfig(r io.Reader, getenv func(string) string) (*config, error) {
 		return nil, errors.New("quiet must be above 0")
 	case slices.ContainsFunc(c.Kaneo.Accounts, func(a string) bool { return strings.TrimSpace(a) == "" }):
 		return nil, errors.New("kaneo.accounts holds an empty user id")
+	case c.Kaneo.Assignee != "" && strings.TrimSpace(c.Kaneo.Assignee) == "":
+		return nil, errors.New("kaneo.assignee holds only blanks: name a user id, or leave it out")
 	case len(c.Repositories) == 0:
 		return nil, errors.New("repositories is empty")
 	}
