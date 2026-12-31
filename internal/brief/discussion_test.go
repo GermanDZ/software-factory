@@ -17,7 +17,7 @@ func TestDiscussionBounds(t *testing.T) {
 		}
 		is.Comments[8].Body = "the newest" + strings.Repeat("é", 30000)
 		var b strings.Builder
-		discussion(&b, "docs/work-items", state.Discussion{ID: "T-1", Issue: is, Newest: 9})
+		discussion(&b, "docs/work-items", state.Discussion{ID: "T-1", Issue: is, Newest: 9}, "Edit nothing.")
 		s := b.String()
 		for _, w := range []string{"the issue", "the newest", "more bytes left out", "older comments left out", `{"issue":12,"read":9,`, "`docs/work-items/T-1/discuss.json`"} {
 			if !strings.Contains(s, w) {

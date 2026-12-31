@@ -64,17 +64,9 @@ func Overrule(e *state.Engine, o OverruleReq) (branch, where string, err error) 
 	if sentence == "" {
 		return "", "", ErrNoSentence
 	}
-	d, ok := e.Decisions[o.ID]
-	if !ok {
-		return "", "", refused(ErrNoDecision, "no decision %s on %s", o.ID, adapter.Short(e.Adapter.Base))
-	}
-	if d.Status == "superseded" {
-		return "", "", refused(ErrSuperseded, "%s is already superseded", o.ID)
-	}
-	old, ok := e.Show(e.Adapter.Base, d.Path)
-	loc := state.DecisionStatus.FindIndex(old)
-	if !ok || loc == nil {
-		return "", "", refused(ErrNoStatusLine, "%s has no **status** line", d.Path)
+	d, old, err := decisionToSupersede(e, o.ID)
+	if err != nil {
+		return "", "", err
 	}
 	newID, err := NextID(e, "D")
 	if err != nil {
@@ -85,24 +77,12 @@ func Overrule(e *state.Engine, o OverruleReq) (branch, where string, err error) 
 	if out, err := git(e.Root, "config", "user.name"); err == nil && strings.TrimSpace(string(out)) != "" {
 		who = strings.TrimSpace(string(out))
 	}
-	text := "# " + newID + " — overrules " + o.ID + ": " + TitleOf(sentence) + "\n\n" +
-		"**Date**: " + date + "\n\n" +
-		"**status**: accepted\n\n" +
-		"**Accepted by**: " + who + " (owner), " + date + ", via " + o.Via + "\n\n" +
-		"**Context**: Overruled " + o.From + ": " + o.ID + ", \"" + d.Title + "\".\n\n" +
-		"**Decision**: " + sentence + "\n\n" +
-		"**Consequences**: " + o.ID + " is superseded.\n\n" +
-		"**Supersedes**: " + o.ID + ".\n"
-	// Only the first status line, the one state.DecisionStatus reads: a
-	// later one (a quoted template) is the decision's text (D-178 §3).
-	line := "**status**: superseded"
-	if bytes.HasSuffix(old[loc[0]:loc[1]], []byte("\r")) {
-		line += "\r" // a CRLF file keeps its line ending
-	}
-	superseded := string(old[:loc[0]]) + line + string(old[loc[1]:])
 	edits := []FileEdit{
-		{Path: e.DecisionsDir() + "/" + newID + ".md", Body: []byte(text)},
-		{Path: d.Path, Body: []byte(superseded)},
+		OwnerDecision{ID: newID, Title: "overrules " + o.ID + ": " + TitleOf(sentence), Date: date,
+			By:      who + " (owner), " + date + ", via " + o.Via,
+			Context: "Overruled " + o.From + ": " + o.ID + ", \"" + d.Title + "\".",
+			Text:    sentence, Supersedes: o.ID}.edit(e),
+		{Path: d.Path, Body: old},
 	}
 	remote, baseBranch, err := BaseRemote(e.Adapter.Base)
 	if err != nil {
@@ -125,6 +105,57 @@ func Overrule(e *state.Engine, o OverruleReq) (branch, where string, err error) 
 	where, err = OpenPR(e.Root, o.Environ, e.Adapter.Forge, Shipment{Branch: branch, Base: baseBranch, Title: title,
 		Body: newID + " overrules " + o.ID + ": " + sentence + "\n\n" + o.Footer + "\n"})
 	return branch, where, err
+}
+
+// OwnerDecision is a decision the owner made, as factory overrule, the
+// dashboard and an agreed discussion (T-150) record it: one text, so the
+// three cannot drift (D-178 §1).
+type OwnerDecision struct {
+	ID, Title, Date string
+	By              string // what follows **Accepted by**
+	Context, Text   string
+	Supersedes      string // the decision it replaces, "" for none
+}
+
+// edit is the decision as a new file of the adapter's decisions directory.
+func (o OwnerDecision) edit(e *state.Engine) FileEdit {
+	after, supersedes := "none beyond the call.", "nothing."
+	if o.Supersedes != "" {
+		after, supersedes = o.Supersedes+" is superseded.", o.Supersedes+"."
+	}
+	return FileEdit{Path: e.DecisionsDir() + "/" + o.ID + ".md", Body: []byte("# " + o.ID + " — " + o.Title + "\n\n" +
+		"**Date**: " + o.Date + "\n\n" +
+		"**status**: accepted\n\n" +
+		"**Accepted by**: " + o.By + "\n\n" +
+		"**Context**: " + o.Context + "\n\n" +
+		"**Decision**: " + o.Text + "\n\n" +
+		"**Consequences**: " + after + "\n\n" +
+		"**Supersedes**: " + supersedes + "\n")}
+}
+
+// decisionToSupersede is decision id as the base holds it and its file
+// with the first **status** line, the one state.DecisionStatus reads, set
+// to superseded: a later one (a quoted template) is the decision's text
+// (D-178 §3). It refuses one the base lacks, one superseded already and
+// one with no status line.
+func decisionToSupersede(e *state.Engine, id string) (state.Decision, []byte, error) {
+	d, ok := e.Decisions[id]
+	if !ok {
+		return d, nil, refused(ErrNoDecision, "no decision %s on %s", id, adapter.Short(e.Adapter.Base))
+	}
+	if d.Status == "superseded" {
+		return d, nil, refused(ErrSuperseded, "%s is already superseded", id)
+	}
+	old, ok := e.Show(e.Adapter.Base, d.Path)
+	loc := state.DecisionStatus.FindIndex(old)
+	if !ok || loc == nil {
+		return d, nil, refused(ErrNoStatusLine, "%s has no **status** line", d.Path)
+	}
+	line := "**status**: superseded"
+	if bytes.HasSuffix(old[loc[0]:loc[1]], []byte("\r")) {
+		line += "\r" // a CRLF file keeps its line ending
+	}
+	return d, []byte(string(old[:loc[0]]) + line + string(old[loc[1]:])), nil
 }
 
 // TitleOf is a sentence's first line cut to 80 characters, by character,

@@ -150,6 +150,12 @@ func (claim) Run(env Env) error {
 		return err
 	}
 
+	// Claimed before its agreed change is merged, the branch would carry the
+	// old text (T-150). This engine asks no forge; the command's does.
+	if p, ok := e.AgreedPendingBy(id, env.Engine.PullRequest); ok {
+		return fmt.Errorf("%s waits for its agreed change in %s: merge or close it first", id, p.Where())
+	}
+
 	switch s.State {
 	case state.Done, state.Parked:
 		return fmt.Errorf("%s is %s; claim starts only an item still to do", id, s.State)

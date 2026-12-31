@@ -44,6 +44,7 @@ const (
 	WaitRefused = "refused"
 	WaitUsage   = "usage"
 	WaitPaused  = "paused"
+	WaitMerge   = "merge" // a check, or the forge, on an agreed change's pull request (T-150)
 )
 
 // PausedPath is the file on the base that pauses factory run: the

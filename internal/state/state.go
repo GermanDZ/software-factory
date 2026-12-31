@@ -1179,8 +1179,14 @@ func (e *Engine) Known(id string) error {
 
 // of derives one item's state against the engine's own base.
 func (e *Engine) of(id string) (s State, err error) {
+	pending, isPending := e.AgreedPending(id)
+	pendingNote := "its agreed change waits in " + pending.Where()
 	if d, ok := e.Decisions[id]; ok {
-		return e.decisionOf(d), nil
+		s = e.decisionOf(d)
+		if isPending {
+			s.Notes = append(s.Notes, pendingNote)
+		}
+		return s, nil
 	}
 	if perr, ok := e.Broken[id]; ok {
 		// Nothing else about the item can be read; the fix is an edit to
@@ -1194,6 +1200,9 @@ func (e *Engine) of(id string) (s State, err error) {
 		return State{}, fmt.Errorf("no work item %s in %s", id, e.Adapter.ItemsDir)
 	}
 	s = State{ID: id, Title: it.Title, Priority: it.Priority}
+	if isPending {
+		s.Notes = append(s.Notes, pendingNote)
+	}
 	// routedNext, when set, is the next step a verdict chose (the spec
 	// judge's route); otherwise the state's usual next.
 	var routedNext string
@@ -1309,7 +1318,6 @@ func (e *Engine) of(id string) (s State, err error) {
 		}
 	}
 	criteria := it.Criteria()
-	planPath := e.Adapter.ItemsDir + "/" + id + "/plan.md"
 
 	if ref == "" {
 		switch {
@@ -1318,7 +1326,7 @@ func (e *Engine) of(id string) (s State, err error) {
 		case len(criteria) == 0 && it.Kind != "chore":
 			s.State = Unready
 			s.Notes = append(s.Notes, "no AC-n criteria")
-		case e.exists(e.Adapter.Base, planPath):
+		case e.PlanRef("", id) != "":
 			s.State = e.planned(&s, e.Adapter.Base, e.Adapter.Base, id)
 			if s.State == Planned {
 				routedNext = e.acceptanceRoute(&s, it.Kind, "", id)
@@ -1332,11 +1340,8 @@ func (e *Engine) of(id string) (s State, err error) {
 		return s, nil
 	}
 
-	planRef := ref
-	if !e.exists(ref, planPath) {
-		planRef = e.Adapter.Base
-	}
-	plan := e.exists(planRef, planPath)
+	planRef := e.PlanRef(ref, id)
+	plan := planRef != ""
 	work := e.hasWork(ref, id)
 	s.Missing = e.missing(ref, id, it.Untried())
 	s.Tried = it.Tried()
@@ -1361,6 +1366,10 @@ func (e *Engine) of(id string) (s State, err error) {
 			s.State, routedNext = Unready, "sf-revise-item"
 		}
 		s.Missing = nil // the next step rewrites the criteria
+	case work && e.buildOwed(&s, ref, id):
+		// What the branch built is not what was agreed since, whatever
+		// its pull request or its verdicts say (T-150).
+		s.State = Building
 	case open && !work:
 		s.State = Filing
 		s.Missing = nil
@@ -1486,11 +1495,7 @@ func (e *Engine) reportCurrent(s *State, ref, id string) {
 		ref = e.Adapter.Base
 	}
 	itemPath := e.ItemPath(ref, id)
-	planPath := e.Adapter.ItemsDir + "/" + id + "/plan.md"
-	planRef := ref
-	if !e.exists(ref, planPath) {
-		planRef = e.Adapter.Base
-	}
+	planPath, planRef := e.PlanPath(id), e.PlanRef(ref, id)
 	for _, j := range blobJudges {
 		if slices.ContainsFunc(s.Verdicts, func(v Verdict) bool { return v.Judge == j.judge }) {
 			continue

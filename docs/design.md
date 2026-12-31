@@ -56,7 +56,7 @@ pending ────┤
 | reply-owed, asked, settled | rows of an open issue about an item or decision, beside its own (T-149, D-275): a comment no reply has read, a question or proposal that waits, nothing owed | `sf-discuss`, person, none |
 | unready | no criteria, a file that does not parse, a current spec `fail` under `judge_rounds` failed rounds, or, on the item's branch, a current build stop of `kind: spec-mismatch` (T-070; its findings the notes), under `judge_rounds` stops on unchanged criteria | owner; `sf-revise-item` for a spec `fail` or a build stop |
 | planned | plan.md, no work yet (the acceptance tests an `acceptance.md` record names are not work, T-127) | `sf-build`; `sf-acceptance` first for a feature under the adapter's `acceptance_author` while its branch holds no acceptance record |
-| building | work on the branch, some criteria not named by a test | `sf-build` |
+| building | work on the branch, some criteria not named by a test, or a change agreed since not built (D-281) | `sf-build` |
 | built | every criterion named by a test on the branch, and no tests verdict holds for its head | `sf-judge-tests` (`sf-ship` when the adapter runs no tests judge) |
 | verified | built, and the tests judge passed the branch's head; with an open PR, until `factory pr` names that head in it | `sf-ship` |
 | refuted | built, and the tests judge failed the branch's head, under `judge_rounds` failed rounds; the findings are its notes | `sf-build` |

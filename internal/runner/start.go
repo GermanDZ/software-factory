@@ -148,6 +148,10 @@ func (r *Runner) heldError(id string) error {
 	return nil
 }
 
+// Busy is the hold on id a tool asks about before it commits to the
+// item's branch (tools.Env.Busy, T-150).
+func (r *Runner) Busy(id string) error { return r.heldError(id) }
+
 // held reads this clone's run log for Held.
 func (r *Runner) held() (map[string]int, error) {
 	entries, err := r.readLog()

@@ -93,7 +93,7 @@ A file that does not parse lands in `items.Broken`: its item reads `unready` wit
 
 **Criterion named by a test.** For every criterion not marked `[tried]`, `<ID> AC-n` appears in a file matching `test_globs` on the ref being read, with a non-digit after it so `AC-1` never matches `AC-10` (`state.missing`, a `git grep`). The engine cannot tell a test declaration from a comment; the tests judge and a repository's own conformance test can.
 
-**Plan.** `<items_dir>/<ID>/plan.md`, on the branch or the base. The engine reads whether it exists and whether its `## Owner questions` section holds any (anything but empty or "None"); the brief reads its `## Read first` bullets.
+**Plan.** `<items_dir>/<ID>/plan.md`, on the branch or the base (`Engine.PlanRef`; a base plan the branch's `agreed.md` names is none). The engine reads whether it exists and whether its `## Owner questions` section holds any (anything but empty or "None"); the brief reads its `## Read first` bullets.
 
 **Work on a branch.** A difference between the branch's tree and its merge-base with the base outside `items_dir` and the adapter's `bookkeeping` paths, files it adds under `decisions` aside (`state.hasWork`, D-028). It compares trees, so a merge of the base is never work. Filing, claiming or planning an item, or filing a decision beside it, is not work; editing a decision the base has is.
 
@@ -110,6 +110,7 @@ Each is a file under `<items_dir>/<ID>/`; most pin in `sha` what they were writt
 | `judgments/owner.md` | `sf-judge-owner`, on an item that reads `needs-owner` (D-055) | `answered`, `person` | `sha` is the blob of the plan or the item file it judged, as it left it |
 | `stop.md` | a build that found a criterion or the scope does not match the code (D-116) | `kind: spec-mismatch` | `sha` is the item file's blob |
 | `acceptance.md` | `sf-acceptance` (T-127) | `tests:`, the paths it wrote | always: read at the commit that added it (`Engine.Acceptance`) |
+| `agreed.md` | `factory discuss`, for a change agreed after the branch's plan or build (D-281) | `build: owed`; `plan:`, the voided base plan's blob | until the build deletes it; `plan:` while the base's plan is that blob |
 | `gate.md` | `factory gate` (D-021) | `result` and `smoke_result`: `pass`, `fail`; `none` for a smoke not declared | it ran the adapter's own command and nothing outside `items_dir` changed since `sha` (`Engine.OnlyItemsChangedSince`): a base merge or a `bookkeeping` change makes it stale |
 | `tried/<AC-n>.md` | a person's try, read at the base (D-088) | `accepted`, `rejected` | always; `also:` closes other items' tried criteria too (D-167) |
 
@@ -137,7 +138,7 @@ The twenty-five states are `state.Names()`; `nextStep` in `internal/state/state.
 | `planned` | a plan, no work; recorded acceptance tests are not work | `sf-build`; `sf-acceptance` first for a feature with no acceptance record, under `acceptance_author` |
 | `ready` | no branch claims it, none of the above | `sf-judge-spec` until a current spec verdict lets it on; then `sf-plan`, or `sf-build` for kinds that skip the plan |
 | `claimed` | a branch, no plan, no work | as `ready` |
-| `building` | work on the branch, some criterion not named by a test | `sf-build` |
+| `building` | work on the branch, some criterion not named by a test, or `agreed.md` owes a build (D-281) | `sf-build` |
 | `built` | work, every criterion named, and no current tests verdict; with an open pull request too (D-042); with no tests judge, also one whose local claim holds code its remote lacks | `sf-judge-tests`, or `sf-ship` with no tests judge |
 | `verified` | built, with a current tests `pass`; with an open pull request, until its body names the covered head | `sf-ship` |
 | `refuted` | built, with a current tests `fail` | `sf-build` |
@@ -165,7 +166,7 @@ The current verdict of a judge the adapter's `observe` names routes as a `pass`,
    1. dependencies, while it holds no work and no open pull request;
    2. a current build stop (`Engine.stopped`, `Engine.stopRoute`), whatever the branch holds;
    3. an open pull request: `filing` with no work, else `Engine.openPR`, which reads the head as a built branch is read. Where that says `shipped`, `Engine.reviewed` may make it `commented`, and then `Engine.conflicted` `conflicted`;
-   4. work: `building`, or with every criterion named `Engine.tested`;
+   4. work: `building`, also with a pull request open when `agreed.md` owes a build (D-281), or with every criterion named `Engine.tested`;
    5. the plan and its questions, then the spec verdict where it would read `claimed`;
    6. last, on a `built`, `verified` or `shipped` item, a decision its branch adds that the owner judge owes (`Engine.branchDecided`).
 
@@ -211,7 +212,7 @@ Every brief has where the item stands, the step, its `judgment`, the read-first 
 | `checks` | The paths under the adapter's `checks` the branch changes, and the acceptance tests it changes |
 | `review` | The entries of the adapter's `review` file the diff triggers |
 | `verify` | No part of its own: the step's paragraph on running the `verify` skill |
-| `discussion` | The issue and its trusted comments, fenced, the unread marked, and the reply file with its numbers (T-149) |
+| `discussion` | The issue and its trusted comments, fenced, the unread marked, where a change goes, and the reply file with its numbers (T-149, T-150) |
 | `rubric`, `diff`, `notes` | The merge rubric at the base, the branch's diff cut at `brief.MaxPatch`, the ship notes |
 
 `Brief.Parts` measures each part and `Brief.ReadFirst` each entry, printed by `factory brief --json` (D-026). `Brief.Notes` says what was left out, for the operator on stderr, never the session. A missing file or heading is shown as missing, never an error.
@@ -258,7 +259,7 @@ A field's comment in `internal/adapter/adapter.go` says how it is read and what 
 | `product` | none (off) | The product's personas and journeys: `dir`, `repeats` (default 2) walks of each pair, and `filings` (default 0, at most 5) a study may file (D-141). |
 | `milestones` | none | A name and a sentence per milestone `id`; only `factory board` reads it (D-203). |
 | `inbox` | none (off) | `factory inbox` files open GitHub issues whose author's association is in `authors` and that carry `label` when set (D-066). A bare `inbox:` is off, `inbox: {}` on. |
-| `discussions` | `false` | A session answers the trusted comments on an item's or a decision's open GitHub issue, one reply a round (`Adapter.DiscussionsOff`, D-272, D-275). |
+| `discussions` | `false` | A session answers the trusted comments on an item's or a decision's open GitHub issue, one reply a round, and applies what they agree to (`Adapter.DiscussionsOff`, D-272, D-275, D-280). |
 | `item_base` | none (off) | An item's own base, from a frontmatter `field` of its own: `ref` with `{value}` filled, `pattern` the value must match, `create_from` for a missing group branch. Every tool and brief of the item uses it; a value that names no base makes it `unready`, never a fallback (`Engine.ItemBase`, D-207). |
 
 A key no field reads is a note on stderr, not an error, since a newer release may read it (`Adapter.Unknown`).

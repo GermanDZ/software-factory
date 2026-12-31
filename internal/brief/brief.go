@@ -184,14 +184,12 @@ func BuildOn(e *state.Engine, id, stepName string, n int) (*Brief, error) {
 	}
 
 	isDecision := e.IsDecision(id)
-	itemFile, itemAt := ctx.ItemFile, ref
-	if _, ok := e.ItemFile(ref, id); !ok && a.Home != "" && a.Home != ref {
-		itemAt = a.Home // filed after its group's branch was cut (T-140)
-	}
+	itemFile, itemAt := ctx.ItemFile, e.ReadAt(id)
 	itemText, _ := e.Show(itemAt, itemFile)
-	planText, hasPlan := e.Show(ref, a.ItemsDir+"/"+id+"/plan.md")
-	if !hasPlan && ref != a.Base {
-		planText, hasPlan = e.Show(a.Base, a.ItemsDir+"/"+id+"/plan.md")
+	var planText []byte
+	hasPlan := false
+	if at := e.PlanRef(ref, id); at != "" {
+		planText, hasPlan = e.Show(at, e.PlanPath(id))
 	}
 
 	var b strings.Builder
@@ -382,7 +380,7 @@ func BuildOn(e *state.Engine, id, stepName string, n int) (*Brief, error) {
 	}
 	mark("commands")
 	if s.Discussion != nil && wants(st, "discussion") {
-		discussion(&b, a.ItemsDir, *s.Discussion)
+		discussion(&b, a.ItemsDir, *s.Discussion, applies(e, own, itemAt, branch))
 	}
 	mark("discussion")
 

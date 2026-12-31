@@ -239,6 +239,9 @@ More entries on this are in sections no brief carries (D-260). Before the change
 
 ## Decisions, steering and the dashboard
 
+- **An engine a tool builds has no `LookupDiscussions` unless it is copied** (T-150). `Discussions` then answers offline, and a guard built on it passes silently: build it with `freshEngine` (`internal/tools/merge.go`).
+- **Deleting a branch's `plan.md` changes nothing while the base holds one** (T-150, D-281). Read a plan through `Engine.PlanRef`; `agreed.md`'s `plan:` voids the base's. Deleting `acceptance.md` makes its tests count as work.
+- **After a commit made with plumbing on an item's branch its worktree is behind** (T-150). A session there would diverge from the origin: fast-forward it, as `applying.follow` does.
 - **`/api/state`'s `cost_usd` is 0 both for an item with no session and for a clone with no run log** (T-151). `run_log` tells them apart. Its `next: merge` on a `filing` or `judged` row does not say who merges either; the top-level `merge` does.
 - **`factory dashboard --port 0` prints its address on stderr** (T-151). A test that starts the binary reads that line, keeps draining the pipe, and ends the process and waits for it (`serve` in `cmd/factory-bridge/fixture_acceptance_test.go`).
 - **`factory decisions` dates an owner verdict by the last commit that wrote it on the ref it was read from** (T-092, D-168). A squash merge of a judge branch dates it at the merge; a verdict with no commit found (a shallow clone) takes the decision's `**Accepted by**: owner judge, <date>`, else prints `-` and sorts last, never dropped. `--since` keeps undated calls. A fixture that writes every verdict in one commit gives them one date, and a tie sorts by the higher id: date each verdict's commit (`GIT_COMMITTER_DATE`).
