@@ -79,6 +79,37 @@ func TestActTellsAPersonsEditFromTheRepositorys(t *testing.T) {
 	}
 }
 
+// A card whose State the bridge wrote as one of Backlog's stands there for
+// its item's sake, whoever moved it: the item leaving is no wish to park it.
+func TestAnItemThatLeavesBacklogIsNotParked(t *testing.T) {
+	t.Parallel()
+	moved := []map[string]any{event("e1", "status_changed", "own", "to-do", "planned")}
+	for state, asks := range map[string]int{"ready": 1, "blocked": 0, "parked": 0, "filing": 0, "unready": 0} {
+		d, asked, _ := actDesk(t, moved, 200, `{"done":"https://forge.test/1","url":"https://forge.test/1"}`)
+		_, err := d.act(context.Background(), task{ID: "t", Priority: "low", Status: planned, values: map[string]string{fieldState: state}}, card{id: "T-1", priority: "low", column: toDo})
+		if err != nil || len(*asked) != asks {
+			t.Errorf("the card said %s: %v, asked %q, want %d", state, err, *asked, asks)
+		}
+	}
+}
+
+// A card deleted since the list was read costs itself, not the assignments
+// after it.
+func TestAssignTellsTheAccountFromTheCard(t *testing.T) {
+	t.Parallel()
+	for code, stops := range map[int]bool{http.StatusForbidden: true, http.StatusNotFound: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+		t.Cleanup(srv.Close)
+		cfg := &config{}
+		cfg.Kaneo.URL, cfg.Kaneo.PerMinute = srv.URL, 1_000_000
+		p := &project{k: newKaneo(cfg), assignee: "own"}
+		err := p.mark(context.Background(), task{ID: "t"}, card{id: "T-1", waits: true})
+		if (err == nil) != stops || (p.assignee == "") != stops || (len(p.left) == 1) != stops {
+			t.Errorf("%d: %v, then assigning to %q, said %q", code, err, p.assignee, p.left)
+		}
+	}
+}
+
 func TestRequestLeftForALaterPass(t *testing.T) {
 	t.Parallel()
 	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339Nano) }

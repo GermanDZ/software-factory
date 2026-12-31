@@ -41,7 +41,9 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 		}
 		changes = append(changes, c)
 	}
-	if t.Status == d.p.slugs[backlog] && want.column != backlog {
+	// Where the bridge last wrote one of Backlog's states, the item was there
+	// and has left: whoever moved the card, it is no wish to park.
+	if t.Status == d.p.slugs[backlog] && want.column != backlog && byState[t.values[fieldState]] != backlog {
 		changes = append(changes, change{"status_changed", t.Status, "park it", "park", url.Values{}})
 	}
 	if len(changes) == 0 {

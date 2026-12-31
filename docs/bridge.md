@@ -192,8 +192,8 @@ Stopping the dashboard ends the session it is running, and waits for it.
 | Backlog, a page beside the columns | `filing`, `unready`, `blocked`, `parked` |
 | To Do | `ready` |
 | In Progress | `claimed`, `questioned`, `needs-owner`, `needs-person`, `planned`, `building`, `refuted` |
-| In Review | `built`, `verified`, `shipped`, `commented`, `conflicted`, a decision `proposed` or `judged`, and a `done` item something still waits on |
-| Done | a `done` item nothing waits on, a decision no longer waiting, and an item no longer listed |
+| In Review | `built`, `verified`, `shipped`, `commented`, `conflicted`, a decision `proposed` or `judged`, and a `done` item or a decision made that something still waits on |
+| Done | a `done` item nothing waits on, a decision made and not asked about, and an item no longer listed |
 
 These are the columns Kaneo gives a new project (D-288). Each card carries the exact state, the next step, the cost and, where the engine dates it, the day the wait began. Its description has the branch, the pull request and what is asked of you.
 
@@ -215,7 +215,7 @@ What the board does not show:
 A card waits on a person when a criterion is to try, a question or a proposal on its issue wants an answer, a judge passed the call to a person, or the owner is to read or merge its pull request. Name an account in `kaneo.assignee` and the bridge assigns it those cards, wherever they stand, and takes the assignment back once nothing waits. Kaneo's My tasks page then lists them for every project.
 
 - Any member of the workspace can be named; they need not be in `accounts`. To list the members with their user ids: `curl -H "x-api-key: $(cat /etc/factory-bridge/kaneo.key)" http://127.0.0.1:5173/api/workspace/<workspace id>/members`.
-- A card assigned to anyone else stays theirs, waiting or not. One you assign to the named account yourself is cleared when nothing waits on it (D-291).
+- A card assigned to anyone else stays theirs, waiting or not. One you assign to the named account yourself is cleared when nothing waits on it (D-291). A pass writes from the board it read when it began that project, so an assignment you make in the minutes a long first pass takes can be replaced.
 - When you name another account, clear the old one's assignments by hand: the bridge reads them as another person's.
 - My tasks lists 100 cards at most, and leaves out those in a final column. Do not make a column other than Done final.
 - Kaneo tells the account of each new assignment, unless the bridge's key is that account's own.

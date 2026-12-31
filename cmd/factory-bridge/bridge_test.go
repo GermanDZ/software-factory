@@ -180,6 +180,28 @@ func TestAColumnTheOldBridgeMadeAgainIsToDo(t *testing.T) {
 	quietPass(t, "after the update", cfg, k)
 }
 
+// A decision made is listed no more, but a question asked on its issue still
+// waits for a person (T-149): its card must not be lost in Done.
+func TestADecisionMadeThatStillWaits(t *testing.T) {
+	t.Parallel()
+	c, k := &canned{}, newKaneo(t)
+	cfg := config(t, k.srv.URL, assignOwner, source{"one", "ONE", newAnswer(t, c).srv.URL})
+	for _, step := range []struct {
+		when string
+		body []byte
+		want spot
+	}{
+		{"proposed", stateOf("self", []js{rowIs("D-1", "proposed", "sf-judge-owner")}), spot{atReview, "proposed", "sf-judge-owner", "", ""}},
+		{"decided, and a question on it", stateOf("self", []js{}, talkOf("D-1")), spot{atReview, "decided", "answer", owner, ""}},
+		{"answered", stateOf("self", []js{}), spot{atDone, "decided", "none", "", ""}},
+	} {
+		c.set(step.body)
+		pass(t, cfg)
+		sameSpots(t, step.when, k.spots(t, "ONE"), map[string]spot{"D-1": step.want})
+		quietPass(t, step.when, cfg, k)
+	}
+}
+
 func TestWhatTheDashboardSaysIsPrinted(t *testing.T) {
 	t.Parallel()
 	k := newKaneo(t)

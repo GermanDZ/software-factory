@@ -543,14 +543,15 @@ func (p *project) unmark(ctx context.Context, t task, c card) error {
 
 // assign sets a card's assignee to a user id, or to nil for nobody. The
 // first refusal is said, and nothing more is asked for this project in this
-// pass: the next would be refused as well.
+// pass: the next would be refused as well. A 404 is the card's own, deleted
+// since it was listed.
 func (p *project) assign(ctx context.Context, taskID string, to any) error {
 	if p.assignee == "" {
 		return nil
 	}
 	err := p.k.do(ctx, http.MethodPut, "/task/assignee/"+url.PathEscape(taskID), map[string]any{"userId": to}, nil)
 	var no *refusal
-	if errors.As(err, &no) {
+	if errors.As(err, &no) && no.code != http.StatusNotFound {
 		p.left = append(p.left, fmt.Sprintf("nobody is assigned: Kaneo refused kaneo.assignee %s: %v", p.assignee, no))
 		p.assignee = ""
 		return nil

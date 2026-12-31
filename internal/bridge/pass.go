@@ -191,7 +191,7 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer, dash *dash
 	}
 	for _, id := range slices.Sorted(maps.Keys(there)) {
 		if _, ok := listed[id]; !ok {
-			listed[id], ids = there[id].gone(id), append(ids, id)
+			listed[id], ids = there[id].gone(id, waits[id]), append(ids, id)
 		}
 	}
 	ok := len(unread) == 0

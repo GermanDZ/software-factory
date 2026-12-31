@@ -269,12 +269,18 @@ func match(tasks []task, listed map[string]card) (byID map[string]task, copies [
 }
 
 // gone is the card of an id the answer no longer lists: a decision made, or
-// an item that went. The rest of the card stays as it was.
-func (t task) gone(id string) card {
+// an item that went. It is done, unless a question on its issue still waits.
+// The rest of the card stays as it was.
+func (t task) gone(id string, waits []queued) card {
 	state := "not listed"
 	if strings.HasPrefix(id, "D-") {
 		state = "decided"
 	}
-	return card{id: id, title: t.Title, description: t.Description, priority: t.Priority, column: done,
-		values: map[string]string{fieldID: id, fieldState: state, fieldNext: "none", fieldCost: t.values[fieldCost], fieldSince: ""}}
+	c := card{id: id, title: t.Title, description: t.Description, priority: t.Priority, column: done, waits: len(waits) > 0}
+	if c.waits {
+		c.column = inReview
+	}
+	state, next := says(row{State: state}, waits)
+	c.values = map[string]string{fieldID: id, fieldState: state, fieldNext: next, fieldCost: t.values[fieldCost], fieldSince: since(waits)}
+	return c
 }
