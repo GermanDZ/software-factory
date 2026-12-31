@@ -4,11 +4,11 @@
 
 With `discussions: true` in the adapter, a trusted comment on an item's or a decision's open GitHub issue becomes a `reply-owed` row. `sf-discuss` writes one reply (answer, question or proposal), `factory discuss` posts it, and `factory run` answers before any other work and holds an item while its discussion is open. It is off by default, and this branch does not turn it on here.
 
-The tests judge passed the branch at 2440f55. A second ship then merged origin/main, which had gained `factory-bridge` (T-151). That merge had one conflict, in `internal/dashboard/view.go`, resolved by keeping both sides. The gate then failed: the bridge's test wants a column for every state and knew none of the three discussion states, which are never a card's row. The test now skips them, and a card waiting on a discussion says `To answer:` with the issue's link. These commits are outside `docs/work-items`, so the branch goes back to the tests judge before any review. The first verdict's four findings are all `Nit` and are left unfixed.
+The tests judge passed the branch at 2440f55. A second ship then merged origin/main, which had gained `factory-bridge` (T-151). That merge had one conflict, in `internal/dashboard/view.go`, resolved by keeping both sides. The gate then failed: the bridge's test wants a column for every state and knew none of the three discussion states, which are never a card's row. The test now skips them, and a card waiting on a discussion says `To answer:` with the issue's link. The tests judge then passed the branch with these commits at f66fc76. origin/main holds nothing newer and no commit outside `docs/work-items` follows that verdict, so this ship ran no `/code-review` and no acceptance reviewer. The verdict's four findings are all `Nit` (the same four as the first round's) and are left unfixed: each is in a view, a comment, test helper names or the cost of a retry after a refused post, none breaks a criterion, and a fix outside `docs/work-items` would cost another tests round. None is `Pre-existing`, so nothing was filed.
 
 ## Test plan
 
-- The tests judge's run at 2440f55: the evidence rows for AC-1 to AC-4 and AC-6, `make smoke`, and the `steps`, `tools/process` and `internal/adapter` tests, all passing (`judgments/tests.md`).
+- The tests judge's runs at 2440f55 and f66fc76: the evidence rows for AC-1 to AC-4 and AC-6, `make smoke`, and the `steps`, `tools/process` and `internal/adapter` tests, all passing (`judgments/tests.md`).
 - `make check` through the base's `tools/gate/gate.sh`, run after the merge's conflict and the bridge fix.
 
 ## Owed checks
