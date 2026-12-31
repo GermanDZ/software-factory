@@ -10,6 +10,8 @@ After the second round's gate. It failed at 46ec5a7 on `TestDoneItemsCriteriaAre
 
 Gotcha: a criterion's `T-n AC-n` must be literal on the `t.Run(` or `func Test` line; a `const` passes the engine's `built` and fails the gate once the item is `done`.
 
+Ship, third round (2026-12-31). `factory state` reads `verified` at 9938c2d; origin/main was already merged. No commit outside `docs/work-items` follows the verdict, so no `/code-review` or acceptance reviewer ran. The verdict has no findings and no `Pre-existing` line. The item already reads `status: done`. No pull request template.
+
 ## Not checked
 
 - Nit: the bridge was not run against a real Kaneo, nor the listing of closed issues against the real GitHub. The routes and the events' `oldPriority`, `newPriority`, `oldStatus` and `newStatus` are from Kaneo's source at `100a37d`, as the plan gives them. The owner's first `--once` is the first contact.
