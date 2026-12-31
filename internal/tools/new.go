@@ -91,10 +91,7 @@ func (newFile) Run(env Env) error {
 		} else if len(fs) > 0 {
 			return fmt.Errorf("%s already has a file: %s", id, strings.Join(fs, ", "))
 		}
-		rel = path.Join(a.ItemsDir, id+".md")
-		if slug := items.Slug(title); a.ItemFile == adapter.ItemFileSlug && slug != "" {
-			rel = path.Join(a.ItemsDir, id+"-"+slug+".md")
-		}
+		rel = newItemPath(a, id, title)
 		body, err = newItem(env, id, title)
 	case "plan":
 		if !known {
@@ -141,6 +138,15 @@ func (newFile) Run(env Env) error {
 	}
 	_, err = fmt.Fprintln(env.Stdout, p)
 	return err
+}
+
+// newItemPath is a new item's file, in the form the adapter's item_file
+// names it.
+func newItemPath(a *adapter.Adapter, id, title string) string {
+	if slug := items.Slug(title); a.ItemFile == adapter.ItemFileSlug && slug != "" {
+		return path.Join(a.ItemsDir, id+"-"+slug+".md")
+	}
+	return path.Join(a.ItemsDir, id+".md")
 }
 
 // fromTemplate is the built-in template name with the id, title and today's

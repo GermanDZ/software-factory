@@ -48,11 +48,15 @@ func pickReply(e *state.Engine, skip map[string]bool) target {
 
 // stillOwed says whether t's step is still a session's after a wait: a
 // reply still unwritten, or an item whose next is a skill and whose
-// discussion, if it has one, holds nothing.
+// discussion, if it has one, holds nothing, nor does a change agreed there
+// and not merged yet.
 func stillOwed(e *state.Engine, t target) bool {
 	if t.step != "" {
 		row, err := e.Reply(t.id, t.issue)
 		return err == nil && row != nil
+	}
+	if _, ok := e.AgreedPending(t.id); ok {
+		return false
 	}
 	list, err := e.Discussions()
 	if err != nil && !errors.Is(err, state.ErrOffline) && e.Items[t.id].Issue > 0 { // pick says why it waits
@@ -123,8 +127,7 @@ func (r *Runner) discussWorktree(e *state.Engine, id string) (string, error) {
 	if f, err := e.For(id); err == nil {
 		e = f // the item's own base (T-140)
 	}
-	ref, _ := e.Ref(id)
-	return tools.DiscussWorktree(r.Root, e.Adapter, id, ref)
+	return tools.DiscussWorktree(r.Root, e.Adapter, id, e.ReadAt(id))
 }
 
 // hasReply says whether id's discussion worktree still holds a reply.

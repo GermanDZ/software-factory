@@ -18,7 +18,8 @@ import (
 // discuss is the built-in discuss <ID> (T-149, D-272 §7): a discussion's
 // session holds no credentials and writes its one reply to DiscussFile in
 // the discussion's own worktree, and the runner posts it here after the
-// session, on one of the id's own open issues, once per comment read. A
+// session, on one of the id's own open issues, once per comment read. With
+// factory: applied it first commits what the session edited (apply). A
 // reply it refuses is removed, so the session writes it again; one the
 // forge refused is kept, so a rerun posts it.
 type discuss struct{}
@@ -27,7 +28,7 @@ func (discuss) Name() string   { return "discuss" }
 func (discuss) Source() Source { return BuiltIn }
 
 func (discuss) Args() Args {
-	return Args{Item: true, Usage: "<ID>", Summary: "posts the reply a session wrote to discuss.json on the item's or decision's open GitHub issue"}
+	return Args{Item: true, Usage: "<ID>", Summary: "applies the change a session's reply agreed to, if any, and posts the reply, from discuss.json, on the item's or decision's open GitHub issue"}
 }
 
 // DiscussReply is a session's reply: the issue, the newest comment it
@@ -36,14 +37,17 @@ type DiscussReply struct {
 	Issue int    `json:"issue"`
 	Read  int64  `json:"read"`
 	Body  string `json:"body"`
+	// Decision is the text of the call an applied reply settles, which the
+	// factory writes as the owner's (T-150); read with that form only.
+	Decision string `json:"decision,omitempty"`
 }
 
 // DiscussFile is where the session writes its reply, a decision's too.
 func DiscussFile(itemsDir, id string) string { return filepath.Join(itemsDir, id, "discuss.json") }
 
 // maxReply bounds a reply's body in bytes: GitHub refuses a comment over
-// 65,536 characters, and the marker follows it.
-const maxReply = 65000
+// 65,536 characters, and the link and the marker follow it.
+const maxReply = 64000
 
 var factoryMarker = regexp.MustCompile(`(?i)<!--\s*factory:`)
 
@@ -87,6 +91,16 @@ func (discuss) Run(env Env) error {
 		fmt.Fprintf(env.Stdout, "discuss: comment %d on issue #%d is already answered; nothing posted\n", r.Read, r.Issue)
 		return os.Remove(p)
 	}
+	if state.ReplyForm(r.Body) == "applied" {
+		r.Body, err = apply(env, wt, r, d)
+		var no *replyRefused
+		if errors.As(err, &no) {
+			return errors.Join(fmt.Errorf("%s: %w; not posted", rel, no), os.Remove(p))
+		}
+		if err != nil {
+			return fmt.Errorf("applying the change: %w; the reply is kept", err)
+		}
+	}
 	body := r.Body + "\n\n" + state.ReplyMarker(id, r.Read)
 	if _, err := newGitHub(env, env.Root).gh("api", "-X", "POST", "repos/{owner}/{repo}/issues/"+strconv.Itoa(r.Issue)+"/comments", "-f", "body="+body); err != nil {
 		return fmt.Errorf("posting the reply on issue #%d: %w", r.Issue, err)
@@ -97,20 +111,18 @@ func (discuss) Run(env Env) error {
 
 // checkReply reads a reply and says why it may not be posted: a session
 // misled by an issue's text must not reach another issue, forge the
-// factory's markers, or claim a change nothing made.
+// factory's markers. Whether a change it claims was made is apply's.
 func checkReply(b []byte, id string, list []state.Discussion) (DiscussReply, state.Discussion, error) {
 	var r DiscussReply
 	var d state.Discussion
 	if err := json.Unmarshal(b, &r); err != nil {
 		return r, d, err
 	}
-	r.Body = strings.TrimSpace(r.Body)
+	r.Body, r.Decision = strings.TrimSpace(r.Body), strings.TrimSpace(r.Decision)
 	switch form := state.ReplyForm(r.Body); {
-	case form == "applied":
-		return r, d, errors.New("the reply says a change was applied, which no step does yet (T-150)")
 	case form == "":
-		return r, d, errors.New("the reply's first line is not `factory: answer`, `factory: question` or `factory: proposal`")
-	case factoryMarker.MatchString(r.Body):
+		return r, d, errors.New("the reply's first line is not `factory: answer`, `factory: question`, `factory: proposal` or `factory: applied`")
+	case factoryMarker.MatchString(r.Body + "\n" + r.Decision):
 		return r, d, errors.New("the reply holds a `<!-- factory:` marker, which only the factory writes")
 	case len(r.Body) > maxReply:
 		return r, d, fmt.Errorf("the reply is %d bytes, over the %d a comment takes", len(r.Body), maxReply)

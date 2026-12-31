@@ -678,7 +678,7 @@ func (p *proc) run(args []string) error {
 			fmt.Fprintln(p.stdout, tools.Usage(rest[0]))
 			return nil
 		}
-		return tools.Run(reg, tools.Env{Engine: e, Stdout: p.stdout, Stderr: p.stderr, Environ: p.env, Step: brief.ToolStep}, rest[0], rest[1:])
+		return tools.Run(reg, tools.Env{Engine: e, Stdout: p.stdout, Stderr: p.stderr, Environ: p.env, Step: brief.ToolStep, Busy: r.Busy}, rest[0], rest[1:])
 	}
 	return fmt.Errorf("unknown command %q", rest[0])
 }
@@ -925,6 +925,9 @@ func (p *proc) logReport(out io.Writer, rows []runner.Row, waited runner.WaitTot
 		paused := ""
 		if p := waited.ByReason[runner.WaitPaused]; p > 0 { // only a paused run says it (T-033)
 			paused = ", paused " + d(p)
+		}
+		if m := waited.ByReason[runner.WaitMerge]; m > 0 {
+			paused += ", merge " + d(m)
 		}
 		fmt.Fprintf(out, "waited %s (budget %s, refused %s, usage %s%s)\n", d(waited.Seconds),
 			d(waited.ByReason[runner.WaitBudget]), d(waited.ByReason[runner.WaitRefused]), d(waited.ByReason[runner.WaitUsage]), paused)

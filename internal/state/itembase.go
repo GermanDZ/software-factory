@@ -96,7 +96,7 @@ func (e *Engine) sub(base, id string) (*Engine, error) {
 		if s, err = load(e.Root, &c, e.LookupPR, e.ListPRs, e.cat, e.refs); err != nil {
 			return nil, err
 		}
-		s.parent, s.LookupThreads = e, e.LookupThreads
+		s.parent, s.LookupThreads, s.LookupDiscussions = e, e.LookupThreads, e.LookupDiscussions
 		if e.subs == nil {
 			e.subs = map[string]*Engine{}
 		}

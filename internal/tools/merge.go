@@ -2,9 +2,13 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 
+	"github.com/GermanDZ/software-factory/internal/adapter"
 	"github.com/GermanDZ/software-factory/internal/state"
 )
 
@@ -19,7 +23,7 @@ func (mergeTool) Name() string   { return "merge" }
 func (mergeTool) Source() Source { return BuiltIn }
 
 func (mergeTool) Args() Args {
-	return Args{Item: true, Usage: "<ID>", Summary: "merges the pull request of the item's or the decision's branch under merge: self when its conditions hold, else says why"}
+	return Args{Item: true, Usage: "<ID>", Summary: "merges the pull request of the item's or the decision's branch, or of a change agreed in its discussion, under merge: self when its conditions hold, else says why"}
 }
 
 type prView struct {
@@ -51,40 +55,38 @@ func (mergeTool) Run(env Env) error {
 	// them now, not as the last fetch left them (BUG-037): a gate run
 	// behind a base that moved since reads behind. A failed fetch leaves
 	// the state unknown, so it stops the tool.
-	if remote := remoteOf(e.Adapter.Base); remote != "" {
-		if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remote); err != nil {
-			return err
-		}
-		// The listing may not hold yet the pull request pr just opened:
-		// read as one that stopped at its bound, a branch it lacks is
-		// asked of the forge on its own (BUG-048).
-		list := e.ListPRs
-		if list != nil && e.LookupPR != nil {
-			full := list
-			list = func() ([]state.PR, bool, error) {
-				prs, _, err := full()
-				return prs, false, err
-			}
-		}
-		fresh, err := state.NewListed(env.Root, e.Adapter, e.LookupPR, list)
+	if remoteOf(e.Adapter.Base) != "" {
+		fresh, err := freshEngine(env)
 		if err != nil {
 			return err
 		}
 		defer fresh.Close()
-		fresh.LookupThreads = e.LookupThreads
 		e = fresh
 		env.Engine = fresh
+	}
+	// Nothing of an item is merged while its owner has said something no
+	// reply has read, or has a question or a proposal to answer: what is
+	// being agreed would miss the merge (T-150).
+	if why := talking(e, id); why != "" {
+		return say("%s; not merged", why)
 	}
 	s, err := e.Of(id)
 	if err != nil {
 		return err
 	}
 	ref, branch := e.Ref(id)
+	// A change agreed in the discussion and not merged yet comes before
+	// the item's own branch, as it does in factory run.
+	pending, agreed := e.AgreedPending(id)
+	if agreed {
+		ref, branch = pending.Ref, pending.Branch
+	}
 	if branch == "" {
 		return say("no branch holds %s", id)
 	}
 	decision := e.IsDecision(id)
 	switch {
+	case agreed:
 	case decision && s.State != state.Judged:
 		return say("%s reads %s, not judged; not merged", id, s.State)
 	case !decision && e.Adapter.Forge != "none" && s.State != state.Shipped:
@@ -115,7 +117,7 @@ func (mergeTool) Run(env Env) error {
 	// An item merged while its file reads in-progress no longer claims
 	// itself and reads ready on the base (BUG-019): merge only once the
 	// pushed branch says done, as mergeNoForge does (D-107).
-	if !decision && !pushedDone(e, id, branch) {
+	if !decision && !agreed && !pushedDone(e, id, branch) {
 		return say("%s is not done on %s; not merged", id, branch)
 	}
 	g := newGitHub(env, env.Root)
@@ -133,6 +135,9 @@ func (mergeTool) Run(env Env) error {
 	case pr.IsDraft:
 		return say("the pull request of %s is a draft; not merged", branch)
 	case pr.Mergeable != "MERGEABLE":
+		if pr.Mergeable == "UNKNOWN" {
+			env.unsettled("the forge has not said whether " + branch + " merges")
+		}
 		return say("the pull request of %s is %s, not MERGEABLE; not merged", branch, pr.Mergeable)
 	}
 	// The forge's head must be the pushed branch's and the ref's the state
@@ -148,28 +153,47 @@ func (mergeTool) Run(env Env) error {
 			return say("the pull request's head %.12s is not %s's; not merged", pr.HeadRefOid, r)
 		}
 	}
-	if decision {
+	if decision || agreed {
 		// Every file the branch changes, from git, not the forge's list,
 		// which stops at its page size.
-		dir := e.DecisionsDir() + "/"
+		var dirs []string
+		if d := e.DecisionsDir(); d != "" {
+			dirs = append(dirs, d+"/")
+		}
+		if agreed {
+			dirs = append(dirs, itemsDir(e.Adapter))
+		}
+		outside := func(p string) bool {
+			return !slices.ContainsFunc(dirs, func(d string) bool { return strings.HasPrefix(p, d) })
+		}
+		within := strings.Join(dirs, " and ")
 		names, err := git(env.Root, "diff", "--no-renames", "--name-only", "-z", e.Adapter.Base+"..."+ref)
 		if err != nil {
 			return err
 		}
 		for _, f := range strings.Split(strings.TrimRight(string(names), "\x00"), "\x00") {
-			if f != "" && !strings.HasPrefix(f, dir) {
-				return say("the branch changes %s, outside %s; not merged", f, dir)
+			if f != "" && outside(f) {
+				return say("the branch changes %s, outside %s; not merged", f, within)
 			}
 		}
 		for _, f := range pr.Files {
-			if !strings.HasPrefix(f.Path, dir) {
-				return say("the pull request changes %s, outside %s; not merged", f.Path, dir)
+			if outside(f.Path) {
+				return say("the pull request changes %s, outside %s; not merged", f.Path, within)
 			}
 		}
+		running := false
 		for _, c := range pr.Checks {
+			if c.State == "PENDING" || c.State == "EXPECTED" || c.State == "" && c.Status != "" && c.Status != "COMPLETED" {
+				running = true
+				continue
+			}
 			if c.State != "" && c.State != "SUCCESS" || c.Status != "" && c.Status != "COMPLETED" || c.Conclusion != "" && c.Conclusion != "SUCCESS" && c.Conclusion != "NEUTRAL" && c.Conclusion != "SKIPPED" {
 				return say("a check is not green; not merged")
 			}
+		}
+		if running {
+			env.unsettled("a check of " + branch + " still runs")
+			return say("a check is not green yet; not merged")
 		}
 	} else {
 		st, err := g.gateState(pr.HeadRefOid)
@@ -194,6 +218,67 @@ func (mergeTool) Run(env Env) error {
 	}
 	return say("merged pull request #%d of %s", pr.Number, branch)
 }
+
+// unsettled hands the caller why merge may do it in a moment.
+func (env Env) unsettled(why string) {
+	if env.Unsettled != nil {
+		*env.Unsettled = why
+	}
+}
+
+// freshEngine fetches the base's remote and reads the repository again
+// with every lookup of env.Engine, for a tool that acts on where things
+// stand now. The listing may not hold yet the pull request a tool just
+// opened: read as one that stopped at its bound, a branch it lacks is
+// asked of the forge on its own (BUG-048). The caller closes it.
+func freshEngine(env Env) (*state.Engine, error) {
+	e := env.Engine
+	if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remoteOf(e.Adapter.Base)); err != nil {
+		return nil, err
+	}
+	list := e.ListPRs
+	if list != nil && e.LookupPR != nil {
+		full := list
+		list = func() ([]state.PR, bool, error) {
+			prs, _, err := full()
+			return prs, false, err
+		}
+	}
+	fresh, err := state.NewListed(env.Root, e.Adapter, e.LookupPR, list)
+	if err != nil {
+		return nil, err
+	}
+	// Without its lookup a guard on the discussions reads offline and
+	// passes silently.
+	fresh.LookupThreads, fresh.LookupDiscussions = e.LookupThreads, e.LookupDiscussions
+	return fresh, nil
+}
+
+// talking says why id's discussion keeps its merge back, "" when it does
+// not: a reply is owed, one waits on a person, or the forge did not say
+// and the item names an issue. Discussions off, or offline, hold nothing.
+func talking(e *state.Engine, id string) string {
+	list, err := e.Discussions()
+	if err != nil {
+		if errors.Is(err, state.ErrOffline) || e.Items[id].Issue == 0 {
+			return ""
+		}
+		return fmt.Sprintf("the discussion on issue #%d could not be read (%v)", e.Items[id].Issue, err)
+	}
+	for _, d := range list {
+		switch {
+		case d.ID != id:
+		case d.State == state.ReplyOwed:
+			return fmt.Sprintf("a reply is owed on issue #%d", d.Issue.Number)
+		case d.State == state.Asked:
+			return fmt.Sprintf("issue #%d waits on a person", d.Issue.Number)
+		}
+	}
+	return ""
+}
+
+// itemsDir is the adapter's items directory as a path prefix.
+func itemsDir(a *adapter.Adapter) string { return path.Clean(strings.Trim(a.ItemsDir, "/")) + "/" }
 
 // mergeNoForge fast-forwards the base to the item's pushed branch under
 // forge none, once the item's file there says done and its gate record

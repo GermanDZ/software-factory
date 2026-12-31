@@ -791,7 +791,7 @@ func (r *Runner) runTools(id string, names []string) ([]ToolRun, error) {
 			if r.Tools != nil {
 				reg = r.Tools(e.Adapter)
 			}
-			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ, Step: brief.ToolStep}
+			env := tools.Env{Engine: e, Stdout: out, Stderr: io.MultiWriter(out, &stderr), Environ: r.Environ, Step: brief.ToolStep, Busy: r.Busy}
 			return tools.Run(reg, env, name, []string{id})
 		}()
 		var exit *exec.ExitError
@@ -932,7 +932,8 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 	inboxNoted := false                           // issues that could not be read are noted once per run
 	skipIssues := map[int]bool{}                  // issues whose filing was stuck this run
 	sweep := &sweepNotes{seen: map[string]bool{}} // the sweep's lines and its failure, each printed once per run
-	pruned := false                               // kept sessions are pruned once per run (T-124)
+	agreed := &agreedMerges{said: map[string]bool{}}
+	pruned := false // kept sessions are pruned once per run (T-124)
 	// One Go build cache, staticcheck's inside it, for every session and
 	// tool of the run, never the operator's, capped between steps and
 	// removed at the end (BUG-049, BUG-054).
@@ -971,6 +972,11 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		// The adapter's sweep, every pass, the last one included (T-088).
 		if e, err = r.sweep(e, sweep); err != nil {
+			return out, err
+		}
+		// Changes agreed in a discussion merge as they turn green, before
+		// anything starts on their items (T-150).
+		if e, err = r.mergeAgreed(e, agreed, skip); err != nil {
 			return out, err
 		}
 		// What this pass does not pick: the items a live run of this clone
@@ -1059,6 +1065,12 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 					talkNoted[h.ID] = true
 				}
 			}
+			for _, a := range p.agreed {
+				if !agreed.said[a.ID] {
+					r.logf("%s waits: its agreed change is in %s", a.ID, a.Where())
+					agreed.said[a.ID] = true
+				}
+			}
 			next = p.target
 			if next.id == "" && len(passLeft) > 0 {
 				// The items left this pass are read again, on the next
@@ -1067,6 +1079,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 				continue
 			}
 			clear(passLeft) // a pass that picked: read them again after it
+		}
+		if next.id == "" && agreed.unsettled != "" && agreed.waits < agreedWaitsMax {
+			agreed.waits++
+			if err := r.wait(ctx, WaitMerge, agreed.unsettled, r.now().Add(agreedWait)); err != nil {
+				return out, err
+			}
+			continue
 		}
 		if next.id == "" {
 			r.logf("no item needs a session")
@@ -1117,7 +1136,18 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		again = target{}
 		cache.trim(r)
+		stood := e.Tip(id)
 		res, err := r.step(next)
+		if next.step == brief.Discuss && skip[id] && res != nil && res.Advanced {
+			// An applied change moved the item: a step left for the run,
+			// a ship held above all, is no longer the one owed (T-150).
+			if now, err := r.Engine(); err == nil {
+				if now.Tip(id) != stood {
+					delete(skip, id)
+				}
+				now.Close()
+			}
+		}
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money
 			spent += res.CostUSD
@@ -1447,7 +1477,10 @@ type picked struct {
 	target
 	// talks are the rows of the discussions whose item was passed over,
 	// one per item (T-149, D-272 §5).
-	talks                  []state.State
+	talks []state.State
+	// agreed are the agreed changes whose item was passed over until they
+	// are merged (T-150).
+	agreed                 []state.Pending
 	held                   []string
 	queue, inFlight, limit int
 	// unread are the items with a branch whose pull request lookup failed,
@@ -1487,7 +1520,8 @@ func (p picked) waits(id string) string {
 // question or proposal waiting or a reply still owed, is passed over
 // (T-149). When the discussions could not be read, so is each item that
 // names an issue, since a question may be open on it; offline, which the
-// operator chose, holds none.
+// operator chose, holds none. One whose agreed change is not merged yet is
+// passed over too, since a branch claimed now would not hold it (T-150).
 func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	all, err := e.All(false)
 	if err != nil {
@@ -1513,15 +1547,19 @@ func pick(e *state.Engine, skip map[string]bool) (picked, error) {
 	passed := func(s state.State) bool {
 		h, held := hold[s.ID]
 		blind := unreadErr != nil && e.Items[s.ID].Issue > 0
-		if (held || blind) && !noted[s.ID] {
+		agreed, pending := e.AgreedPending(s.ID)
+		if (held || blind || pending) && !noted[s.ID] {
 			noted[s.ID] = true
-			if held {
+			switch {
+			case held:
 				p.talks = append(p.talks, h)
-			} else {
+			case blind:
 				p.unread = append(p.unread, unread{s.ID, "its discussion: " + unreadErr.Error()})
+			default:
+				p.agreed = append(p.agreed, agreed)
 			}
 		}
-		return held || blind
+		return held || blind || pending
 	}
 	for _, s := range all {
 		if state.IsDiscussion(s) {

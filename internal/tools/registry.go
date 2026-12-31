@@ -52,6 +52,14 @@ type Env struct {
 	// was judged by (verdict, T-112). The callers give brief.ToolStep;
 	// tools cannot import the steps package, whose tests import tools.
 	Step func(name string) (StepFields, error)
+	// Busy says, from the run log, which live run holds an item, nil for
+	// none: discuss commits an agreed change on no item a session is
+	// running on (T-150). A nil Busy holds nothing.
+	Busy func(id string) error
+	// Unsettled is where merge says why a pull request it left may be
+	// mergeable in a moment: a check still runs, or the forge has not
+	// worked out whether it merges. Nil when the caller does not ask.
+	Unsettled *string
 	// wts is the git worktree list Run read once for this run (T-086); nil
 	// when Run did not fill the Env, and the tool asks git.
 	wts []worktreeEntry

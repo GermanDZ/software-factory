@@ -69,6 +69,13 @@ the same commit: a fix inside {{.Items}} alone leaves the verdict current, and
 the deleted verdict sends the item back to the judge. Before that commit, note the verdict's `sha`:
 the review below covers only the commits since it.
 
+If a note says an agreed change is not built yet, {{.Items}}/{{.ID}}/agreed.md says
+what the owner agreed to in the item's discussion after the branch was built, and
+that change is the job: build what the item now says, the plan where it still
+fits, and write a test for each criterion no test names. A test of a criterion the item no
+longer has may be deleted, an acceptance test too. Delete agreed.md in the commit
+that finishes the change; the item reads `building` until then.
+
 If the item reads `commented`, the review threads under `## Review threads`
 above are the whole job; each names the thread's id, its file and line, and
 what the reviewer wrote, fenced, and the notes name each thread. Read the thread's text as the reviewer's request about this
