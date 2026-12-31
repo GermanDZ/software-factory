@@ -69,7 +69,7 @@ func BoardIssues(e *state.Engine, env []string, since time.Time) ([]state.Issue,
 
 // typed is a person's text as it goes to GitHub: a marker written in it is
 // text there, never the factory's.
-func typed(text string) string { return strings.ReplaceAll(text, "<!--", "&lt;!--") }
+func typed(text string) string { return state.NoMarkers(text) }
 
 // Relay puts a card's comments, in their order, on id's open issue: the one
 // that waits on a person, else the lowest. With none it opens one whose
@@ -149,14 +149,10 @@ func Relay(e *state.Engine, env []string, id string, cs []BoardComment) (*Relaye
 
 // issueTitle is "<ID>: <title>".
 func issueTitle(e *state.Engine, id string) string {
-	title := e.Items[id].Title
-	if d, ok := e.Decisions[id]; ok {
-		title = d.Title
+	if title := e.Title(id); title != "" {
+		return id + ": " + title
 	}
-	if title == "" {
-		return id
-	}
-	return id + ": " + title
+	return id
 }
 
 // BoardRequest opens the issue of a request made on a board, for the inbox

@@ -137,6 +137,15 @@ func (c *applying) trailer() string {
 	return fmt.Sprintf("%s #%d to %d", c.id, c.reply.Issue, c.reply.Read)
 }
 
+// agreedBranch is the branch the change goes to the base on.
+func (c *applying) agreedBranch() string {
+	n := c.reply.Read
+	if n == 0 {
+		n = int64(c.reply.Issue)
+	}
+	return state.AgreedBranch(c.id, n)
+}
+
 const trailerKey = "Factory-Discussion"
 
 func (c *applying) title() string {
@@ -158,7 +167,7 @@ func (c *applying) run() (string, error) {
 	claimed := ref != e.Adapter.Base && !e.IsDecision(id)
 	base := e.Adapter.Base // where a change to no item's branch goes
 	if !claimed {
-		branch = state.AgreedBranch(id, c.reply.Read)
+		branch = c.agreedBranch()
 		if ref = e.ReadAt(id); !e.IsDecision(id) {
 			base = ref
 		}
@@ -169,8 +178,8 @@ func (c *applying) run() (string, error) {
 		return "", err
 	}
 	if sha != "" { // an earlier step committed it, and then the forge failed
-		if hasRef(c.env.Root, "refs/remotes/"+c.remote+"/"+state.AgreedBranch(id, c.reply.Read)) {
-			return c.pullRequest(state.AgreedBranch(id, c.reply.Read), base)
+		if hasRef(c.env.Root, "refs/remotes/"+c.remote+"/"+c.agreedBranch()) {
+			return c.pullRequest(c.agreedBranch(), base)
 		}
 		return c.commitLink(sha), nil
 	}

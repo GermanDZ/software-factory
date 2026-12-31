@@ -78,20 +78,31 @@ func applies(e *state.Engine, own state.State, ref, branch string) string {
 }
 
 // discussion writes the thread, oldest first in one fence longer than any
-// run of backticks it holds, where a change goes
-// (applies), and the file the reply goes in with its numbers filled. Over maxDiscussion bytes the oldest comments are dropped
-// and counted; the newest is always kept.
+// run of backticks it holds, where a change goes (applies), and the file the
+// reply goes in with its numbers filled. Over maxDiscussion bytes the oldest
+// comments are dropped and counted; the newest is always kept, and so is the
+// issue's body, which stands in the head also where it is comment 0 (T-154).
 func discussion(b *strings.Builder, itemsDir string, d state.Discussion, where string) {
 	head := fmt.Sprintf("Issue #%d", d.Issue.Number)
 	if d.Issue.Author == "" {
 		head += ": opened by someone whose words are not quoted here\n"
 	} else {
-		head += fmt.Sprintf(": %s\nby %s\n\n%s\n", d.Issue.Title, d.Issue.Author, cut(d.Issue.Body))
+		mark := ""
+		if d.Titled && len(d.Issue.Comments) > 0 && d.Issue.Comments[0].ID == 0 {
+			mark = ", the text below is comment 0"
+			if d.Unread(0) {
+				mark += ", unread"
+			}
+		}
+		head += fmt.Sprintf(": %s\nby %s%s\n\n%s\n", d.Issue.Title, d.Issue.Author, mark, cut(d.Issue.Body))
 	}
 	var kept []string
 	size, dropped, droppedUnread := len(head), 0, 0
 	for i := len(d.Issue.Comments) - 1; i >= 0; i-- {
 		c := d.Issue.Comments[i]
+		if d.Titled && c.ID == 0 {
+			continue // in the head
+		}
 		mark := ""
 		if d.Unread(c.ID) {
 			mark = ", unread"

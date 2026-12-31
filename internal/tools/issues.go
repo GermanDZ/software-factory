@@ -136,7 +136,12 @@ func (i Issues) CommentOnce(n int, marker, body string) error {
 			return err
 		}
 	}
-	_, err = i.g.gh("api", "-X", "POST", "repos/{owner}/{repo}/issues/"+strconv.Itoa(n)+"/comments", "-f", "body="+body)
+	return i.Comment(n, body)
+}
+
+// Comment posts one comment on issue n.
+func (i Issues) Comment(n int, body string) error {
+	_, err := i.g.gh("api", "-X", "POST", "repos/{owner}/{repo}/issues/"+strconv.Itoa(n)+"/comments", "-f", "body="+body)
 	return err
 }
 

@@ -428,3 +428,59 @@ func TestApplyReview(t *testing.T) {
 		}
 	})
 }
+
+// applyOpened dates every issue of the forge's GraphQL listing at, and
+// titles issue n.
+func (f *applyFix) applyOpened(t *testing.T, n int, title, at string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+PATH=${PATH#*:}; export PATH
+case "$*" in *graphql*createdAt*) ;; *) exec gh "$@" ;; esac
+out=$(gh "$@") || exit 1
+printf '%s\n' "$out" | sed 's|"url":"https://forge.test/issues/|"createdAt":"` + at + `",&|'
+`
+	if err := testbin.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i, kv := range f.env {
+		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+			f.env[i] = "PATH=" + dir + string(os.PathListSeparator) + p
+		}
+	}
+	plugWrite(t, filepath.Join(f.gh, "issues", fmt.Sprint(n), "title"), title+"\n")
+}
+
+func TestApplyBody(t *testing.T) {
+	t.Parallel()
+	t.Run("T-154 AC-2: an instruction in the body alone is applied on a branch named by the issue, with a decision by its author on the day it was opened", func(t *testing.T) {
+		t.Parallel()
+		f := agreed(t, applyNoJudge, "pending", map[string]string{"docs/decisions/D-1.md": discussDecision})
+		f.close(t, 11)
+		for n, id := range map[int]string{21: "T-1", 22: "D-1"} {
+			f.issue(t, n, "OWNER", "Do it on paper.")
+			f.applyOpened(t, n, id+": on paper", "2026-03-04T10:00:00Z")
+		}
+		f.applies(t, "T-1", 21, map[string]string{itemPath: onPaper(paperItem("pending"))}, "", "")
+		f.applies(t, "D-1", 22, nil, "", "Paper it is.\n\nThe customers asked.")
+		for _, id := range []string{"T-1", "D-1"} {
+			if all, err := f.discuss(t, id); err != nil {
+				t.Fatalf("%s: %v\n%s", id, err, all)
+			}
+		}
+		if got := f.git(t, "show", "docs/discuss-T-1-21:"+itemPath); !strings.Contains(got, "kestrel") {
+			t.Errorf("the branch's item lacks the change:\n%s", got)
+		}
+		var made string
+		for _, l := range f.changed(t, "main", "docs/discuss-D-1-22") {
+			if p, ok := strings.CutPrefix(l, "A "); ok {
+				made = f.git(t, "show", "docs/discuss-D-1-22:"+p)
+			}
+		}
+		for _, w := range []string{"**Date**: 2026-03-04", "2026-03-04, on issue #22: https://forge.test/issues/22", "Paper it is."} {
+			if !strings.Contains(made, w) {
+				t.Errorf("the decision lacks %q:\n%s", w, made)
+			}
+		}
+	})
+}

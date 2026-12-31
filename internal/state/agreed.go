@@ -10,10 +10,12 @@ import (
 )
 
 // AgreedBranch is the branch a change agreed in id's discussion goes to the
-// base on (T-150): comment is the newest one the reply read. The id is not
+// base on (T-150): n is the newest comment the reply read, or the issue's
+// number when it read the issue's body alone (T-154), whose 0 every issue
+// has. The id is not
 // a whole segment, so the branch never claims the item (D-065 §2).
-func AgreedBranch(id string, comment int64) string {
-	return "docs/discuss-" + id + "-" + strconv.FormatInt(comment, 10)
+func AgreedBranch(id string, n int64) string {
+	return "docs/discuss-" + id + "-" + strconv.FormatInt(n, 10)
 }
 
 var agreedBranchRe = regexp.MustCompile(`^docs/discuss-([A-Z]+-\d+)-(\d+)$`)

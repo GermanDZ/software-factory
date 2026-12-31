@@ -2447,11 +2447,13 @@ func (r *Runner) checkModels(a *adapter.Adapter) error {
 // inboxStep is factory run's inbox pass: it reads the open issues and
 // files the first one no item names, after waiting for room in the budget
 // windows for a filing's median cost. filed says a filing session ran (the
-// loop goes round again, waits included); res is its row. A failure to
+// loop goes round again, waits included); res is its row. An issue linked
+// by its title that could not be told so is printed once per run and tried
+// again each pass (T-154). A failure to
 // read the issues is printed and logged once per run, and the run goes on
 // with the items it has (T-034 AC-4, D-069).
 func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[int]bool, noted *bool) (filed bool, res *Result, err error) {
-	_, todo, forge, err := r.inboxScan(e)
+	lines, todo, forge, err := r.inboxScan(e)
 	if err != nil {
 		if !*noted {
 			*noted = true
@@ -2459,6 +2461,12 @@ func (r *Runner) inboxStep(ctx context.Context, e *state.Engine, skipIssues map[
 			r.record(Entry{Time: r.now(), Item: "-", Step: "inbox", Outcome: "stuck", Error: err.Error()})
 		}
 		return false, nil, nil
+	}
+	for _, l := range lines {
+		if l.Stuck() && l.ID != "" && !skipIssues[l.Issue] {
+			skipIssues[l.Issue] = true // no filing to skip: it is never in todo
+			r.logf("inbox: %s", l)
+		}
 	}
 	var is *tools.Issue
 	for i := range todo {
