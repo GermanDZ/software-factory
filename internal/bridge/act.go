@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"syscall"
 	"time"
 )
 
@@ -26,12 +27,12 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 		return false, nil
 	}
 	type change struct {
-		event, what, route string
-		form               url.Values
+		event, is, what, route string
+		form                   url.Values
 	}
 	var changes []change
 	if t.Priority != want.priority {
-		c := change{"priority_changed", "priority " + t.Priority, "priority", url.Values{}}
+		c := change{"priority_changed", t.Priority, "priority " + t.Priority, "priority", url.Values{}}
 		for ours, theirs := range priorities {
 			if theirs == t.Priority {
 				c.what = "priority " + ours
@@ -41,7 +42,7 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 		changes = append(changes, c)
 	}
 	if t.Status == d.p.slugs[parked] && want.column != parked {
-		changes = append(changes, change{"status_changed", "park it", "park", url.Values{}})
+		changes = append(changes, change{"status_changed", t.Status, "park it", "park", url.Values{}})
 	}
 	if len(changes) == 0 {
 		return false, nil
@@ -54,17 +55,23 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 		return false, err
 	}
 	for _, c := range changes {
-		i := slices.IndexFunc(events, func(e kEvent) bool { return e.Type == c.event })
-		if i < 0 || events[i].UserID == d.ear.me {
+		by, was := lastEdit(events, c.event, d.ear.me)
+		if by == nil {
 			continue // it is the repository that changed
 		}
-		by := events[i]
 		said, err := d.talk(ctx, t.ID)
 		if err != nil {
 			return false, err
 		}
 		if said.settled[markAct+" "+by.ID] {
 			continue
+		}
+		if _, to := by.change(); to != "" && to != c.is {
+			later = true // edited since the card was listed
+			continue
+		}
+		if was == c.is {
+			continue // people's edits cancel out: here too the repository changed
 		}
 		var text string
 		switch {
@@ -83,7 +90,7 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 				// Also when it could not: the forge may refuse it each time.
 				text = "Not done: " + sentence(no.why)
 			case err != nil:
-				return false, err
+				return later, err
 			default:
 				where := did.URL
 				if where == "" {
@@ -96,7 +103,26 @@ func (d *desk) act(ctx context.Context, t task, want card) (later bool, err erro
 			return false, err
 		}
 	}
-	return false, nil
+	return later, nil
+}
+
+// lastEdit is the newest event of the kind, given newest first, when a
+// person's, and the value the card had before people last began to edit it,
+// after the bridge's own write; nil when the bridge wrote last.
+func lastEdit(events []kEvent, kind, me string) (by *kEvent, was string) {
+	for i, e := range events {
+		if e.Type != kind {
+			continue
+		}
+		if e.UserID == me {
+			break
+		}
+		if by == nil {
+			by = &events[i]
+		}
+		was, _ = e.change()
+	}
+	return by, was
 }
 
 // requests takes up the cards people made in Requests, or moved there, once
@@ -143,9 +169,10 @@ func (d *desk) request(ctx context.Context, t task, state string) error {
 	by := ""
 	if i := slices.IndexFunc(events, func(e kEvent) bool { return e.Type == "status_changed" || e.Type == "created" }); i >= 0 {
 		by = events[i].UserID
-		if state == "" && time.Since(at(events[i].At)) < d.b.cfg.Quiet {
-			return nil
-		}
+	}
+	// Any event counts: a description still being written is one.
+	if state == "" && len(events) > 0 && time.Since(at(events[0].At)) < d.b.cfg.Quiet {
+		return nil
 	}
 	if why := d.unheard(by, t.created()); why != "" {
 		return settle("Not requested: "+sentence(why), markNotAsked, stateNotAsked)
@@ -169,6 +196,13 @@ func (d *desk) request(ctx context.Context, t task, state string) error {
 	case errors.As(err, &no) && no.final():
 		return settle("Not requested: "+sentence(no.why), markNotAsked, stateNotAsked)
 	case err != nil:
+		// Refused by the route before it filed anything, or never heard:
+		// the next pass asks anew. Any other loss may have started one.
+		if state == "" && d.r.Start && (no != nil && no.why != "" || errors.Is(err, syscall.ECONNREFUSED)) {
+			if err := d.p.set(ctx, t.ID, fieldState, ""); err != nil {
+				return err
+			}
+		}
 		return err
 	case code == http.StatusAccepted:
 		return nil // a later pass asks what came of it

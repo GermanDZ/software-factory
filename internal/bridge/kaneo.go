@@ -419,6 +419,22 @@ type kEvent struct {
 	Type   string `json:"type"`
 	UserID string `json:"userId"` // empty for an automation's
 	At     string `json:"createdAt"`
+	// Data is what a change was from and to.
+	Data struct {
+		OldStatus   string `json:"oldStatus"`
+		NewStatus   string `json:"newStatus"`
+		OldPriority string `json:"oldPriority"`
+		NewPriority string `json:"newPriority"`
+	} `json:"eventData"`
+}
+
+// change is the values an event says it went from and to, empty when it is
+// neither a priority's nor a column's.
+func (e kEvent) change() (from, to string) {
+	if e.Type == "priority_changed" {
+		return e.Data.OldPriority, e.Data.NewPriority
+	}
+	return e.Data.OldStatus, e.Data.NewStatus
 }
 
 // kComment is one comment on a card.
