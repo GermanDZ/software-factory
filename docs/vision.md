@@ -43,7 +43,7 @@ The owner notices this as time spent on bookkeeping instead of on decisions: fin
 - Repository-specific steps such as deployment (kaze's `sf-deploy` stays in kaze).
 - Orchestrating sessions: parallel runs, and schedules or queues started by the platform; `factory run` paces itself to the adapter's budgets (D-054 §5). The platform does the rest, and a session started any other way moves the same states (D-019).
 - Feedback from production: errors, telemetry or real users' reports read from a deployed product. A study (D-140) walks a staged copy at a known commit with seeded data; what a deployed product says is the repository's own to read and to file (`factory file`, the inbox).
-- An ideas lifecycle, a hosted dashboard or service, or any forge other than GitHub and none, until an adopting repository needs one; the local `factory dashboard` is D-054 §4's. An operator with several repositories may run a tracker of their own and `factory-bridge`, which shows the dashboards on it ([bridge.md](bridge.md), D-272); the factory still hosts nothing.
+- An ideas lifecycle, a hosted dashboard or service, or any forge other than GitHub and none, until an adopting repository needs one; the local `factory dashboard` is D-054 §4's. An operator with several repositories may run a tracker of their own and `factory-bridge`, which shows the dashboards on it and can take steering back ([bridge.md](bridge.md), D-272); the factory still hosts nothing.
 - Copying the process into a repository's tree. A repository holds only its adapter.
 
 ## Success measures

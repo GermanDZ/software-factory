@@ -10,7 +10,7 @@ cmd/factory/internal/cli/  the CLI: flags, commands, output; wires the packages 
 cmd/factory/*test/      tests only: the binary's tests, six packages go test runs side by side (T-061)
 cmd/factory/internal/factorytest/  tests only: their TestMain and shared fixture helpers, which run cli.Run in-process
 cmd/factory-bridge/     main of the bridge that shows the dashboards on a Kaneo board, and its tests (T-151)
-internal/bridge/        the bridge: its configuration, the pass, the cards and Kaneo's client; imports nothing of this module
+internal/bridge/        the bridge: its configuration, the pass, the cards, what people do on them, and Kaneo's client; imports nothing of this module
 internal/adapter/       reads .claude/factory.yml and fills defaults
 internal/items/         reads work items from a directory or a git ref; sorts them
 internal/gitcat/        one long-lived git cat-file --batch-command: blobs, trees, ref^{commit} (T-062)
@@ -60,7 +60,7 @@ What each package is for and where to enter it. How its functions behave is in t
 | `cmd/factory/internal/factorytest` | Tests only: the `TestMain` and fixture helpers those six share, which run `cli.Run` in-process. | `Main`, `Run`, `Factory`, `ShipRun`, `ToolsRun`, `Parity`, `GitStarts` |
 | `cmd/factory-bridge` | The bridge's `main` alone, and its tests against real dashboards and a fake Kaneo. Not part of the engine (D-272 §9). | `main` |
 | `internal/adapter` | `.claude/factory.yml`: its schema, defaults and refusals, and where the trusted copy is read (D-010). | `Adapter`, `Session`, `Parse`, `Load`, `FromBase`, `FromBaseIn`, `ListRefs`, `CheckRef` |
-| `internal/bridge` | What `factory-bridge` does: read each dashboard's `/api/state`, map states to columns, write what differs to Kaneo. | `Run`, `KeyVar` |
+| `internal/bridge` | What `factory-bridge` does: read each dashboard, map states to columns, write what differs to Kaneo; and take what listed accounts do there to the dashboard (`talk.go`, `act.go`). | `Run`, `KeyVar` |
 | `internal/brief` | One brief: the step's body rendered for one item, with the item, its plan, what they cite and what the step's `reads` asks for. | `Build`, `Project`, `Brief`, `Part`, `Ctx`, `Heading`, `ParseRules`, `MatchGlob` |
 | `internal/dashboard` | `factory dashboard`, a local server with its steering routes, and `factory board`, one self-contained page; both share one reading. | `Server`, `View`, `readView`, `Board`, `ReadBoard`, `Board.Write` |
 | `internal/environ` | The environment one command was given: reading it, starting children with it, and the locked copy without credentials that sessions, the gate and the evidence run in. | `Get`, `Command`, `LookPath`, `Locked`, `CredentialVars`, `MkdirTemp`, `RemoveAll` |
@@ -225,7 +225,7 @@ Where each layer lives and what it proves. A test's own name and comments hold i
 | The run log report | `internal/runner/report_test.go`, `cmd/factory/statustest/log_test.go` | The fold in any line order, over every format the log has had. |
 | The outcomes report | `internal/outcome/`, `cmd/factory/mergetest/outcomes_test.go` | Rows, verification, studies and origins over a base with real merges, with the forge up, failing and absent. |
 | The dashboard and the board | `internal/dashboard/` | What the page and `/api/state` show, and each steering route's guard, commit and refusal. |
-| The bridge | `cmd/factory-bridge/`, `internal/bridge/` | The built binary against real dashboards and a fake Kaneo: cards, passes cut short, dragged cards, no answer; and the column of every state the engine has, the pacing and the configuration on their own. |
+| The bridge | `cmd/factory-bridge/`, `internal/bridge/` | The built binary against real dashboards and a fake Kaneo: cards, passes cut short, dragged cards, no answer, comments and actions both ways; and the column of every state the engine has, the pacing and the configuration on their own. |
 | The sandbox | `internal/sandbox/`, `internal/runner/` | What the profile lets a session write, read and reach. |
 | This repository's tools | `tools/bench/`, `tools/judgeeval/`, `tools/replay/`, `tools/mutants/`, `tools/testtimes/`, `tools/churn/`, `tools/gate/`, `tools/smoke/`, `tools/stage/` | Each run as its `make` target or adapter command runs it, on a fixture, no real session started. |
 | This repository's process | `tools/process/` | Items, decisions, scenarios and views are well formed and name the code; done criteria are named by tests; the budgets of `docs/gotchas.md` and of these views; the pinned benchmarks and reports; `v0.3.0`'s two reports and the retrospective after it (`TestJudgeEvalReportV030`, `TestShareShedReportV030`, `TestRetroAfterV030`, T-116). |
