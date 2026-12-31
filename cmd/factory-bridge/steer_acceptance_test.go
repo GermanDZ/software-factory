@@ -95,7 +95,7 @@ func TestAcceptanceT152CommentsOnce(t *testing.T) {
 	t.Parallel()
 	const name = "T-152 AC-1: a comment by a listed Kaneo account on an item's or a decision's card appears once on its GitHub issue, and each reply on that issue appears once on the card, whatever the number of passes, restarts and passes cut short; when the card's item has no open issue, the bridge opens one marked so the inbox files nothing for it"
 
-	t.Run(name, func(t *testing.T) {
+	t.Run("T-152 AC-1: a comment by a listed Kaneo account on an item's or a decision's card appears once on its GitHub issue, and each reply on that issue appears once on the card, whatever the number of passes, restarts and passes cut short; when the card's item has no open issue, the bridge opens one marked so the inbox files nothing for it", func(t *testing.T) {
 		t.Parallel()
 		bridgeBin(t)
 		s, k := newSteered(t, "discussions: true\ninbox: {}\n", steerFiles()), newTalk(t)
@@ -406,7 +406,7 @@ func TestAcceptanceT152Requests(t *testing.T) {
 	const name = "T-152 AC-3: a new card in the requests column becomes one request in its repository, by the dashboard's own request route, and the card says so with its link"
 	hour := func() time.Time { return time.Now().Add(-time.Hour) }
 
-	t.Run(name, func(t *testing.T) {
+	t.Run("T-152 AC-3: a new card in the requests column becomes one request in its repository, by the dashboard's own request route, and the card says so with its link", func(t *testing.T) {
 		t.Parallel()
 		bridgeBin(t)
 		s, k := newSteered(t, "inbox: {}\n", steerFiles()), newTalk(t)
@@ -632,7 +632,7 @@ func TestAcceptanceT152PriorityAndParking(t *testing.T) {
 	const name = "T-152 AC-4: changing a card's priority, or moving it to the parked column, goes through the dashboard's own route once; the card shows the pull request it opened as pending, or the reason it was refused, and shows the new value only when /api/state gives it"
 	const prio, park = "chore/dashboard-priority-", "chore/dashboard-park-"
 
-	t.Run(name, func(t *testing.T) {
+	t.Run("T-152 AC-4: changing a card's priority, or moving it to the parked column, goes through the dashboard's own route once; the card shows the pull request it opened as pending, or the reason it was refused, and shows the new value only when /api/state gives it", func(t *testing.T) {
 		t.Parallel()
 		bridgeBin(t)
 		s, k := newSteered(t, "", map[string]string{
@@ -814,7 +814,7 @@ func TestAcceptanceT152StartsTheReply(t *testing.T) {
 	}
 	long := func() time.Time { return time.Now().Add(-10 * time.Minute) }
 
-	t.Run(name, func(t *testing.T) {
+	t.Run("T-152 AC-5: for a repository whose configuration says the bridge may start its discussions, a relayed comment is answered with no factory run active: after a quiet minute the bridge starts one discussion step, one for several comments made together, and none while the run log of the clone beside it shows a live session or the repository's run is paused", func(t *testing.T) {
 		t.Parallel()
 		s, k, _, _ := begin(t, "", "")
 		dash, _ := s.dashboard()
@@ -940,7 +940,7 @@ func TestAcceptanceT152LeavesItToTheRun(t *testing.T) {
 	t.Parallel()
 	const name = "T-152 AC-6: for any other repository, which is the default, the bridge starts no step whatever that run log says; the comment is still relayed, the card says it waits for the next factory run, and that run's reply reaches the card"
 
-	t.Run(name, func(t *testing.T) {
+	t.Run("T-152 AC-6: for any other repository, which is the default, the bridge starts no step whatever that run log says; the comment is still relayed, the card says it waits for the next factory run, and that run's reply reaches the card", func(t *testing.T) {
 		t.Parallel()
 		bridgeBin(t)
 		s, k := newSteered(t, "discussions: true\n", steerFiles()), newTalk(t)

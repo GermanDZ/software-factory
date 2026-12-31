@@ -6,6 +6,10 @@ Gotchas: a session's shell call ends at 600 s, and this gate takes longer; the r
 
 Ship, second round (2026-12-31). `factory state` reads `verified` at df1391c and origin/main was already merged. No commit outside `docs/work-items` follows the verdict, so no `/code-review` or acceptance reviewer ran. The verdict has no findings. All six criteria are met, so the item is done.
 
+After the second round's gate. It failed at 46ec5a7 on `TestDoneItemsCriteriaAreNamedByTests`: AC-1 and AC-3 to AC-6 were named only in a `const`, which the check does not read. D-287 (proposed) writes each name on its test's first `t.Run` line; no subtest name or assertion changed. At the fix: `make lint`, `tools/process`, `cmd/factory-bridge` and `TestAcceptanceT143Source` pass; the whole gate is the runner's. The fix is outside `docs/work-items`, so the branch goes back to the tests judge.
+
+Gotcha: a criterion's `T-n AC-n` must be literal on the `t.Run(` or `func Test` line; a `const` passes the engine's `built` and fails the gate once the item is `done`.
+
 ## Not checked
 
 - Nit: the bridge was not run against a real Kaneo, nor the listing of closed issues against the real GitHub. The routes and the events' `oldPriority`, `newPriority`, `oldStatus` and `newStatus` are from Kaneo's source at `100a37d`, as the plan gives them. The owner's first `--once` is the first contact.
