@@ -1082,7 +1082,7 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		if next.id == "" && agreed.unsettled != "" && agreed.waits < agreedWaitsMax {
 			agreed.waits++
-			if err := r.wait(ctx, WaitMerge, agreed.unsettled, r.now().Add(agreedWait)); err != nil {
+			if err := r.wait(ctx, WaitMerge, agreed.unsettled, agreed.until); err != nil {
 				return out, err
 			}
 			continue
@@ -1136,17 +1136,12 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		again = target{}
 		cache.trim(r)
-		stood := e.Tip(id)
 		res, err := r.step(next)
-		if next.step == brief.Discuss && skip[id] && res != nil && res.Advanced {
-			// An applied change moved the item: a step left for the run,
-			// a ship held above all, is no longer the one owed (T-150).
-			if now, err := r.Engine(); err == nil {
-				if now.Tip(id) != stood {
-					delete(skip, id)
-				}
-				now.Close()
-			}
+		if next.step == brief.Discuss && res != nil && res.Advanced {
+			// The discussion held the item's merge, or its change moved
+			// the item: a ship left held is tried again (T-150). One stuck
+			// where it was is still left, by its tip (leaveStuck).
+			delete(skip, id)
 		}
 		if res != nil {
 			out = append(out, *res) // a step that failed after its session still cost money

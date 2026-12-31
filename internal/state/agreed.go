@@ -40,6 +40,12 @@ func (p Pending) Where() string {
 // stands factory run and claim start nothing on the id, since a branch
 // claimed now would carry the old text.
 func (e *Engine) AgreedPending(id string) (Pending, bool) {
+	return e.AgreedPendingBy(id, e.PullRequest)
+}
+
+// AgreedPendingBy is AgreedPending with pull requests asked of ask, for an
+// engine built without the forge's lookups (claim's).
+func (e *Engine) AgreedPendingBy(id string, ask func(branch string) (*PR, error)) (Pending, bool) {
 	if e.Adapter.Forge == "none" {
 		return Pending{}, false
 	}
@@ -56,7 +62,7 @@ func (e *Engine) AgreedPending(id string) (Pending, bool) {
 			continue
 		}
 		p := Pending{ID: id, Branch: short, Ref: "refs/remotes/" + b}
-		if pr, err := e.PullRequest(short); err == nil && pr != nil {
+		if pr, err := ask(short); err == nil && pr != nil {
 			if e.releases(pr, b) {
 				continue
 			}

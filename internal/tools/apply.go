@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -33,6 +34,9 @@ func refuseReply(format string, a ...any) error { return &replyRefused{fmt.Sprin
 type notApplied struct {
 	why   string
 	paths []string
+	// newer: a comment no reply has read is why. The reply is then an
+	// answer, since nothing is asked and the next one is already owed.
+	newer bool
 }
 
 func (n *notApplied) Error() string { return "not applied: " + n.why }
@@ -43,6 +47,9 @@ const maxNamed = 10
 // reply is the comment that says the change was not applied. A path is the
 // session's text: it can close no code span and open no factory marker.
 func (n *notApplied) reply() string {
+	if n.newer {
+		return "factory: answer\n\nThe agreed change was not applied yet: " + n.why
+	}
 	var b strings.Builder
 	b.WriteString("factory: question\n\nThe agreed change was not applied: " + n.why + "\n")
 	for i, p := range n.paths {
@@ -71,6 +78,7 @@ type applying struct {
 	reply   DiscussReply
 	issue   state.Issue
 	comment state.IssueComment // the newest the reply read
+	newer   bool               // a person said more since, and no reply read it
 	remote  string
 }
 
@@ -94,12 +102,15 @@ func apply(env Env, wt string, r DiscussReply, d state.Discussion) (string, erro
 	if err := c.busy(); err != nil {
 		return "", err
 	}
-	e, err := freshEngine(env)
+	e, done, err := freshEngine(env)
 	if err != nil {
 		return "", err
 	}
-	defer e.Close()
+	defer done()
 	c.e = e
+	for _, m := range d.Issue.Comments {
+		c.newer = c.newer || m.ID > r.Read && d.Unread(m.ID)
+	}
 	link, err := c.run()
 	var no *notApplied
 	if errors.As(err, &no) {
@@ -162,6 +173,10 @@ func (c *applying) run() (string, error) {
 			return c.pullRequest(state.AgreedBranch(id, c.reply.Read), base)
 		}
 		return c.commitLink(sha), nil
+	}
+
+	if c.newer { // it may take the agreement back: the next reply reads it
+		return "", &notApplied{why: "a newer comment came while it was being written, and the next reply reads that one first.", newer: true}
 	}
 
 	tip, err := commitOf(c.env.Root, ref)
@@ -279,12 +294,42 @@ func commitOf(dir, ref string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// noFilters are the options that turn off every filter the repository's
+// config names, for a git command that reads files a session left: a filter
+// is a command, a session may write config and attributes, and git would
+// run it with the operator's credentials (as a hook, BUG-034). A file
+// nobody touched still reads unchanged, from the index.
+func noFilters(dir string) ([]string, error) {
+	out, err := git(dir, "config", "--name-only", "-z", "--get-regexp", `^filter\.`)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) { // 1: there is none
+		return nil, err
+	}
+	var args []string
+	for _, key := range strings.Split(string(out), "\x00") {
+		i := strings.LastIndex(key, ".")
+		if i < 0 {
+			continue
+		}
+		name := key[:i]
+		if strings.ContainsAny(name, "=\n") { // -c cannot name it
+			return nil, fmt.Errorf("the repository's git config has a filter named %q, which cannot be turned off", name)
+		}
+		args = append(args, "-c", name+".clean=", "-c", name+".smudge=", "-c", name+".process=", "-c", name+".required=false")
+	}
+	return args, nil
+}
+
 // changedPaths is every path of the worktree wt that is not what commit
 // start holds, tracked or not, a commit made there since included, and
 // whether what stands there now is a regular file. Ignored files are left
 // out.
 func changedPaths(wt, start string) (map[string]bool, error) {
-	tracked, err := git(wt, "-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", start, "--")
+	args, err := noFilters(wt)
+	if err != nil {
+		return nil, err
+	}
+	tracked, err := git(wt, append(args, "-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--ignore-submodules=dirty", "--no-renames", "--name-only", "-z", start, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -600,7 +645,11 @@ func (c *applying) checkout(branch string, edits []FileEdit) error {
 	for _, ed := range edits {
 		args, paths = append(args, ":(literal)"+ed.Path), append(paths, ed.Path)
 	}
-	out, err := git(wt, args...)
+	off, err := noFilters(wt)
+	if err != nil {
+		return err
+	}
+	out, err := git(wt, append(off, args...)...)
 	if err != nil {
 		return err
 	}

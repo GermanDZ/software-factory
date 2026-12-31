@@ -151,16 +151,9 @@ func (claim) Run(env Env) error {
 	}
 
 	// Claimed before its agreed change is merged, the branch would carry the
-	// old text (T-150). This engine asks no forge, so a closed pull request
-	// is asked of the command's.
-	if p, ok := e.AgreedPending(id); ok {
-		pr, err := env.Engine.PullRequest(p.Branch)
-		if err != nil || pr == nil || pr.State == "OPEN" {
-			if pr != nil {
-				p.URL = pr.URL
-			}
-			return fmt.Errorf("%s waits for its agreed change in %s: merge or close it first", id, p.Where())
-		}
+	// old text (T-150). This engine asks no forge; the command's does.
+	if p, ok := e.AgreedPendingBy(id, env.Engine.PullRequest); ok {
+		return fmt.Errorf("%s waits for its agreed change in %s: merge or close it first", id, p.Where())
 	}
 
 	switch s.State {

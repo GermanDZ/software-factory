@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,10 @@ import (
 const (
 	agreedWait     = 30 * time.Second
 	agreedWaitsMax = 10
+	// agreedSettle is how old an agreed change's commit is before the run
+	// merges it: a forge that runs checks reports none in the first seconds,
+	// which reads as a repository without any.
+	agreedSettle = 15 * time.Second
 )
 
 // agreedMerges is what a run knows of the changes agreed in discussions
@@ -26,6 +31,7 @@ type agreedMerges struct {
 	// unsettled is why one the last pass left may merge in a moment, ""
 	// for none; waits counts the waits for it.
 	unsettled string
+	until     time.Time // when to look again
 	waits     int
 }
 
@@ -36,7 +42,7 @@ type agreedMerges struct {
 // engine is returned after a merge.
 func (r *Runner) mergeAgreed(e *state.Engine, m *agreedMerges, skip map[string]bool) (*state.Engine, error) {
 	m.unsettled = ""
-	if !e.MergesSelf() {
+	if !e.MergesSelf() || e.LookupPR == nil { // offline merges nothing
 		return e, nil
 	}
 	merged := false
@@ -46,6 +52,10 @@ func (r *Runner) mergeAgreed(e *state.Engine, m *agreedMerges, skip map[string]b
 			continue
 		} else if err != nil {
 			return e, err
+		}
+		if at := committed(r.Root, p.Ref).Add(agreedSettle); at.After(r.now()) && at.Sub(r.now()) <= agreedSettle { // later still is another machine's clock
+			m.unsettled, m.until = "the checks of "+p.Branch+" may not have started", at
+			continue
 		}
 		said, unsettled, err := r.mergeOne(e, p.ID)
 		if err != nil {
@@ -58,7 +68,7 @@ func (r *Runner) mergeAgreed(e *state.Engine, m *agreedMerges, skip map[string]b
 			}
 		}
 		if unsettled != "" {
-			m.unsettled = unsettled
+			m.unsettled, m.until = unsettled, r.now().Add(agreedWait)
 		}
 		now, err := r.Engine()
 		if err != nil {
@@ -74,6 +84,19 @@ func (r *Runner) mergeAgreed(e *state.Engine, m *agreedMerges, skip map[string]b
 		return e, nil
 	}
 	return r.Engine()
+}
+
+// committed is when ref's commit was made; zero when git cannot say.
+func committed(root, ref string) time.Time {
+	out, err := gitOut(root, "log", "-1", "--format=%ct", "--end-of-options", ref)
+	if err != nil {
+		return time.Time{}
+	}
+	s, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(s, 0)
 }
 
 // mergeOne runs the merge tool on id, as factory merge <ID> does, and

@@ -56,11 +56,11 @@ func (mergeTool) Run(env Env) error {
 	// behind a base that moved since reads behind. A failed fetch leaves
 	// the state unknown, so it stops the tool.
 	if remoteOf(e.Adapter.Base) != "" {
-		fresh, err := freshEngine(env)
+		fresh, done, err := freshEngine(env)
 		if err != nil {
 			return err
 		}
-		defer fresh.Close()
+		defer done()
 		e = fresh
 		env.Engine = fresh
 	}
@@ -78,6 +78,10 @@ func (mergeTool) Run(env Env) error {
 	// A change agreed in the discussion and not merged yet comes before
 	// the item's own branch, as it does in factory run.
 	pending, agreed := e.AgreedPending(id)
+	if agreed && e.LookupPR == nil {
+		// Offline, what its owner said since cannot be read.
+		return say("%s has an agreed change on %s, which is merged online only; not merged", id, pending.Branch)
+	}
 	if agreed {
 		ref, branch = pending.Ref, pending.Branch
 	}
@@ -227,14 +231,15 @@ func (env Env) unsettled(why string) {
 }
 
 // freshEngine fetches the base's remote and reads the repository again
-// with every lookup of env.Engine, for a tool that acts on where things
-// stand now. The listing may not hold yet the pull request a tool just
-// opened: read as one that stopped at its bound, a branch it lacks is
-// asked of the forge on its own (BUG-048). The caller closes it.
-func freshEngine(env Env) (*state.Engine, error) {
+// with every lookup of env.Engine, for a tool that acts on where the item
+// env names stands now: against its own base, as Run gave it. The listing
+// may not hold yet the pull request a tool just opened: read as one that
+// stopped at its bound, a branch it lacks is asked of the forge on its own
+// (BUG-048). done closes it.
+func freshEngine(env Env) (fresh *state.Engine, done func(), err error) {
 	e := env.Engine
 	if _, err := git(env.Root, "fetch", "--quiet", "--prune", "--end-of-options", remoteOf(e.Adapter.Base)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	list := e.ListPRs
 	if list != nil && e.LookupPR != nil {
@@ -244,14 +249,25 @@ func freshEngine(env Env) (*state.Engine, error) {
 			return prs, false, err
 		}
 	}
-	fresh, err := state.NewListed(env.Root, e.Adapter, e.LookupPR, list)
-	if err != nil {
-		return nil, err
+	// From the default base, then to the item's: a group's engine alone
+	// lacks an item filed after the group's branch was cut (T-140).
+	a := *e.Adapter
+	if a.Home != "" {
+		a.Base, a.Home = a.Home, ""
 	}
+	top, err := state.NewListed(env.Root, &a, e.LookupPR, list)
+	if err != nil {
+		return nil, nil, err
+	}
+	done = func() { top.Close() }
 	// Without its lookup a guard on the discussions reads offline and
 	// passes silently.
-	fresh.LookupThreads, fresh.LookupDiscussions = e.LookupThreads, e.LookupDiscussions
-	return fresh, nil
+	top.LookupThreads, top.LookupDiscussions = e.LookupThreads, e.LookupDiscussions
+	if fresh, err = top.For(env.Vars.ID); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return fresh, done, nil
 }
 
 // talking says why id's discussion keeps its merge back, "" when it does

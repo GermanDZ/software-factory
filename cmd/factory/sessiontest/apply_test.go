@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GermanDZ/software-factory/internal/testbin"
 )
@@ -81,14 +82,30 @@ func TestApplyResumes(t *testing.T) {
 
 func TestApplyPending(t *testing.T) {
 	t.Parallel()
-	pending := func(t *testing.T) *applyFix {
+	pendingAt := func(t *testing.T, at string) *applyFix {
 		f := agreed(t, applyNoJudge, "pending", nil)
 		f.applies(t, "T-1", 11, map[string]string{itemPath: onPaper(paperItem("pending"))}, "", "")
+		env := f.env
+		f.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+at) // the change's commit
 		if all, err := f.discuss(t, "T-1"); err != nil {
 			t.Fatalf("the step: %v\n%s", err, all)
 		}
+		f.env = env
 		return f
 	}
+
+	pending := func(t *testing.T) *applyFix { return pendingAt(t, "2026-11-20T12:00:00Z") }
+
+	t.Run("a run leaves a change just pushed until the forge can have started its checks", func(t *testing.T) {
+		t.Parallel()
+		f := pendingAt(t, time.Now().UTC().Format(time.RFC3339))
+		f.base(t, map[string]string{"docs/work-items/T-2.md": noIssue(discussItem("T-2", "parked", "low", 0, `"AC-1 x"`))})
+		main := f.tip(t, "main")
+		_, all, _ := f.factory(t, "waiting until", "run", "--max", "3")
+		if f.tip(t, "main") != main || !strings.Contains(all, "may not have started") {
+			t.Errorf("merged, or does not say what it waits for\n%s", all)
+		}
+	})
 
 	t.Run("claim refuses an item whose agreed change is not merged and names its pull request, and claims it once that is closed", func(t *testing.T) {
 		t.Parallel()
@@ -286,6 +303,128 @@ func TestApplyBrief(t *testing.T) {
 			if err != nil || !strings.Contains(where, c.has) || strings.Contains(where, c.lack) {
 				t.Errorf("%s (%v): want %q and not %q in:\n%s", c.id, err, c.has, c.lack, where)
 			}
+		}
+	})
+}
+
+// applyShipSays has the owner's comment arrive during T-1's first ship
+// session.
+func (f *applyFix) applyShipSays(t *testing.T, body string) {
+	t.Helper()
+	writeComment(t, filepath.Join(f.out, "shipsay"), "OWNER", body, time.Now())
+	dir := t.TempDir()
+	script := `#!/bin/sh
+p=$(mktemp); cat > "$p"
+if head -1 "$p" | grep -q sf-ship && [ -d "$OUT/shipsay" ]; then
+  mv "$OUT/shipsay" "$GH_DIR/issues/11/c/1900"; echo 1900 > "$GH_DIR/seq"
+fi
+PATH=${PATH#*:}; claude "$@" < "$p"; rm -f "$p"
+`
+	if err := testbin.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i, kv := range f.env {
+		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+			f.env[i] = "PATH=" + dir + string(os.PathListSeparator) + p
+		}
+	}
+}
+
+func TestApplyReview(t *testing.T) {
+	t.Parallel()
+
+	t.Run("claim sees a later agreed change behind an earlier one whose pull request was closed", func(t *testing.T) {
+		t.Parallel()
+		f := agreed(t, applyNoJudge, "pending", nil)
+		f.applies(t, "T-1", 11, map[string]string{itemPath: onPaper(paperItem("pending"))}, "", "")
+		_, _ = f.discuss(t, "T-1")
+		plugWrite(t, filepath.Join(f.gh, "prs", f.onePR(t, "").n, "state"), "CLOSED\n")
+		f.say(t, 11, "OWNER", "After all, yes.")
+		all, _ := f.discuss(t, "T-1")
+		if l := f.prs(t); len(l) != 2 {
+			t.Fatalf("pull requests %v, want a second\n%s", l, all)
+		}
+		if _, all, err := f.factory(t, "", "claim", "T-1"); err == nil || !strings.Contains(all, "https://forge.test/pr/101") {
+			t.Errorf("claim (%v) does not name the second pull request\n%s", err, all)
+		}
+	})
+
+	t.Run("offline merges no agreed change, by run or merge", func(t *testing.T) {
+		t.Parallel()
+		f := agreed(t, applyNoJudge, "pending", nil)
+		f.applies(t, "T-1", 11, map[string]string{itemPath: onPaper(paperItem("pending"))}, "", "")
+		_, _ = f.discuss(t, "T-1")
+		f.say(t, 11, "OWNER", "Wait, not yet.")
+		main := f.tip(t, "main")
+		_, all, _ := f.factory(t, "", "--offline", "merge", "T-1")
+		_, more, _ := f.factory(t, "", "--offline", "run", "--max", "1")
+		if f.tip(t, "main") != main {
+			t.Errorf("merged\n%s%s", all, more)
+		}
+	})
+
+	t.Run("a comment that came while the session wrote is read before a claimed item's branch is touched", func(t *testing.T) {
+		t.Parallel()
+		f := inFlight(t, applyNoJudge, nil, map[string]string{planPath: onePlan})
+		f.applies(t, "T-1", 11, map[string]string{itemPath: onPaper(paperItem("in-progress"))}, "", "")
+		writeComment(t, filepath.Join(f.out, "reply/T-1/late"), "OWNER", "Wait, don't.", time.Now())
+		before := f.refs(t)
+		all, _ := f.discuss(t, "T-1")
+		f.wantUntouched(t, before, all)
+		if got := f.posted(t); len(got) != 1 || !strings.Contains(got[0], "not applied") {
+			t.Errorf("posted %q, want one that says it was not applied\n%s", got, all)
+		}
+		wantList(t, "the replies owed", nexts(f.rows(t), "sf-discuss"), []string{"T-1 #11"})
+	})
+
+	t.Run("a filter the session configured runs no command when its edits are read", func(t *testing.T) {
+		t.Parallel()
+		f := agreed(t, applyNoJudge, "pending", nil)
+		mark := filepath.Join(t.TempDir(), "ran")
+		script := "git config filter.x.clean 'touch " + mark + "; cat'\ngit config filter.x.required true\necho '* filter=x' > .gitattributes\necho '// x' >> main.go\n"
+		f.applies(t, "T-1", 11, map[string]string{itemPath: onPaper(paperItem("pending"))}, script, "")
+		before := f.refs(t)
+		all, _ := f.discuss(t, "T-1")
+		f.wantUntouched(t, before, all)
+		if _, err := os.Stat(mark); err == nil {
+			t.Error("the filter's command ran")
+		}
+		if got := f.posted(t); len(got) != 1 || !strings.Contains(got[0], ".gitattributes") || !strings.Contains(got[0], "main.go") {
+			t.Errorf("posted %q, want the two paths named\n%s", got, all)
+		}
+	})
+
+	t.Run("a ship the owner's comment held is tried again in the same run once the comment is answered", func(t *testing.T) {
+		t.Parallel()
+		f := inFlight(t, applyNoJudge, nil, map[string]string{
+			itemPath: paperItem("done"), "main.go": "package main\n\n// mails\n", "main_test.go": "package main\n\n// T-1 AC-1: the till mails a receipt\n",
+		})
+		f.say(t, 11, "OWNER", "factory: answer\n\nIt mails.")
+		f.open(t, "feat/T-1-x", "It mails.")
+		f.applyShipSays(t, "What does this cost?")
+		f.reply(t, "T-1", 11, "factory: answer\n\nNothing.")
+		_, all, _ := f.factory(t, "", "run", "--max", "3")
+		if got := ofID(f.sessions(t), "T-1"); len(got) != 3 || got[1] != "sf-discuss T-1" || got[2] != "sf-ship T-1" {
+			t.Errorf("T-1's sessions %q, want ship, discuss, ship\n%s", got, all)
+		}
+	})
+
+	t.Run("an item filed on the default branch after its group's branch was cut gets its change there", func(t *testing.T) {
+		t.Parallel()
+		group := applyNoJudge + "item_base: {field: epic, ref: \"origin/epic/{value}\", pattern: \"[a-z]+\"}\n"
+		f := agreed(t, group, "pending", nil)
+		plugGit(t, f.repo, "push", "-q", "origin", "main:refs/heads/epic/x")
+		file := strings.Replace(discussItem("T-9", "pending", "high", 19, `"AC-1 the till mails a receipt"`), "issue: 19\n", "issue: 19\nepic: x\n", 1)
+		f.base(t, map[string]string{"docs/work-items/T-9.md": file})
+		f.issue(t, 19, "OWNER", "receipts")
+		f.say(t, 19, "OWNER", "On paper.")
+		f.applies(t, "T-9", 19, map[string]string{"docs/work-items/T-9.md": onPaper(file)}, "", "")
+		all, err := f.discuss(t, "T-9")
+		if pr := f.onePR(t, all); err != nil || pr.base != "main" {
+			t.Errorf("(%v) the pull request is %+v, want it into main\n%s", err, pr, all)
+		}
+		if _, all, _ = f.factory(t, "", "merge", "T-9"); f.onePR(t, all).state != "MERGED" {
+			t.Errorf("factory merge T-9 did not merge it\n%s", all)
 		}
 	})
 }
