@@ -177,15 +177,15 @@ What each command does and the code to open. Its arguments, refusals and output 
 | `factory <tool> <args>` | Any other name: the adapter's override, else `factory-tool-<name>` on `PATH`, else the built-in. The rows below are built-ins. | `tools.Run`, `tools.ArgsOf` |
 | `factory next-id <PREFIX>` | The next id free on every ref and worktree the clone knows. | `internal/tools/nextid.go` |
 | `factory new item\|plan\|decision <ID> [<title>]` | One file from its template into this checkout, never over another. | `internal/tools/new.go` |
-| `factory claim <ID>` | The item's branch and worktree, `status: in-progress` committed and pushed; a claimed item is reported, not changed. | `internal/tools/claim.go` |
+| `factory claim <ID>` | The item's branch and worktree, `status: in-progress` committed and pushed; a claimed item is reported, not changed, and one whose agreed change is not merged is refused. | `internal/tools/claim.go` |
 | `factory done <ID>` | Commits `status: done` in the item's worktree; no push. | `internal/tools/done.go` |
 | `factory gate <ID>` | Merges the base, runs `commands.gate` then `commands.smoke` in the item's worktree, commits `gate.md` and the logs; no push. Exit 1 on a red gate. | `internal/tools/gate.go` |
 | `factory gate --base` | The same commands at the base's tip in a scratch worktree, `factory/gate` posted there; commits nothing. | `internal/tools/basegate.go` |
 | `factory evidence <ID> [--read-only]` | A row per criterion: its tests and their result at the head, on the base's code, and against mutants. `--read-only` reads the pushed branch. Exit 1 when a row does not pass at the head. | `internal/tools/evidence.go`, `internal/tools/onbase.go`, `internal/tools/mutants.go` |
 | `factory verdict <ID> [tests] [--answer <file>]` | The tests judge's answer, checked for form and committed as `judgments/tests.md`. | `internal/tools/verdict.go` |
 | `factory pr <ID>` | Builds the body, pushes, opens or updates the pull request (a draft while anything is not green) and posts `factory/gate`. | `internal/tools/pr.go`, `internal/tools/forge.go` |
-| `factory merge <ID>` | Merges a green pull request under `merge: self`; one it does not merge is said why, exit 0. | `internal/tools/merge.go` |
-| `factory discuss <ID>` | Posts the reply a discussion's session wrote on the id's own open issue, once per comment read. | `internal/tools/discuss.go` |
+| `factory merge <ID>` | Merges a green pull request under `merge: self`, an agreed change's first, none while the discussion is open; one it does not merge is said why, exit 0. | `internal/tools/merge.go` |
+| `factory discuss <ID>` | Posts the reply a discussion's session wrote on the id's own open issue, once per comment read; an applied one's edit is committed first. | `internal/tools/discuss.go`, `apply.go` |
 | `factory sweep` | Removes done items' merged branches and worktrees, each item whole or not at all, never forced. | `internal/tools/sweep.go` |
 
 `push`, `open-pr`, `replies` and `noop` are built-ins too, for a step's `before:` and `after:` lists. Global flags: `--repo`, `--config`, `--offline`, `--fetch`, `--json`, `--allow-cmd` (repeatable, operator only).
