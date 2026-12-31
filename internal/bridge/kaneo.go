@@ -406,6 +406,53 @@ func (p *project) readTasks(ctx context.Context) error {
 	return nil
 }
 
+// created is when the card was made, zero when Kaneo does not say.
+func (t task) created() time.Time {
+	at, _ := time.Parse(time.RFC3339, t.Created)
+	return at
+}
+
+// kEvent is one line of a card's history, or of the workspace's.
+type kEvent struct {
+	ID     string `json:"id"`
+	TaskID string `json:"taskId"`
+	Type   string `json:"type"`
+	UserID string `json:"userId"` // empty for an automation's
+	At     string `json:"createdAt"`
+}
+
+// kComment is one comment on a card.
+type kComment struct {
+	ID      string `json:"id"`
+	UserID  string `json:"userId"` // empty when the account is gone
+	Content string `json:"content"`
+	At      string `json:"createdAt"`
+}
+
+// me is the account the key belongs to.
+func (k *kaneo) me(ctx context.Context) (string, error) {
+	var u struct {
+		ID string `json:"id"`
+	}
+	if err := k.do(ctx, http.MethodGet, "/user/me", nil, &u); err != nil {
+		return "", err
+	}
+	if u.ID == "" {
+		return "", &noAnswer{errors.New("it does not say whose key this is")}
+	}
+	return u.ID, nil
+}
+
+// events are a card's last 100, newest first.
+func (k *kaneo) events(ctx context.Context, taskID string) ([]kEvent, error) {
+	return list[kEvent](ctx, k, "/activity/"+url.PathEscape(taskID)+"?limit=100")
+}
+
+// set writes one field of a card.
+func (p *project) set(ctx context.Context, taskID, field, value string) error {
+	return p.k.do(ctx, http.MethodPut, "/custom-field/value", kSetValue{TaskID: taskID, FieldID: p.fields[field], Value: value}, nil)
+}
+
 // create makes a card with its values in one request, so that no card is
 // ever without its id.
 func (p *project) create(ctx context.Context, c card) error {
@@ -443,7 +490,7 @@ func (p *project) update(ctx context.Context, t task, c card) error {
 		if is == want {
 			continue
 		}
-		if err := p.k.do(ctx, http.MethodPut, "/custom-field/value", kSetValue{TaskID: t.ID, FieldID: p.fields[f.name], Value: want}, nil); err != nil {
+		if err := p.set(ctx, t.ID, f.name, want); err != nil {
 			return err
 		}
 	}
