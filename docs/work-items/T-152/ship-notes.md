@@ -1,6 +1,11 @@
+Ship, first round (2026-12-31). The tests judge passed 6f71073 and no code commit followed it, so no `/code-review` or acceptance reviewer ran. One fix, D-286's accepted change: `cmd/factory-bridge/steer_acceptance_test.go`, an acceptance test, now clones through `gitfixture.Clone` instead of starting `git clone` itself. Nothing it asserts changed. That removes the build's red gate. The fix is outside `docs/work-items`, so the branch goes back to the tests judge.
+
+Test plan, at 75fa97a: the gate command does not fit in one 600 s call; it was stopped during `make test`, with every package up to `tools/replay` passing. The rest ran separately and passed: the five remaining test packages, `make test-race`, `make lint`, `make build`, `make smoke`.
+
+Gotchas: a session's shell call ends at 600 s, and this gate takes longer; the runner's `gate` is the one whole run.
+
 ## Not checked
 
-- Important: `TestAcceptanceT143Source` is red, and the gate with it: `cmd/factory-bridge/steer_acceptance_test.go:976`, this item's acceptance test, starts `git clone` itself. The build may not edit that file; D-286 proposes the one-line change.
 - Nit: the bridge was not run against a real Kaneo, nor the listing of closed issues against the real GitHub. The routes and the events' `oldPriority`, `newPriority`, `oldStatus` and `newStatus` are from Kaneo's source at `100a37d`, as the plan gives them. The owner's first `--once` is the first contact.
 - Nit: a priority a listed person sets on a card in the same minutes the repository is changed to that same value is never answered, since the card then shows no difference. If the repository changes that priority again before the bridge writes the card, the old edit is asked for once, as a pull request the owner can close. Telling it apart needs every card's history on every pass.
 - Nit: a session started from the board in the few seconds between the dashboard's SIGTERM and the session's own start is not ended by that signal; the dashboard then waits for it, until the service manager kills both.
