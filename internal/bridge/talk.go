@@ -78,7 +78,7 @@ const (
 	markNot       = "not-relayed"   // Kaneo comments
 	markReply     = "reply"         // a GitHub comment, now on the card
 	markAct       = "act"           // a Kaneo event
-	markStuck     = "stuck"         // the GitHub comment no session managed to answer
+	markStuck     = "stuck"         // the GitHub comment, or issue-<n>, no session managed to answer
 	markAsked     = "requested"     // the card itself
 	markNotAsked  = "not-requested" // the card itself
 	maxWords      = 9000            // of the 10,000 characters Kaneo takes
@@ -357,7 +357,7 @@ func (d *desk) start(ctx context.Context, there map[string]task) error {
 			continue
 		}
 		card, onBoard := there[t.ID]
-		newest := strconv.FormatInt(t.newest(), 10)
+		newest := t.newest()
 		if onBoard {
 			said, err := d.talk(ctx, card.ID)
 			if err != nil {

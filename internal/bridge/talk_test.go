@@ -151,3 +151,62 @@ func TestTheCardIsTheMemory(t *testing.T) {
 		t.Errorf("read back %+v from %q", got, kept)
 	}
 }
+
+// The text of an issue its title links is comment 0 on every such issue
+// (D-292), so what got stuck there is told apart by the issue.
+func TestAStuckBodyHoldsItsIssueAlone(t *testing.T) {
+	t.Parallel()
+	kept := []kComment{}
+	kaneo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var in struct{ Content string }
+			json.NewDecoder(r.Body).Decode(&in)
+			kept = append(kept, kComment{ID: "x", UserID: "me", Content: in.Content})
+		}
+		json.NewEncoder(w).Encode(kept)
+	}))
+	defer kaneo.Close()
+	var asked []string
+	dash := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.FormValue("issue"))
+		w.WriteHeader(http.StatusConflict)
+		io.WriteString(w, `{"error":"it got stuck","reason":"stuck"}`)
+	}))
+	defer dash.Close()
+	cfg := &config{}
+	cfg.Kaneo.URL, cfg.Kaneo.PerMinute = kaneo.URL, 1_000_000
+	pass := func(comments string, issues ...int) []string {
+		t.Helper()
+		asked = nil
+		d := &desk{b: &bridge{cfg: cfg, kaneo: newKaneo(cfg), stderr: io.Discard}, r: repository{Name: "a", Start: true}, ear: &ear{me: "me"},
+			dash: newDashboard(dash.URL, time.Minute), threads: &threads{}, talks: map[string]*talk{}}
+		defer d.dash.close()
+		for _, n := range issues {
+			var th thread
+			if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"T-5","issue":%d,"state":"reply-owed","owed_at":"2026-01-01T00:00:00Z","comments":%s}`, n, comments), &th); err != nil {
+				t.Fatal(err)
+			}
+			d.threads.Threads = append(d.threads.Threads, th)
+		}
+		if err := d.start(context.Background(), map[string]task{"T-5": {ID: "c5"}}); err != nil {
+			t.Fatal(err)
+		}
+		return asked
+	}
+	const body = `[{"id":0,"form":""}]`
+	for _, c := range []struct {
+		what, comments string
+		issues         []int
+		want           []string
+	}{
+		{"one body", body, []int{21}, []string{"21"}},
+		{"the same again", body, []int{21}, nil},
+		{"another issue's body", body, []int{21, 22}, []string{"22"}},
+		{"a comment on the first", `[{"id":0,"form":""},{"id":7,"form":""}]`, []int{21}, []string{"21"}},
+		{"that one again", `[{"id":0,"form":""},{"id":7,"form":""}]`, []int{21}, nil},
+	} {
+		if got := pass(c.comments, c.issues...); !slices.Equal(got, c.want) {
+			t.Errorf("%s: asked for a reply on %q, want %q", c.what, got, c.want)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -159,14 +160,19 @@ type thread struct {
 	} `json:"comments"`
 }
 
-// newest is the newest comment that is no reply.
-func (t thread) newest() (id int64) {
+// newest names the newest comment that is no reply: its id, or for the
+// issue's own text, whose id is 0 on every issue (T-154), the issue.
+func (t thread) newest() string {
+	var id int64
 	for _, c := range t.Comments {
 		if c.Form == "" {
 			id = max(id, c.ID)
 		}
 	}
-	return id
+	if id == 0 {
+		return "issue-" + strconv.Itoa(t.Issue)
+	}
+	return strconv.FormatInt(id, 10)
 }
 
 func (d *dashboard) threads(ctx context.Context) (*threads, error) {
