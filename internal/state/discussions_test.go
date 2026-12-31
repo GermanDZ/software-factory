@@ -157,3 +157,38 @@ esac
 		}
 	})
 }
+
+func TestLinkedByABodysMarker(t *testing.T) {
+	t.Parallel()
+	e := &Engine{Adapter: &adapter.Adapter{ItemsDir: "docs/work-items"}, Items: map[string]items.Item{"T-1": {ID: "T-1", Issue: 3}, "T-2": {ID: "T-2"}}}
+	list := e.Linked([]Issue{
+		{Number: 5, Body: "Opened for it.\n\n" + CoveredMarker("T-2"), Closed: true},
+		{Number: 3, Body: CoveredMarker("T-2")},                                                         // the item's issue: wins
+		{Number: 4, Body: CoveredMarker("T-9"), Comments: []IssueComment{{Body: CoveredMarker("T-1")}}}, // an id nobody knows
+		{Number: 6, Body: "no marker"},
+	})
+	var got []string
+	for _, d := range list {
+		got = append(got, fmt.Sprint(d.Issue.Number, d.ID, d.Issue.Closed))
+	}
+	if want := []string{"3T-1false", "4T-1false", "5T-2true"}; !slices.Equal(got, want) {
+		t.Errorf("linked %q, want %q", got, want)
+	}
+}
+
+func TestBoardKey(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"": "",
+		"From the board:\n\nhi\n\n" + BoardMarker("cm_1-a"): "cm_1-a",
+		BoardMarker("one") + "\n" + BoardMarker("two"):      "two",
+		"&lt;!-- factory:board one -->":                     "",
+	} {
+		if got := BoardKey(text); got != want {
+			t.Errorf("BoardKey(%q) = %q, want %q", text, got, want)
+		}
+	}
+	if ReplyForm("From the board:\n\nfactory: answer") != "" || ownComment(BoardMarker("k")) {
+		t.Error("a relayed comment does not read as a person's")
+	}
+}

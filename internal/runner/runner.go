@@ -1093,25 +1093,13 @@ func (r *Runner) Run(ctx context.Context, max int, budget float64) ([]Result, er
 		}
 		id, key := next.id, next.key()
 		b := budgetFor(e.Adapter, r.Environ)
-		if b.HourlyUSD > 0 || b.DailyUSD > 0 {
-			entries, err := r.readLog()
-			if err != nil {
+		if at, why, err := r.budgetOpen(e, next, b); err != nil {
+			return out, err
+		} else if at.After(r.now()) {
+			if err := r.wait(ctx, WaitBudget, why, at); err != nil {
 				return out, err
 			}
-			need := 0.0
-			step := next.step
-			if s, err := e.Of(id); err == nil && step == "" {
-				step = strings.TrimPrefix(s.Next, "sf-")
-			}
-			if step != "" {
-				need, _, _, _ = NewMedians(entries, kindsOf(e)).Of(kindOf(e, id), step)
-			}
-			if at, why := windowOpen(entries, r.now(), need, b); at.After(r.now()) {
-				if err := r.wait(ctx, WaitBudget, why, at); err != nil {
-					return out, err
-				}
-				continue // the windows and the pick are read again
-			}
+			continue // the windows and the pick are read again
 		}
 		if b.BlockUSD > 0 || b.WeeklyUSD > 0 {
 			blocks, err := readUsage(ctx, r.Environ, b.UsageCommand)

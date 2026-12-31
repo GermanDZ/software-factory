@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GermanDZ/software-factory/internal/items"
@@ -40,6 +41,16 @@ type Server struct {
 	// Addr is the listener's host:port, which a write request's Host and
 	// Origin must name (D-065 §1).
 	Addr string
+
+	out   io.Writer  // where Serve prints
+	alone sync.Mutex // held by a write that looks for what an earlier one left (route)
+	jobs  jobs
+}
+
+func (s *Server) logf(format string, args ...any) {
+	if s.out != nil {
+		fmt.Fprintf(s.out, "factory: "+format+"\n", args...)
+	}
 }
 
 func (s *Server) now() time.Time {
@@ -80,6 +91,10 @@ func (s *Server) Handler() http.Handler {
 			fmt.Fprintf(w, "<p>render: %s</p>", template.HTMLEscapeString(err.Error()))
 		}
 	})
+	mux.HandleFunc("GET /api/discussions", s.route(func(e *state.Engine, r *http.Request) (int, any, error) {
+		t, err := s.threads(e)
+		return http.StatusOK, t, err
+	}))
 	s.steer(mux)
 	return s.guard(mux)
 }
@@ -96,13 +111,14 @@ func (s *Server) viewFor(w http.ResponseWriter, r *http.Request) (*View, error) 
 }
 
 // Serve listens on 127.0.0.1:port (0 picks a free port), prints the URL
-// to out and serves until ctx ends.
+// to out and serves until ctx ends, then waits for the sessions it started
+// with no request waiting on them.
 func (s *Server) Serve(ctx context.Context, port int, out io.Writer) error {
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return err
 	}
-	s.Addr = ln.Addr().String()
+	s.Addr, s.out = ln.Addr().String(), out
 	fmt.Fprintf(out, "factory: dashboard on http://%s\n", s.Addr)
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -114,6 +130,7 @@ func (s *Server) Serve(ctx context.Context, port int, out io.Writer) error {
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	s.jobs.stop()
 	return nil
 }
 

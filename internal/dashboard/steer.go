@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -23,17 +24,28 @@ import (
 // (D-065 §1): another site's page cannot post to them with the person's
 // git and gh credentials.
 func (s *Server) steer(mux *http.ServeMux) {
+	mux.HandleFunc("POST /request", s.route(s.request))
+	mux.HandleFunc("POST /discussions/{id}/comments", s.route(func(e *state.Engine, r *http.Request) (int, any, error) {
+		v, err := s.relay(e, r)
+		return http.StatusOK, v, err
+	}))
+	mux.HandleFunc("POST /discussions/{id}/reply", s.route(func(e *state.Engine, r *http.Request) (int, any, error) {
+		v, err := s.reply(e, r)
+		return http.StatusAccepted, v, err
+	}))
 	for path, h := range map[string]func(*state.Engine, *http.Request) (string, error){
 		"/items/{id}/park":              s.park,
 		"/items/{id}/priority":          s.priority,
 		"/decisions/{id}/overrule":      s.overrule,
 		"/pause":                        s.pause,
 		"/resume":                       s.resume,
-		"/request":                      s.request,
 		"/items/{id}/tried/{ac}/accept": s.accept,
 		"/items/{id}/tried/{ac}/reject": s.reject,
 	} {
-		mux.HandleFunc("POST "+path, s.write(h))
+		mux.HandleFunc("POST "+path, s.route(func(e *state.Engine, r *http.Request) (int, any, error) {
+			where, err := h(e, r)
+			return http.StatusOK, where, err
+		}))
 	}
 }
 
@@ -58,43 +70,63 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	})
 }
 
-// httpError is an error with the status a route answers it with.
+// httpError is an error with the status a route answers it with, and a
+// word for a program that asked for JSON.
 type httpError struct {
-	code int
-	msg  string
+	code   int
+	msg    string
+	reason string
 }
 
 func (e *httpError) Error() string { return e.msg }
 
 func fail(code int, format string, a ...any) error {
-	return &httpError{code, fmt.Sprintf(format, a...)}
+	return &httpError{code: code, msg: fmt.Sprintf(format, a...)}
 }
 
-// write runs a steering route on a fresh engine after a fetch and answers
-// with a page that links what it opened.
-func (s *Server) write(h func(*state.Engine, *http.Request) (string, error)) http.HandlerFunc {
+// refuse is a 409 with its reason in a word.
+func refuse(reason, why string) error { return &httpError{http.StatusConflict, why, reason} }
+
+// route runs a write route, or the listing of discussions, on a fresh
+// engine after a fetch, and answers its status and its text: a page that
+// links what it opened, or JSON when the request accepts it, where a value
+// that is no text is given as it is (T-152). One that carries a key, or is
+// a discussion's, runs alone: it looks for what an earlier one left.
+func (s *Server) route(h func(*state.Engine, *http.Request) (int, any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.Fetch != nil {
-			if err := s.Fetch(); err != nil {
-				http.Error(w, "fetch: "+err.Error(), http.StatusBadGateway)
-				return
-			}
+		if strings.HasPrefix(r.URL.Path, "/discussions/") || r.FormValue("key") != "" {
+			s.alone.Lock()
+			defer s.alone.Unlock()
 		}
-		e, err := s.Engine()
+		code, v, err := s.run(h, r)
+		where, isText := v.(string)
+		asked := r.Header.Get("Accept") == "application/json"
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		where, err := h(e, r)
-		if err != nil {
-			code := http.StatusInternalServerError
+			code, reason := http.StatusInternalServerError, ""
 			if he, ok := err.(*httpError); ok {
-				code = he.code
+				code, reason = he.code, he.reason
+			}
+			if asked {
+				writeJSON(w, code, map[string]string{"error": err.Error(), "reason": reason})
+				return
 			}
 			http.Error(w, err.Error(), code)
 			return
 		}
+		if !isText {
+			writeJSON(w, code, v)
+			return
+		}
+		if asked {
+			u, _, _ := strings.Cut(where, " ")
+			if !strings.HasPrefix(u, "https://") {
+				u = ""
+			}
+			writeJSON(w, code, map[string]string{"done": where, "url": u})
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(code)
 		link := template.HTMLEscapeString(where)
 		if u, rest, _ := strings.Cut(where, " "); strings.HasPrefix(u, "https://") {
 			u = template.HTMLEscapeString(u)
@@ -105,6 +137,25 @@ func (s *Server) write(h func(*state.Engine, *http.Request) (string, error)) htt
 		}
 		fmt.Fprintf(w, "<!doctype html><p>Done: %s</p><p><a href=\"/\">back to the dashboard</a></p>\n", link)
 	}
+}
+
+func (s *Server) run(h func(*state.Engine, *http.Request) (int, any, error), r *http.Request) (int, any, error) {
+	if s.Fetch != nil {
+		if err := s.Fetch(); err != nil {
+			return 0, nil, fail(http.StatusBadGateway, "fetch: %v", err)
+		}
+	}
+	e, err := s.Engine()
+	if err != nil {
+		return 0, nil, err
+	}
+	return h(e, r)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
 }
 
 var (
@@ -158,25 +209,50 @@ func setFrontmatter(body []byte, re *regexp.Regexp, line string) ([]byte, error)
 	return out, nil
 }
 
+// steered is the branch a park or a priority goes to, <what>-<id> and the
+// time or the request's key, and what a request with that key already
+// opened, merged and closed ones included, empty when nothing (T-152).
+func (s *Server) steered(e *state.Engine, r *http.Request, what, id string) (branch, already string, err error) {
+	branch, key := "chore/dashboard-"+what+"-"+id+"-", r.FormValue("key")
+	if key == "" {
+		return branch + stamp(s.now()), "", nil
+	}
+	if !tools.BoardKeyRe.MatchString(key) || !idRe.MatchString(id) {
+		return "", "", fail(http.StatusBadRequest, "a key is 1 to 64 letters, digits, _ and -")
+	}
+	branch += key
+	if already, err = tools.SteeredTo(e, s.Runner.Environ, branch); err != nil {
+		return "", "", fail(http.StatusBadGateway, "%v", err)
+	}
+	return branch, already, nil
+}
+
 // publish commits edits on the base's tip, pushes them to branch and opens
-// its pull request (D-065 §2).
-func (s *Server) publish(e *state.Engine, branch, title, body string, edits []tools.FileEdit) (string, error) {
+// its pull request (D-065 §2). A branch named with a key may have been
+// pushed by a request that got no further: then only the rest is done.
+func (s *Server) publish(e *state.Engine, branch string, keyed bool, title, body string, edits []tools.FileEdit) (string, error) {
 	remote, baseBranch, err := tools.BaseRemote(e.Adapter.Base)
 	if err != nil {
 		return "", err
 	}
-	sha, err := tools.CommitOnRef(e.Root, e.Adapter.Base, edits, title)
-	if err != nil {
-		return "", err
-	}
-	if err := tools.PushSHA(e.Root, remote, sha, branch); err != nil {
-		return "", err
+	if !keyed || !tools.Pushed(e, branch) {
+		sha, err := tools.CommitOnRef(e.Root, e.Adapter.Base, edits, title)
+		if err != nil {
+			return "", err
+		}
+		if err := tools.PushSHA(e.Root, remote, sha, branch); err != nil {
+			return "", err
+		}
 	}
 	return tools.OpenPR(e.Root, s.Runner.Environ, e.Adapter.Forge, tools.Shipment{Branch: branch, Base: baseBranch, Title: title, Body: body + "\n\nOpened from `factory dashboard` (T-033, D-065).\n"})
 }
 
 func (s *Server) park(e *state.Engine, r *http.Request) (string, error) {
 	id := r.PathValue("id")
+	branch, already, err := s.steered(e, r, "park", id)
+	if err != nil || already != "" {
+		return already, err
+	}
 	path, body, it, err := itemAtBase(e, id)
 	if err != nil {
 		return "", err
@@ -189,13 +265,17 @@ func (s *Server) park(e *state.Engine, r *http.Request) (string, error) {
 		return "", fail(http.StatusInternalServerError, "%s: %v", path, err)
 	}
 	title := "chore(" + id + "): park from the dashboard"
-	return s.publish(e, "chore/dashboard-park-"+id+"-"+stamp(s.now()), title, "Parks "+id+".", []tools.FileEdit{{Path: path, Body: out}})
+	return s.publish(e, branch, r.FormValue("key") != "", title, "Parks "+id+".", []tools.FileEdit{{Path: path, Body: out}})
 }
 
 func (s *Server) priority(e *state.Engine, r *http.Request) (string, error) {
 	id, p := r.PathValue("id"), r.FormValue("priority")
 	if !slices.Contains(items.Priorities, p) {
 		return "", fail(http.StatusBadRequest, "priority %q is none of %s", p, strings.Join(items.Priorities, ", "))
+	}
+	branch, already, err := s.steered(e, r, "priority", id)
+	if err != nil || already != "" {
+		return already, err
 	}
 	path, body, it, err := itemAtBase(e, id)
 	if err != nil {
@@ -209,7 +289,7 @@ func (s *Server) priority(e *state.Engine, r *http.Request) (string, error) {
 		return "", fail(http.StatusInternalServerError, "%s: %v", path, err)
 	}
 	title := "chore(" + id + "): priority " + p + " from the dashboard"
-	return s.publish(e, "chore/dashboard-priority-"+id+"-"+stamp(s.now()), title, "Sets "+id+"'s priority to "+p+".", []tools.FileEdit{{Path: path, Body: out}})
+	return s.publish(e, branch, r.FormValue("key") != "", title, "Sets "+id+"'s priority to "+p+".", []tools.FileEdit{{Path: path, Body: out}})
 }
 
 // overrule writes the next D id, accepted, superseding the decision, and
@@ -278,12 +358,33 @@ func (s *Server) toBase(e *state.Engine, msg string, edit tools.FileEdit) (strin
 
 // request opens a GitHub issue with the sentence when the inbox is on, for
 // the inbox to file (D-070); otherwise it files the sentence as factory
-// file does (D-035) and waits for the session (D-065 §7).
-func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
-	sentence := strings.TrimSpace(r.FormValue("sentence"))
-	if sentence == "" {
-		return "", fail(http.StatusBadRequest, "a request takes a sentence")
+// file does (D-035) and waits for the session (D-065 §7). A board's request
+// (T-152) carries a key, so that asked twice it is made once; with
+// sessions=no it starts no session, and with asked=yes, sent once it may
+// have started one, it only says what became of that.
+func (s *Server) request(e *state.Engine, r *http.Request) (int, any, error) {
+	sentence, key := strings.TrimSpace(r.FormValue("sentence")), r.FormValue("key")
+	switch off := e.Adapter.InboxOff(); {
+	case sentence == "":
+		return 0, "", fail(http.StatusBadRequest, "a request takes a sentence")
+	case key != "" && !tools.BoardKeyRe.MatchString(key):
+		return 0, "", fail(http.StatusBadRequest, "a key is 1 to 64 letters, digits, _ and -")
+	case key != "" && off == "":
+		u, err := tools.BoardRequest(e, s.Runner.Environ, key, sentence, s.now().Add(-closedFor))
+		if err != nil {
+			return 0, "", fail(http.StatusBadGateway, "%v", err)
+		}
+		return http.StatusOK, u + " opened; the inbox files it", nil
+	case off != "" && r.FormValue("sessions") == "no":
+		return 0, "", refuse("sessions", "a session would file it ("+off+"), and none may be started from the board here")
+	case key != "":
+		return s.file(key, sentence, r.FormValue("asked") == "yes")
 	}
+	where, err := s.requested(e, sentence)
+	return http.StatusOK, where, err
+}
+
+func (s *Server) requested(e *state.Engine, sentence string) (string, error) {
 	if e.Adapter.InboxOff() == "" {
 		u, err := tools.OpenIssue(e.Root, s.Runner.Environ, tools.TitleOf(sentence), sentence, e.Adapter.Inbox.Label)
 		if err != nil {
@@ -295,7 +396,7 @@ func (s *Server) request(e *state.Engine, r *http.Request) (string, error) {
 	if err != nil {
 		return "", fail(http.StatusBadGateway, "factory file: %v", err)
 	}
-	return "filed " + id + "; it reads filing until its pull request merges", nil
+	return filedAs(id), nil
 }
 
 var acID = regexp.MustCompile(`^AC-\d+$`)
@@ -357,7 +458,7 @@ func (s *Server) publishTry(e *state.Engine, id, ac, verdict, bug, sentence stri
 	if bug != "" {
 		body += "; " + bug + " filed for it"
 	}
-	return s.publish(e, "chore/dashboard-try-"+id+"-"+ac+"-"+stamp(s.now()), title, body+".",
+	return s.publish(e, "chore/dashboard-try-"+id+"-"+ac+"-"+stamp(s.now()), false, title, body+".",
 		[]tools.FileEdit{{Path: e.TriedPath(id, ac), Body: s.tryRecord(e, verdict, bug, sentence)}})
 }
 

@@ -174,6 +174,7 @@ type task struct {
 	Description string `json:"description"`
 	Status      string `json:"status"` // its column's slug, or archived, or planned
 	Priority    string `json:"priority"`
+	Created     string `json:"createdAt"`
 
 	values map[string]string // by the field's name
 }

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,9 +27,13 @@ type config struct {
 		Workspace string `yaml:"workspace"`
 		KeyFile   string `yaml:"key_file"`
 		PerMinute int    `yaml:"requests_per_minute"`
+		// Accounts are the user ids whose comments and actions count. With
+		// none the board only shows.
+		Accounts []string `yaml:"accounts"`
 	} `yaml:"kaneo"`
 	Interval     time.Duration `yaml:"interval"` // from one pass's start to the next's
 	Timeout      time.Duration `yaml:"timeout"`  // for one dashboard's answer
+	Quiet        time.Duration `yaml:"quiet"`    // from a discussion's last comment to a session, and from a request's last touch to its reading
 	Repositories []repository  `yaml:"repositories"`
 
 	key string // Kaneo's, never printed
@@ -39,6 +44,13 @@ type repository struct {
 	Name      string `yaml:"name"`
 	Key       string `yaml:"key"` // the project's key in Kaneo
 	Dashboard string `yaml:"dashboard"`
+	// RelayFrom is the UTC day from which what is written is relayed; with
+	// none no word leaves the board.
+	RelayFrom string `yaml:"relay_from"`
+	// Start: the bridge may start paid sessions here.
+	Start bool `yaml:"start"`
+
+	from time.Time // RelayFrom, zero with none
 }
 
 // The dashboard refuses any other Host (D-065 §1).
@@ -47,7 +59,7 @@ var dashboardURL = regexp.MustCompile(`^http://127\.0\.0\.1:([1-9][0-9]{0,4})$`)
 // readConfig reads and checks a configuration, and Kaneo's key from where
 // it says. Every error is found before any request is made.
 func readConfig(r io.Reader, getenv func(string) string) (*config, error) {
-	c := &config{Interval: 5 * time.Minute, Timeout: 2 * time.Minute}
+	c := &config{Interval: 5 * time.Minute, Timeout: 2 * time.Minute, Quiet: time.Minute}
 	c.Kaneo.PerMinute = 80
 	d := yaml.NewDecoder(r)
 	d.KnownFields(true)
@@ -74,6 +86,10 @@ func readConfig(r io.Reader, getenv func(string) string) (*config, error) {
 		return nil, errors.New("interval must be above 0")
 	case c.Timeout <= 0:
 		return nil, errors.New("timeout must be above 0")
+	case c.Quiet <= 0:
+		return nil, errors.New("quiet must be above 0")
+	case slices.ContainsFunc(c.Kaneo.Accounts, func(a string) bool { return strings.TrimSpace(a) == "" }):
+		return nil, errors.New("kaneo.accounts holds an empty user id")
 	case len(c.Repositories) == 0:
 		return nil, errors.New("repositories is empty")
 	}
@@ -88,6 +104,18 @@ func readConfig(r io.Reader, getenv func(string) string) (*config, error) {
 		}
 		if p, _ := strconv.Atoi(m[1]); p > 65535 {
 			return nil, fmt.Errorf("%s: dashboard has no such port: %s", r.Name, m[1])
+		}
+		switch {
+		case (r.RelayFrom != "" || r.Start) && len(c.Kaneo.Accounts) == 0:
+			return nil, fmt.Errorf("%s: relay_from and start need kaneo.accounts, the user ids of those who are heard", r.Name)
+		case r.Start && r.RelayFrom == "":
+			return nil, fmt.Errorf("%s: start needs relay_from, the day from which comments are relayed", r.Name)
+		case r.RelayFrom != "":
+			day, err := time.Parse(time.DateOnly, r.RelayFrom)
+			if err != nil {
+				return nil, fmt.Errorf("%s: relay_from must be a day, YYYY-MM-DD, not %q", r.Name, r.RelayFrom)
+			}
+			c.Repositories[i].from = day
 		}
 		// Kaneo's keys are unique ignoring case.
 		for _, k := range []string{"name " + strings.ToLower(r.Name), "key " + strings.ToLower(r.Key), "dashboard " + r.Dashboard} {

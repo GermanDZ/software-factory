@@ -1,10 +1,14 @@
 // Package bridge mirrors what factory dashboards know onto a Kaneo board: a
 // project per repository, a card per item and per decision waiting on
-// someone (T-151, D-272 §9). It asks a dashboard for GET /api/state and
-// nothing else, so it cannot change a repository. It imports no package of
-// this module and keeps nothing: each pass reads the board and writes only
-// what differs, finding a card by the factory's id on it. It deletes
-// nothing.
+// someone (T-151, D-272 §9). It imports no package of this module and keeps
+// nothing: each pass reads the board and writes only what differs, finding
+// a card by the factory's id on it. It deletes nothing.
+//
+// Where the configuration lists accounts, what they do on the board goes to
+// the repository through its dashboard's routes, never otherwise, and what
+// came of it goes on the card (T-152): comments and replies in talk.go,
+// requests, priorities and parking in act.go. With none listed it asks a
+// dashboard for GET /api/state and nothing else.
 package bridge
 
 import (
@@ -26,6 +30,10 @@ type bridge struct {
 	cfg    *config
 	kaneo  *kaneo
 	stderr io.Writer
+	once   bool
+	// What follows only saves work or time: a restart loses nothing by it.
+	soon bool           // the pass left a discussion to go quiet
+	turn map[string]int // by repository, where the turn over old cards is
 }
 
 // Run is the command: its arguments, environment and stderr, and its exit
@@ -59,7 +67,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stderr 
 		fmt.Fprintf(stderr, "factory-bridge: another bridge is running with %s: %v\n", *file, err)
 		return 1
 	}
-	b := &bridge{cfg: cfg, kaneo: newKaneo(cfg), stderr: stderr}
+	b := &bridge{cfg: cfg, kaneo: newKaneo(cfg), stderr: stderr, once: *once, turn: map[string]int{}}
 	if !*once {
 		b.loop(ctx)
 		return 0
@@ -76,7 +84,12 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stderr 
 func (b *bridge) loop(ctx context.Context) {
 	for ctx.Err() == nil {
 		next := time.Now().Add(b.cfg.Interval)
-		if !b.pass(ctx) {
+		b.soon = false
+		ok := b.pass(ctx)
+		if quiet := time.Now().Add(b.cfg.Quiet); b.soon && quiet.Before(next) {
+			next = quiet
+		}
+		if !ok {
 			// A write that got no answer may still be on its way into the
 			// board: the next pass must not read before it lands.
 			if settled := time.Now().Add(min(b.cfg.Interval, kaneoTimeout)); settled.After(next) {
@@ -99,9 +112,18 @@ func (b *bridge) say(format string, args ...any) {
 // it did for all of them. A dashboard that does not answer costs its own
 // repository; Kaneo not answering ends the pass.
 func (b *bridge) pass(ctx context.Context) bool {
-	all := true
+	ear, all, err := b.listen(ctx)
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		b.say("kaneo %s did not answer: %v", b.cfg.Kaneo.URL, err)
+		return false
+	}
 	for _, r := range b.cfg.Repositories {
-		a, err := readState(ctx, r.Dashboard, b.cfg.Timeout)
+		dash := newDashboard(r.Dashboard, b.cfg.Timeout)
+		defer dash.close()
+		a, err := dash.state(ctx)
 		if ctx.Err() != nil {
 			return false // told to stop: nobody failed to answer
 		}
@@ -113,7 +135,7 @@ func (b *bridge) pass(ctx context.Context) bool {
 		for _, n := range a.Notes {
 			b.say("%s: its dashboard says: %s", r.Name, n)
 		}
-		ok, err := b.mirror(ctx, r, a)
+		ok, err := b.mirror(ctx, r, a, dash, ear)
 		if ctx.Err() != nil {
 			return false
 		}
@@ -132,7 +154,9 @@ func (b *bridge) pass(ctx context.Context) bool {
 
 // mirror writes one repository's answer to its project. It is false when
 // Kaneo refused a card, which was then named; an error stops the repository.
-func (b *bridge) mirror(ctx context.Context, r repository, a *answer) (bool, error) {
+// With an ear it first hears what people did to each card, and then what
+// they wrote.
+func (b *bridge) mirror(ctx context.Context, r repository, a *answer, dash *dashboard, h *ear) (bool, error) {
 	waits := map[string][]queued{}
 	for _, q := range a.Queue {
 		waits[q.ID] = append(waits[q.ID], q)
@@ -174,9 +198,22 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer) (bool, err
 	if !ok {
 		b.say("%s: its dashboard could not ask the forge about %s: their cards are left as they are", r.Name, strings.Join(unread, ", "))
 	}
+	var d *desk
+	if h != nil {
+		d = &desk{b: b, r: r, p: p, ear: h, dash: dash, talks: map[string]*talk{}}
+		if d.threads, err = dash.threads(ctx); err != nil {
+			// Nothing is asked of a dashboard that may not know a key: an
+			// older one would do it again on every pass.
+			b.say("%s: its discussions were not read, so nothing done on the board is taken up: %v", r.Name, err)
+			ok = false
+		}
+	}
 	for _, id := range ids {
 		if t, found := there[id]; found {
-			err = p.update(ctx, t, listed[id])
+			var later bool
+			if later, err = d.act(ctx, t, listed[id]); err == nil && !later {
+				err = p.update(ctx, t, listed[id])
+			}
 		} else {
 			err = p.create(ctx, listed[id])
 		}
@@ -188,5 +225,17 @@ func (b *bridge) mirror(ctx context.Context, r repository, a *answer) (bool, err
 			return false, err
 		}
 	}
-	return ok, nil
+	if d == nil || d.threads == nil {
+		return ok, nil
+	}
+	for _, step := range []func() error{
+		func() error { return d.requests(ctx) },
+		func() error { return d.comments(ctx, there, listed) },
+		func() error { return d.start(ctx, there) },
+	} {
+		if err := step(); err != nil {
+			return false, err
+		}
+	}
+	return ok && !d.failed, nil
 }

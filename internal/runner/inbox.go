@@ -48,7 +48,7 @@ var coveredRe = regexp.MustCompile(`(?m)^\s*covered:\s*([A-Z]+-[0-9]+)\s*$`)
 // sf-item step as factory file does, and says what it did with each issue
 // (T-034, D-054 §3). An issue is named by an item's issue: on the base or
 // on a pushed branch named after the item, or by a trusted
-// factory:covered comment. Nothing is stored: the next pass reads the
+// factory:covered marker, in its body or a comment. Nothing is stored: the next pass reads the
 // same again.
 func (r *Runner) Inbox(max int) ([]InboxLine, error) {
 	if _, err := gitOut(r.Root, "fetch", "-q", "origin"); err != nil {
@@ -97,6 +97,10 @@ func (r *Runner) inboxScan(e *state.Engine) (lines []InboxLine, todo []tools.Iss
 		}
 		if why := skipIssue(is, allowed, e.Adapter.Inbox.Label); why != "" {
 			lines = append(lines, InboxLine{Issue: is.Number, Status: "skipped", Reason: why})
+			continue
+		}
+		if m := state.CoveredRe.FindStringSubmatch(is.Body); m != nil && tools.Trusted(is.Association) {
+			lines = append(lines, InboxLine{Issue: is.Number, ID: m[1], Status: "covered"})
 			continue
 		}
 		cs, err := forge.Comments(is.Number)

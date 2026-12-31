@@ -1,6 +1,8 @@
 # The board: Kaneo and `factory-bridge`
 
-`factory-bridge` shows the items of every repository on the factory on one [Kaneo](https://github.com/usekaneo/kaneo) board: a project per repository, a card per item and per decision waiting on someone. It reads each repository's `factory dashboard` and writes only to Kaneo. Nothing done on the board reaches a repository: a card dragged to another column goes back on the next pass (D-272 §10).
+`factory-bridge` shows the items of every repository on the factory on one [Kaneo](https://github.com/usekaneo/kaneo) board: a project per repository, a card per item and per decision waiting on someone. It reads each repository's `factory dashboard` and writes to Kaneo.
+
+By default the board only shows, and nothing done on it reaches a repository. Where you [list accounts](#steering-from-the-board), their comments, requests, priorities and parking go to the repository through its dashboard, and the factory's replies come back to the card (T-152, D-283 to D-285). The board never sets a state: a card dragged to another column goes back on the next pass (D-272 §10).
 
 The factory does not need it. It is for an operator with several repositories who wants one queue (T-151, D-278, D-279).
 
@@ -20,8 +22,8 @@ The bridge starts none of these. Let a service manager start and restart them.
 ## The clones
 
 1. Clone each repository, for example under `/srv/factory/<name>`.
-2. Give `git` and `gh` on this machine a token that can read and not write: for a fine-grained GitHub token, Contents, Issues and Pull requests set to read-only, on these repositories alone. The dashboard's buttons then fail here, which is meant: steer from the machine you steer from today.
-3. Never run `factory run` or `factory step` in these clones. The next copy of the run log would overwrite their lines.
+2. Give `git` and `gh` on this machine a token that can read and not write: for a fine-grained GitHub token, Contents, Issues and Pull requests set to read-only, on these repositories alone. The dashboard's buttons then fail here, which is meant: steer from the machine you steer from today. To steer from the board the token must write ([below](#steering-from-the-board)).
+3. Never run `factory run` or `factory step` in a clone that receives a copied run log. The next copy would overwrite their lines.
 
 ### The run log
 
@@ -43,8 +45,8 @@ mv "$to/runs.jsonl.new" "$to/runs.jsonl"
 The bridge was written from the source of Kaneo 2.53.0 (commit `100a37d`). It was not run against a real one before T-151 merged.
 
 1. Start Kaneo from its own `compose.yml`, with two changes. Pin the image to a version, since that file says `latest`. Publish its port on `127.0.0.1`, or on the address you reach the machine by, since it publishes on every address.
-2. Create an account and a workspace. Note the workspace's id.
-3. Create an API key, and put it alone in a file only the bridge's user can read.
+2. Create an account and a workspace. Note the workspace's id. To steer from the board, give the bridge an account of its own in that workspace, one no person uses: what that account writes on a card is the bridge's memory.
+3. Create an API key, on the bridge's own account if it has one, and put it alone in a file only the bridge's user can read.
 4. Leave Kaneo's GitHub integration off for these projects. It makes issues from cards and moves cards itself (D-272).
 5. Keep the projects private. A card's text can hold what a judge wrote about a private repository.
 
@@ -129,7 +131,57 @@ WantedBy=multi-user.target
 systemctl enable --now factory-dashboard@software-factory factory-dashboard@kaze-webapp factory-bridge
 ```
 
-The services' user needs `git` and `gh` on its `PATH`, logged in with the read-only token.
+The services' user needs `git` and `gh` on its `PATH`, logged in with the clones' token.
+
+## Steering from the board
+
+Do these in order.
+
+1. **Update `factory` on every machine that files issues for these repositories**, the one `factory run` runs on first. An older one does not read the marker in the body of an issue the bridge opens, and its inbox would file it as a new item.
+2. Give the bridge an account of its own in Kaneo (above). If the key's own account is listed, the bridge says so and only shows the board.
+3. Give the clones' token write access to Contents, Issues and Pull requests. It must be that of an owner, a member or a collaborator, since only their comments count (D-043 §6). What the board asks for is then done in that person's name.
+4. Add the keys below, and restart the bridge.
+
+```yaml
+kaneo:
+  # …
+  accounts: [<Kaneo user id>]     # whose comments and actions count; none: the board only shows
+quiet: 1m                         # default; how long a discussion, or a new request, is left before it is taken up
+repositories:
+  - name: software-factory
+    key: SF
+    dashboard: "http://127.0.0.1:7733"
+    relay_from: 2026-12-31        # what is written from this UTC day on is relayed; absent: nothing is
+    start: false                  # default; true lets the bridge start paid sessions here
+```
+
+To find a user id, list any id at all, let the person comment on a card, and read it in the bridge's answer: `Not relayed: the account … is not listed`.
+
+**What is relayed can be read by whoever reads the repository's issues**, which for a public repository is everyone. It is set per repository, and from a day on, so that turning it on publishes no old note. The Kaneo account's name is not written.
+
+| On the board | What happens |
+|---|---|
+| Comment on an item's or a decision's card | It is copied to the open GitHub issue of that id, or to one opened for it. The card says where, and who answers |
+| Make a card in Requests, or move your own there | After `quiet` it becomes a request, as from the dashboard's page. The card's State says `requested` or `not requested`, and a comment has the link or the reason. The item gets a card of its own; yours is yours to delete |
+| Change a card's priority | A pull request that changes it; `urgent` is `critical`. The card goes back to the old value until that merges |
+| Move a card to Parked | A pull request that parks the item. The card goes back until that merges |
+| Anything else | The next pass puts it back |
+
+The factory's replies, those that open with `factory: answer`, `question`, `proposal` or `applied`, are copied to the card with their link. What you write on GitHub yourself is not. Edits and deletions of a comment already relayed are not followed. Overruling, pausing, unparking and tries stay on the dashboard, or in a comment.
+
+A priority's or a parking's pull request is yours to merge, under `merge: self` too. A comment that asks for the change is quicker: a session applies it, and `factory run` merges it.
+
+A comment is taken up by the next pass, five minutes at most by default. On a done card with no open discussion it may take some passes more: the bridge reads 20 such cards a pass, in turn, besides those the workspace's latest activity names. `--once` reads all.
+
+### Who answers
+
+A comment waits for the next `factory run`, wherever that runs, unless `start` is true. With no `discussions: true` in the repository's adapter no session answers, and the card says so.
+
+`start: true` lets the bridge ask the dashboard for one reply at a time once a discussion has been quiet, on GitHub or on the board. The dashboard starts none while the run is paused, a session of that clone is running, the budgets or the account's limits have no room, or the last session on that issue got stuck. With no `inbox:` in the adapter, a request from the board is also filed by a paid session, and only where `start` is true.
+
+Set it only for a clone whose own run log is the one `factory run` writes, or where no `factory run` runs at all. **Never set it for a clone that receives a copied run log**: the bridge cannot see that machine's sessions, and would pay for a second one beside them. The clone then needs what `factory step` needs: a login for the model, the repository's toolchain, and the token above. Nothing there merges an agreed change: that waits for a `factory run` or a `factory merge <ID>`.
+
+Stopping the dashboard ends the session it is running, and waits for it.
 
 ## Reading the board
 
@@ -146,7 +198,7 @@ The services' user needs `git` and `gh` on its `PATH`, logged in with the read-o
 
 Each card carries the exact state, the next step, the cost and, where the engine dates it, the day the wait began. Its description has the branch, the pull request and what is asked of you.
 
-You may reorder the columns, add your own, and make cards of your own. The bridge leaves a card with no `Factory id` alone. Do not duplicate one of its cards: the copy has the same id, so the bridge leaves it as it is and names it on every pass.
+You may reorder the columns, add your own, and make cards of your own. The bridge leaves a card with no `Factory id` alone, but for one in Requests where accounts are listed. Do not duplicate one of its cards: the copy has the same id, so the bridge leaves it as it is and names it on every pass.
 
 What the board does not show:
 
@@ -164,5 +216,8 @@ The bridge prints to stderr (`journalctl -u factory-bridge`), and each line name
 - `<name>: <ID>'s card was not written: …`: Kaneo refused that card alone.
 - `<name>: its dashboard could not ask the forge about <ID>, …`: those cards stay as they are, since their pull requests are not known, and the others are written. Look at `gh auth status` on this machine.
 - `<name>: its dashboard says: …`: the dashboard answered with a note, a failed fetch for one, so its cards may be behind.
+- `<name>: its discussions were not read, so nothing done on the board is taken up: …`: the dashboard is an older `factory`, or could not ask the forge. A card somebody changed is left as it is until a pass can ask.
+- `<name>: <ID>'s comments: …`: a comment was not relayed, or a reply not copied, this time. The next pass tries again, and finds what was already written.
+- `<name>: <ID>'s reply on issue #<n> waits: …`: why no session was started.
 
 Each later pass reads the board again and writes what is still missing.
