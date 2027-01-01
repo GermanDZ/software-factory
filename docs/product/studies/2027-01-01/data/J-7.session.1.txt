@@ -1,0 +1,109 @@
+## factory --json status --all
+[
+  {
+    "id": "D-1",
+    "title": "The greeting is printed on stdout with a newline, and nothing else",
+    "state": "proposed",
+    "next": "sf-judge-owner"
+  },
+  {
+    "id": "T-1",
+    "title": "greet prints the time of day",
+    "state": "claimed",
+    "next": "sf-judge-spec",
+    "branch": "feat/T-1-greet-prints-the-time-of-day",
+    "missing": [
+      "AC-1"
+    ],
+    "notes": [
+      "no spec verdict at the item's sha"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-2",
+    "title": "greet reads a name from GREET_NAME",
+    "state": "planned",
+    "next": "sf-build",
+    "branch": "feat/T-2-greet-name",
+    "missing": [
+      "AC-1"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-3",
+    "title": "greet can shout",
+    "state": "building",
+    "next": "sf-build",
+    "branch": "feat/T-3-greet-shout",
+    "missing": [
+      "AC-1"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-4",
+    "title": "greet greets several names",
+    "state": "built",
+    "next": "sf-judge-tests",
+    "branch": "feat/T-4-greet-many",
+    "notes": [
+      "no tests verdict at the branch's head"
+    ],
+    "priority": "medium"
+  },
+  {
+    "id": "T-5",
+    "title": "greet speaks Spanish",
+    "state": "needs-owner",
+    "next": "sf-judge-owner",
+    "branch": "feat/T-5-greet-spanish",
+    "missing": [
+      "AC-1"
+    ],
+    "notes": [
+      "the questions judge kept questions for the owner"
+    ],
+    "priority": "medium",
+    "verdicts": [
+      {
+        "judge": "questions",
+        "verdict": "owner",
+        "sha": "a4c6be9dc7890cde589811072922abfc83e135de"
+      }
+    ]
+  },
+  {
+    "id": "T-6",
+    "title": "greet greets the world",
+    "state": "done",
+    "priority": "medium"
+  }
+]
+
+## Branches of origin
+refs/heads/feat/T-1-greet-prints-the-time-of-day c87d907 docs(T-1): claim
+refs/heads/feat/T-2-greet-name 35da62a docs(T-2): plan
+refs/heads/feat/T-3-greet-shout 0cbe561 feat(T-3): greet --shout, first cut
+refs/heads/feat/T-4-greet-many c9a87fd feat(T-4): greet several names
+refs/heads/feat/T-5-greet-spanish 9c733c7 docs(T-5): questions judged
+refs/heads/main fb870ea greeter: the first items
+
+## Last commits of origin
+c87d907 2027-01-01T13:15:34+01:00 docs(T-1): claim
+35da62a 2027-01-01T13:15:20+01:00 docs(T-2): plan
+0cbe561 2027-01-01T13:15:20+01:00 feat(T-3): greet --shout, first cut
+c9a87fd 2027-01-01T13:15:20+01:00 feat(T-4): greet several names
+9c733c7 2027-01-01T13:15:20+01:00 docs(T-5): questions judged
+fb870ea 2027-01-01T13:15:20+01:00 greeter: the first items
+585a5ba 2027-01-01T13:15:20+01:00 docs(T-2): claim
+51d03d4 2027-01-01T13:15:20+01:00 docs(T-3): plan
+412eb69 2027-01-01T13:15:20+01:00 docs(T-4): plan
+76371bc 2027-01-01T13:15:20+01:00 docs(T-5): plan
+14b15ed 2027-01-01T13:15:20+01:00 docs(T-3): claim
+51a4e27 2027-01-01T13:15:20+01:00 docs(T-4): claim
+20c29fc 2027-01-01T13:15:20+01:00 docs(T-5): claim
+
+## Run log
+no run log
