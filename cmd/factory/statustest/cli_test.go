@@ -86,14 +86,27 @@ func cliRun(t *testing.T, dir, cfg string, args ...string) (stdout, stderr strin
 }
 
 // cliOK is cliRun for a command that must succeed and print nothing on
-// stderr; it returns stdout.
+// stderr, but for brief's line on a checkout that is not the item's
+// worktree, as these fixtures' never is (BUG-059); it returns stdout.
 func cliOK(t *testing.T, dir, cfg string, args ...string) string {
 	t.Helper()
 	out, errs, code := cliRun(t, dir, cfg, args...)
-	if code != 0 || errs != "" {
+	if code != 0 || withoutWhere(errs) != "" {
 		t.Fatalf("factory %v: exit %d, stderr %q", args, code, errs)
 	}
 	return out
+}
+
+// withoutWhere is brief's stderr without its "factory: worktree: " line,
+// which a fixture's clone on main always gets (BUG-059).
+func withoutWhere(errs string) string {
+	var b strings.Builder
+	for l := range strings.Lines(errs) {
+		if !strings.HasPrefix(l, "factory: worktree: ") {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
 }
 
 // cliTable splits status's table into its header and rows, each cut into
