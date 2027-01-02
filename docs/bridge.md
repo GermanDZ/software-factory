@@ -134,6 +134,24 @@ systemctl enable --now factory-dashboard@software-factory factory-dashboard@kaze
 
 The services' user needs `git` and `gh` on its `PATH`, logged in with the clones' token.
 
+## Adding a repository to a running board
+
+Here `kaze-webapp`, with the key `KAZE`, on port 7734:
+
+1. Give the clones' token this repository too, and clone it under `/srv/factory/kaze-webapp`. Copy its [run log](#the-run-log) if you want its costs.
+2. Put `PORT=7734`, a port no other dashboard has, in `/etc/factory-bridge/kaze-webapp.env`. Start its dashboard, `systemctl enable --now factory-dashboard@kaze-webapp`, and see it answer: `curl http://127.0.0.1:7734/api/state`.
+3. Stop the bridge: `systemctl stop factory-bridge`. It reads its configuration only at the start.
+4. Add the repository under `repositories`. The name, the key and the port must each differ from the others', and the key from that of every project in the workspace:
+
+   ```yaml
+     - {name: kaze-webapp, key: KAZE, dashboard: "http://127.0.0.1:7734"}
+   ```
+
+5. Try one pass with `--once`, as the bridge's user. It makes the project and its cards, which takes as long as [a first pass](#the-bridge) does, and brings the other repositories up to date as always.
+6. Start the bridge: `systemctl start factory-bridge`. Keep the new project private, and Kaneo's GitHub integration off for it.
+
+`kaneo.assignee` holds for every repository, so My tasks now lists what waits in both. Where you list `accounts`, a priority changed or an item parked on the board counts for the new repository at once; comments and requests do so only with a `relay_from` of its own, and replies started by the bridge with its own `start` ([below](#steering-from-the-board)).
+
 ## Steering from the board
 
 Do these in order.
@@ -230,7 +248,7 @@ The bridge once made eight columns. It now uses four, and moves its own cards by
 4. Update the bridge and start it. The first pass moves every card of its own, and gives Ready, In progress and In review the names Kaneo gave them, unless you had renamed them.
 5. Delete Requests, Blocked, Needs you and Parked in Kaneo. It refuses while a card is in one: move or delete the cards of your own that are left there.
 
-A week of trying the board (T-151 AC-5) starts after this.
+The owner's three looks at the board with this repository alone (T-155 AC-1) start after this.
 
 ## When something does not answer
 
