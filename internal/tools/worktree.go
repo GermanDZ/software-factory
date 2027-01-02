@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/GermanDZ/software-factory/internal/adapter"
+	"github.com/GermanDZ/software-factory/internal/state"
 )
 
 // Worktree is item id's own worktree, at a.WorktreePath(main, id), where
@@ -48,23 +51,7 @@ func Worktree(root string, a *adapter.Adapter, env []string, id, branch string) 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	// "--" before the path: a worktrees setting starting with '-' is a
-	// path, never an option.
-	args := []string{"worktree", "add", "--detach", "--", path, a.Base}
-	made := false // this call makes the branch
-	if branch != "" {
-		remote := remoteOf(a.Base)
-		switch {
-		case hasRef(root, "refs/heads/"+branch):
-			args = []string{"worktree", "add", "--", path, branch}
-		case remote != "" && hasRef(root, "refs/remotes/"+remote+"/"+branch):
-			args = []string{"worktree", "add", "--track", "-b", branch, "--", path, "refs/remotes/" + remote + "/" + branch}
-			made = true
-		default:
-			args = []string{"worktree", "add", "--no-track", "-b", branch, "--", path, a.Base}
-			made = true
-		}
-	}
+	args, made := addWorktree(root, a, path, branch)
 	if _, err := git(root, args...); err != nil {
 		return "", err
 	}
@@ -79,6 +66,106 @@ func Worktree(root string, a *adapter.Adapter, env []string, id, branch string) 
 		return "", errors.Join(err, unmake(root, path, branch, made))
 	}
 	return path, nil
+}
+
+// addWorktree is the git command that adds the worktree path on branch, or
+// detached at the base when branch is "", and whether it makes the branch
+// (see Worktree).
+func addWorktree(root string, a *adapter.Adapter, path, branch string) (args []string, made bool) {
+	// "--" before the path: a worktrees setting starting with '-' is a
+	// path, never an option.
+	if branch == "" {
+		return []string{"worktree", "add", "--detach", "--", path, a.Base}, false
+	}
+	remote := remoteOf(a.Base)
+	switch {
+	case hasRef(root, "refs/heads/"+branch):
+		return []string{"worktree", "add", "--", path, branch}, false
+	case remote != "" && hasRef(root, "refs/remotes/"+remote+"/"+branch):
+		return []string{"worktree", "add", "--track", "-b", branch, "--", path, "refs/remotes/" + remote + "/" + branch}, true
+	}
+	return []string{"worktree", "add", "--no-track", "-b", branch, "--", path, a.Base}, true
+}
+
+// WorktreeNote says, for the reader of the brief for step of the item s is
+// the state of, that the checkout dir is in is not on the item's branch, and how to get to its
+// worktree: the path of the one this clone has, the command that makes it
+// where claim would, or factory claim when no branch claims the item
+// (BUG-059). It is "" on the item's branch, for a decision, for a step that
+// does not work in the item's worktree (a discussion's reply has one of its
+// own, a merge has none), and when git lists no worktree. It reads git and
+// changes nothing.
+func WorktreeNote(e *state.Engine, dir string, s state.State, step string) string {
+	id := s.ID
+	if e.IsDecision(id) || step == "discuss" || step == "merge" {
+		return ""
+	}
+	dir, err := filepath.Abs(dir) // "." as the command gives it; git lists absolute paths
+	if err != nil {
+		return ""
+	}
+	list, err := listWorktrees(dir)
+	if err != nil || len(list) == 0 {
+		return ""
+	}
+	if f, err := e.For(id); err == nil {
+		e = f // the item's own base, as the brief reads it (T-140)
+	}
+	_, branch := e.Ref(id)
+	here := hereIn(list, dir)
+	gone := false // git lists a worktree of the item whose directory is not there
+	at := ""
+	path := e.Adapter.WorktreePath(list[0].Path, id)
+	for _, w := range list {
+		on := branch != "" && w.Branch == "refs/heads/"+branch
+		switch {
+		case on && w.Path == here:
+			return ""
+		case !isDir(w.Path):
+			gone = gone || on || samePath(w.Path, path)
+		case on:
+			at = w.Path
+		}
+	}
+	if here == "" {
+		here = dir
+	}
+	note := fmt.Sprintf("worktree: this checkout (%s) is not %s's worktree: ", here, id)
+	if branch == "" {
+		if s.State == state.Done || s.State == state.Parked {
+			return note + fmt.Sprintf("no branch claims %s, which is %s", id, s.State)
+		}
+		return note + fmt.Sprintf("no branch claims %s yet; factory claim %s makes its branch and its worktree", id, id)
+	}
+	if at != "" {
+		return note + fmt.Sprintf("it is on branch %q, in %s; work there", branch, at)
+	}
+	note += fmt.Sprintf("branch %q claims it, and no worktree of this clone is on that branch. The session holding the claim may be working on it elsewhere: make sure it is not before you start. ", branch)
+	if !safe.MatchString(branch) {
+		return note + "The branch's name is not one factory will put in a command"
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return note + fmt.Sprintf("Its worktree's place, %s, is taken by something not on that branch", path)
+	}
+	args, _ := addWorktree(list[0].Path, e.Adapter, path, branch)
+	if gone {
+		// git refuses a path or a branch it still lists, unless forced.
+		args = slices.Insert(args, 2, "--force")
+	}
+	cmd := "git -C " + shellWord(list[0].Path)
+	for _, x := range args {
+		cmd += " " + shellWord(x)
+	}
+	return note + "To make its worktree, run: " + cmd
+}
+
+// shellWord is s as one word of a shell's command line, quoted when the
+// shell would read it as anything else.
+func shellWord(s string) string {
+	if safe.MatchString(strings.TrimLeft(s, "-")) || s == "--" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // unmake removes the worktree Worktree just made at path, and branch when

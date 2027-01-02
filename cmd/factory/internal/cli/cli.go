@@ -617,6 +617,11 @@ func (p *proc) run(args []string) error {
 				b.Notes = append(b.Notes, n)
 			}
 		}
+		// The brief tells a session the runner started that it is in the
+		// item's worktree; who runs this command may not be (BUG-059).
+		if n := tools.WorktreeNote(e, *repo, b.State, b.Step.Step); n != "" {
+			b.Notes = append(b.Notes, n)
+		}
 		// What the brief left out, for the operator; the brief still
 		// prints and the command exits 0 (T-045). Each note names its
 		// source (T-048).

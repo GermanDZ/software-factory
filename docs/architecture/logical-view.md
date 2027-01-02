@@ -215,7 +215,7 @@ Every brief has where the item stands, the step, its `judgment`, the read-first 
 | `discussion` | The issue and its trusted comments, fenced, the unread marked, where a change goes, and the reply file with its numbers (T-149, T-150) |
 | `rubric`, `diff`, `notes` | The merge rubric at the base, the branch's diff cut at `brief.MaxPatch`, the ship notes |
 
-`Brief.Parts` measures each part and `Brief.ReadFirst` each entry, printed by `factory brief --json` (D-026). `Brief.Notes` says what was left out, for the operator on stderr, never the session. A missing file or heading is shown as missing, never an error.
+`Brief.Parts` measures each part and `Brief.ReadFirst` each entry, printed by `factory brief --json` (D-026). `Brief.Notes` says what was left out, for the operator on stderr, never the session; `factory brief` adds its own, that the checkout is not on the item's branch among them (`tools.WorktreeNote`, D-293). A missing file or heading is shown as missing, never an error.
 
 **A skill** is the same step rendered with `steps.SkillCtx`: the item is `$0`, commands are named in prose, and a paragraph a brief holds only when it applies is always there. It holds no read-first list and says so, since a skill run by hand has no adapter in hand. `Ctx.Runner` is false there, so it spells out the claim and the push the runner does for a session (D-093).
 

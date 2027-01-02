@@ -152,7 +152,7 @@ What each command does and the code to open. Its arguments, refusals and output 
 | `factory status [--all] [--base <ref>]` | Lists what is in flight or waits on a judge or a person, and counts by state what it left out; `--all` lists every item, `--base` reads another ref. | `state.Engine.All`, `leftOutLine` |
 | `factory state <ID> [--json]` | One item's or decision's row, then what an owner's wait is for. | `state.Engine.Of`, `Engine.Explain` |
 | `factory next` | The id of the next ready item on stdout; its state, step and title on stderr. | `state.Engine.NextReady` |
-| `factory brief <ID> [--step S]` | Prints the brief; a stderr note when the checkout's adapter is not the one read. | `brief.Build`, `adapterNote` |
+| `factory brief <ID> [--step S]` | Prints the brief; a stderr note when the checkout's adapter is not the one read, and one, with how to get there, when the checkout is not on the item's branch. | `brief.Build`, `adapterNote`, `tools.WorktreeNote` |
 | `factory step <ID> [--step S]` | One step, one item. | `runner.Runner.Step` |
 | `factory run [--max N] [--budget USD]` | Steps items until none needs a session or a limit is reached. | `runner.Runner.Run` |
 | `factory inception <brief.md>` | Starts a project; reads no adapter. | `runner.Runner.Inception` |

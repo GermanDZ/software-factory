@@ -86,10 +86,14 @@ func cliRun(t *testing.T, dir, cfg string, args ...string) (stdout, stderr strin
 }
 
 // cliOK is cliRun for a command that must succeed and print nothing on
-// stderr; it returns stdout.
+// stderr, but for brief's line on a checkout that is not the item's
+// worktree, as these fixtures' never is (BUG-059); it returns stdout.
 func cliOK(t *testing.T, dir, cfg string, args ...string) string {
 	t.Helper()
 	out, errs, code := cliRun(t, dir, cfg, args...)
+	if line, rest, _ := strings.Cut(errs, "\n"); strings.HasPrefix(line, "factory: worktree: ") {
+		errs = rest
+	}
 	if code != 0 || errs != "" {
 		t.Fatalf("factory %v: exit %d, stderr %q", args, code, errs)
 	}
