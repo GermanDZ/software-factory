@@ -168,6 +168,72 @@ func TestBriefOutsideTheWorktree(t *testing.T) {
 		}
 	})
 
+	t.Run("BUG-059 AC-1: with a local branch left behind origin's, the command makes the worktree at origin's tip; with one that diverged from it no command is given", func(t *testing.T) {
+		t.Parallel()
+		w := whereClaimed(t)
+		tip := sh(t, w, "git", "rev-parse", "origin/"+whereBranch)
+		sh(t, w, "git", "branch", "-q", whereBranch, "origin/main")
+		_, notes := whereBrief(t, w, "brief", "T-1")
+		whereRun(t, whereHolds(t, notes, whereBranch))
+		wt := whereTree(t, w, "T-1")
+		if got := sh(t, wt, "git", "rev-parse", "HEAD"); got != tip {
+			t.Errorf("the worktree is at %s, want origin's %s", got, tip)
+		}
+
+		sh(t, wt, "git", "reset", "-q", "--hard", "origin/main")
+		sh(t, wt, "git", "commit", "-q", "--allow-empty", "-m", "another start")
+		sh(t, w, "git", "worktree", "remove", wt)
+		_, notes = whereBrief(t, w, "brief", "T-1")
+		if n := whereHolds(t, notes, whereBranch, "diverged"); strings.Contains(n, "run: ") {
+			t.Errorf("a command is given for a diverged branch:\n%s", n)
+		}
+	})
+
+	t.Run("BUG-059 AC-1: a local branch ahead of origin's keeps its commits in the worktree the command makes", func(t *testing.T) {
+		t.Parallel()
+		w, _ := whereRepo(t)
+		factory(t, w, "claim", "T-1")
+		wt := whereTree(t, w, "T-1")
+		sh(t, wt, "git", "commit", "-q", "--allow-empty", "-m", "not pushed")
+		tip := sh(t, wt, "git", "rev-parse", "HEAD")
+		sh(t, w, "git", "worktree", "remove", wt)
+		_, notes := whereBrief(t, w, "brief", "T-1")
+		whereRun(t, whereHolds(t, notes, whereBranch))
+		if got := sh(t, wt, "git", "rev-parse", "HEAD"); got != tip {
+			t.Errorf("the worktree is at %s, want the unpushed %s", got, tip)
+		}
+	})
+
+	t.Run("BUG-059 AC-1: no command is given when git holds the item's missing worktree locked", func(t *testing.T) {
+		t.Parallel()
+		w, _ := whereRepo(t)
+		factory(t, w, "claim", "T-1")
+		wt := whereTree(t, w, "T-1")
+		sh(t, w, "git", "worktree", "lock", "--reason", "on a disk not mounted", wt)
+		if err := os.RemoveAll(wt); err != nil {
+			t.Fatal(err)
+		}
+		_, notes := whereBrief(t, w, "brief", "T-1")
+		if n := whereHolds(t, notes, wt, "locked"); strings.Contains(n, "run: ") {
+			t.Errorf("a command git refuses is given:\n%s", n)
+		}
+	})
+
+	t.Run("BUG-059 AC-1: with the base on another remote, the command makes the worktree from origin's branch, the one the brief read", func(t *testing.T) {
+		t.Parallel()
+		w := whereClaimed(t)
+		tip := sh(t, w, "git", "rev-parse", "origin/"+whereBranch)
+		sh(t, w, "git", "remote", "add", "upstream", strings.TrimSpace(sh(t, w, "git", "remote", "get-url", "origin")))
+		sh(t, w, "git", "fetch", "-q", "upstream", "main")
+		cfg := filepath.Join(t.TempDir(), "factory.yml")
+		toolsWrite(t, filepath.Dir(cfg), "factory.yml", "items_dir: docs/work-items\nbase: upstream/main\ntest_globs: [\"*_test.go\"]\n"+whereAdapter, 0o644)
+		_, notes := whereBrief(t, w, "--config", cfg, "brief", "T-1")
+		whereRun(t, whereHolds(t, notes, whereBranch))
+		if got := sh(t, whereTree(t, w, "T-1"), "git", "rev-parse", "HEAD"); got != tip {
+			t.Errorf("the worktree is at %s, want origin's %s", got, tip)
+		}
+	})
+
 	t.Run("BUG-059 AC-1: no command is given for a directory at T-1's path that is not on its branch, nor for a branch name claim would refuse", func(t *testing.T) {
 		t.Parallel()
 		w := whereClaimed(t)

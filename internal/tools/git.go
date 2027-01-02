@@ -92,6 +92,7 @@ type worktreeEntry struct {
 	// Branch is the full ref it is on, "" when detached.
 	Branch string
 	Bare   bool
+	Locked bool
 }
 
 // listWorktrees is every entry of git worktree list --porcelain for the
@@ -112,6 +113,8 @@ func listWorktrees(dir string) ([]worktreeEntry, error) {
 				w.Branch = strings.TrimPrefix(l, "branch ")
 			case l == "bare":
 				w.Bare = true
+			case l == "locked", strings.HasPrefix(l, "locked "):
+				w.Locked = true
 			}
 		}
 		if w.Path != "" {
