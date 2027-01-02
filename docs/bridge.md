@@ -150,7 +150,7 @@ Here `kaze-webapp`, with the key `KAZE`, on port 7734:
 5. Try one pass with `--once`, as the bridge's user. It makes the project and its cards, which takes as long as [a first pass](#the-bridge) does, and brings the other repositories up to date as always.
 6. Start the bridge: `systemctl start factory-bridge`. Keep the new project private, and Kaneo's GitHub integration off for it.
 
-`kaneo.assignee` holds for every repository, so My tasks now lists what waits in both. Steering does not carry over: without a `relay_from` of its own the new repository is only shown.
+`kaneo.assignee` holds for every repository, so My tasks now lists what waits in both. Where you list `accounts`, a priority changed or an item parked on the board counts for the new repository at once; comments and requests do so only with a `relay_from` of its own, and replies started by the bridge with its own `start` ([below](#steering-from-the-board)).
 
 ## Steering from the board
 
