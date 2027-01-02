@@ -108,7 +108,8 @@ func rulesConfig(t *testing.T, more string) string {
 }
 
 // rulesBrief runs factory --json brief T-1 --step step and returns the
-// brief, its parts' names and stderr; a non-zero exit fails the test.
+// brief, its parts' names and stderr (withoutWhere); a non-zero exit fails
+// the test.
 func rulesBrief(t *testing.T, dir, cfg, step string) (text string, parts []string, stderr string) {
 	t.Helper()
 	out, errs, code := cliRun(t, dir, cfg, "--json", "brief", "T-1", "--step", step)
@@ -127,7 +128,7 @@ func rulesBrief(t *testing.T, dir, cfg, step string) (text string, parts []strin
 	for _, p := range b.Parts {
 		parts = append(parts, p.Name)
 	}
-	return b.Brief, parts, errs
+	return b.Brief, parts, withoutWhere(errs)
 }
 
 // rulesSection is the brief's review section, heading to the next "## ".

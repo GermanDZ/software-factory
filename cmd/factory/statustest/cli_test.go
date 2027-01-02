@@ -91,13 +91,22 @@ func cliRun(t *testing.T, dir, cfg string, args ...string) (stdout, stderr strin
 func cliOK(t *testing.T, dir, cfg string, args ...string) string {
 	t.Helper()
 	out, errs, code := cliRun(t, dir, cfg, args...)
-	if line, rest, _ := strings.Cut(errs, "\n"); strings.HasPrefix(line, "factory: worktree: ") {
-		errs = rest
-	}
-	if code != 0 || errs != "" {
+	if code != 0 || withoutWhere(errs) != "" {
 		t.Fatalf("factory %v: exit %d, stderr %q", args, code, errs)
 	}
 	return out
+}
+
+// withoutWhere is brief's stderr without its "factory: worktree: " line,
+// which a fixture's clone on main always gets (BUG-059).
+func withoutWhere(errs string) string {
+	var b strings.Builder
+	for l := range strings.Lines(errs) {
+		if !strings.HasPrefix(l, "factory: worktree: ") {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
 }
 
 // cliTable splits status's table into its header and rows, each cut into
